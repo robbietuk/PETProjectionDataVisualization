@@ -10,7 +10,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+from start import start
+
 SETTINGS = {".pre-commit-config.yaml", "CLAUDE.md", "guardlint.toml", "guardlint-baseline.json", "lint/rules.py"}
 EXCEPTION = re.compile(r"#\s*guardlint:\s*ignore\[[^\]]*\]\s*")
 
@@ -46,7 +47,7 @@ def report(folder: Path) -> None:
 
 def copy_for_review(folder: Path, target: Path) -> None:
     """Puts the agent's work on top of the project without guardlint, as one commit."""
-    subprocess.run([str(HERE / "start.sh"), "without", str(target)], check=True, stdout=subprocess.DEVNULL)
+    start("without", target)
     for line in git(folder, "diff", "--no-renames", "--name-status", "-z", "refs/start", "HEAD").split("\0")[1::2]:
         if line in SETTINGS:
             continue
@@ -61,10 +62,10 @@ def copy_for_review(folder: Path, target: Path) -> None:
         copy.write_bytes(data)
         copy.chmod(source.stat().st_mode)
     git(target, "add", "-A")
-    git(target, "-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "The change to review")
+    git(target, "commit", "-q", "--no-verify", "-m", "The change to review")
 
 
 if __name__ == "__main__":
     report(Path(sys.argv[1]))
     if len(sys.argv) > 2:
-        copy_for_review(Path(sys.argv[1]), Path(sys.argv[2]))
+        copy_for_review(Path(sys.argv[1]), Path(sys.argv[2]).resolve())

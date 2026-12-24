@@ -1,6 +1,6 @@
 Each folder here holds one solution of the task below, as the last commit of a Git repository. `problems.md` lists the
 problems that reviewers found, by folder. Work only in these folders, do not use the network or `gh`, and do not commit.
-Run code with the `.venv/bin/python` of the folder it is in.
+Run code with the Python in the `.venv` of the folder it is in.
 
 1. Merge entries that describe the same problem. Drop any that is not real: check it against the code, and run
    the code where you can.

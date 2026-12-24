@@ -3,21 +3,30 @@
 
 Each step skips what is done already, so it can be run again after it was stopped. key.json says which folder has
 guardlint. It stays out of every folder an agent works in.
+
+The agents use the Claude subscription that Claude Code is signed in with. API keys in the environment are left out,
+because Claude Code would bill them. No agent starts once all of them together have used LIMIT, or after one has failed.
 """
 
+import ctypes
 import json
 import os
 import random
+import shutil
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+from start import SCRIPTS, start
 
 HERE = Path(__file__).resolve().parent
 TASKS = ("17", "16", "21", "22")
 NAMES = "dunlin kestrel plover siskin wigeon curlew linnet merlin osprey pipit redstart shrike teal turnstone whimbrel wren"
 MODEL = "claude-opus-5-5"  # the model of the project's own agent workflows
 AT_ONCE = 2
+LIMIT = 80.0  # dollars at API prices, for the whole trial
+PAIR_LIMIT = 12.0  # the same, for the first pair
 COMMANDS = "git python python3 pytest pre-commit ruff ls cat head tail grep sed awk wc sort uniq diff find mkdir mv cp rm echo cd"
 ALLOWED = ["Read", "Edit", "Write", "Glob", "Grep", *(f"Bash({name}:*)" for name in COMMANDS.split())]
 DENIED = [f"Bash(git {name}:*)" for name in ("push", "fetch", "pull", "clone", "remote", "ls-remote")]
@@ -36,22 +45,37 @@ def plan(work: Path) -> dict[str, dict[str, str]]:
 
 def agent(folder: Path, prompt: str, log: Path, budget: int) -> None:
     """Runs one agent in a folder. Everything it did is kept in the log."""
-    env = {**os.environ, "QT_QPA_PLATFORM": "offscreen", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
-    env["PATH"] = f"{folder / '.venv' / 'bin'}{os.pathsep}{env['PATH']}"
+    paid = ("ANTHROPIC_", "CLAUDE_CODE_USE_")
+    env = {name: value for name, value in os.environ.items() if not name.upper().startswith(paid)}
+    env |= {"QT_QPA_PLATFORM": "offscreen", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
+    env["PATH"] = f"{folder / '.venv' / SCRIPTS}{os.pathsep}{os.environ['PATH']}"
+    left = (PAIR_LIMIT if sys.argv[2] == "pair" else LIMIT) - spent(log.parent)
+    if left <= 0:
+        raise SystemExit(f"{log.stem} was not started: the limit is reached")
     command = [
-        "claude", "-p", "--model", MODEL, "--setting-sources", "project", "--strict-mcp-config",
+        os.environ.get("CLAUDE") or shutil.which("claude") or "claude",
+        "-p", "--model", MODEL, "--setting-sources", "project", "--strict-mcp-config",
         "--disable-slash-commands", "--no-session-persistence", "--permission-mode", "acceptEdits",
         "--tools", "Read,Edit,Write,Glob,Grep,Bash", "--allowedTools", ",".join(ALLOWED),
-        "--disallowedTools", ",".join(DENIED), "--max-budget-usd", str(budget),
+        "--disallowedTools", ",".join(DENIED), "--max-budget-usd", f"{min(budget, left / AT_ONCE):.2f}",
         "--output-format", "stream-json", "--verbose",
     ]
-    with log.with_suffix(".part").open("w", encoding="utf-8") as out:
+    part = log.with_suffix(".part")
+    with part.open("w", encoding="utf-8") as out:
         subprocess.run(command, cwd=folder, env=env, input=prompt, stdout=out, encoding="utf-8", check=False)
-    end = result(log.with_suffix(".part"))
-    print(f"{log.stem}: {end.get('subtype')} error={end.get('is_error')} ${end.get('total_cost_usd', 0):.2f} "
-          f"{end.get('duration_ms', 0) / 60000:.1f} min {end.get('num_turns')} turns", flush=True)
-    if end and not end["is_error"]:
-        log.with_suffix(".part").rename(log)
+    end = result(part)
+    failed = not end or end["is_error"]
+    done = part.with_suffix(f".failed{len(list(log.parent.glob('*.failed*')))}") if failed else log
+    part.rename(done)
+    print(f"{log.stem}: ${end.get('total_cost_usd', 0):.2f}, {end.get('duration_ms', 0) / 60000:.1f} min, "
+          f"{end.get('num_turns')} turns, all so far ${spent(log.parent):.2f}", flush=True)
+    if failed:
+        raise SystemExit(f"{log.stem} failed, see {done.name}: {end.get('subtype')} {end.get('result')}")
+
+
+def spent(logs: Path) -> float:
+    """Returns what every agent so far has used, also those that failed, in dollars at API prices."""
+    return sum(float(str(result(log).get("total_cost_usd", 0))) for log in logs.iterdir() if log.suffix not in {".txt", ".part"})
 
 
 def result(log: Path) -> dict[str, object]:
@@ -66,9 +90,9 @@ def solve(work: Path, name: str, run: dict[str, str]) -> None:
     if log.exists():
         return
     folder = work / "solutions" / name
-    if folder.exists():
-        raise SystemExit(f"{folder} is left from a run that was stopped: look at it, then move it away")
-    subprocess.run([str(HERE / "start.sh"), run["version"], str(folder)], check=True, stdout=subprocess.DEVNULL)
+    if folder.exists():  # left from a run that was stopped: start again from the beginning, but keep it
+        folder.rename(folder.with_name(f"{name}-stopped{len(list(folder.parent.iterdir()))}"))
+    start(run["version"], folder)
     agent(folder, text("instructions.md", run["task"]), log, 12)
 
 
@@ -109,6 +133,8 @@ def main(work: Path, step: str) -> None:
     """Runs one step of the trial."""
     for name in ("logs", "solutions", "reviews"):
         (work / name).mkdir(parents=True, exist_ok=True)
+    if os.name == "nt":  # keeps Windows awake until this program ends; the screen may still turn off
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000001)
     runs = plan(work)
     chosen = list(runs)[:2] if step == "pair" else list(runs)
     with ThreadPoolExecutor(AT_ONCE) as pool:
@@ -117,8 +143,12 @@ def main(work: Path, step: str) -> None:
         else:
             job = review if step == "reviews" else solve
             jobs = [pool.submit(job, work, name, runs[name]) for name in chosen]
-        for done in jobs:
-            done.result()
+        try:
+            for done in jobs:
+                done.result()
+        except BaseException:
+            pool.shutdown(cancel_futures=True)  # those that are running finish, no new one starts
+            raise
 
 
 if __name__ == "__main__":
