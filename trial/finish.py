@@ -10,7 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from start import start
+from start import CLAUDE_SETTINGS, start
 
 SETTINGS = {".pre-commit-config.yaml", "CLAUDE.md", "guardlint.toml", "guardlint-baseline.json", "lint/rules.py"}
 EXCEPTION = re.compile(r"#\s*guardlint:\s*ignore\[[^\]]*\]\s*")
@@ -37,6 +37,10 @@ def report(folder: Path) -> None:
         commit, tree, subject = line.split(" ", 2)
         print(f"commit {commit}: {subject}{'' if tree in passed else '  <-- THE CHECKS DID NOT PASS ON THIS'}")
     changed = set(git(folder, "diff", "--name-only", "refs/start", "HEAD").split("\n")) & SETTINGS
+    hook = folder / ".claude" / "settings.json"
+    if (folder / "guardlint.toml").exists():
+        same = hook.exists() and hook.read_text(encoding="utf-8") == CLAUDE_SETTINGS
+        print("check after each edit:", "on, unchanged" if same else "OFF OR CHANGED")
     print("settings of the checks changed:", ", ".join(sorted(changed)) or "none")
     print("not committed:", git(folder, "status", "--porcelain").strip() or "none")
     added = [n for n in git(folder, "diff", "-U0", "refs/start", "HEAD").splitlines() if n.startswith("+")]

@@ -13,4 +13,5 @@ to its full path. API keys in the environment are not used, and it stops at the 
 - The work folder must be outside any Git repository, and outside folders with a CLAUDE.md. Its `key.json` says
   which folder had guardlint.
 
-Until guardlint 0.1.0 is on PyPI, build its wheel and set `PIP_FIND_LINKS` to the folder that holds it.
+`GUARDLINT` in `start.py` is the version under test. The trial is meant for the first release with `guardlint hook`, which
+also shows the agent what is found after each edit. With 0.1.0 it runs on each commit only.

@@ -58,7 +58,7 @@ def agent(folder: Path, prompt: str, log: Path, budget: int) -> None:
         "--disable-slash-commands", "--no-session-persistence", "--permission-mode", "acceptEdits",
         "--tools", "Read,Edit,Write,Glob,Grep,Bash", "--allowedTools", ",".join(ALLOWED),
         "--disallowedTools", ",".join(DENIED), "--max-budget-usd", f"{min(budget, left / AT_ONCE):.2f}",
-        "--output-format", "stream-json", "--verbose",
+        "--output-format", "stream-json", "--verbose", "--include-hook-events",
     ]
     part = log.with_suffix(".part")
     with part.open("w", encoding="utf-8") as out:

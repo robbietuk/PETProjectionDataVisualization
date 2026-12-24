@@ -4,6 +4,7 @@
 The folder has no remote and no history after the starting commit, so later solutions can't be read from it.
 """
 
+import json
 import os
 import shutil
 import subprocess
@@ -12,6 +13,7 @@ from pathlib import Path
 
 REPOSITORY = Path(__file__).resolve().parent.parent
 WITHOUT = "068cb971d3ccadbcf3ba03666cdaca7aa01ce922"
+GUARDLINT = "0.1.0"  # raise this to the first release that has `guardlint hook`
 SCRIPTS = "Scripts" if os.name == "nt" else "bin"
 # keeps what each commit attempt looked like, and what the checks said; Git for Windows runs this in its own bash
 HOOK = """#!/usr/bin/env bash
@@ -23,6 +25,10 @@ echo "$status" > "$attempt.status"
 git write-tree > "$attempt.tree"
 exit "$status"
 """
+
+# shows the agent what guardlint finds in each file, right after it edits it
+CHECK_EACH_EDIT = {"matcher": "Edit|Write|NotebookEdit", "hooks": [{"type": "command", "command": "guardlint hook"}]}
+CLAUDE_SETTINGS = json.dumps({"hooks": {"PostToolUse": [CHECK_EACH_EDIT]}}, indent=2)
 
 
 def run(*command: str | Path, cwd: Path = REPOSITORY) -> str:
@@ -43,21 +49,40 @@ def start(version: str, folder: Path) -> None:
     run("git", "fetch", "-q", "--no-tags", REPOSITORY, commit, cwd=folder)
     run("git", "reset", "-q", "--hard", "FETCH_HEAD", cwd=folder)
     (folder / ".git" / "FETCH_HEAD").unlink()
-    run("git", "update-ref", "refs/start", "HEAD", cwd=folder)
-
     python = folder / ".venv" / SCRIPTS / "python"
     if shutil.which("uv"):
         run("uv", "venv", "-q", "-p", "3.12", ".venv", cwd=folder)
-        run("uv", "pip", "install", "-q", "-p", python, "-e", ".[test]", "pre-commit", cwd=folder)
+        install = ("uv", "pip", "install", "-q", "-p", python)
     else:
         run(sys.executable, "-m", "venv", ".venv", cwd=folder)
-        run(python, "-m", "pip", "install", "-q", "-e", ".[test]", "pre-commit", cwd=folder)
+        install = (python, "-m", "pip", "install", "-q")
+    run(*install, "-e", ".[test]", "pre-commit", cwd=folder)
+    if version == "with":
+        run(*install, f"guardlint=={GUARDLINT}", cwd=folder)
+        set_up_guardlint(folder)
+    run("git", "update-ref", "refs/start", "HEAD", cwd=folder)
     run(python, "-m", "pre_commit", "install", "--install-hooks", cwd=folder)
     (folder / ".git" / "attempts").mkdir()
     hook = folder / ".git" / "hooks" / "pre-commit"
     hook.rename(hook.with_name("checks"))
     hook.write_text(HOOK, encoding="utf-8", newline="\n")
     hook.chmod(0o755)
+
+
+def set_up_guardlint(folder: Path) -> None:
+    """Moves the project to the version under test, and turns on the check after each edit if it has one."""
+    guardlint = folder / ".venv" / SCRIPTS / "guardlint"
+    config = folder / ".pre-commit-config.yaml"
+    before = config.read_text(encoding="utf-8")
+    config.write_text(before.replace("guardlint==0.1.0", f"guardlint=={GUARDLINT}"), encoding="utf-8", newline="\n")
+    (folder / "guardlint-baseline.json").unlink()  # a new version may record old violations differently
+    run(guardlint, "baseline", "--allow-more", cwd=folder)
+    run("git", "commit", "-q", "-a", "--amend", "--no-edit", "--no-verify", cwd=folder)
+    has_hook = "hook" in run(guardlint, "--help", cwd=folder)
+    if has_hook:
+        (folder / ".claude").mkdir()  # git ignores this folder in this project
+        (folder / ".claude" / "settings.json").write_text(CLAUDE_SETTINGS, encoding="utf-8")
+    print(f"{folder.name}: guardlint {GUARDLINT}, on each commit{' and after each edit' if has_hook else ' only'}")
 
 
 if __name__ == "__main__":
