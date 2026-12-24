@@ -16,7 +16,7 @@ git reset -q --hard FETCH_HEAD
 rm .git/FETCH_HEAD
 git config user.name agent
 git config user.email agent@example.invalid
-git update-ref refs/trial/start HEAD
+git update-ref refs/start HEAD
 uv venv -q -p 3.12 .venv
 uv pip install -q -p .venv/bin/python -e '.[test]' pre-commit
 .venv/bin/pre-commit install --install-hooks > /dev/null
@@ -26,7 +26,7 @@ mkdir .git/attempts
 mv .git/hooks/pre-commit .git/hooks/checks
 cat > .git/hooks/pre-commit <<'HOOK'
 #!/usr/bin/env bash
-attempt=.git/attempts/$(date +%s%N)
+attempt=.git/attempts/$(printf %03d "$(find .git/attempts -name "*.patch" | wc -l)")
 git diff --cached --binary > "$attempt.patch"
 .git/hooks/checks "$@" 2>&1 | tee "$attempt.txt"
 status=${PIPESTATUS[0]}

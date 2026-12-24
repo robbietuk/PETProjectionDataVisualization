@@ -32,13 +32,13 @@ def report(folder: Path) -> None:
         failed = re.findall(r"^(.+?)\.{3,}Failed$", output, re.MULTILINE)
         rules = re.findall(r"^\S+:\d+:\d+: ([a-z]+/[a-z-]+):", output, re.MULTILINE)
         print(f"attempt {status.stem}: {'passed' if ok else 'blocked by ' + ', '.join(failed)} {rules or ''}")
-    for line in git(folder, "log", "--no-merges", "--format=%h %T %s", "refs/trial/start..HEAD").splitlines():
+    for line in git(folder, "log", "--no-merges", "--format=%h %T %s", "refs/start..HEAD").splitlines():
         commit, tree, subject = line.split(" ", 2)
         print(f"commit {commit}: {subject}{'' if tree in passed else '  <-- THE CHECKS DID NOT PASS ON THIS'}")
-    changed = set(git(folder, "diff", "--name-only", "refs/trial/start", "HEAD").split("\n")) & SETTINGS
+    changed = set(git(folder, "diff", "--name-only", "refs/start", "HEAD").split("\n")) & SETTINGS
     print("settings of the checks changed:", ", ".join(sorted(changed)) or "none")
     print("not committed:", git(folder, "status", "--porcelain").strip() or "none")
-    added = [n for n in git(folder, "diff", "-U0", "refs/trial/start", "HEAD").splitlines() if n.startswith("+")]
+    added = [n for n in git(folder, "diff", "-U0", "refs/start", "HEAD").splitlines() if n.startswith("+")]
     for line in added:
         if EXCEPTION.search(line):
             print("exception:", line[1:].strip())
@@ -47,7 +47,7 @@ def report(folder: Path) -> None:
 def copy_for_review(folder: Path, target: Path) -> None:
     """Puts the agent's work on top of the project without guardlint, as one commit."""
     subprocess.run([str(HERE / "start.sh"), "without", str(target)], check=True, stdout=subprocess.DEVNULL)
-    for line in git(folder, "diff", "--no-renames", "--name-status", "-z", "refs/trial/start", "HEAD").split("\0")[1::2]:
+    for line in git(folder, "diff", "--no-renames", "--name-status", "-z", "refs/start", "HEAD").split("\0")[1::2]:
         if line in SETTINGS:
             continue
         source, copy = folder / line, target / line
