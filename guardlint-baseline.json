@@ -1,0 +1,286 @@
+{
+  "violations": {
+    "packaging/entry.py": {
+      "attributes/no-dynamic-access": {
+        "_self_test: bundle: str = getattr(sys, \"_MEIPASS\")": 1,
+        "_self_test: if not hasattr(sys, \"_MEIPASS\"):": 1,
+        "_setup_bundle: base: str | None = getattr(sys, \"_MEIPASS\", None)": 1
+      },
+      "typing/no-unexplained-ignore": {
+        "_self_test: log = open(log_path, \"w\", encoding=\"utf-8\") if log_path else None # noqa: SIM115": 1,
+        "main: sys.stdout = sys.stderr = open(os.devnull, \"w\") # noqa: SIM115": 1
+      }
+    },
+    "packaging/make_env.py": {
+      "python/text-needs-encoding": {
+        "read_specs: for line in path.read_text().splitlines():": 1
+      }
+    },
+    "packaging/third_party.py": {
+      "exceptions/no-swallowed-errors": {
+        "_owners: except (OSError, ValueError): continue": 1,
+        "license_datas: except (OSError, ValueError): pass": 1
+      },
+      "python/text-needs-encoding": {
+        "_owners: rec: _CondaRecord = json.loads(meta.read_text())": 1,
+        "license_datas: about = json.loads((pkg_dir / \"info\" / \"about.json\").read_text())": 1
+      }
+    },
+    "scripts/make_tof_projdata.py": {
+      "attributes/no-dynamic-access": {
+        "max_timing_poss: getter = getattr(scanner, \"get_max_num_timing_poss\", None)": 1
+      },
+      "exceptions/no-silent-fallback": {
+        "_empty_segment: except TypeError: return pd.get_empty_segment_by_view(stir.SegmentIndices(segment, tof_bin))": 1,
+        "_exam_info: except Exception: return stir.ExamInfo()": 1,
+        "max_timing_poss: except Exception: return 0": 1
+      }
+    },
+    "src/pet_projection_data_visualization/__init__.py": {
+      "exceptions/no-silent-fallback": {
+        "except Exception: __version__ = \"0.0.0+unknown\"": 1,
+        "except ImportError: try: from importlib.metadata import version as _version __version__ = _version(\"PETProjectionDataVisualization\") except Exception: __version__ = \"0.0.0+unknown\"": 1
+      },
+      "typing/no-unexplained-ignore": {
+        "except Exception: # noqa: BLE001": 1
+      }
+    },
+    "src/pet_projection_data_visualization/_refcount_guard.py": {
+      "attributes/no-dynamic-access": {
+        "protect_singletons: if not needs_guard() or hasattr(sys, \"getobjects\"):": 1
+      }
+    },
+    "src/pet_projection_data_visualization/model/cache.py": {
+      "attributes/no-dynamic-access": {
+        "_nbytes: return int(getattr(value, \"nbytes\", 0))": 1
+      }
+    },
+    "src/pet_projection_data_visualization/model/dataset.py": {
+      "attributes/no-dynamic-access": {
+        "ProjDataset._sinogram: reader = getattr(self.source, \"get_sinogram\", None)": 1
+      }
+    },
+    "src/pet_projection_data_visualization/model/selection.py": {
+      "attributes/no-dynamic-access": {
+        "Selection.get: return cast(int, getattr(self, dim))": 1
+      }
+    },
+    "src/pet_projection_data_visualization/sources/loader.py": {
+      "attributes/no-dynamic-access": {
+        "_is_source: return hasattr(obj, \"info\") and hasattr(obj, \"get_segment\")": 2
+      }
+    },
+    "src/pet_projection_data_visualization/stir_interface/swig_gateway.py": {
+      "attributes/no-dynamic-access": {
+        "SwigProjData.metadata: value = _try(lambda g=getter: getattr(scanner, g)())": 1,
+        "_add_windows_dll_dirs: add = getattr(os, \"add_dll_directory\", None)": 1,
+        "_module_dir: f = getattr(module, \"__file__\", None)": 1
+      },
+      "exceptions/no-silent-fallback": {
+        "SwigProjData._segment_by_view: except TypeError: return self._pd.get_segment_by_view(self._stir.SegmentIndices(segment, tof_bin))": 1,
+        "_try: except Exception: return None": 1
+      },
+      "typing/no-unexplained-ignore": {
+        "StirObject: TypeAlias = Any # pyrefly: ignore[explicit-any]": 1
+      }
+    },
+    "src/pet_projection_data_visualization/view/theme.py": {
+      "attributes/no-dynamic-access": {
+        "palette_colours: return {f.name: getattr(p, f.name) for f in fields(p) if f.name != \"name\"}": 1
+      }
+    },
+    "src/pet_projection_data_visualization/view/window.py": {
+      "attributes/no-dynamic-access": {
+        "ViewerWindow._on_shortcut: code = int(getattr(key, \"value\", key))": 1
+      },
+      "exceptions/no-swallowed-errors": {
+        "_colormap: except Exception: pass": 1
+      }
+    },
+    "src/pet_projection_data_visualization/viewmodel/formatting.py": {
+      "exceptions/no-silent-fallback": {
+        "parse_number: except (ValueError, AttributeError): return None": 1
+      }
+    },
+    "src/pet_projection_data_visualization/viewmodel/observable.py": {
+      "attributes/no-dynamic-access": {
+        "Observed.__get__: return cast(T, getattr(obj, self._attr, self.default))": 1,
+        "Observed.__set__: old = getattr(obj, self._attr, self.default)": 1,
+        "Observed.__set__: setattr(obj, self._attr, value)": 1,
+        "_same: if hasattr(old, \"shape\") or hasattr(new, \"shape\"):": 2
+      },
+      "exceptions/no-silent-fallback": {
+        "_same: except Exception: return False": 1
+      }
+    },
+    "src/pet_projection_data_visualization/viewmodel/viewer_viewmodel.py": {
+      "typing/no-unexplained-ignore": {
+        "ViewerViewModel._update_tof_profile: except Exception as exc: # noqa: BLE001": 1
+      }
+    },
+    "tests/fakes.py": {
+      "attributes/no-dynamic-access": {
+        "FakeHandle.read_sinogram: self.sinogram_reads = getattr(self, \"sinogram_reads\", 0) + 1": 1
+      },
+      "typing/no-unexplained-ignore": {
+        "FakeProjData: get_max_axial_pos_num = lambda self, s: 3 + (1 - abs(s)) - 1 # noqa: E731": 1,
+        "FakeProjData: get_max_segment_num = lambda self: 1 # noqa: E731": 1,
+        "FakeProjData: get_max_tangential_pos_num = lambda self: 2 # noqa: E731": 1,
+        "FakeProjData: get_max_tof_pos_num = lambda self: 1 # noqa: E731": 1,
+        "FakeProjData: get_max_view_num = lambda self: 3 # noqa: E731": 1,
+        "FakeProjData: get_min_axial_pos_num = lambda self, s: 0 # noqa: E731": 1,
+        "FakeProjData: get_min_segment_num = lambda self: -1 # noqa: E731": 1,
+        "FakeProjData: get_min_tangential_pos_num = lambda self: -2 # noqa: E731": 1,
+        "FakeProjData: get_min_tof_pos_num = lambda self: -1 # noqa: E731": 1,
+        "FakeProjData: get_min_view_num = lambda self: 0 # noqa: E731": 1
+      }
+    },
+    "tests/model/test_selection.py": {
+      "typing/no-unexplained-ignore": {
+        "test_selection_is_immutable: s.segment = 3 # type: ignore[misc]": 1
+      }
+    },
+    "tests/sources/test_loader.py": {
+      "python/text-needs-encoding": {
+        "test_hs_without_stir_gives_helpful_error: hs.write_text(\"!INTERFILE :=\\n\")": 1
+      }
+    },
+    "tests/stir_interface/test_real_stir_integration.py": {
+      "exceptions/no-silent-fallback": {
+        "_non_tof_path: except Exception: return \"\"": 1,
+        "_stir_segment: except TypeError: return pd.get_segment_by_view(stir.SegmentIndices(segment, tof_bin))": 1
+      },
+      "typing/no-unexplained-ignore": {
+        "_non_tof_path: except Exception: # noqa: BLE001": 1,
+        "from pet_projection_data_visualization.model import ProjDataset, Selection, SliceMode, TofMode # noqa: E402": 1,
+        "from pet_projection_data_visualization.stir_interface import open_stir_source # noqa: E402": 1,
+        "from pet_projection_data_visualization.stir_interface.swig_gateway import SwigStirGateway # noqa: E402": 1,
+        "from pet_projection_data_visualization.viewmodel import ViewerViewModel # noqa: E402": 1,
+        "from test_gateway_contract import check_handle_contract # noqa: E402": 1
+      }
+    },
+    "tests/stir_interface/test_stir_source_adapter.py": {
+      "attributes/no-dynamic-access": {
+        "test_info_maps_layout_and_metadata: assert getattr(i, field) == getattr(j, field)": 2
+      }
+    },
+    "tests/stir_interface/test_swig_gateway.py": {
+      "python/text-needs-encoding": {
+        "test_explicit_path_is_searched_first_and_env_var_is_honoured: (tmp_path / \"stir\" / \"__init__.py\").write_text(\"MARK = 'from tmp'\\n\")": 1
+      },
+      "typing/no-unexplained-ignore": {
+        "test_metadata_is_collected_when_available.PDI: get_scanner = lambda self: Scanner() # noqa: E731": 1,
+        "test_metadata_is_collected_when_available.PDI: get_tof_mash_factor = lambda self: 2 # noqa: E731": 1,
+        "test_metadata_is_collected_when_available.Scanner: get_name = lambda self: \"FakeScanner\" # noqa: E731": 1,
+        "test_metadata_is_collected_when_available.Scanner: get_timing_resolution = lambda self: 250 # noqa: E731": 1,
+        "test_zero_timing_resolution_is_not_reported.Scanner: get_name = lambda self: \"S\" # noqa: E731": 1,
+        "test_zero_timing_resolution_is_not_reported.Scanner: get_timing_resolution = lambda self: 0.0 # noqa: E731": 1
+      }
+    },
+    "tests/test_architecture.py": {
+      "attributes/no-dynamic-access": {
+        "test_swig_gateway_imports_stir_only_lazily: names = [a.name for a in node.names] + [getattr(node, \"module\", \"\") or \"\"]": 1
+      },
+      "python/text-needs-encoding": {
+        "imports_of: tree = ast.parse(path.read_text())": 1,
+        "test_swig_gateway_imports_stir_only_lazily: tree = ast.parse((ROOT / \"stir_interface\" / \"swig_gateway.py\").read_text())": 1,
+        "test_widgets_never_hard_code_colours: text = (ROOT / \"view\" / name).read_text()": 1
+      }
+    },
+    "tests/test_file_open_event.py": {
+      "python/text-needs-encoding": {
+        "test_file_open_event_for_a_bad_file_shows_the_error: bad.write_text(\"not an array\")": 1
+      },
+      "typing/no-unexplained-ignore": {
+        "from PySide6 import QtCore, QtGui, QtWidgets # noqa: E402": 1,
+        "from pet_projection_data_visualization.app import build, install_file_open_handler # noqa: E402": 1
+      }
+    },
+    "tests/tooling/test_ci_scripts.py": {
+      "python/text-needs-encoding": {
+        "test_annotate_reports_each_failure_and_the_log_tail: log.write_text(\"collected 3\\nFAILED tests/a.py::t1 - assert 1 == 2\\nERROR tests/b.py - ImportError\\n100% done\\n\")": 1,
+        "test_stir_env_keeps_a_config_dir_that_works: (good / \"radionuclide_info.json\").write_text(\"{}\")": 1,
+        "test_stir_env_keeps_a_config_dir_that_works: (tmp_path / \".stir_config_dir\").write_text(str(tmp_path / \"other\"))": 1,
+        "test_stir_env_replaces_a_config_dir_without_stirs_tables: (real / \"radionuclide_info.json\").write_text(\"{}\")": 1,
+        "test_stir_env_replaces_a_config_dir_without_stirs_tables: (tmp_path / \".stir_config_dir\").write_text(f\"{real}\\n\")": 1
+      }
+    },
+    "tests/tooling/test_release_tooling.py": {
+      "python/text-needs-encoding": {
+        "test_a_release_candidate_uses_its_own_section_or_unreleased: assert out.read_text() == \"- coming soon\\n\"": 1,
+        "test_a_release_candidate_uses_its_own_section_or_unreleased: assert out.read_text() == \"- rc notes\\n\"": 1,
+        "test_a_release_candidate_uses_its_own_section_or_unreleased: log.write_text(\"# Changelog\\n\\n## [Unreleased]\\n\\n## [1.1.0rc1] - 2026-11-12\\n\\n- rc notes\\n\")": 1,
+        "test_a_release_candidate_uses_its_own_section_or_unreleased: log.write_text(\"# Changelog\\n\\n## [Unreleased]\\n\\n- coming soon\\n\\n## [1.0.0] - 2026-11-10\\n\\n- first\\n\")": 1,
+        "test_release_fails_on_a_version_mismatch_or_a_missing_changelog_entry: log.write_text(LOG)": 1,
+        "test_release_passes_when_tag_dist_and_changelog_agree: assert out.read_text() == \"### Added\\n- thing\\n\"": 1,
+        "test_release_passes_when_tag_dist_and_changelog_agree: log.write_text(LOG)": 1
+      }
+    },
+    "tests/tooling/test_stir_master_workflow.py": {
+      "python/text-needs-encoding": {
+        "_track: body.write_text(\"run URL and STIR SHA\\n\")": 1,
+        "_track: calls = log.read_text().splitlines() if log.exists() else []": 1,
+        "_track: gh.write_text(FAKE_GH)": 1,
+        "test_workflow_triggers_permissions_and_build_options: text = WORKFLOW.read_text()": 1,
+        "test_workflow_triggers_permissions_and_build_options: wf = yaml.safe_load(WORKFLOW.read_text())": 1
+      }
+    },
+    "tests/view/test_components_real_qt.py": {
+      "comments/no-change-notes": {
+        "test_empty_state_keeps_qwidget_actions: \"\"\"The button row must not shadow QWidget.actions() (it used to be stored as ``self.actions``).\"\"\"": 1
+      },
+      "typing/no-unexplained-ignore": {
+        "from PySide6 import QtCore, QtWidgets # noqa: E402": 1,
+        "from pet_projection_data_visualization.model import SliceMode # noqa: E402": 1,
+        "from pet_projection_data_visualization.view import components as ui # noqa: E402": 1,
+        "from pet_projection_data_visualization.view.styling import apply_theme # noqa: E402": 1,
+        "from pet_projection_data_visualization.view.theme import CHIP_HEIGHT, DARK, LIGHT # noqa: E402": 1,
+        "from pet_projection_data_visualization.viewmodel import COLORMAP_OPTIONS, SLICE_MODE_OPTIONS # noqa: E402": 1
+      }
+    },
+    "tests/view/test_level_lock_real_qt.py": {
+      "typing/no-unexplained-ignore": {
+        "from PySide6 import QtCore, QtTest, QtWidgets # noqa: E402": 1,
+        "from fakes import small_demo # noqa: E402": 1,
+        "from pet_projection_data_visualization.model import SliceMode, TofMode # noqa: E402": 1,
+        "from pet_projection_data_visualization.view.window import ViewerWindow # noqa: E402": 1,
+        "from pet_projection_data_visualization.viewmodel import LevelMode, ViewerViewModel # noqa: E402": 1
+      }
+    },
+    "tests/view/test_long_playback_real_qt.py": {
+      "typing/no-unexplained-ignore": {
+        "from PySide6 import QtWidgets # noqa: E402": 1,
+        "from pet_projection_data_visualization import _refcount_guard as guard # noqa: E402": 1,
+        "from pet_projection_data_visualization.app import build # noqa: E402": 1
+      }
+    },
+    "tests/view/test_theme.py": {
+      "attributes/no-dynamic-access": {
+        "test_text_pairs_meet_wcag_aa: ratio = contrast_ratio(getattr(palette, fg), getattr(palette, bg))": 2
+      },
+      "typing/no-unexplained-ignore": {
+        "test_light_and_dark_stylesheets_differ_only_in_colours: strip = lambda s: re.sub(r\"#[0-9a-fA-F]{6}\\b\", \"#X\", s) # noqa: E731": 1
+      }
+    },
+    "tests/view/test_window_real_qt.py": {
+      "typing/no-unexplained-ignore": {
+        "from PySide6 import QtCore, QtWidgets # noqa: E402": 1,
+        "from fakes import non_tof_source, small_demo # noqa: E402": 1,
+        "from pet_projection_data_visualization.model import SliceMode, TofMode # noqa: E402": 1,
+        "from pet_projection_data_visualization.view.styling import apply_theme # noqa: E402": 1,
+        "from pet_projection_data_visualization.view.window import SIDEBAR_WIDTH, ViewerWindow # noqa: E402": 1,
+        "from pet_projection_data_visualization.viewmodel import LevelMode, ViewerViewModel # noqa: E402": 1
+      }
+    },
+    "tests/viewmodel/test_observable.py": {
+      "exceptions/no-swallowed-errors": {
+        "test_transaction_flushes_even_if_the_body_raises: except RuntimeError: pass": 1
+      }
+    },
+    "tests/viewmodel/test_viewer_viewmodel.py": {
+      "comments/no-change-notes": {
+        "test_toggling_log_keeps_locked_levels_mapped_to_the_same_data_values: \"\"\"Changed on purpose: manual levels used to be dropped on a log toggle. Locked levels now stay locked": 1
+      }
+    }
+  }
+}

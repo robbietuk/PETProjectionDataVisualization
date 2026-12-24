@@ -34,6 +34,8 @@ QT_QPA_PLATFORM=offscreen python -m pytest -q
 ```
 
 - Add tests with every behaviour change, in the `tests/` folder that mirrors the layer.
+- guardlint runs in pre-commit. For each finding, fix the code, or add
+  `# guardlint: ignore[plugin/rule] reason` on that line if the rule does not apply there.
 - Every new Python file starts with `# SPDX-License-Identifier: Apache-2.0`.
 - Type hints everywhere. Pyrefly runs in strict mode; do not add `# pyrefly: ignore` without a reason in
   the same comment.
