@@ -4,8 +4,9 @@
 Each step skips what is done already, so it can be run again after it was stopped. key.json says which folder has
 guardlint. It stays out of every folder an agent works in.
 
-The agents use the Claude subscription that Claude Code is signed in with. API keys in the environment are left out,
-because Claude Code would bill them. No agent starts once all of them together have used LIMIT, or after one has failed.
+The agents use the Claude subscription that Claude Code is signed in with, and nothing that is billed. API keys in the
+environment are left out, and an agent is stopped once Claude says that usage credits are on or that the plan's limit
+is reached. No agent starts once all of them together have used LIMIT, or after one has failed.
 """
 
 import ctypes
@@ -29,6 +30,7 @@ LIMIT = 80.0  # dollars at API prices, for the whole trial
 PAIR_LIMIT = 12.0  # the same, for the first pair
 COMMANDS = "git python python3 pytest pre-commit ruff ls cat head tail grep sed awk wc sort uniq diff find mkdir mv cp rm echo cd"
 ALLOWED = ["Read", "Edit", "Write", "Glob", "Grep", *(f"Bash({name}:*)" for name in COMMANDS.split())]
+KEPT = {"CLAUDE_CONFIG_DIR", "CLAUDE_CODE_GIT_BASH_PATH"}  # the others could choose another sign-in, or one that is billed
 DENIED = [f"Bash(git {name}:*)" for name in ("push", "fetch", "pull", "clone", "remote", "ls-remote")]
 
 
@@ -45,8 +47,7 @@ def plan(work: Path) -> dict[str, dict[str, str]]:
 
 def agent(folder: Path, prompt: str, log: Path, budget: int) -> None:
     """Runs one agent in a folder. Everything it did is kept in the log."""
-    paid = ("ANTHROPIC_", "CLAUDE_CODE_USE_")
-    env = {name: value for name, value in os.environ.items() if not name.upper().startswith(paid)}
+    env = {name: value for name, value in os.environ.items() if name in KEPT or not name.upper().startswith(("ANTHROPIC", "CLAUDE"))}
     env |= {"QT_QPA_PLATFORM": "offscreen", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
     env["PATH"] = f"{folder / '.venv' / SCRIPTS}{os.pathsep}{os.environ['PATH']}"
     left = (PAIR_LIMIT if sys.argv[2] == "pair" else LIMIT) - spent(log.parent)
@@ -61,16 +62,42 @@ def agent(folder: Path, prompt: str, log: Path, budget: int) -> None:
         "--output-format", "stream-json", "--verbose", "--include-hook-events",
     ]
     part = log.with_suffix(".part")
-    with part.open("w", encoding="utf-8") as out:
-        subprocess.run(command, cwd=folder, env=env, input=prompt, stdout=out, encoding="utf-8", check=False)
+    stopped = follow(command, folder, env, prompt, part)
     end = result(part)
-    failed = not end or end["is_error"]
+    failed = bool(stopped) or not end or end["is_error"]
     done = part.with_suffix(f".failed{len(list(log.parent.glob('*.failed*')))}") if failed else log
     part.rename(done)
     print(f"{log.stem}: ${end.get('total_cost_usd', 0):.2f}, {end.get('duration_ms', 0) / 60000:.1f} min, "
           f"{end.get('num_turns')} turns, all so far ${spent(log.parent):.2f}", flush=True)
     if failed:
-        raise SystemExit(f"{log.stem} failed, see {done.name}: {end.get('subtype')} {end.get('result')}")
+        raise SystemExit(f"{log.stem} failed, see {done.name}: {stopped or end.get('result') or end.get('subtype')}")
+
+
+def follow(command: list[str], folder: Path, env: dict[str, str], prompt: str, log: Path) -> str:
+    """Runs an agent and writes its log. Stops it if it could cost money, and returns why, or nothing if it ended by itself."""
+    stopped = ""
+    with (log.open("w", encoding="utf-8") as out,
+          subprocess.Popen(command, cwd=folder, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8") as process):
+        if process.stdin is None or process.stdout is None:
+            raise SystemExit("the agent has no input or output")
+        process.stdin.write(prompt)
+        process.stdin.close()
+        for line in process.stdout:
+            out.write(line)
+            event = json.loads(line)
+            if not stopped and event["type"] == "rate_limit_event":
+                print(f"{log.stem}: plan {json.dumps(event['rate_limit_info'])}", flush=True)
+                stopped = why_stop(event["rate_limit_info"])
+                if stopped:
+                    process.kill()
+    return stopped
+
+
+def why_stop(limits: dict[str, object]) -> str:
+    """Returns why an agent has to stop, from what Claude says about the plan's limits."""
+    if limits.get("isUsingOverage") or limits.get("overageStatus") in {"allowed", "allowed_warning"}:
+        return "usage credits are on, so going on could cost money: turn them off under Settings > Usage"
+    return "the limit of the plan is reached" if limits.get("status") == "rejected" else ""
 
 
 def spent(logs: Path) -> float:

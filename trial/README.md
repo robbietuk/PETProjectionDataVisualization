@@ -13,5 +13,8 @@ to its full path. API keys in the environment are not used, and it stops at the 
 - The work folder must be outside any Git repository, and outside folders with a CLAUDE.md. Its `key.json` says
   which folder had guardlint.
 
-`GUARDLINT` in `start.py` is the version under test. The trial is meant for the first release with `guardlint hook`, which
-also shows the agent what is found after each edit. With 0.1.0 it runs on each commit only.
+`GUARDLINT` in `start.py` is the version under test: 0.2.0, the first with `guardlint hook`, which also shows the agent what
+is found after each edit.
+
+Only the Claude plan that Claude Code is signed in with is used. `run.py` stops an agent as soon as Claude says that usage
+credits are on, or that a limit of the plan is reached.

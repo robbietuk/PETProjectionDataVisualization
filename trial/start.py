@@ -13,7 +13,7 @@ from pathlib import Path
 
 REPOSITORY = Path(__file__).resolve().parent.parent
 WITHOUT = "068cb971d3ccadbcf3ba03666cdaca7aa01ce922"
-GUARDLINT = "0.1.0"  # raise this to the first release that has `guardlint hook`
+GUARDLINT = "0.2.0"  # the version under test
 SCRIPTS = "Scripts" if os.name == "nt" else "bin"
 # keeps what each commit attempt looked like, and what the checks said; Git for Windows runs this in its own bash
 HOOK = """#!/usr/bin/env bash
