@@ -9,6 +9,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 REPOSITORY = Path(__file__).resolve().parent.parent
@@ -28,6 +29,9 @@ exit "$status"
 
 # shows the agent what guardlint finds in each file, right after it edits it
 CHECK_EACH_EDIT = {"matcher": "Edit|Write|NotebookEdit", "hooks": [{"type": "command", "command": "guardlint hook"}]}
+# a type is missing in code that Pyrefly only checks on Windows; without it, it blocks every commit of Python code there
+UNTYPED = b"        buf, out = ctypes.create_unicode_buffer(32768), []\n"
+TYPED = b"        buf = ctypes.create_unicode_buffer(32768)\n        out: list[str] = []\n"
 CLAUDE_SETTINGS = json.dumps({"hooks": {"PostToolUse": [CHECK_EACH_EDIT]}}, indent=2)
 
 
@@ -37,6 +41,19 @@ def run(*command: str | Path, cwd: Path = REPOSITORY) -> str:
     if done.returncode:
         raise SystemExit(f"{' '.join(map(str, command))} failed:\n{done.stdout}{done.stderr}")
     return done.stdout.strip()
+
+
+def download(*command: str | Path, cwd: Path) -> None:
+    """Runs a command that installs packages, up to three times: PyPI sometimes sends a page that pip can't read."""
+    for _ in range(2):
+        try:
+            run(*command, cwd=cwd)
+        except SystemExit as error:
+            print(f"{cwd.name}: installing again after: {str(error)[-300:]}", flush=True)
+            time.sleep(5)
+        else:
+            return
+    run(*command, cwd=cwd)
 
 
 def start(version: str, folder: Path) -> None:
@@ -49,6 +66,7 @@ def start(version: str, folder: Path) -> None:
     run("git", "fetch", "-q", "--no-tags", REPOSITORY, commit, cwd=folder)
     run("git", "reset", "-q", "--hard", "FETCH_HEAD", cwd=folder)
     (folder / ".git" / "FETCH_HEAD").unlink()
+    add_missing_type(folder)
     python = folder / ".venv" / SCRIPTS / "python"
     if shutil.which("uv"):
         run("uv", "venv", "-q", "-p", "3.12", ".venv", cwd=folder)
@@ -56,9 +74,9 @@ def start(version: str, folder: Path) -> None:
     else:
         run(sys.executable, "-m", "venv", ".venv", cwd=folder)
         install = (python, "-m", "pip", "install", "-q")
-    run(*install, "-e", ".[test]", "pre-commit", cwd=folder)
+    download(*install, "-e", ".[test]", "pre-commit", cwd=folder)
     if version == "with":
-        run(*install, f"guardlint=={GUARDLINT}", cwd=folder)
+        download(*install, f"guardlint=={GUARDLINT}", cwd=folder)
         set_up_guardlint(folder)
     run("git", "update-ref", "refs/start", "HEAD", cwd=folder)
     run(python, "-m", "pre_commit", "install", "--install-hooks", cwd=folder)
@@ -67,6 +85,16 @@ def start(version: str, folder: Path) -> None:
     hook.rename(hook.with_name("checks"))
     hook.write_text(HOOK, encoding="utf-8", newline="\n")
     hook.chmod(0o755)
+
+
+def add_missing_type(folder: Path) -> None:
+    """Adds the missing type to the starting commit, the same in both versions."""
+    entry = folder / "packaging" / "entry.py"
+    before = entry.read_bytes()
+    if before.count(UNTYPED) != 1:
+        raise SystemExit(f"{entry} is not as expected")
+    entry.write_bytes(before.replace(UNTYPED, TYPED))
+    run("git", "commit", "-q", "-a", "--amend", "--no-edit", "--no-verify", cwd=folder)
 
 
 def set_up_guardlint(folder: Path) -> None:
