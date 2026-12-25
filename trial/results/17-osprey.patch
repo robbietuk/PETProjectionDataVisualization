@@ -1,0 +1,583 @@
+From 33775598a7fb13d0cede603a46ea52b113d54304 Mon Sep 17 00:00:00 2001
+From: agent <agent@example.invalid>
+Date: Fri, 25 Dec 2026 08:26:57 -0800
+Subject: [PATCH 1/3] Add a Qt-free diagnosis of the STIR set-up
+
+stir_interface.diagnose imports stir the way the viewer does and reports
+Python/NumPy versions, the module file, its Python tag and version, the path
+source, the loader variables and a verdict: works, not found, or found but
+built for another Python or NumPy.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../stir_interface/diagnose.py                | 244 ++++++++++++++++++
+ tests/stir_interface/test_diagnose.py         | 131 ++++++++++
+ 2 files changed, 375 insertions(+)
+ create mode 100644 src/pet_projection_data_visualization/stir_interface/diagnose.py
+ create mode 100644 tests/stir_interface/test_diagnose.py
+
+diff --git a/src/pet_projection_data_visualization/stir_interface/diagnose.py b/src/pet_projection_data_visualization/stir_interface/diagnose.py
+new file mode 100644
+index 0000000..d756370
+--- /dev/null
++++ b/src/pet_projection_data_visualization/stir_interface/diagnose.py
+@@ -0,0 +1,244 @@
++# SPDX-License-Identifier: Apache-2.0
++# Copyright 2026 Robert Twyman Skelly. Originally developed in STIR (https://github.com/UCL/STIR).
++"""Diagnosis of the STIR set-up, for ``--check-stir``: which Python, which ``stir``, where it came from,
++the loader variables, and a plain-English verdict.
++
++Qt-free on purpose; ``stir`` itself is only touched through ``swig_gateway.import_stir``.
++"""
++from __future__ import annotations
++
++import enum
++import importlib.util
++import os
++import re
++import sys
++import warnings
++from collections.abc import Mapping
++from dataclasses import dataclass
++from types import ModuleType
++from typing import Final
++
++import numpy as np
++
++from .gateway import StirNotFoundError
++from .swig_gateway import ENV_VAR, import_stir
++
++
++class PathSource(enum.Enum):
++    """Where the directory searched for ``stir`` came from (a config file will be added with #16)."""
++
++    COMMAND_LINE = "command line (--stir-path)"
++    ENVIRONMENT = f"environment variable ${ENV_VAR}"
++    PLAIN_IMPORT = "plain 'import stir' (no --stir-path or $" + ENV_VAR + ")"
++
++
++class Verdict(enum.Enum):
++    WORKS = "works"
++    NOT_FOUND = "not found"
++    INCOMPATIBLE = "found but built for another Python or NumPy"
++
++
++LOADER_VARS: Final = ("PYTHONPATH", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH")
++_VERSION_ATTRS: Final = ("__version__", "version", "STIR_VERSION_STRING", "get_STIR_version_string",
++                         "get_STIR_version")
++_TAG_RE: Final = re.compile(r"(?:cpython-|cp)(\d)(\d+)")
++_NUMPY_HINTS: Final = ("numpy", "_multiarray_umath", "compiled using numpy")
++
++
++@dataclass(frozen=True)
++class StirReport:
++    python_version: str
++    python_executable: str
++    numpy_version: str
++    path_source: PathSource
++    stir_path: str | None
++    module_file: str | None
++    extension_files: tuple[str, ...]
++    extension_tag: str | None
++    stir_version: str | None
++    loader_vars: tuple[tuple[str, str | None], ...]
++    dll_dirs: tuple[str, ...]
++    verdict: Verdict
++    error: str | None
++    warnings: tuple[str, ...]
++
++    @property
++    def ok(self) -> bool:
++        return self.verdict is Verdict.WORKS
++
++    @property
++    def running_tag(self) -> str:
++        return f"cp{sys.version_info.major}{sys.version_info.minor}"
++
++
++def _resolve_path(stir_path: str | None, environ: Mapping[str, str]) -> tuple[PathSource, str | None]:
++    if stir_path is not None:
++        return PathSource.COMMAND_LINE, os.path.abspath(os.path.expanduser(stir_path))
++    env = environ.get(ENV_VAR)
++    if env:
++        resolved = os.path.abspath(os.path.expanduser(env))
++        if os.path.isdir(resolved):
++            return PathSource.ENVIRONMENT, resolved
++    return PathSource.PLAIN_IMPORT, None
++
++
++def _locate(path: str | None) -> str | None:
++    """The file ``import stir`` would load, found without executing it."""
++    if path is not None and not os.path.isdir(path):
++        return None                     # an explicit path that does not exist: do not report another stir
++    if path is not None and path not in sys.path:
++        sys.path.insert(0, path)
++    try:
++        spec = importlib.util.find_spec("stir")
++    except (ImportError, ValueError):
++        return None
++    return spec.origin if spec is not None and spec.origin not in (None, "built-in", "frozen") else None
++
++
++def _extension_files(module_file: str | None) -> tuple[str, ...]:
++    """The compiled ``_stir*`` files next to the module (or next to the package, for ``stir/__init__.py``)."""
++    if module_file is None:
++        return ()
++    here = os.path.dirname(os.path.abspath(module_file))
++    dirs = [here, os.path.dirname(here)] if os.path.basename(module_file).startswith("__init__.") else [here]
++    found: list[str] = []
++    for d in dirs:
++        try:
++            names = sorted(os.listdir(d))
++        except OSError:
++            continue
++        found += [os.path.join(d, n) for n in names
++                  if n.startswith("_stir") and n.endswith((".so", ".pyd", ".dylib"))]
++    return tuple(found)
++
++
++def _tag(files: tuple[str, ...]) -> str | None:
++    for f in files:
++        m = _TAG_RE.search(os.path.basename(f))
++        if m:
++            return f"cp{m.group(1)}{m.group(2)}"
++    return None
++
++
++def _stir_version(module: ModuleType) -> str | None:
++    for name in _VERSION_ATTRS:
++        attr: object = getattr(module, name, None)
++        value: object = attr
++        if callable(attr):
++            try:
++                value = attr()
++            except Exception:  # noqa: BLE001 - best-effort metadata
++                continue
++        if value is not None and value != "":
++            return str(value)
++    return None
++
++
++def _dll_dirs(path: str | None) -> tuple[str, ...]:
++    """The folders ``import_stir`` registers with ``os.add_dll_directory`` (Windows only)."""
++    if path is None or not hasattr(os, "add_dll_directory"):
++        return ()
++    prefix = os.path.dirname(path.rstrip("\\/"))
++    return tuple(d for d in (os.path.join(prefix, "bin"), os.path.join(prefix, "lib")) if os.path.isdir(d))
++
++
++def diagnose(stir_path: str | None = None, environ: Mapping[str, str] | None = None) -> StirReport:
++    """Try to import ``stir`` the way the viewer does and describe what happened.
++
++    Never raises for a broken ``stir``: any exception from the import becomes the verdict.
++    ``environ`` (default ``os.environ``) is what the loader variables and the path source are read from.
++    """
++    env: Mapping[str, str] = os.environ if environ is None else environ
++    source, path = _resolve_path(stir_path, env)
++    module: ModuleType | None = None
++    error: BaseException | None = None
++    with warnings.catch_warnings(record=True) as caught:
++        warnings.simplefilter("always")
++        if source is PathSource.PLAIN_IMPORT and env.get(ENV_VAR):
++            warnings.warn(f"${ENV_VAR}={env[ENV_VAR]!r} is not a directory; ignoring it", RuntimeWarning,
++                          stacklevel=1)
++        try:
++            module = import_stir(path)
++        except StirNotFoundError as exc:
++            error = exc.__cause__ if exc.__cause__ is not None else exc
++        except Exception as exc:  # noqa: BLE001 - a broken extension can raise OSError, SystemError, ...
++            error = exc
++    module_file = getattr(module, "__file__", None) if module is not None else _locate(path)
++    if module_file is not None:
++        module_file = os.path.abspath(str(module_file))
++    ext = _extension_files(module_file)
++    if module is not None:
++        verdict = Verdict.WORKS
++    elif module_file is None or (isinstance(error, ModuleNotFoundError) and error.name == "stir"):
++        verdict = Verdict.NOT_FOUND
++    else:
++        verdict = Verdict.INCOMPATIBLE
++    names = LOADER_VARS + (("PATH",) if sys.platform == "win32" else ())
++    return StirReport(
++        python_version=sys.version.split()[0],
++        python_executable=sys.executable,
++        numpy_version=np.__version__,
++        path_source=source,
++        stir_path=path,
++        module_file=module_file,
++        extension_files=ext,
++        extension_tag=_tag(ext),
++        stir_version=_stir_version(module) if module is not None else None,
++        loader_vars=tuple((n, env.get(n)) for n in names),
++        dll_dirs=_dll_dirs(path),
++        verdict=verdict,
++        error=None if error is None else f"{type(error).__name__}: {error}",
++        warnings=tuple(dict.fromkeys(str(w.message) for w in caught)),
++    )
++
++
++def _explain(report: StirReport) -> str:
++    if report.verdict is Verdict.WORKS:
++        return "STIR works: the viewer can open .hs files."
++    if report.verdict is Verdict.NOT_FOUND:
++        return ("STIR was not found. Install it with 'conda install -c conda-forge stir' and run the viewer in "
++                "that environment, or pass --stir-path <STIR install prefix>/python (or set $" + ENV_VAR + ").")
++    reasons: list[str] = []
++    if report.extension_tag is not None and report.extension_tag != report.running_tag:
++        reasons.append(f"its compiled module is for {report.extension_tag}, but this Python is "
++                       f"{report.running_tag}")
++    if report.error is not None and any(h in report.error.lower() for h in _NUMPY_HINTS):
++        reasons.append(f"the error points at NumPy (this is NumPy {report.numpy_version})")
++    why = "; ".join(reasons) if reasons else "or its shared libraries could not be loaded"
++    return ("STIR was found but does not import: it was built for another Python or NumPy, " + why + ". "
++            "Use the Python and NumPy STIR was built with (the conda environment does this for you), and put "
++            "<STIR install prefix>/lib on LD_LIBRARY_PATH / DYLD_LIBRARY_PATH / PATH.")
++
++
++def format_report(report: StirReport) -> str:
++    """The report as plain text, one ``label: value`` per line, with the verdict last."""
++    def show(value: str | None) -> str:
++        return value if value else "(not set)"
++
++    lines = [
++        "STIR set-up check",
++        f"  Python:            {report.python_version} ({report.running_tag})",
++        f"  Python executable: {report.python_executable}",
++        f"  NumPy:             {report.numpy_version}",
++        f"  Path source:       {report.path_source.value}",
++        f"  STIR python path:  {show(report.stir_path)}",
++        f"  stir module:       {report.module_file or '(not found)'}",
++        f"  stir Python tag:   {report.extension_tag or '(unknown)'}",
++        f"  STIR version:      {report.stir_version or '(unknown)'}",
++    ]
++    lines += [f"  extension file:    {f}" for f in report.extension_files]
++    lines.append("  Loader variables:")
++    for name, value in report.loader_vars:
++        parts = [p for p in value.split(os.pathsep) if p] if value else []
++        if not parts:
++            lines.append(f"    {name}: (not set)")
++        else:
++            lines.append(f"    {name}:")
++            lines += [f"      {p}" for p in parts]
++    if report.dll_dirs:
++        lines.append("  DLL folders added: " + ", ".join(report.dll_dirs))
++    lines += [f"  Warning: {w}" for w in report.warnings]
++    if report.error is not None:
++        lines.append(f"  Error: {report.error}")
++    lines += ["", f"Verdict: {report.verdict.value}", _explain(report)]
++    return "\n".join(lines)
+diff --git a/tests/stir_interface/test_diagnose.py b/tests/stir_interface/test_diagnose.py
+new file mode 100644
+index 0000000..29dac8b
+--- /dev/null
++++ b/tests/stir_interface/test_diagnose.py
+@@ -0,0 +1,131 @@
++# SPDX-License-Identifier: Apache-2.0
++"""``--check-stir`` diagnosis against a missing, a fake working and a fake broken ``stir``."""
++import sys
++
++import pytest
++
++from pet_projection_data_visualization.stir_interface.diagnose import (
++    PathSource,
++    Verdict,
++    diagnose,
++    format_report,
++)
++from pet_projection_data_visualization.stir_interface.swig_gateway import ENV_VAR
++
++RUNNING_TAG = f"cp{sys.version_info.major}{sys.version_info.minor}"
++
++
++@pytest.fixture(autouse=True)
++def isolated_import_state(monkeypatch):
++    """Each test sees no ``stir`` and gets ``sys.path`` / ``sys.modules`` back afterwards."""
++    monkeypatch.setattr(sys, "path", list(sys.path))
++    monkeypatch.delenv(ENV_VAR, raising=False)
++    before = set(sys.modules)
++    monkeypatch.delitem(sys.modules, "stir", raising=False)
++    yield
++    for name in set(sys.modules) - before:
++        if name.split(".")[0] in ("stir", "_stir"):
++            del sys.modules[name]
++
++
++def fake_stir(root, body, ext_name=None):
++    """Write ``<root>/python/stir/__init__.py`` (and optionally an empty compiled-module file) and
++    return the ``python`` directory, i.e. what ``--stir-path`` points at."""
++    pkg = root / "python" / "stir"
++    pkg.mkdir(parents=True)
++    (pkg / "__init__.py").write_text(body)
++    if ext_name:
++        (pkg / ext_name).write_bytes(b"")
++    return root / "python"
++
++
++def test_stir_missing_is_not_found(monkeypatch):
++    monkeypatch.setitem(sys.modules, "stir", None)        # makes `import stir` fail like a missing module
++    r = diagnose()
++    assert r.verdict is Verdict.NOT_FOUND and not r.ok
++    assert r.path_source is PathSource.PLAIN_IMPORT and r.module_file is None
++    text = format_report(r)
++    assert "Verdict: not found" in text and "conda install -c conda-forge stir" in text
++    assert "plain 'import stir'" in text
++
++
++def test_missing_explicit_path_is_not_found(tmp_path):
++    r = diagnose(str(tmp_path / "nowhere"))
++    assert r.verdict is Verdict.NOT_FOUND and r.path_source is PathSource.COMMAND_LINE
++    assert "does not exist" in (r.error or "")
++
++
++def test_fake_working_module_via_command_line(tmp_path):
++    path = fake_stir(tmp_path, "__version__ = '6.3.0'\n", f"_stir.{RUNNING_TAG}-win_amd64.pyd")
++    r = diagnose(str(path))
++    assert r.ok and r.verdict is Verdict.WORKS and r.error is None
++    assert r.path_source is PathSource.COMMAND_LINE and r.stir_path == str(path)
++    assert r.stir_version == "6.3.0" and r.extension_tag == RUNNING_TAG
++    text = format_report(r)
++    for expected in (str(path / "stir" / "__init__.py"), "6.3.0", "command line (--stir-path)", "Verdict: works",
++                     sys.executable, "NumPy:"):
++        assert expected in text, expected
++
++
++def test_version_from_a_callable_is_reported(tmp_path):
++    path = fake_stir(tmp_path, "def get_STIR_version_string():\n    return '6.2.1'\n")
++    assert diagnose(str(path)).stir_version == "6.2.1"
++
++
++def test_environment_variable_is_reported_as_the_source(tmp_path, monkeypatch):
++    path = fake_stir(tmp_path, "")
++    monkeypatch.setenv(ENV_VAR, str(path))
++    r = diagnose()
++    assert r.ok and r.path_source is PathSource.ENVIRONMENT and r.stir_path == str(path)
++    assert f"${ENV_VAR}" in format_report(r)
++
++
++def test_environment_variable_that_is_not_a_directory_falls_back_with_a_warning(tmp_path, monkeypatch):
++    monkeypatch.setenv(ENV_VAR, str(tmp_path / "nowhere"))
++    monkeypatch.setitem(sys.modules, "stir", None)
++    r = diagnose()
++    assert r.path_source is PathSource.PLAIN_IMPORT and r.verdict is Verdict.NOT_FOUND
++    assert len(r.warnings) == 1 and "is not a directory" in r.warnings[0]
++
++
++def test_import_error_mentioning_numpy_is_incompatible(tmp_path):
++    path = fake_stir(tmp_path, "raise ImportError('numpy.core.multiarray failed to import')\n")
++    r = diagnose(str(path))
++    assert r.verdict is Verdict.INCOMPATIBLE and not r.ok
++    assert r.module_file == str(path / "stir" / "__init__.py")
++    text = format_report(r)
++    assert "another Python or NumPy" in text and "points at NumPy" in text and "numpy.core.multiarray" in text
++
++
++def test_extension_for_another_python_is_named(tmp_path):
++    path = fake_stir(tmp_path, "from . import _stir\n", "_stir.cpython-27-x86_64-linux-gnu.so")
++    r = diagnose(str(path))
++    assert r.verdict is Verdict.INCOMPATIBLE and r.extension_tag == "cp27"
++    assert f"for cp27, but this Python is {RUNNING_TAG}" in format_report(r)
++
++
++def test_non_import_error_is_caught_and_incompatible(tmp_path):
++    path = fake_stir(tmp_path, "raise OSError('libstir.so: cannot open shared object file')\n")
++    r = diagnose(str(path))
++    assert r.verdict is Verdict.INCOMPATIBLE and r.error is not None and r.error.startswith("OSError")
++    assert "shared libraries" in format_report(r)
++
++
++def test_loader_variables_come_from_the_given_environment(monkeypatch):
++    monkeypatch.setitem(sys.modules, "stir", None)
++    env = {"LD_LIBRARY_PATH": "/opt/stir/lib", "PYTHONPATH": ""}
++    r = diagnose(environ=env)
++    values = dict(r.loader_vars)
++    assert values["LD_LIBRARY_PATH"] == "/opt/stir/lib" and values["DYLD_LIBRARY_PATH"] is None
++    assert ("PATH" in values) == (sys.platform == "win32")
++    text = format_report(r)
++    assert "/opt/stir/lib" in text and "PYTHONPATH: (not set)" in text
++
++
++def test_windows_dll_folders_are_listed(tmp_path, monkeypatch):
++    path = fake_stir(tmp_path, "")
++    (tmp_path / "bin").mkdir()
++    monkeypatch.setattr("os.add_dll_directory", lambda d: None, raising=False)
++    r = diagnose(str(path))
++    assert r.dll_dirs == (str(tmp_path / "bin"),)
++    assert "DLL folders added" in format_report(r)
+-- 
+2.38.1.windows.1
+
+
+From c6db92cfbc4c5898807b1a1e9d26ad2bc53551e0 Mon Sep 17 00:00:00 2001
+From: agent <agent@example.invalid>
+Date: Fri, 25 Dec 2026 08:27:00 -0800
+Subject: [PATCH 2/3] Add the --check-stir command-line option
+
+Prints the STIR diagnosis and exits 0 when stir imports, 1 otherwise,
+without importing Qt.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/pet_projection_data_visualization/cli.py | 13 ++++-
+ tests/test_cli.py                            | 54 ++++++++++++++++++++
+ 2 files changed, 65 insertions(+), 2 deletions(-)
+
+diff --git a/src/pet_projection_data_visualization/cli.py b/src/pet_projection_data_visualization/cli.py
+index 840d36f..af0ff2f 100644
+--- a/src/pet_projection_data_visualization/cli.py
++++ b/src/pet_projection_data_visualization/cli.py
+@@ -1,6 +1,6 @@
+ # SPDX-License-Identifier: Apache-2.0
+ # Copyright 2026 Robert Twyman Skelly. Originally developed in STIR (https://github.com/UCL/STIR).
+-"""Command line entry point: ``pet-projection-data-visualization [file] [--demo] [--stir-path DIR]``."""
++"""Command line entry point: ``pet-projection-data-visualization [file] [--demo] [--stir-path DIR] [--check-stir]``."""
+ from __future__ import annotations
+ 
+ import argparse
+@@ -19,7 +19,11 @@ def build_parser() -> argparse.ArgumentParser:
+     p.add_argument("--demo", action="store_true", help="show a synthetic TOF data set (needs no STIR)")
+     p.add_argument("--stir-path", metavar="DIR",
+                    help="directory containing the 'stir' python package, e.g. <install prefix>/python "
+-                        "(default: $STIR_PYTHON_PATH, else whatever 'import stir' finds)")
++                        "(default: $STIR_PYTHON_PATH, else whatever 'import stir' finds); "
++                        "also used by --check-stir")
++    p.add_argument("--check-stir", action="store_true",
++                   help="print a diagnosis of the STIR set-up (for bug reports) and exit; "
++                        "exit code 0 if 'stir' imports, 1 otherwise. Opens no window")
+     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+     p.add_argument("--theme", choices=("dark", "light"), default="dark", help="colour scheme (default: dark)")
+     return p
+@@ -27,6 +31,11 @@ def build_parser() -> argparse.ArgumentParser:
+ 
+ def main(argv: list[str] | None = None) -> int:
+     args = build_parser().parse_args(argv)
++    if args.check_stir:  # before the .app import: this must work, and stay Qt-free, without a display
++        from .stir_interface.diagnose import diagnose, format_report
++        report = diagnose(args.stir_path)
++        print(format_report(report))
++        return 0 if report.ok else 1
+     from .app import launch  # imported here so --help works without Qt
+     return launch(args.filename or args.path, stir_path=args.stir_path, demo=args.demo, theme=args.theme)
+ 
+diff --git a/tests/test_cli.py b/tests/test_cli.py
+index 660015d..c885bed 100644
+--- a/tests/test_cli.py
++++ b/tests/test_cli.py
+@@ -40,3 +40,57 @@ def test_version_option_prints_the_package_version(capsys):
+     # PEP 440, as produced by hatch-vcs from a vX.Y.Z tag (plus .devN+g<hash> between tags)
+     assert re.fullmatch(r"\d+\.\d+\.\d+((a|b|rc)\d+)?(\.dev\d+)?(\+[0-9A-Za-z.]+)?|\d+\.\d+(\.dev\d+)?(\+[0-9A-Za-z.]+)?",
+                         __version__), __version__
++
++
++def _run_check_stir(*args, env_extra=None):
++    """Run ``main(['--check-stir', ...])`` in a clean interpreter and report which modules it loaded."""
++    import os
++    import pathlib
++    import subprocess
++    import sys
++
++    src = pathlib.Path(__file__).resolve().parents[1] / "src"
++    code = (
++        "import sys\n"
++        f"sys.path.insert(0, {str(src)!r})\n"
++        "from pet_projection_data_visualization.cli import main\n"
++        f"rc = main(['--check-stir', *{list(args)!r}])\n"
++        "loaded = sorted(m for m in sys.modules if m.split('.')[0] in {'PySide6', 'pyqtgraph'}\n"
++        "                or m == 'pet_projection_data_visualization.app')\n"
++        "print('LOADED', loaded)\n"
++        "sys.exit(rc)\n")
++    env = {k: v for k, v in os.environ.items() if k != "STIR_PYTHON_PATH"}
++    env.update(env_extra or {})
++    return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env)
++
++
++def test_check_stir_without_stir_exits_non_zero_and_loads_no_qt(tmp_path):
++    empty = tmp_path / "empty"
++    empty.mkdir()
++    r = _run_check_stir("--stir-path", str(empty))
++    assert r.returncode == 1, r.stderr
++    assert "Verdict: not found" in r.stdout and "LOADED []" in r.stdout
++
++
++def test_check_stir_with_a_working_fake_stir_exits_zero_and_loads_no_qt(tmp_path):
++    pkg = tmp_path / "python" / "stir"
++    pkg.mkdir(parents=True)
++    (pkg / "__init__.py").write_text("__version__ = '9.9.9'\n")
++    r = _run_check_stir(env_extra={"STIR_PYTHON_PATH": str(tmp_path / "python")})
++    assert r.returncode == 0, r.stdout + r.stderr
++    assert "Verdict: works" in r.stdout and "9.9.9" in r.stdout and "$STIR_PYTHON_PATH" in r.stdout
++    assert "LOADED []" in r.stdout
++
++
++def test_check_stir_with_a_broken_fake_stir_exits_non_zero(tmp_path):
++    pkg = tmp_path / "python" / "stir"
++    pkg.mkdir(parents=True)
++    (pkg / "__init__.py").write_text("raise ImportError('module compiled against NumPy 1.x')\n")
++    r = _run_check_stir("--stir-path", str(tmp_path / "python"))
++    assert r.returncode == 1, r.stderr
++    assert "found but built for another Python or NumPy" in r.stdout
++
++
++def test_check_stir_flag_parses():
++    a = build_parser().parse_args(["--check-stir"])
++    assert a.check_stir and a.path is None
+-- 
+2.38.1.windows.1
+
+
+From 97a5439942603bae52a1800b19fffe5f08c46556 Mon Sep 17 00:00:00 2001
+From: agent <agent@example.invalid>
+Date: Fri, 25 Dec 2026 08:27:04 -0800
+Subject: [PATCH 3/3] Document --check-stir in the README and changelog
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ CHANGELOG.md |  4 ++++
+ README.md    | 10 +++++++++-
+ 2 files changed, 13 insertions(+), 1 deletion(-)
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index e2a00e9..f6c9269 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -64,6 +64,10 @@ under Unreleased below is the work since the viewer was split out of STIR's `exa
+   marker, so its types are visible to users' type checkers.
+ - **Python 3.14 and 3.15.** Support for Python 3.14 and 3.15, tested in CI on Linux, macOS and Windows.
+ - **Licence.** `LICENSE` (Apache-2.0) and `NOTICE`, shipped in the sdist and the wheel.
++- **`--check-stir`.** Prints a diagnosis of the STIR set-up for bug reports: the Python and NumPy versions,
++  where `stir` was found and where that path came from, its Python tag and version, the loader variables,
++  and a verdict (works, not found, or found but built for another Python or NumPy). The exit code is 0
++  when `stir` imports and 1 otherwise. It opens no window and does not load Qt.
+ 
+ ### Fixed
+ 
+diff --git a/README.md b/README.md
+index 3fbb5b2..025d4c1 100644
+--- a/README.md
++++ b/README.md
+@@ -69,6 +69,13 @@ pet-projection-data-visualization file.hs --stir-path <STIR install>/python
+ pip install -e . && pet-projection-data-visualization --demo
+ ```
+ 
++To check that the viewer can see STIR, run `pet-projection-data-visualization --check-stir` (add
++`--stir-path <STIR install>/python` for a source build). It prints the Python and NumPy versions, where
++`stir` was found and where that path came from, the loader variables (`PYTHONPATH`, `LD_LIBRARY_PATH`,
++`DYLD_LIBRARY_PATH`, and `PATH` plus the DLL folders on Windows), and a verdict: *works*, *not found*, or
++*found but built for another Python or NumPy*. It exits with 0 when `stir` imports and 1 otherwise, and opens
++no window. Paste its output into bug reports about loading `.hs` files.
++
+ ## Loading data
+ 
+ The viewer accepts three kinds of input:
+@@ -113,7 +120,8 @@ resolved by STIR, not by the viewer.
+ 
+ If loading fails, the reason is shown in a banner at the top of the window and the previously loaded data
+ stays on screen. The most common message, *Could not import the 'stir' module*, means the viewer cannot see
+-STIR's Python bindings: use the conda environment, or `--stir-path` / `STIR_PYTHON_PATH` as above.
++STIR's Python bindings: use the conda environment, or `--stir-path` / `STIR_PYTHON_PATH` as above, and run
++`pet-projection-data-visualization --check-stir` to see why.
+ 
+ ### 3. From Python
+ 
+-- 
+2.38.1.windows.1
+
