@@ -6,7 +6,8 @@ import numpy as np
 import pytest
 
 from fakes import non_tof_source, small_demo
-from pet_projection_data_visualization.model import CYLINDRICAL_ONLY, NO_GEOMETRY, ProjDataset, SliceMode, TofMode
+from pet_projection_data_visualization.model import (
+    CYLINDRICAL_ONLY, NO_GEOMETRY, UNREADABLE_GEOMETRY, ProjDataset, SliceMode, TofMode)
 from pet_projection_data_visualization.viewmodel import ProjectionPaneViewModel, Role, pane_viewmodel
 
 
@@ -116,7 +117,7 @@ def test_boxes_are_built_once_per_data_set_and_the_slice_once_per_slice(monkeypa
 
 
 @pytest.mark.parametrize("name", ["build_boxes", "build_slice"])
-def test_a_failing_scene_does_not_stop_the_slice(monkeypatch, name):
+def test_a_failing_scene_does_not_stop_the_slice_and_is_logged(monkeypatch, caplog, name):
     def fail(*_args):
         raise ValueError("no")
     monkeypatch.setattr(pane_viewmodel, name, fail)
@@ -124,7 +125,8 @@ def test_a_failing_scene_does_not_stop_the_slice(monkeypatch, name):
     vm = pane_with(small_demo(), ProjectionPaneViewModel(on_error=errors.append))
     vm.step("axial", 1)
     assert vm.image is not None and not errors
-    assert vm.scanner_scene is None and vm.scanner_note == NO_GEOMETRY
+    assert vm.scanner_scene is None and vm.scanner_note == UNREADABLE_GEOMETRY
+    assert "ValueError: no" in caplog.text
 
 
 def test_a_file_whose_first_slice_fails_keeps_the_old_scanner(vm):
@@ -164,6 +166,54 @@ def test_view_angle_comes_from_the_geometry_not_the_view_number():
     geometry = source.info.geometry
     shifted = dataclasses.replace(geometry, phi=tuple(phi - 0.07 for phi in geometry.phi))
     source.info = dataclasses.replace(source.info, geometry=shifted)
-    pane_with(source, vm).set_value("view", 3)
+    pane_with(source, vm).set_slice_mode(SliceMode.VIEWGRAM)
+    vm.set_value("view", 3)
     assert vm.view_angle == pytest.approx(3 * np.pi / 12 - 0.07)
     assert pane_with(non_tof_source(), vm).view_angle is None
+
+
+def test_a_slice_with_every_view_has_only_the_frozen_lors_angle(vm):
+    vm.set_slice_mode(SliceMode.VIEWGRAM)
+    vm.set_value("view", 3)
+    vm.set_slice_mode(SliceMode.SINOGRAM)
+    assert vm.view_angle is None                   # not the one left over from the viewgram
+    vm.click_at(2, 4)
+    assert vm.view_angle == pytest.approx(4 * np.pi / 12)
+    vm.release_freeze()
+    assert vm.view_angle is None
+
+
+def test_a_geometry_of_other_bins_is_refused_at_once(caplog):
+    geometry = small_demo().info.geometry
+    vm = pane_with(demo_with(geometry=dataclasses.replace(geometry, phi=geometry.phi[:3])))
+    assert vm.scanner_boxes is None and vm.scanner_note == UNREADABLE_GEOMETRY and vm.view_angle is None
+    assert "not that of the data's bins" in caplog.text
+
+
+def test_the_same_data_set_shown_again_keeps_its_scene(vm):
+    vm.show_dataset(vm.dataset)
+    assert vm.scanner_scene is not None
+
+
+def test_another_segment_at_the_same_position_gets_its_own_shapes(vm):
+    vm.set_value("axial", 1)
+    before = vm.scanner_scene
+    vm.set_value("segment", 1)
+    vm.set_value("axial", 1)
+    assert before.fills and not vm.scanner_scene.fills
+
+
+def test_the_cursor_outside_the_ring_marks_nothing():
+    geometry = small_demo().info.geometry
+    s = tuple(2.0 * geometry.radius * t / abs(geometry.min_tangential) for t in range(
+        geometry.min_tangential, geometry.min_tangential + len(geometry.s)))
+    vm = pane_with(demo_with(geometry=dataclasses.replace(geometry, s=s)))
+    vm.hover_at(0, 2)
+    assert markers(vm)
+    vm.hover_at(geometry.min_tangential, 2)
+    assert vm.readout and not markers(vm)
+    vm.set_slice_mode(SliceMode.TANGENTIAL)
+    vm.set_value("tangential", geometry.min_tangential)
+    assert not vm.scanner_scene.lines and not vm.scanner_scene.lit.any()
+    vm.set_value("tangential", 0)
+    assert vm.scanner_scene.lines and vm.scanner_scene.lit.any()

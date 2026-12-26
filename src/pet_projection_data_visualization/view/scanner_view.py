@@ -63,6 +63,7 @@ class ScannerView(QtWidgets.QWidget):
         self._image: Rgba | None = None
         self._panel_image: QtGui.QImage | None = None      # ``_image`` resampled for the scene's panel
         self._drag_from: QtCore.QPointF | None = None
+        self._entered_at: QtCore.QPointF | None = None     # on the screen: where the cursor was when it got here
         self.setMinimumHeight(MIN_HEIGHT)
         self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Expanding)
         self.setFocusPolicy(QtCore.Qt.FocusPolicy.StrongFocus)       # by click or Tab
@@ -114,16 +115,31 @@ class ScannerView(QtWidgets.QWidget):
 
     @override
     def mouseReleaseEvent(self, event: QtGui.QMouseEvent) -> None:  # noqa: N802 - Qt override
-        self._drag_from = None
+        if event.button() == QtCore.Qt.MouseButton.LeftButton:
+            self._drag_from = None
         event.accept()
 
     @override
     def mouseDoubleClickEvent(self, event: QtGui.QMouseEvent) -> None:  # noqa: N802 - Qt override
-        self.set_camera(Camera())
+        if event.button() == QtCore.Qt.MouseButton.LeftButton:
+            self.set_camera(Camera())
         event.accept()
 
     @override
+    def hideEvent(self, event: QtGui.QHideEvent) -> None:  # noqa: N802 - Qt override
+        self._drag_from = None            # the release goes elsewhere
+        super().hideEvent(event)
+
+    @override
+    def enterEvent(self, event: QtGui.QEnterEvent) -> None:  # noqa: N802 - Qt override
+        self._entered_at = event.globalPosition()
+        super().enterEvent(event)
+
+    @override
     def wheelEvent(self, event: QtGui.QWheelEvent) -> None:  # noqa: N802 - Qt override
+        if event.globalPosition() == self._entered_at:
+            event.ignore()            # the column was scrolled and brought the view under a resting cursor: scroll on
+            return
         self.set_camera(self.camera.zoomed(WHEEL_ZOOM ** event.angleDelta().y()))
         event.accept()                # or the plot column would scroll as well
 
@@ -150,7 +166,6 @@ class ScannerView(QtWidgets.QWidget):
         painter = QtGui.QPainter(self)
         try:
             painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
-            painter.setRenderHint(QtGui.QPainter.RenderHint.SmoothPixmapTransform)
             if self._boxes is not None:
                 self._draw(painter, self._boxes)
             if self.hasFocus():
@@ -211,8 +226,12 @@ class ScannerView(QtWidgets.QWidget):
     @staticmethod
     def _draw_end(painter: QtGui.QPainter, boxes: DetectorBoxes, inner: Points, outer: Points,
                   drawn: npt.NDArray[np.intp], eye: Points) -> None:
-        """The depth of the boxes, at the end of the scanner that faces the eye."""
-        cell, (a, b) = (boxes.cells - 1, (2, 3)) if eye[2] > 0 else (0, (0, 1))
+        """The depth of the boxes, at the end of the scanner that faces the eye. From between the planes of the
+        two ends, as in a side view, neither can be seen."""
+        z = EYE_DISTANCE * boxes.extent * eye[2]
+        if boxes.cell_edges[0] <= z <= boxes.cell_edges[-1]:
+            return
+        cell, (a, b) = (boxes.cells - 1, (2, 3)) if z > 0 else (0, (0, 1))
         for i in drawn[drawn % boxes.cells == cell].tolist():
             painter.drawPolygon(_polygon(np.stack([inner[i, a], inner[i, b], outer[i, b], outer[i, a]])))
 
@@ -273,6 +292,10 @@ class ScannerView(QtWidgets.QWidget):
             # seen edge on there is no transform, or one that cannot be inverted: only the outline is left
             if isinstance(transform, QtGui.QTransform) and transform.isInvertible():
                 painter.save()
+                # smooth only when shrunk: enlarged bins keep their edges, as in the image beside it
+                shown = corners.boundingRect()
+                painter.setRenderHint(QtGui.QPainter.RenderHint.SmoothPixmapTransform,
+                                      shown.width() * shown.height() < w * h)
                 painter.setTransform(transform, True)
                 painter.drawImage(QtCore.QPointF(0, 0), image)
                 painter.restore()

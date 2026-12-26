@@ -28,7 +28,8 @@ def lines(scene, role):
 
 def lors_of(g, sel):
     """The two ends of every LOR of the slice, one bin at a time."""
-    ranges = dict(axial=range(len(g.m[sel.segment])), view=range(len(g.phi)),
+    first = g.min_axial[sel.segment]
+    ranges = dict(axial=range(first, first + len(g.m[sel.segment])), view=range(g.min_view, g.min_view + len(g.phi)),
                   tangential=range(g.min_tangential, g.min_tangential + len(g.s)))
     fixed = sel.slice_mode.fixed_dimension
     ranges[fixed] = [sel.get(fixed)]
@@ -84,6 +85,8 @@ def test_opposite_tangential_positions_touch_opposite_halves():
     def arc(tangential):
         return lines(scene_of(SMALL, select(SliceMode.TANGENTIAL, tangential=tangential)), Role.OUTLINE)[0]
     assert np.hypot(*arc(3)[0, :2]) == pytest.approx(30)
+    arcs = lines(scene_of(SMALL, select(SliceMode.TANGENTIAL)), Role.OUTLINE)
+    assert len({a[0, 2] for a in arcs}) == 5                  # spread along the axis
     assert direction(arc(3)) @ direction(arc(-3)) == pytest.approx(-1)
 
 
@@ -177,3 +180,75 @@ def test_no_tof_part_without_tof_an_lor_or_when_the_bin_is_outside():
     outside = geometry(k=(-900.0, 0.0, 900.0))
     assert not lines(scene_of(outside, dataclasses.replace(sel, tof=1), LOR), Role.TOF)
     assert lines(scene_of(outside, dataclasses.replace(sel, tof=1), LOR), Role.MARKER)
+
+
+# ---- found by review ----------------------------------------------------------------------------------
+@pytest.mark.parametrize("mode", list(SliceMode))
+def test_bin_numbers_need_not_start_at_zero(mode):
+    shifted = geometry(min_view=10, min_axial=20)
+    a = scene_of(SMALL, select(mode, 1), LOR)
+    b = scene_of(shifted, select(mode, 1, axial=22, view=15), {**LOR, "axial": 22, "view": 15})
+    np.testing.assert_array_equal(a.lit, b.lit)
+    for one, other in zip(a.lines, b.lines, strict=True):
+        np.testing.assert_array_equal(one.points, other.points)
+
+
+@pytest.mark.parametrize("segment", [-1, 1])
+def test_the_sample_lors_of_an_oblique_sinogram_end_on_its_arcs(segment):
+    scene = scene_of(SMALL, select(SliceMode.SINOGRAM, segment))
+    arcs, lors = np.concatenate(lines(scene, Role.OUTLINE)), lines(scene, Role.LOR)
+    ends = np.concatenate(lors)
+    assert np.linalg.norm(ends[:, None] - arcs[None], axis=-1).min(axis=1).max() < 100 * np.radians(4)
+    assert all(lor[0, 2] != lor[1, 2] for lor in lors)
+
+
+@pytest.mark.parametrize("mode", list(SliceMode))
+@pytest.mark.parametrize("segment", [-1, 0, 1])
+def test_every_box_a_merged_ring_pair_ends_on_is_lit(mode, segment):
+    g = geometry(rings=16, crystals=(4, 1), spread=3)
+    boxes = build_boxes(g)
+    assert boxes.cells == 16
+    for axial in range(len(g.m[segment])):
+        sel = select(mode, segment, axial=axial)
+        rows = build_scene(g, boxes, sel, None).lit.reshape(boxes.sectors, 16).any(axis=0)
+        expected = set()
+        for m in ([g.m[segment][axial]] if mode is SliceMode.SINOGRAM else g.m[segment]):
+            for a, b in itertools.product(range(16), range(16)):
+                if abs((a + b) / 2 - 7.5 - m / g.ring_spacing) < 1e-6 and abs(b - a - 2 * segment) <= 3:
+                    expected |= {a, b}
+        assert set(np.flatnonzero(rows)) == expected
+
+
+def test_a_position_between_two_rings_lights_both():
+    g = dataclasses.replace(geometry(rings=2, crystals=(4, 1), segments=0), m={0: (0.0,)}, min_axial={0: 0})
+    boxes = build_boxes(g)
+    assert boxes.cells == 2 and scene_of(g, select(SliceMode.SINOGRAM, axial=0)).lit.all()
+
+
+def test_lines_stay_on_the_scanner_when_the_average_ends_beyond_it():
+    g = dataclasses.replace(SMALL, h={-1: -9.0, 0: 0.0, 1: 9.0})       # axial 0 of segment 1: -12.5 - 9 < -20
+    for mode in SliceMode:
+        scene = scene_of(g, select(mode, 1, axial=0), dict(segment=1, view=0, axial=0, tangential=0))
+        assert max(np.abs(line.points[:, 2]).max() for line in scene.lines) == g.axial_length / 2
+
+
+BEYOND = tuple(np.linspace(-150, 150, 31))         # 10 apart; 21 of them, or 19 without the edges, are inside
+
+
+@pytest.mark.parametrize("mode", list(SliceMode))
+@pytest.mark.parametrize("segment", [0, 1])
+def test_bins_outside_the_ring_are_left_out(mode, segment):
+    wide, narrow = geometry(s=BEYOND), geometry(s=BEYOND[6:-6])
+    a, b = (scene_of(g, select(mode, segment)) for g in (wide, narrow))
+    np.testing.assert_array_equal(a.lit, b.lit)
+    for one, other in zip(a.lines, b.lines, strict=True):
+        np.testing.assert_allclose(one.points, other.points)
+    if a.panel is not None:
+        np.testing.assert_allclose(a.panel.corners, b.panel.corners)
+        assert [BEYOND[i] for i in a.panel.columns] == [BEYOND[6:-6][i] for i in b.panel.columns]
+
+
+def test_a_tangential_slice_or_lor_outside_the_ring_is_empty():
+    g = geometry(s=BEYOND)
+    scene = scene_of(g, select(SliceMode.TANGENTIAL, tangential=-15), {**LOR, "tangential": 15})
+    assert not scene.lines and not scene.lit.any()

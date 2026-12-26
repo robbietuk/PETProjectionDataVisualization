@@ -77,24 +77,28 @@ def _merge(around: int, along: int, width: float, length: float) -> tuple[int, i
     return choice
 
 
-def _edges(blocks: int, merged: int) -> Floats:
-    """Edges of ``blocks`` equal blocks merged ``merged`` at a time, from 0 to 1; the last box may be smaller."""
-    return np.append(np.arange(0, blocks, merged), blocks) / blocks
+def _edges(crystals: int, per_block: int, merged: int) -> Floats:
+    """Edges of the blocks of a row of crystals, merged ``merged`` at a time, from 0 to 1; the last box may
+    be smaller."""
+    return np.append(np.arange(0, crystals, per_block * merged), crystals) / crystals
 
 
 def build_boxes(geometry: ScannerGeometry) -> DetectorBoxes:
     radius, length = geometry.radius, geometry.axial_length
     n, (t, a) = geometry.detectors_per_ring, geometry.crystals_per_block
-    if t > 0 and a > 0 and n % t == 0 and geometry.num_rings % a == 0 and n // t >= MIN_SECTORS:
-        around, along = n // t, geometry.num_rings // a
-    else:
-        around = FALLBACK_SECTORS
-        along = max(1, round(length / (2 * math.pi * radius / around)))
+    rings = geometry.num_rings
+    # each direction on its own; unknown blocks become equal parts (as if of one crystal each)
+    if t == 0 or n % t != 0 or n // t < MIN_SECTORS:
+        n, t = FALLBACK_SECTORS, 1
+    # some scanners count a gap between blocks as a ring, which is missing after the last block
+    if a == 0 or (rings % a != 0 and (rings + 1) % a != 0):
+        rings, a = min(max(1, round(length / (2 * math.pi * radius / (n // t)))), MAX_BOXES), 1
+    around, along = n // t, math.ceil(rings / a)
     merge_t, merge_a = _merge(around, along, 2 * math.pi * radius / around, length / along)
-    sector_edges = _edges(around, merge_t)
-    cell_edges = (_edges(along, merge_a) - 0.5) * length
+    sector_edges = _edges(n, t, merge_t)
+    cell_edges = (_edges(rings, a, merge_a) - 0.5) * length
     # crystal d is centred at the ring angle tilt + 2 pi d / n - pi / 2, so the first one starts half a crystal before
-    first_angle = geometry.tilt - math.pi / 2 - math.pi / n
+    first_angle = geometry.tilt - math.pi / 2 - math.pi / geometry.detectors_per_ring
 
     middle = first_angle + math.pi * (sector_edges[:-1] + sector_edges[1:])
     half_width = radius * np.tan(math.pi * np.diff(sector_edges)) * (1 - GAP)

@@ -95,6 +95,19 @@ class _ImageArea(pg.GraphicsLayoutWidget):
         self.left.emit()
 
 
+class _PlotSplitter(QtWidgets.QSplitter):
+    """The cards of the plot column. While they scroll they would all sit at their minimum height, and the
+    handles between them would do nothing: with the scanner view, the column asks for some height to share."""
+
+    TO_SHARE = 60
+
+    @override
+    def minimumSizeHint(self) -> QtCore.QSize:  # noqa: N802 - Qt override
+        view = self.findChild(ScannerView)
+        spare = self.TO_SHARE if view is not None and view.isVisibleTo(self) else 0
+        return super().minimumSizeHint() + QtCore.QSize(0, spare)
+
+
 class _PlotCard(ui.Card):
     """A card whose minimum height has room for its wrapped captions: a splitter knows no height-for-width
     and would cut off the bottom of the plot."""
@@ -115,6 +128,8 @@ class _PlotCard(ui.Card):
 
 class ProjectionDataPane(QtWidgets.QWidget):
     """Image, colour bar, readout, metrics and profile plots of one ``ProjectionPaneViewModel``."""
+
+    focusFreed = QtCore.Signal()    # noqa: N815 - Qt naming; the focused widget goes away: the window takes the focus
 
     def __init__(self, vm: ProjectionPaneViewModel, palette: Palette = DARK,
                  parent: QtWidgets.QWidget | None = None) -> None:
@@ -177,6 +192,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.hist.setImageItem(self.img)
         self.glw.addItem(self.hist, row=0, col=1)
         self.hist.sigLevelChangeFinished.connect(self._on_user_levels)
+        self.hist.sigLookupTableChanged.connect(self._paint_scanner_image)     # also edited on the colour bar
         self.plot.scene().sigMouseMoved.connect(self._on_mouse_moved)
         self.glw.left.connect(self.vm.hover_leave)
         self.plot.scene().sigMouseClicked.connect(self._on_mouse_clicked)
@@ -256,7 +272,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
     def _build_plot_column(self) -> QtWidgets.QWidget:
         """The scanner view and the profile plots, stacked in a vertical splitter so each can be resized, in a column of fixed width:
         new titles, tick labels or plots never widen it and shrink the image."""
-        self.plot_splitter = QtWidgets.QSplitter(QtCore.Qt.Orientation.Vertical)
+        self.plot_splitter = _PlotSplitter(QtCore.Qt.Orientation.Vertical)
         self.plot_splitter.setChildrenCollapsible(False)
         self.plot_splitter.addWidget(self._build_scanner_dock())
         self.plot_splitter.addWidget(self._build_tof_dock())
@@ -299,8 +315,9 @@ class ProjectionDataPane(QtWidgets.QWidget):
         for label, tip, choose in (
                 ("Along axis", "Look along the scanner's axis, from the bed", lambda: ALONG_AXIS),
                 ("Side", "Look at the scanner from the side", lambda: SIDE),
-                ("Face view", "Look along the lines of response of the current view: a viewgram is seen face on. "
-                              "The camera does not follow later views", self._facing_current_view)):
+                ("Face view", "Look along the lines of response of the viewgram on screen, or of the frozen LOR: a "
+                              "viewgram is seen face on. The camera does not follow later views",
+                 self._facing_current_view)):
             button = ui.CompactButton(label)
             button.setProperty("compact", "true")       # the stylesheet's usual padding would cut off the labels
             button.setToolTip(tip)
@@ -492,7 +509,8 @@ class ProjectionDataPane(QtWidgets.QWidget):
         b(("scanner_note", "show_scanner_view"), self._paint_scanner_available)
         b("scanner_boxes", lambda: self.scanner_view.set_scanner(self.vm.scanner_boxes))
         b("scanner_scene", lambda: self.scanner_view.set_scene(self.vm.scanner_scene))
-        b(("image", "levels", "colormap", "slice_mode", "show_scanner_view", "scanner_note"), self._paint_scanner_image)
+        b(("scanner_scene", "scanner_note", "slice_mode", "frozen_at"), self._paint_face_view)
+        b(("image", "levels", "slice_mode", "show_scanner_view", "scanner_note"), self._paint_scanner_image)
         b(("tof_available", "show_tof_profile"), self._paint_tof_available)
         b("colormap", lambda: self.hist.gradient.setColorMap(colormap(self.vm.colormap)))
         b("image", self._draw_image)
@@ -554,6 +572,10 @@ class ProjectionDataPane(QtWidgets.QWidget):
 
     def _paint_scanner_available(self) -> None:
         note = self.vm.scanner_note
+        if not self.vm.show_scanner_view:
+            self._free_focus(self.scanner_dock)
+        elif note:
+            self._free_focus(self.scanner_view, self.scanner_presets)
         self.scanner_dock.setVisible(self.vm.show_scanner_view)
         self.scanner_view.setVisible(not note)
         self.scanner_presets.setVisible(not note)
@@ -563,6 +585,19 @@ class ProjectionDataPane(QtWidgets.QWidget):
         Policy = QtWidgets.QSizePolicy.Policy
         self.scanner_dock.setSizePolicy(Policy.Preferred, Policy.Maximum if note else Policy.Preferred)
 
+    def _free_focus(self, *going: QtWidgets.QWidget) -> None:
+        """Before ``going`` are hidden or disabled: Qt would hand their focus to the next widget, a button
+        that then gets the keys meant for the slice."""
+        focused = QtWidgets.QApplication.focusWidget()
+        if focused is not None and any(w is focused or w.isAncestorOf(focused) for w in going):
+            self.focusFreed.emit()
+
+    def _paint_face_view(self) -> None:
+        button, on = self.preset_buttons["Face view"], self.vm.view_angle is not None
+        if not on:
+            self._free_focus(button)
+        button.setEnabled(on)
+
     def _paint_scanner_image(self) -> None:
         """The viewgram, coloured like the image, for the panel in the 3D view."""
         im, levels = self.vm.image, self.vm.levels
@@ -570,7 +605,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
                 or not self.vm.show_scanner_view or self.vm.scanner_note):
             self.scanner_view.set_image(None)
         else:
-            self.scanner_view.set_image(coloured(im.data, levels, colormap(self.vm.colormap)))
+            self.scanner_view.set_image(coloured(im.data, levels, self.hist.gradient.colorMap()))
 
     def _paint_tof_available(self) -> None:
         self.tof_dock.setVisible(self.vm.tof_available and self.vm.show_tof_profile)

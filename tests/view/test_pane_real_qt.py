@@ -3,6 +3,7 @@
 colour bar and the readout overlay (phase 4)."""
 import os
 
+import numpy as np
 import pytest
 
 pytest.importorskip("PySide6")
@@ -469,6 +470,49 @@ def test_using_the_view_changes_no_selection(win, app):
     assert win.vm.pane.selection == sel and win.vm.pane.frozen_at is None
 
 
+@pytest.mark.parametrize("focus", ["view", "preset"])
+@pytest.mark.parametrize("how", ["load", "hide"])
+def test_a_vanishing_scanner_view_gives_the_keys_back_to_the_slice(win, app, focus, how):
+    win.activateWindow()
+    app.processEvents()
+    widget = win.pane.scanner_view if focus == "view" else win.pane.preset_buttons["Side"]
+    widget.setFocus()
+    assert QtWidgets.QApplication.focusWidget() is widget
+    if how == "load":
+        win.vm.load(non_tof_source())
+    else:
+        win.vm.pane.set_show_scanner_view(False)
+    app.processEvents()
+    assert win.focusWidget() is win.pages
+    axial, mode = win.vm.pane.selection.axial, win.vm.pane.line_mode
+    win._on_shortcut(QtCore.Qt.Key.Key_Right)
+    assert win.vm.pane.selection.axial == axial + 1 and win.vm.pane.line_mode is mode
+
+
+def test_face_view_is_offered_only_with_a_view_to_face(win, app):
+    vm, button = win.vm.pane, win.pane.preset_buttons["Face view"]
+    assert not button.isEnabled()                              # a sinogram shows every view
+    vm.click_at(2, 4)
+    assert button.isEnabled()
+    vm.release_freeze()
+    assert not button.isEnabled()
+    vm.set_slice_mode(SliceMode.VIEWGRAM)
+    assert button.isEnabled()
+    win.activateWindow()
+    app.processEvents()
+    button.setFocus()
+    vm.set_slice_mode(SliceMode.SINOGRAM)
+    assert not button.isEnabled() and win.focusWidget() is win.pages
+
+
+def test_the_handles_between_the_cards_work_at_the_default_window_size(win, app):
+    app.processEvents()
+    splitter = win.pane.plot_splitter
+    before = splitter.sizes()
+    splitter.moveSplitter(splitter.handle(2).y() - 30, 2)
+    assert splitter.sizes()[2] >= before[2] + 25
+
+
 def test_the_camera_stays_when_the_slice_changes(win):
     view = win.pane.scanner_view
     view.set_camera(view.camera.rotated(30, 10))
@@ -487,6 +531,16 @@ def test_the_scanner_view_shows_the_viewgram_in_the_images_colours(win):
     assert view._image.shape[:2] == vm.image.data.shape and not view._image[..., :3].any()
     vm.set_manual_levels(-2e6, -1e6)
     assert (view._image == 255).all()
+    vm.set_colormap("viridis")
+    assert not (view._image == 255).all()                      # only the colours changed
+    before = view._image
+    win.pane.hist.gradient.loadPreset("thermal")               # chosen on the colour bar itself
+    assert not np.array_equal(view._image, before)
+    before = view._image
+    vm.set_show_scanner_view(False)
+    vm.step("view", 1)
+    vm.set_show_scanner_view(True)
+    assert view._image is not None and view._image is not before
     vm.set_slice_mode(SliceMode.TANGENTIAL)
     assert view._image is None
 

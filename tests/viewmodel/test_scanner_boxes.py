@@ -12,6 +12,10 @@ from scanner_geometries import geometry
     (504, 64, (9, 8), 335.0, 4.0625, (56, 4)),       # mMR: 448 blocks become 224
     (592, 280, (8, 8), 389.0, 3.9655, (25, 12)),     # total body: 2,590 blocks become 300
     (594, 280, (8, 8), 389.0, 3.9655, None),         # does not divide: fallback, still at most 400
+    (672, 55, (14, 14), 428.0, 4.054, (48, 4)),      # mCT: a missing ring after the last block
+    (576, 25, (9, 6), 414.5, 6.54, (64, 4)),         # only the blocks along the axis are unknown
+    (577, 24, (9, 6), 414.5, 6.54, (32, 4)),         # only those around the ring are
+    (576, 24, (0, 0), 414.5, 1e12, None),            # absurd ring spacing: must not take forever
     (576, 24, (0, 0), 414.5, 6.54, (32, 2)),         # unknown blocks
     (20, 1, (10, 1), 100.0, 5.0, (32, 1)),           # two blocks are no ring
 ])
@@ -33,6 +37,13 @@ def test_every_crystal_centre_is_inside_its_own_sector(detectors, crystals, tilt
     towards = boxes.normals[sector * boxes.cells]                     # and the box is drawn where the crystal is
     half_width = np.pi * np.diff(boxes.sector_edges)[sector]
     assert (np.arccos(np.clip(x * towards[:, 0] + y * towards[:, 1], -1, 1)) < half_width + 1e-9).all()
+
+
+def test_a_block_starts_half_a_crystal_before_its_first_crystals_centre():
+    boxes = build_boxes(geometry(64, 8, (4, 2)))
+    for part in (-0.45, 0.45):
+        psi = 2 * np.pi * (np.arange(64) + part) / 64
+        np.testing.assert_array_equal(boxes.sector_of(np.arctan2(-np.cos(psi), np.sin(psi))), np.arange(64) // 4)
 
 
 def test_any_angle_and_z_has_a_box():

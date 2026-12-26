@@ -17,14 +17,15 @@ the ``on_status``/``on_error`` callbacks. Several panes can later share one wind
 from __future__ import annotations
 
 import functools
+import logging
 from dataclasses import dataclass, replace
 from typing import Callable, Concatenate, Mapping, ParamSpec, TypeVar
 
 import numpy as np
 import numpy.typing as npt
 
-from ..model import (NO_GEOMETRY, ProjDataInfo, ProjDataset, Selection, SliceImage, SliceMode, SliceStats, TofMode,
-                     finite_range)
+from ..model import (NO_GEOMETRY, UNREADABLE_GEOMETRY, ProjDataInfo, ProjDataset, Selection, SliceImage, SliceMode,
+                     SliceStats, TofMode, finite_range)
 from . import formatting
 from .observable import Observed, ObservableObject
 from .options import COLORMAPS, LevelMode
@@ -34,6 +35,8 @@ from .profiles import (FreeLine, LineMode, LineProfile, Lor, TofProfile, default
 from .readout import DEFAULT_CORNER, Corner, near_for, readout_corner
 from .scanner_boxes import DetectorBoxes, build_boxes
 from .scanner_scene import ScannerScene, build_slice, with_lor
+
+_log = logging.getLogger(__name__)
 
 DIM_LABELS = {
     "segment": "Segment",
@@ -227,11 +230,15 @@ class ProjectionPaneViewModel(ObservableObject):
 
     @property
     def view_angle(self) -> float | None:
-        """The angle phi of the current view, in radians, or None if the geometry is not known. Not the view
-        number times a step: mashed views can start at an angle other than 0."""
+        """The angle phi of the view on screen, in radians: the viewgram's, or in the other slice types, which
+        show every view, that of the frozen LOR. None without one, or if the geometry is not known. Not the
+        view number times a step: mashed views can start at an angle other than 0."""
         current = self._current()
-        geometry = current[0].info.geometry if current is not None else None
-        return geometry.phi[current[1].view - geometry.min_view] if current is not None and geometry is not None else None
+        if current is None or self.scanner_boxes is None or (geometry := current[0].info.geometry) is None:
+            return None
+        if current[1].slice_mode is SliceMode.VIEWGRAM:
+            return geometry.phi[current[1].view - geometry.min_view]
+        return geometry.phi[self._frozen["view"] - geometry.min_view] if self._frozen is not None else None
 
     def dimension(self, name: str) -> AxisRow:
         """The toolbar row of axis ``name``; KeyError if it has none (an axis of the image, or no TOF)."""
@@ -322,6 +329,8 @@ class ProjectionPaneViewModel(ObservableObject):
         self.free_line = None
         self._load_scanner(dataset.info)
         self._commit(dataset, selection, rendered)
+        if self.scanner_scene is None:    # the same data set again: for _commit nothing has changed
+            self._update_scanner_scene()
         return was_locked
 
     @_command
@@ -806,9 +815,14 @@ class ProjectionPaneViewModel(ObservableObject):
         self.scanner_note = info.geometry_note or NO_GEOMETRY
         if (geometry := info.geometry) is None:
             return
+        self.scanner_note = UNREADABLE_GEOMETRY
+        if not info.geometry_fits():
+            _log.warning("%s: the scanner geometry is not that of the data's bins", info.name)
+            return
         try:
             self.scanner_boxes = build_boxes(geometry)
         except Exception:  # noqa: BLE001 - the slices do not need the 3D view
+            _log.warning("%s: no 3D view", info.name, exc_info=True)
             return
         self.scanner_note = ""
         if geometry.invented:
@@ -827,10 +841,11 @@ class ProjectionPaneViewModel(ObservableObject):
                 self._scanner_slice = key, build_slice(geometry, boxes, sel)
             self.scanner_scene = with_lor(self._scanner_slice[1], geometry, sel, self._profile_lor)
         except Exception:  # noqa: BLE001 - as in _load_scanner; not an error banner for every slice
+            _log.warning("%s: no 3D view", dataset.info.name, exc_info=True)
             self.scanner_boxes = None
             self.scanner_scene = None
             self.scanner_title = SCANNER_TITLE
-            self.scanner_note = NO_GEOMETRY
+            self.scanner_note = UNREADABLE_GEOMETRY
 
     def _update_line_profile(self) -> None:
         if not self.show_line_profile:

@@ -304,6 +304,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(GAP)
         self.pane = ProjectionDataPane(self.vm.pane, self.palette_tokens)
+        self.pane.focusFreed.connect(lambda: self.pages.setFocus())
         # the colour level controls are the pane's, beside its colour bar
         self.level_control = self.pane.level_control
         self.level_edits = self.pane.level_edits
