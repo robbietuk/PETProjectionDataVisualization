@@ -123,21 +123,33 @@ def slice_title(info: ProjDataInfo, sel: Selection) -> str:
 
 def describe_slice(title: str, image: SliceImage, stats: SliceStats) -> str:
     rows, cols = image.shape
+    pixels_exact = max(abs(stats.minimum), abs(stats.maximum)) <= _EXACT_PIXEL
+    total = format_count(stats.total, _EXACT_SUM if pixels_exact else _EXACT_PIXEL)
     return "\n".join(
         [
             f"Current slice  ({title})",
             f"shape:       {rows} x {cols}  ({image.row_axis} x {image.col_axis})",
-            f"min / max:   {stats.minimum:.6g} / {stats.maximum:.6g}",
-            f"mean / std:  {stats.mean:.6g} / {stats.std:.6g}",
-            f"sum:         {stats.total:.6g}",
+            f"min / max:   {format_count(stats.minimum)} / {format_count(stats.maximum)}",
+            f"mean / std:  {format_count(stats.mean)} / {format_count(stats.std)}",
+            f"sum:         {total}",
             f"non-zero:    {100 * stats.nonzero_fraction:.1f} %",
         ]
     )
 
 
+_EXACT_PIXEL = 2.0**24  # float32, which the pixels are, holds every whole number up to here
+_EXACT_SUM = 2.0**53  # and float64, which they are added up in, up to here
+
+
+def format_count(value: float, exact_up_to: float = _EXACT_PIXEL) -> str:
+    """``value`` with every digit if it is a whole number of at most ``exact_up_to``, else with 6 digits.
+    Larger whole numbers may have been rounded already, so all their digits would look exact without being so."""
+    return f"{value:.0f}" if value.is_integer() and abs(value) <= exact_up_to else f"{value:.6g}"
+
+
 def format_pixel(image: SliceImage, row: int, col: int, value: float) -> str:
     idx = image.indices_at(row, col)
-    return f"{image.row_axis} {idx[image.row_axis]}, {image.col_axis} {idx[image.col_axis]}:  {value:.6g}"
+    return f"{image.row_axis} {idx[image.row_axis]}, {image.col_axis} {idx[image.col_axis]}:  {format_count(value)}"
 
 
 def format_readout(
@@ -159,12 +171,12 @@ def format_readout(
             if sel.tof_mode is TofMode.BIN
             else ("TOF", f"{sel.tof_mode.name.capitalize()} of {info.num_tof_bins} bins")
         )
-    lines.append(("Value", f"{value:.6g}"))
+    lines.append(("Value", format_count(value)))
     return tuple(lines)
 
 
 def format_profile_title(segment: int, view: int, axial: int, tangential: int, total: float) -> str:
-    return f"segment {segment}, view {view}, axial {axial}, tangential {tangential}   (sum {total:.6g})"
+    return f"segment {segment}, view {view}, axial {axial}, tangential {tangential}   (sum {format_count(total)})"
 
 
 def _short(value: float) -> str:

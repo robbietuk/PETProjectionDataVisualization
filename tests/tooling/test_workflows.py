@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Rules for the CI workflows in .github/workflows/, and scripts/ci_fetch_stir_data.sh."""
 
+import json
 import os
 import pathlib
 import re
@@ -13,6 +14,7 @@ import pytest
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
 CI = ["app.yml", "build.yml", "pre-commit.yml", "stir.yml", "test.yml"]
+PYTHONS = ["3.11", "3.12", "3.13", "3.14", "3.15"]
 
 needs_workflows = pytest.mark.skipif(not WORKFLOWS.is_dir(), reason="the sdist does not ship .github/")
 needs_bash = pytest.mark.skipif(
@@ -58,6 +60,51 @@ def test_a_release_waits_for_every_check():
     assert "  github-release:\n    needs: [plan, build, tests, real-stir, app]\n" in text
     for name in CI:
         assert "contents: write" not in _read(name), name
+
+
+# operating systems and Pythons of each matrix: (a pull request or a push to main, a release or a manual run)
+LINUX, MAC, WINDOWS = "ubuntu-24.04", "macos-latest", "windows-latest"
+MATRICES = {
+    "build.yml": {"os": ([LINUX, WINDOWS], [LINUX, MAC, WINDOWS])},
+    "stir.yml": {"os": ([LINUX], [LINUX, MAC, WINDOWS]), "python-version": (["3.11", "3.14"], PYTHONS[:4])},
+    "test.yml": {"os": ([LINUX], [LINUX, MAC, WINDOWS]), "python-version": (["3.11", "3.13", "3.14", "3.15"], PYTHONS)},
+}
+
+
+@needs_workflows
+@pytest.mark.parametrize("name", MATRICES)
+def test_a_release_gets_the_full_matrix_and_a_push_does_not(name):
+    """In a workflow that release.yml calls, github.event_name is `push` too: only an input tells them apart."""
+    text = _read(name)
+    condition = "inputs.version" if name == "build.yml" else "inputs.full"
+    for key, (small, full) in MATRICES[name].items():
+        choice = re.findall(
+            rf"^        {key}: \$\{{\{{ fromJSON\((.+?) && '(.+?)' \|\| '(.+?)'\) \}}\}}$", text, re.MULTILINE
+        )
+        assert len(choice) == 1, key
+        assert choice[0][0] == f"(github.event_name == 'workflow_dispatch' || {condition})"
+        assert (json.loads(choice[0][2]), json.loads(choice[0][1])) == (small, full)
+    if name != "build.yml":
+        assert re.search(r"  workflow_call:\n    inputs:\n      full:\n(?:        .+\n)*        default: true\n", text)
+    assert "full:" not in _read("release.yml")
+
+
+@needs_workflows
+def test_a_pull_request_has_exactly_one_mac_test():
+    """Mac runners are few, so a second one makes every pull request wait; without any, only a release sees a Mac."""
+    macs = {}
+    for name in MATRICES:
+        code = [line.split(" #")[0] for line in _read(name).splitlines() if not line.lstrip().startswith("#")]
+        # the full matrices hold a Mac too: the test above fixes what they and the small ones contain
+        macs[name] = [line.strip() for line in code if "macos" in line and "fromJSON(" not in line]
+    assert macs == {"build.yml": [], "stir.yml": ["- os: macos-latest"], "test.yml": []}
+
+
+@needs_workflows
+@pytest.mark.parametrize("name", ["stir.yml", "test.yml"])
+def test_the_whole_suite_runs_in_parallel_and_a_dead_worker_is_not_replaced(name):
+    assert "python -m pytest -n auto --dist loadfile --max-worker-restart=0 " in _read(name)
+    assert 'if grep -E "^INTERNALERROR|xdist: .*crashed" pytest.log; then' in _read(name)
 
 
 @needs_workflows

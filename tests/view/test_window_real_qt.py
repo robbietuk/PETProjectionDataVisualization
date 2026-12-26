@@ -177,6 +177,36 @@ def _type_into(edit, text):
     edit.editingFinished.emit()
 
 
+@pytest.mark.parametrize("reopen", ["file", "demo"])
+def test_path_box_follows_a_reopened_source_after_a_failed_load(app: QtWidgets.QApplication, tmp_path, reopen):
+    good, bad = str(tmp_path / "a.npy"), str(tmp_path / "missing.npy")
+
+    def factory(obj):
+        if obj == bad:
+            raise OSError("no such file")
+        return small_demo()
+
+    w = ViewerWindow(ViewerViewModel(factory, demo_factory=small_demo))
+    try:
+
+        def open_again() -> bool:
+            return w.vm.load(good) if reopen == "file" else w.vm.load_demo()
+
+        assert open_again()
+        shown = w.path_edit.text()
+        assert shown == (good if reopen == "file" else "")
+        w.path_edit.setText(bad)
+        w.path_edit.returnPressed.emit()
+        assert w.vm.error is not None and w.path_edit.text() == bad  # kept, so that a typo can be corrected
+        assert open_again()
+        assert w.path_edit.text() == shown
+    finally:
+        w._timer.stop()
+        w.close()
+        w.deleteLater()
+        QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+
+
 def test_typed_level_and_path_controls(win: ViewerWindow, tmp_path):
     import numpy as np
 

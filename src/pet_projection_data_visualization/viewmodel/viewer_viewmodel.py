@@ -192,6 +192,7 @@ class ViewerViewModel(ObservableObject):
         self.window_title = f"{DEFAULT_TITLE} - {dataset.info.name}"
         self.source_label = dataset.info.name
         self.source_path = os.fspath(obj) if isinstance(obj, (str, os.PathLike)) else ""
+        self._mark_changed("source_path")  # the path box may hold a path that failed to load
         self.data_summary = formatting.data_summary(dataset.info, self.source_path)
         if self.source_path:
             self._remember(self.source_path)
