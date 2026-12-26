@@ -423,8 +423,12 @@ def test_a_profile_with_a_bad_bin_has_no_reference_line(win: ViewerWindow, app: 
 
 
 @pytest.mark.parametrize("height", [600, 840])
-def test_the_captions_never_cut_off_a_plot(win: ViewerWindow, app: QtWidgets.QApplication, height):
-    win.resize(1100, height)
+@pytest.mark.parametrize("width", [1100, 1320])  # popped out, docked
+def test_the_captions_never_cut_off_a_plot(win: ViewerWindow, app: QtWidgets.QApplication, width, height):
+    win.resize(width, height)
+    app.processEvents()
+    win.pane.plot_panel.set_open(True)
+    assert win.pane.plot_panel.popped_out is (width == 1100)
     win.tof_mode_control._buttons[1].click()
     _cursor_at(win, 0.5, 0.5)
     win.vm.pane.toggle_freeze()

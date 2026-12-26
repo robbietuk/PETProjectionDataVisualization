@@ -10,7 +10,9 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ._compat import override
-from .theme import DEFAULT_PALETTE, FONT_SIZE, Palette, build_stylesheet
+from .theme import DEFAULT_PALETTE, FONT_SIZE, SHADOW_ALPHA, Palette, build_stylesheet
+
+LEVEL_RANGE_ALPHA = 45  # 0-255: the fill of the level range beside the colour bar
 
 
 def apply_theme(app: QtWidgets.QApplication, palette: Palette = DEFAULT_PALETTE) -> None:
@@ -19,9 +21,11 @@ def apply_theme(app: QtWidgets.QApplication, palette: Palette = DEFAULT_PALETTE)
     role = QtGui.QPalette.ColorRole
     for r, colour in (
         (role.Window, palette.canvas),
+        (role.Accent, palette.accent),
         (role.Base, palette.raised),
         (role.AlternateBase, palette.surface),
         (role.Button, palette.raised),
+        (role.Mid, palette.border),
         (role.Text, palette.text),
         (role.WindowText, palette.text),
         (role.ButtonText, palette.text),
@@ -35,6 +39,9 @@ def apply_theme(app: QtWidgets.QApplication, palette: Palette = DEFAULT_PALETTE)
     disabled = QtGui.QPalette.ColorGroup.Disabled
     for r in (role.WindowText, role.Text, role.ButtonText):
         qp.setColor(disabled, r, QtGui.QColor(palette.text_muted))
+    shadow = QtGui.QColor(palette.shadow)
+    shadow.setAlpha(SHADOW_ALPHA[palette.name])
+    qp.setColor(role.Shadow, shadow)  # read by elevation.Shadows
     app.setPalette(qp)
     app.setStyleSheet(build_stylesheet(palette))
 
@@ -57,19 +64,25 @@ def style_plot(plot_item: pg.PlotItem, palette: Palette) -> None:
 def style_histogram(hist: pg.HistogramLUTItem, palette: Palette) -> None:
     hist.axis.setPen(pg.mkPen(palette.plot_axis))
     hist.axis.setTextPen(pg.mkPen(palette.plot_axis))
+    range_fill = QtGui.QColor(palette.ring)
+    range_fill.setAlpha(LEVEL_RANGE_ALPHA)
+    hist.region.setBrush(range_fill)  # pyqtgraph's own fill is a saturated blue
+    hist.region.setHoverBrush(range_fill)
+    for line in hist.region.lines:
+        line.setPen(pg.mkPen(palette.ring, width=1.5))
 
 
 def style_line_roi(roi: pg.LineSegmentROI, palette: Palette) -> None:
     """A draggable line on a plot (and its end handles) in the accent colour."""
-    roi.setPen(pg.mkPen(palette.accent, width=2))
+    roi.setPen(pg.mkPen(palette.ring, width=2))
     for handle in roi.getHandles():
-        handle.pen = pg.mkPen(palette.accent, width=2)
+        handle.pen = pg.mkPen(palette.ring, width=2)
         handle.update()
 
 
 def style_graphics_widget(widget: pg.GraphicsView, palette: Palette) -> None:
-    """The plots sit inside cards, so they share the card's surface (flat, no inset box)."""
-    widget.setBackground(palette.surface)
+    """The image lies on the sheet, not in a box of its own, so it shares the sheet's fill."""
+    widget.setBackground(palette.sheet)
 
 
 def let_title_shrink(plot_item: pg.PlotItem) -> None:

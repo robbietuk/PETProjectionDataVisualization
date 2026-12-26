@@ -18,6 +18,8 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import components as ui
 from ._compat import override
+from .elevation import FloatingShadow
+from .theme import CARD, FLOATING
 
 RAIL_WIDTH = 76
 FLYOUT_WIDTH = 320
@@ -75,6 +77,8 @@ class IconRail(QtWidgets.QFrame):
         self.peek.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.NoTextInteraction)
         self.peek.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.peek.setVisible(False)
+        self._flyout_shadow = FloatingShadow(self.flyouts, FLOATING)
+        self._peek_shadow = FloatingShadow(self.peek, CARD)
         self._host: QtWidgets.QWidget | None = None
         self.buttons: dict[str, QtWidgets.QPushButton] = {}
         self.pages: dict[str, ui.Card] = {}
@@ -141,6 +145,7 @@ class IconRail(QtWidgets.QFrame):
             self._place()
             self.flyouts.raise_()
         self.flyouts.setVisible(key is not None and self._host is not None)  # only beside a placed rail
+        self._flyout_shadow.follow()
         self._watch_app(key is not None and self.isVisible())  # a hidden rail starts watching when shown
         if key is not None and focus:
             self._focus_first_control(self.pages[key])
@@ -163,6 +168,7 @@ class IconRail(QtWidgets.QFrame):
         if key is None or self._host is None:
             self._peeking = None
             self.peek.setVisible(False)
+            self._peek_shadow.follow()
             return
         self._peeking = key
         self.peek.setText(ui.breakable(self._peek_text[key]()))
@@ -173,6 +179,7 @@ class IconRail(QtWidgets.QFrame):
         self.peek.move(self.geometry().right() + 1 + FLYOUT_GAP, top)
         self.peek.raise_()
         self.peek.setVisible(True)
+        self._peek_shadow.follow()
 
     def refresh_peek(self) -> None:
         """Re-read the text of the peek on screen (its data changed while it shows)."""
@@ -245,6 +252,7 @@ class IconRail(QtWidgets.QFrame):
         top = self.geometry().top()
         height = max(0, min(wanted, self._host.height() - top - FLYOUT_GAP))
         self.flyouts.setGeometry(self.geometry().right() + 1 + FLYOUT_GAP, top, FLYOUT_WIDTH + 2, height)
+        self._flyout_shadow.follow()
 
     @property
     def watching_app(self) -> bool:
