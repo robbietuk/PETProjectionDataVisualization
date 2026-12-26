@@ -803,20 +803,19 @@ class ProjectionPaneViewModel(ObservableObject):
             return ()
 
     def _update_free_line(self) -> None:
-        """A free line exists in FREE mode only; it starts across the image, and again when the image
+        """A free line is shown in FREE mode only; it starts across the image, and again when the image
         axes change (a line drawn on a sinogram means nothing on a viewgram). On a smaller image (a segment
         with fewer axial positions) it is cut to the part inside, within reach; a larger one gives it back."""
         image = self._slice
         if self.line_mode is not LineMode.FREE or image is None:
-            self.free_line = None
-            self._free_line_axes = None
+            self.free_line = None                 # the line drawn is kept for the next time Free is chosen
             return
         axes = (image.row_axis, image.col_axis)
         extent = (*image.shape, image.row_origin, image.col_origin)
-        if self.free_line is None or self._free_line_axes != axes:
+        if self._free_line_drawn is None or self._free_line_axes != axes:
             self.free_line = self._free_line_drawn = default_free_line(image)
             self._free_line_axes = axes
-        elif extent != self._free_line_extent and self._free_line_drawn is not None:
+        elif self.free_line is None or extent != self._free_line_extent:
             self.free_line = fit_free_line(self._free_line_drawn, image)
         self._free_line_extent = extent
 

@@ -30,7 +30,9 @@ class ProjDataset:
         bins = self.info.num_tof_bins
         entries = bins + 1 if cache_bytes is None else bins * self.info.num_segments
         self._raw: LRUCache[npt.NDArray[np.float32]] = LRUCache(max(cache_segments, entries), cache_bytes)
-        self._reduced: LRUCache[npt.NDArray[np.float32]] = LRUCache(cache_segments, cache_bytes)
+        # (segment, reduction) -> array, bounded the same way
+        reductions = cache_segments if cache_bytes is None else 3 * self.info.num_segments      # Sum, Mean, Max
+        self._reduced: LRUCache[npt.NDArray[np.float32]] = LRUCache(max(cache_segments, reductions), cache_bytes)
         # (segment, axial, tof_bin) -> sinogram (views, tangential), for cheap per-LOR TOF profiles
         self._sinograms: LRUCache[npt.NDArray[np.float32]] = LRUCache(max(64, 4 * self.info.num_tof_bins))
         self._global: dict[TofMode, tuple[float, float]] = {}
