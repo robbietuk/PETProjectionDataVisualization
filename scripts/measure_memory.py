@@ -66,6 +66,7 @@ def peak_rss_mib() -> float | None:
     """Peak resident set size of this process so far, in MiB (None where ``resource`` is missing)."""
     try:
         import resource
+    # guardlint: ignore[exceptions/no-silent-fallback] None is documented, and the report shows no number
     except ImportError:          # Windows
         return None
     peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss

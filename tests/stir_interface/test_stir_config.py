@@ -47,7 +47,7 @@ from pet_projection_data_visualization.stir_interface.stir_config import (
 def fake_stir(folder: Path, body: str = "MARK = 'fake'\n") -> Path:
     """A ``stir`` package (with the ``ProjData`` that makes it STIR) in ``folder``; returns ``folder``."""
     (folder / "stir").mkdir(parents=True)
-    (folder / "stir" / "__init__.py").write_text("class ProjData: pass\n" + body)
+    (folder / "stir" / "__init__.py").write_text("class ProjData: pass\n" + body, encoding="utf-8")
     return folder
 
 
@@ -86,10 +86,10 @@ def test_save_then_load_round_trip_keeps_other_settings(tmp_path):
     file = tmp_path / "sub" / "config.json"
     assert load_saved_path(file) is None
     file.parent.mkdir()
-    file.write_text(json.dumps({"other": 1}))
+    file.write_text(json.dumps({"other": 1}), encoding="utf-8")
     assert save_path(str(tmp_path / "stir"), file) == file
     assert load_saved_path(file) == str(tmp_path / "stir")
-    assert json.loads(file.read_text())["other"] == 1
+    assert json.loads(file.read_text(encoding="utf-8"))["other"] == 1
     assert not list(file.parent.glob("*.tmp"))
 
 
@@ -108,7 +108,7 @@ def test_default_config_file_is_used_without_an_argument():
 @pytest.mark.parametrize(("text", "match"), [("{not json", "not valid JSON"), ("[1, 2]", "not a JSON object")])
 def test_a_broken_config_file_is_ignored_with_a_warning(tmp_path, text, match):
     file = tmp_path / "config.json"
-    file.write_text(text)
+    file.write_text(text, encoding="utf-8")
     with pytest.warns(RuntimeWarning, match=match):
         assert load_saved_path(file) is None
     with pytest.warns(RuntimeWarning):
@@ -118,7 +118,7 @@ def test_a_broken_config_file_is_ignored_with_a_warning(tmp_path, text, match):
 
 def test_non_string_saved_value_is_ignored(tmp_path):
     file = tmp_path / "config.json"
-    file.write_text(json.dumps({"stir_path": 3}))
+    file.write_text(json.dumps({"stir_path": 3}), encoding="utf-8")
     assert load_saved_path(file) is None
 
 
@@ -302,7 +302,7 @@ def test_stirs_folder_goes_behind_the_viewers_own_packages(tmp_path, clean_stir)
 
 def test_a_stir_module_without_projdata_is_not_stir(tmp_path, clean_stir):
     (tmp_path / "other").mkdir()
-    (tmp_path / "other" / "stir.py").write_text("x = 1\n")
+    (tmp_path / "other" / "stir.py").write_text("x = 1\n", encoding="utf-8")
     with pytest.raises(StirNotFoundError, match="no ProjData"):
         swig_gateway.import_stir(str(tmp_path / "other"))
     assert "stir" not in sys.modules
@@ -339,7 +339,7 @@ def test_a_config_file_that_is_not_utf8_is_ignored(tmp_path, clean_stir):
 def tables(prefix: Path, version: str) -> Path:
     folder = prefix / "share" / f"STIR-{version}" / "config"
     folder.mkdir(parents=True)
-    (folder / "radionuclide_info.json").write_text("{}")
+    (folder / "radionuclide_info.json").write_text("{}", encoding="utf-8")
     return folder
 
 
@@ -364,7 +364,7 @@ def test_import_stir_points_stir_at_its_tables(tmp_path, clean_stir, monkeypatch
 def test_tables_are_found_for_a_stir_that_is_a_single_module(tmp_path, clean_stir):
     site = tmp_path / "env" / "lib" / f"python{current_python()}" / "site-packages"      # older conda-forge STIR
     site.mkdir(parents=True)
-    (site / "stir.py").write_text("class ProjData: pass\n")
+    (site / "stir.py").write_text("class ProjData: pass\n", encoding="utf-8")
     folder = tables(tmp_path / "env", "6.3")
     swig_gateway.import_stir(str(tmp_path / "env"))
     assert os.environ[STIR_CONFIG_ENV_VAR] == str(folder)
@@ -457,7 +457,7 @@ def test_check_refuses_a_folder_that_only_contains_one_called_stir(tmp_path):
 
 
 def test_check_refuses_a_module_that_is_not_stir(tmp_path):
-    (tmp_path / "stir.py").write_text("x = 1\n")
+    (tmp_path / "stir.py").write_text("x = 1\n", encoding="utf-8")
     r = check_stir(str(tmp_path))
     assert not r.ok and "no ProjData" in r.message
 
@@ -475,7 +475,7 @@ def test_check_works_for_a_folder_outside_the_code_page(tmp_path):
 
 
 def test_check_does_not_import_from_the_current_folder(tmp_path, monkeypatch):
-    (tmp_path / "numpy.py").write_text("raise SystemExit('ran numpy.py from the current folder')\n")
+    (tmp_path / "numpy.py").write_text("raise SystemExit('ran numpy.py from the current folder')\n", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     assert check_stir(str(fake_install(tmp_path / "inst"))).ok
 
@@ -511,7 +511,7 @@ def test_check_refuses_a_library_path_that_breaks_the_viewer(tmp_path, monkeypat
     # a module of the viewer that does not load with STIR's library folder, like Qt with another Qt's libraries
     (tmp_path / "mods" / "viewer_part.py").write_text(
         "import os\nif 'inst' in os.environ.get('LD_LIBRARY_PATH', '') + os.environ.get('DYLD_LIBRARY_PATH', ''):\n"
-        f"    {failure}\n")
+        f"    {failure}\n", encoding="utf-8")
     monkeypatch.setattr(stir_config, "VIEWER_MODULES", ("viewer_part",))
     r = check_stir(str(inst), {**os.environ, "PYTHONPATH": str(tmp_path / "mods")})
     assert not r.ok and "viewer can't run with that folder" in r.message and shown in r.message
@@ -548,7 +548,7 @@ def test_restart_command(tmp_path, monkeypatch):
 
 def test_the_restart_command_ignores_python_files_in_the_current_folder(tmp_path, monkeypatch):
     for name in ("numpy", "argparse"):
-        (tmp_path / f"{name}.py").write_text("raise SystemExit('ran a file from the current folder')\n")
+        (tmp_path / f"{name}.py").write_text("raise SystemExit('ran a file from the current folder')\n", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     out = subprocess.run(restart_command(["--version"]), check=False, capture_output=True, text=True, cwd=tmp_path)
     assert out.returncode == 0 and "current folder" not in out.stdout + out.stderr

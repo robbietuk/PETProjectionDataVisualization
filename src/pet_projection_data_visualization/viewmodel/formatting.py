@@ -84,6 +84,7 @@ def parse_number(text: str) -> float | None:
     """The finite float in ``text`` (``1e-8``, ``-3``, `` 2.5 ``), or None if it is not one."""
     try:
         value = float(text.strip().replace(",", "."))
+    # guardlint: ignore[exceptions/no-silent-fallback] None says that it is not a number, and the caller handles that
     except (ValueError, AttributeError):
         return None
     return value if math.isfinite(value) else None
@@ -95,4 +96,4 @@ def clean_path(text: str) -> str:
     if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
         text = text[1:-1].strip()
     # not Path.expanduser(), which raises for an unknown user and also rewrites the rest of the path
-    return os.path.expanduser(text) if text else ""  # noqa: PTH111
+    return os.path.expanduser(text) if text else ""  # noqa: PTH111 - see above

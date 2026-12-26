@@ -18,7 +18,7 @@ SCRIPTS = ROOT / "scripts"
 def test_annotate_reports_each_failure_and_the_log_tail(tmp_path, capsys):
     ann = load_script("ci_annotate")
     log = tmp_path / "pytest.log"
-    log.write_text("collected 3\nFAILED tests/a.py::t1 - assert 1 == 2\nERROR tests/b.py - ImportError\n100% done\n")
+    log.write_text("collected 3\nFAILED tests/a.py::t1 - assert 1 == 2\nERROR tests/b.py - ImportError\n100% done\n", encoding="utf-8")
     assert ann.main(str(log)) == 0
     out = capsys.readouterr().out.splitlines()
     assert out[0] == "::error title=pytest::FAILED tests/a.py::t1 - assert 1 == 2"
@@ -56,8 +56,8 @@ def _stir_env(cwd, config_dir):
 def test_stir_env_replaces_a_config_dir_without_stirs_tables(tmp_path):
     real = tmp_path / "Library" / "share" / "STIR-6.4" / "config"
     real.mkdir(parents=True)
-    (real / "radionuclide_info.json").write_text("{}")
-    (tmp_path / ".stir_config_dir").write_text(f"{real}\n")
+    (real / "radionuclide_info.json").write_text("{}", encoding="utf-8")
+    (tmp_path / ".stir_config_dir").write_text(f"{real}\n", encoding="utf-8")
     assert _stir_env(tmp_path, tmp_path / "share" / "STIR-6.3" / "config") == str(real)   # the win-64 case
     assert _stir_env(tmp_path, None) == str(real)
 
@@ -66,8 +66,8 @@ def test_stir_env_replaces_a_config_dir_without_stirs_tables(tmp_path):
 def test_stir_env_keeps_a_config_dir_that_works(tmp_path):
     good = tmp_path / "good"
     good.mkdir()
-    (good / "radionuclide_info.json").write_text("{}")
-    (tmp_path / ".stir_config_dir").write_text(str(tmp_path / "other"))
+    (good / "radionuclide_info.json").write_text("{}", encoding="utf-8")
+    (tmp_path / ".stir_config_dir").write_text(str(tmp_path / "other"), encoding="utf-8")
     assert _stir_env(tmp_path, good) == str(good)
 
 

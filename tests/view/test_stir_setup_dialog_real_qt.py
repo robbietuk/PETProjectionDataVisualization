@@ -158,7 +158,7 @@ def harness(app: QtWidgets.QApplication, monkeypatch, tmp_path):
 
 def test_the_window_opens_the_setup_for_a_hs_file_without_stir(harness: Harness):
     _win, vm, svc, tmp = harness
-    (tmp / "scan.hs").write_text("")
+    (tmp / "scan.hs").write_text("", encoding="utf-8")
     vm.load(str(tmp / "scan.hs"))
     assert RecordingDialog.shown == []                          # not from inside the load command
     QtWidgets.QApplication.processEvents()
@@ -176,7 +176,7 @@ def test_the_window_never_opens_the_setup_for_numpy_files(harness: Harness):
 
 def test_save_in_the_setup_applies_the_path_and_retries(harness: Harness):
     _win, vm, svc, tmp = harness
-    (tmp / "scan.hs").write_text("")
+    (tmp / "scan.hs").write_text("", encoding="utf-8")
     RecordingDialog.save_path = "/good"
     vm.load(str(tmp / "scan.hs"))
     QtWidgets.QApplication.processEvents()
@@ -190,7 +190,7 @@ def test_save_in_the_setup_applies_the_path_and_retries(harness: Harness):
 
 def test_two_failures_before_the_event_loop_open_one_window(harness: Harness):
     _win, vm, _, tmp = harness
-    (tmp / "scan.hs").write_text("")
+    (tmp / "scan.hs").write_text("", encoding="utf-8")
     vm.load(str(tmp / "scan.hs"))
     vm.load(str(tmp / "scan.hs"))
     QtWidgets.QApplication.processEvents()

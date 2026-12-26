@@ -25,6 +25,7 @@ def _same(old: object, new: object) -> bool:
         if hasattr(old, "shape") or hasattr(new, "shape"):   # numpy arrays: only identity counts
             return False
         return bool(old == new) and type(old) is type(new)
+    # guardlint: ignore[exceptions/no-silent-fallback] counting as changed only costs a redraw
     except Exception:  # noqa: BLE001 - incomparable values count as changed
         return False
 

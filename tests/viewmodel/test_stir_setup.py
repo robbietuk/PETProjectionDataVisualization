@@ -102,7 +102,7 @@ def real_loader_vm(service):
 
 
 def test_opening_a_hs_file_without_stir_asks_for_setup(tmp_path, no_stir):
-    (tmp_path / "scan.hs").write_text("!INTERFILE :=\n")
+    (tmp_path / "scan.hs").write_text("!INTERFILE :=\n", encoding="utf-8")
     vm = real_loader_vm(FakeService())
     notes = []
     vm.subscribe(notes.append)
@@ -116,7 +116,7 @@ def test_opening_a_hs_file_without_stir_asks_for_setup(tmp_path, no_stir):
 
 def test_numpy_files_and_the_demo_never_ask_for_setup(tmp_path, no_stir):
     np.save(tmp_path / "x.npy", np.zeros((4, 3, 5), dtype=np.float32))
-    (tmp_path / "broken.npz").write_text("not a zip")
+    (tmp_path / "broken.npz").write_text("not a zip", encoding="utf-8")
     vm = real_loader_vm(FakeService())
     assert vm.load(str(tmp_path / "x.npy"))
     assert not vm.load(str(tmp_path / "broken.npz"))
@@ -134,7 +134,7 @@ def test_other_errors_and_non_path_objects_do_not_ask_for_setup():
 
 
 def test_without_a_setup_service_there_is_no_setup_window(tmp_path, no_stir):
-    (tmp_path / "scan.hs").write_text("")
+    (tmp_path / "scan.hs").write_text("", encoding="utf-8")
     vm = ViewerViewModel(lambda obj: make_source(obj))
     assert not vm.load(str(tmp_path / "scan.hs"))
     assert vm.stir_setup_file is None and vm.open_stir_setup() is None
