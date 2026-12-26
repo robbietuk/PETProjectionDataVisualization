@@ -30,11 +30,11 @@ def lines(scene, role):
 def lors_of(g, sel):
     """The two ends of every LOR of the slice, one bin at a time."""
     first = g.min_axial[sel.segment]
-    ranges = dict(
-        axial=range(first, first + len(g.m[sel.segment])),
-        view=range(g.min_view, g.min_view + len(g.phi)),
-        tangential=range(g.min_tangential, g.min_tangential + len(g.s)),
-    )
+    ranges = {
+        "axial": range(first, first + len(g.m[sel.segment])),
+        "view": range(g.min_view, g.min_view + len(g.phi)),
+        "tangential": range(g.min_tangential, g.min_tangential + len(g.s)),
+    }
     fixed = sel.slice_mode.fixed_dimension
     ranges[fixed] = [sel.get(fixed)]
     for view, axial, tangential in itertools.product(ranges["view"], ranges["axial"], ranges["tangential"]):
@@ -118,7 +118,7 @@ def test_the_marker_crosses_the_panel_at_its_own_pixel(s):
     g = geometry(s=s)
     boxes = build_boxes(g)
     for i, axial in itertools.product(range(len(s)), range(len(g.m[1]))):
-        lor = dict(segment=1, view=5, axial=axial, tangential=g.min_tangential + i)
+        lor = {"segment": 1, "view": 5, "axial": axial, "tangential": g.min_tangential + i}
         scene = build_scene(g, boxes, select(SliceMode.VIEWGRAM, 1), lor)
         ((a, b),) = lines(scene, Role.MARKER)
         panel = scene.panel
@@ -131,7 +131,7 @@ def test_the_marker_crosses_the_panel_at_its_own_pixel(s):
 
 
 def test_a_frozen_lor_of_another_segment_keeps_its_place():
-    lor = dict(segment=-1, view=9, axial=1, tangential=-4)
+    lor = {"segment": -1, "view": 9, "axial": 1, "tangential": -4}
     for mode in SliceMode:
         (marker,) = lines(scene_of(SMALL, select(mode, 1), lor), Role.MARKER)
         np.testing.assert_array_equal(marker, SMALL.lor_ends(-1, 9, 1, -4))
@@ -160,7 +160,7 @@ def test_total_body_scanner_builds():
         assert scene_of(g, select(mode, 1)).lit.any()
 
 
-LOR = dict(segment=1, view=5, axial=2, tangential=3)
+LOR = {"segment": 1, "view": 5, "axial": 2, "tangential": 3}
 
 
 @pytest.mark.parametrize("mode", list(SliceMode))
@@ -234,7 +234,7 @@ def test_a_position_between_two_rings_lights_both():
 def test_lines_stay_on_the_scanner_when_the_average_ends_beyond_it():
     g = dataclasses.replace(SMALL, h={-1: -9.0, 0: 0.0, 1: 9.0})  # axial 0 of segment 1: -12.5 - 9 < -20
     for mode in SliceMode:
-        scene = scene_of(g, select(mode, 1, axial=0), dict(segment=1, view=0, axial=0, tangential=0))
+        scene = scene_of(g, select(mode, 1, axial=0), {"segment": 1, "view": 0, "axial": 0, "tangential": 0})
         assert max(np.abs(line.points[:, 2]).max() for line in scene.lines) == g.axial_length / 2
 
 

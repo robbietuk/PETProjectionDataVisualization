@@ -169,9 +169,9 @@ def test_explicit_path_is_searched_first_and_env_var_is_honoured(tmp_path, monke
 
 
 @pytest.mark.parametrize(
-    "segment, axial, tof", [(2, 0, 0), (-2, 0, 0), (0, 0, 2), (0, 0, -2), (0, 4, 0), (1, 3, 0), (0, -1, 0)]
+    ("segment", "axial", "tof"), [(2, 0, 0), (-2, 0, 0), (0, 0, 2), (0, 0, -2), (0, 4, 0), (1, 3, 0), (0, -1, 0)]
 )
-def test_bins_that_do_not_exist_never_reach_stir(segment, axial, tof):
+def test_bins_that_do_not_exist_never_reach_stir(segment, axial, tof, monkeypatch):
     """STIR does not check them: it reads beyond its tables, and then may allocate many GB before it fails."""
     gw, pd = gateway()
     handle = gw.wrap(pd)
@@ -179,7 +179,8 @@ def test_bins_that_do_not_exist_never_reach_stir(segment, axial, tof):
     def reached(*_args):
         raise AssertionError("STIR was asked for a bin that does not exist")
 
-    pd.get_segment_by_view = pd.get_sinogram = reached
+    monkeypatch.setattr(pd, "get_segment_by_view", reached)
+    monkeypatch.setattr(pd, "get_sinogram", reached)
     with pytest.raises(IndexError):
         handle.read_sinogram(segment, axial, tof)
     if axial == 0:

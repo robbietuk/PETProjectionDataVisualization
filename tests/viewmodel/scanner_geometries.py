@@ -48,15 +48,13 @@ def geometry(
 def total_body(**changes):
     return geometry(
         **{
-            **dict(
-                detectors=592,
-                rings=280,
-                crystals=(8, 8),
-                radius=389.0,
-                spacing=3.9655,
-                views=296,
-                s=tuple(np.linspace(-300, 300, 151)),
-            ),
+            "detectors": 592,
+            "rings": 280,
+            "crystals": (8, 8),
+            "radius": 389.0,
+            "spacing": 3.9655,
+            "views": 296,
+            "s": tuple(np.linspace(-300, 300, 151)),
             **changes,
         }
     )

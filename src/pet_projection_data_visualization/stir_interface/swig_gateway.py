@@ -227,8 +227,8 @@ def _try(fn: Callable[[], _T]) -> _T | None:
     """Best-effort call for optional metadata; STIR API details vary between versions."""
     try:
         return fn()
-    # guardlint: ignore[exceptions/no-silent-fallback] only metadata() uses it: the line is left out of the details
-    except Exception:  # noqa: BLE001 - metadata only, never fatal
+    # guardlint: ignore[exceptions/no-silent-fallback] used where the caller can do without the value
+    except Exception:  # noqa: BLE001 - optional values only, never fatal
         return None
 
 
@@ -302,8 +302,12 @@ class SwigProjData:
         it divides by zero, which ends the process and cannot be caught."""
         info = self._pd.get_proj_data_info()
         scanner = info.get_scanner()
-        kind = getattr(scanner, "get_scanner_geometry", None)  # an old STIR has cylindrical scanners only
-        if kind is not None and str(kind()) != "Cylindrical":
+        try:
+            kind = str(scanner.get_scanner_geometry())
+        # guardlint: ignore[exceptions/no-silent-fallback] an old STIR has no such method, and cylindrical scanners only
+        except AttributeError:
+            kind = "Cylindrical"
+        if kind != "Cylindrical":
             return CYLINDRICAL_ONLY
         radius, spacing = float(scanner.get_effective_ring_radius()), float(scanner.get_ring_spacing())
         rings, detectors = int(scanner.get_num_rings()), int(scanner.get_num_detectors_per_ring())
@@ -328,17 +332,15 @@ class SwigProjData:
             seg: float(info.get_tantheta(new_bin(seg, view, lay.axial_ranges[seg][0], centre))) * half_chord
             for seg in segments
         }
-        crystals = [
-            _try(lambda g=getter: int(getattr(scanner, g)())) or 0
-            for getter in ("get_num_transaxial_crystals_per_block", "get_num_axial_crystals_per_block")
-        ]
+        crystals_around = _try(lambda: int(scanner.get_num_transaxial_crystals_per_block())) or 0
+        crystals_along = _try(lambda: int(scanner.get_num_axial_crystals_per_block())) or 0
         return ScannerGeometry(
             radius=radius,
             ring_spacing=spacing,
             num_rings=rings,
             detectors_per_ring=detectors,
             tilt=float(_try(lambda: scanner.get_intrinsic_azimuthal_tilt()) or 0.0),
-            crystals_per_block=(crystals[0], crystals[1]),
+            crystals_per_block=(crystals_around, crystals_along),
             min_view=lay.min_view,
             phi=tuple(
                 float(info.get_phi(new_bin(segment, v, axial, centre))) for v in range(lay.min_view, lay.max_view + 1)

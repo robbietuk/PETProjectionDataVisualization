@@ -15,8 +15,9 @@ import pytest
 
 stir = pytest.importorskip("stir")
 
-from pet_projection_data_visualization.model import CYLINDRICAL_ONLY, ScannerGeometry  # noqa: E402
-from pet_projection_data_visualization.stir_interface.swig_gateway import SwigStirGateway  # noqa: E402
+from fakes import known  # noqa: E402 - only with stir
+from pet_projection_data_visualization.model import CYLINDRICAL_ONLY, ScannerGeometry  # noqa: E402 - only with stir
+from pet_projection_data_visualization.stir_interface.swig_gateway import SwigStirGateway  # noqa: E402 - only with stir
 
 SRC = pathlib.Path(__file__).resolve().parents[2] / "src"
 
@@ -63,7 +64,7 @@ def project_point(pd, info) -> tuple[float, float, float]:
 
 
 @pytest.mark.parametrize(
-    "name, max_ring_difference, tof_mash, bins, arc_corrected",
+    ("name", "max_ring_difference", "tof_mash", "bins", "arc_corrected"),
     [("Siemens mMR", 10, 0, 201, False), ("Siemens mMR", 1, 0, 344, True), ("Discovery 690", 6, 5, 201, False)],
     ids=["mMR", "mMR-arc-corrected", "D690"],
 )
@@ -80,7 +81,7 @@ def test_forward_projected_point_lies_on_the_predicted_lor(name, max_ring_differ
     checked = 0
     for segment in (lay.min_segment, 0, lay.max_segment):
         by_tof = [handle.read_segment(segment, k).astype(float) for k in range(lay.min_tof, lay.max_tof + 1)]
-        for i, counts in enumerate(sum(by_tof)):  # (axial, tangential), view by view
+        for i, counts in enumerate(np.sum(by_tof, axis=0)):  # (axial, tangential), view by view
             assert counts.sum() > 0
             phi, view = g.phi[i], lay.min_view + i
             mean_s = (counts.sum(axis=0) * s).sum() / counts.sum()
@@ -89,7 +90,7 @@ def test_forward_projected_point_lies_on_the_predicted_lor(name, max_ring_differ
             # the LOR of the nearest bin: where it passes the point, its z (moved to the mean m) is the point's z
             tangential = lay.min_tangential + int(np.abs(s - mean_s).argmin())
             axial = g.min_axial[segment]
-            a, b = g.lor_ends(segment, view, axial, tangential)
+            a, b = known(g.lor_ends(segment, view, axial, tangential))
             t = float((np.array([x, y]) - a[:2]) @ (b - a)[:2] / ((b - a)[:2] @ (b - a)[:2]))
             on_lor = a + t * (b - a)
             assert math.hypot(on_lor[0] - x, on_lor[1] - y) < bin_size * 1.5  # nearest bin, not the mean s
@@ -98,7 +99,7 @@ def test_forward_projected_point_lies_on_the_predicted_lor(name, max_ring_differ
                 per_bin = np.array([part[i].sum() for part in by_tof])
                 mean_k = (per_bin * np.array(g.k)).sum() / per_bin.sum()
                 assert -mean_k == pytest.approx(-x * math.sin(phi) + y * math.cos(phi), abs=half_tof)
-                part = g.tof_part(segment, view, axial, tangential, lay.min_tof + int(per_bin.argmax()))
+                part = known(g.tof_part(segment, view, axial, tangential, lay.min_tof + int(per_bin.argmax())))
                 inside = float((on_lor - part[0]) @ (part[1] - part[0]) / ((part[1] - part[0]) @ (part[1] - part[0])))
                 assert -0.25 < inside < 1.25  # near an edge the next TOF bin can win
             checked += 1
@@ -128,7 +129,7 @@ handle = SwigStirGateway(stir_module=stir).wrap(pd)
 handle._pd = types.SimpleNamespace(get_proj_data_info=lambda: types.SimpleNamespace(get_scanner=lambda: scanner))
 print("note:", handle.geometry())
 """
-    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
     assert done.returncode == 0, done.stderr[-2000:]
     assert "note: No scanner geometry in this data" in done.stdout
 
@@ -145,7 +146,7 @@ def test_default_arc_corrected_data_reaches_beyond_the_ring_and_still_has_a_geom
 
 
 @pytest.mark.parametrize(
-    "name, span, max_ring_difference", [("Siemens mMR", 11, 60), ("Siemens mMR", 1, 3), ("Discovery 690", 2, 23)]
+    ("name", "span", "max_ring_difference"), [("Siemens mMR", 11, 60), ("Siemens mMR", 1, 3), ("Discovery 690", 2, 23)]
 )
 def test_merged_rings_are_the_ones_stir_merges(name, span, max_ring_difference):
     pd, info = make_projdata(name, max_ring_difference, 63 if "mMR" in name else 72, 11, span=span)
@@ -166,7 +167,7 @@ def test_merged_rings_are_the_ones_stir_merges(name, span, max_ring_difference):
     for (segment, axial), rings in expected.items():
         first, last = (
             np.rint(z / g.ring_spacing + (g.num_rings - 1) / 2).astype(int)
-            for z in g.ring_z(segment, np.array([g.m[segment][axial - g.min_axial[segment]]]))
+            for z in known(g.ring_z(segment, np.array([g.m[segment][axial - g.min_axial[segment]]])))
         )
-        assert {(min(a, b), max(a, b)) for a, b in zip(first.tolist(), last.tolist())} == rings
+        assert {(min(a, b), max(a, b)) for a, b in zip(first.tolist(), last.tolist(), strict=True)} == rings
         assert np.mean(last - first) * g.h[segment] >= 0
