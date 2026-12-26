@@ -539,3 +539,17 @@ def test_a_long_slice_title_is_shortened_and_never_widens_the_window(win, app):
     for _ in range(5):
         app.processEvents()
     assert label.text == pane.vm.image.title
+
+
+def test_the_slice_title_is_shortened_again_when_the_axis_takes_more_room(win, app):
+    win.resize(100, 700)                                          # as narrow as it gets
+    win.vm.pane.set_slice_mode(SliceMode.SINOGRAM)
+    for _ in range(5):
+        app.processEvents()
+    label = win.pane.plot.titleLabel
+    before = label.size().width()
+    win.pane.plot.getAxis("left").setWidth(win.pane.plot.getAxis("left").width() + 30)      # wider tick labels
+    for _ in range(5):
+        app.processEvents()
+    assert label.size().width() < before
+    assert label.item.boundingRect().width() <= label.size().width() + 1
