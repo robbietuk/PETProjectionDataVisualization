@@ -23,7 +23,7 @@ import numpy as np
 import numpy.typing as npt
 
 from .gateway import ProjDataLayout, StirNotFoundError
-from .stir_config import (ENV_VAR, ResolvedStirPath, StirLocation, is_frozen, load_saved_path, locate_stir,
+from .stir_config import (ENV_VAR, ResolvedStirPath, StirLocation, has_stir, is_frozen, load_saved_path, locate_stir,
                           python_mismatch, set_stir_tables, stir_candidates, windows_dll_dirs)
 
 __all__ = ["ENV_VAR", "SwigProjData", "SwigStirGateway", "import_stir"]
@@ -66,6 +66,8 @@ def _import_from(location: StirLocation | None) -> ModuleType:
     path = None if location is None else location.python_dir
     unregister: list[Callable[[], object]] = []
     if location is not None:
+        if not has_stir(Path(location.python_dir)):      # or another STIR would be used without a word
+            raise ImportError(f"STIR isn't in this folder: {location.python_dir}")
         mismatch = python_mismatch(location)
         if mismatch is not None:
             raise ImportError(mismatch)

@@ -149,7 +149,8 @@ def save_path(stir_path: str, file: Path | None = None, needs_library_path: bool
 
 
 # ---- where STIR is ---------------------------------------------------------------------------
-def _has_stir(folder: Path) -> bool:
+def has_stir(folder: Path) -> bool:
+    """Whether ``import stir`` with ``folder`` on ``sys.path`` finds a ``stir`` module there."""
     # a bare directory called "stir" (e.g. a conda environment) would import as an empty namespace package
     return (folder / "stir" / "__init__.py").is_file() or (folder / "stir.py").is_file()
 
@@ -160,7 +161,7 @@ def locate_stir(path: str) -> StirLocation:
     A conda environment of another Python version is found too, so that the mismatch can be reported.
     If none of them has ``stir``, the path is taken as the module folder (the import reports what is wrong)."""
     p = Path(os.path.abspath(os.path.expanduser(path)))
-    if _has_stir(p):
+    if has_stir(p):
         if p.name.lower() == "site-packages":       # chosen inside a conda environment: find its root
             up = 2 if p.parent.name.lower().startswith("python") else 1
             return StirLocation(str(p), str(p.parents[up]))
@@ -168,7 +169,7 @@ def locate_stir(path: str) -> StirLocation:
     site = f"python{current_python()}"
     for candidate in (p / "python", p / "lib" / site / "site-packages", p / "Lib" / "site-packages",
                       *sorted(p.glob("lib/python3.*/site-packages"))):
-        if _has_stir(candidate):
+        if has_stir(candidate):
             return StirLocation(str(candidate), str(p))
     return StirLocation(str(p), str(p.parent))
 
@@ -330,7 +331,7 @@ def check_stir(path: str, environ: Mapping[str, str] | None = None, platform: st
     location = locate_stir(text)
     if not os.path.isdir(location.python_dir):
         return StirCheck(False, f"This folder doesn't exist: {location.python_dir}")
-    if not _has_stir(Path(location.python_dir)):
+    if not has_stir(Path(location.python_dir)):
         return StirCheck(False, f"STIR isn't in this folder: {location.python_dir}. Choose the conda "
                                 "environment's own folder, or the folder that contains python/stir.")
     mismatch = python_mismatch(location)

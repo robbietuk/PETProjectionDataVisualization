@@ -167,7 +167,8 @@ def test_missing_env_and_saved_paths_are_skipped_with_a_warning(tmp_path):
 def clean_stir(monkeypatch):
     monkeypatch.delitem(sys.modules, "stir", raising=False)
     monkeypatch.delenv(ENV_VAR, raising=False)
-    monkeypatch.setattr(sys, "path", list(sys.path))
+    # some CI jobs have the real STIR installed
+    monkeypatch.setattr(sys, "path", [p for p in sys.path if not stir_config.has_stir(Path(p))])
     monkeypatch.setattr(swig_gateway, "_fallback_dir", None)
     monkeypatch.setenv(STIR_CONFIG_ENV_VAR, "")              # import_stir may set it: restored afterwards
 
@@ -278,10 +279,18 @@ def test_stirs_folder_goes_behind_the_viewers_own_packages(tmp_path, clean_stir)
 
 
 def test_a_stir_module_without_projdata_is_not_stir(tmp_path, clean_stir):
-    (tmp_path / "envs" / "stir").mkdir(parents=True)          # a folder called stir: a namespace package
+    (tmp_path / "other").mkdir()
+    (tmp_path / "other" / "stir.py").write_text("x = 1\n")
     with pytest.raises(StirNotFoundError, match="no ProjData"):
-        swig_gateway.import_stir(str(tmp_path / "envs"))
+        swig_gateway.import_stir(str(tmp_path / "other"))
     assert "stir" not in sys.modules
+
+
+def test_an_explicit_folder_without_stir_never_uses_another_stir(tmp_path, clean_stir):
+    (tmp_path / "envs" / "stir").mkdir(parents=True)          # only a folder that is called stir
+    sys.path.insert(0, str(fake_stir(tmp_path / "site")))
+    with pytest.raises(StirNotFoundError, match="STIR isn't in this folder"):
+        swig_gateway.import_stir(str(tmp_path / "envs"))
 
 
 def test_a_stir_for_another_python_is_not_imported(tmp_path, clean_stir):
