@@ -391,6 +391,7 @@ def test_space_on_a_step_button_does_nothing_at_the_end_of_the_axis(win: ViewerW
 
 
 def test_the_scanner_card_does_not_raise_the_windows_minimum_height(win, app):
+    app.processEvents()  # without the app's style sheet, the layout only settles in a second round
     with_card = win.minimumSizeHint().height()
     win.scanner_view_switch.setChecked(False)
     app.processEvents()
