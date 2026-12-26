@@ -62,8 +62,17 @@ class ArrayReader:
         """The result of ``as_array()`` as float32. ``trial`` is a cheaper ``as_array`` of the same library
         for the trial at the first read (default: ``as_array`` itself)."""
         if self._leaks is None:
-            self._leaks = returns_leaked_arrays(as_array if trial is None else trial)
+            self._leaks = self._try_out(as_array, trial)
         out, count = _counted(as_array)
         if self._leaks and isinstance(out, np.ndarray) and count == _normal_count() + 1:
             _give_back(out)
         return np.asarray(out, dtype=np.float32)
+
+    @staticmethod
+    def _try_out(as_array: Callable[[], object], trial: Callable[[], object] | None) -> bool:
+        if trial is not None:
+            try:
+                return returns_leaked_arrays(trial)
+            except Exception:       # the trial is only a cheaper stand-in: its failure must not fail the read
+                pass
+        return returns_leaked_arrays(as_array)

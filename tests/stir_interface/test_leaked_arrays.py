@@ -48,6 +48,22 @@ def test_a_leaked_array_of_another_type_is_freed_after_conversion():
     assert got.dtype == np.float32 and got[1, 2] == 5 and all(a() is None for a in freed)
 
 
+def test_a_failing_trial_does_not_fail_the_read():
+    def broken():
+        raise RuntimeError("no sinogram")
+    freed = []
+
+    def as_array():
+        out = leaky()
+        freed.append(weakref.ref(out))
+        return out
+
+    got = ArrayReader().read(as_array, trial=broken)
+    assert got.dtype == np.float32
+    del got
+    assert len(freed) == 3 and all(a() is None for a in freed)
+
+
 def test_correct_arrays_are_left_alone():
     def as_array():
         return np.ones((2, 3), np.float32)
