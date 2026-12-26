@@ -15,7 +15,7 @@ from fakes import non_tof_source, small_demo  # noqa: E402
 from pet_projection_data_visualization.model import SliceMode, TofMode  # noqa: E402
 from pet_projection_data_visualization.view.styling import apply_theme  # noqa: E402
 from pet_projection_data_visualization.view.window import ViewerWindow  # noqa: E402
-from pet_projection_data_visualization.viewmodel import LevelMode, ViewerViewModel  # noqa: E402
+from pet_projection_data_visualization.viewmodel import LevelMode, LineMode, ViewerViewModel  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -486,3 +486,23 @@ def test_row_0_is_drawn_at_the_top_and_column_0_at_the_left(shown, app, mode, ro
     assert top_right[0] > top_left[0] and top_right[1] == pytest.approx(top_left[1])        # last column is right
     assert axes_of(0, 0) == pytest.approx((cols[1], rows[1]))
     assert axes_of(n_rows - 1, n_cols - 1) == pytest.approx((cols[2], rows[2]))
+
+
+def test_arrow_keys_choose_a_segment_of_the_focused_switch(win, app):
+    from PySide6 import QtCore
+    Key = QtCore.Qt.Key
+    win.show()
+    app.processEvents()
+    pane = win.vm.pane
+    before = pane.selection
+    control = win.pane.line_mode_control
+    control._buttons[0].setFocus()
+    _press(control._buttons[0], Key.Key_Right)
+    assert pane.line_mode is LineMode.COLUMN and pane.selection == before
+    _press(win.focusWidget(), Key.Key_Right)
+    assert pane.line_mode is LineMode.FREE
+    _press(win.focusWidget(), Key.Key_Left)
+    assert pane.line_mode is LineMode.COLUMN and pane.selection == before
+    win.pages.setFocus()
+    _press(win.pages, Key.Key_Right)                              # no switch has the focus: the slice steps
+    assert pane.selection != before and pane.line_mode is LineMode.COLUMN

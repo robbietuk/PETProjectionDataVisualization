@@ -92,11 +92,14 @@ class ProjDataset:
     def tof_slices(self, sel: Selection, image: SliceImage) -> tuple[SliceImage, ...]:
         """``image`` (the slice of ``sel``) in every TOF bin. Copies, so keeping them keeps no segment in
         memory. Sinograms are read one at a time where the source can, not as whole segments."""
-        if sel.slice_mode is SliceMode.SINOGRAM:
-            planes = [self._sinogram(sel.segment, sel.axial, k) for k in self.info.tof_bins]
-        else:
-            planes = [self.slice(replace(sel, tof_mode=TofMode.BIN, tof=k)).data for k in self.info.tof_bins]
-        return tuple(replace(image, data=plane.copy()) for plane in planes)
+        slices: list[SliceImage] = []
+        for k in self.info.tof_bins:
+            if sel.slice_mode is SliceMode.SINOGRAM:
+                plane = self._sinogram(sel.segment, sel.axial, k)
+            else:
+                plane = self.slice(replace(sel, tof_mode=TofMode.BIN, tof=k)).data
+            slices.append(replace(image, data=plane.copy()))      # copied now: the cache may drop the segment
+        return tuple(slices)
 
     def _tof_title(self, sel: Selection) -> str:
         if not self.info.is_tof:

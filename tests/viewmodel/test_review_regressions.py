@@ -30,8 +30,10 @@ def test_tof_profile_refreshes_after_segment_mode_and_playback_changes():
     vm.pane.hover_at(0, 3)
     vm.pane.set_value("segment", 1)
     assert "segment 1," in vm.pane.tof_profile.title
-    vm.pane.set_slice_mode(SliceMode.VIEWGRAM)               # same cursor now means (axial 3, tangential 0)
-    assert "axial 3," in vm.pane.tof_profile.title and f"view {vm.pane.selection.view}," in vm.pane.tof_profile.title
+    height = vm.pane.image.height
+    vm.pane.set_slice_mode(SliceMode.VIEWGRAM)               # the same place on the screen is now an axial position
+    axial = int(3.5 / height * vm.pane.image.height + vm.pane.image.y0 + 0.5)
+    assert f"axial {axial}," in vm.pane.tof_profile.title and f"view {vm.pane.selection.view}," in vm.pane.tof_profile.title
     before = vm.pane.tof_profile
     vm.pane.set_playing(True)
     vm.pane.tick()                                           # TOF bin changes, the LOR does not

@@ -65,11 +65,17 @@ class _ImageArea(pg.GraphicsLayoutWidget):
     crashed at exit with PySide6 6.12 on Python 3.11."""
 
     pressed = QtCore.Signal()
+    left = QtCore.Signal()              # the mouse left the widget, which no mouse move announces
 
     @override
     def mousePressEvent(self, ev: QtGui.QMouseEvent) -> None:  # noqa: N802 - Qt override
         self.pressed.emit()
         super().mousePressEvent(ev)
+
+    @override
+    def leaveEvent(self, ev: QtCore.QEvent) -> None:  # noqa: N802 - Qt override
+        super().leaveEvent(ev)
+        self.left.emit()
 
 
 class _PlotCard(ui.Card):
@@ -155,12 +161,13 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.glw.addItem(self.hist, row=0, col=1)
         self.hist.sigLevelChangeFinished.connect(self._on_user_levels)
         self.plot.scene().sigMouseMoved.connect(self._on_mouse_moved)
+        self.glw.left.connect(self.vm.hover_leave)
         self.plot.scene().sigMouseClicked.connect(self._on_mouse_clicked)
         # the frozen LOR (a click) and the free line of the line profile, drawn on the image
         self.freeze_marker = pg.ScatterPlotItem(symbol="+", size=22)
         self.freeze_marker.setZValue(10)
         self.plot.addItem(self.freeze_marker)
-        self.free_roi = pg.LineSegmentROI([(0.0, 0.0), (1.0, 1.0)], movable=True)
+        self.free_roi = pg.LineSegmentROI([(0.0, 0.0), (1.0, 1.0)], movable=True, rotatable=False, resizable=False)
         self.free_roi.setZValue(11)
         self.free_roi.setVisible(False)
         self.free_roi.sigRegionChangeFinished.connect(self._on_free_line_moved)
@@ -404,7 +411,10 @@ class ProjectionDataPane(QtWidgets.QWidget):
             return
         vb = self.plot.vb
         scene_pos = event.scenePos()
-        if vb.sceneBoundingRect().contains(scene_pos):
+        # asked of the shapes: the scene's own items() finds the line anywhere in its bounding box
+        on_free_line = self.free_roi.isVisible() and any(
+            item.shape().contains(item.mapFromScene(scene_pos)) for item in (self.free_roi, *self.free_roi.getHandles()))
+        if vb.sceneBoundingRect().contains(scene_pos) and not on_free_line:
             p = vb.mapSceneToView(scene_pos)
             self.vm.click_at(p.x(), p.y())
 

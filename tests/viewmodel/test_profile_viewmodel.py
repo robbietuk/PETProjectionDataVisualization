@@ -438,3 +438,45 @@ def test_profiles_come_back_on_the_pixel_the_cursor_left_before_the_release():
     pane.release_freeze()
     pane.hover_at(*q)
     assert pane.readout and pane.tof_profile is not None and pane.line_profile is not None
+
+
+def test_a_resting_cursor_reads_the_bin_under_it_when_the_image_changes_size():
+    pane, _ = _pane()
+    pane.set_slice_mode(SliceMode.VIEWGRAM)
+    pane.set_value("segment", 0)
+    for fx, fy in ((0.5, 0.97), (0.3, 0.4)):
+        im = pane.image
+        pane.hover_at(im.x0 + fx * im.width, im.y0 + fy * im.height)
+        for change in (lambda: pane.set_value("segment", 1), lambda: pane.set_slice_mode(SliceMode.SINOGRAM),
+                       lambda: pane.set_slice_mode(SliceMode.VIEWGRAM), lambda: pane.set_value("segment", 0)):
+            change()
+            image, im = pane.dataset.slice(pane.selection), pane.image
+            row, col = int(fy * im.height), int(fx * im.width)    # the pixel at the same place on the screen
+            assert pane.readout and pane.line_profile is not None
+            assert np.allclose(pane.line_profile.y, image.data[row, :], equal_nan=True)
+            assert pane._profile_lor[image.col_axis] == image.col_origin + col
+
+
+def test_an_unreadable_tof_bin_costs_only_the_curves_per_bin(monkeypatch):
+    from pet_projection_data_visualization.model import ProjDataset
+    errors, calls = [], []
+    pane, _ = _pane()
+    pane._on_error = errors.append
+
+    def unreadable(self, sel, image):
+        calls.append(sel)
+        raise OSError("bad TOF bin")
+
+    good = ProjDataset.tof_slices
+    monkeypatch.setattr(ProjDataset, "tof_slices", unreadable)
+    im = pane.image
+    pane.hover_at(im.x0 + 1.5, im.y0 + 1.5)
+    pane.set_show_tof_overlay(True)
+    for i in range(2, 5):
+        pane.hover_at(im.x0 + i + 0.5, im.y0 + 1.5 + i)
+        assert pane.line_profile is not None and pane.line_profile.overlay == ()
+    assert len(calls) == len(errors) == 1 and "bad TOF bin" in errors[0]        # not again on every pixel
+    monkeypatch.setattr(ProjDataset, "tof_slices", good)
+    pane.set_show_tof_overlay(False)
+    pane.set_show_tof_overlay(True)                                             # switching it on again retries
+    assert len(pane.line_profile.overlay) == 5
