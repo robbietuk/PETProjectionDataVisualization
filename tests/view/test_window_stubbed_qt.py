@@ -167,6 +167,7 @@ def test_mouse_move_inside_the_plot_drives_hover_and_profile(window_module):
 
     h.win.pane.plot.vb = types.SimpleNamespace(sceneBoundingRect=lambda: types.SimpleNamespace(contains=lambda p: True),
                                           mapSceneToView=lambda p: P())
+    h.win.pane._readout_share = lambda: (0.2, 0.2)             # the stubs have no sizes
     h.win.pane._on_mouse_moved(object())
     assert "View        3\n" in h.pixel[-1] and "Tangential  -7\n" in h.pixel[-1]
     assert h.curve and len(h.curve[-1][0]) == 5

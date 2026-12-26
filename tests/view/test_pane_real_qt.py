@@ -469,6 +469,20 @@ def test_leaving_the_image_widget_ends_the_hover(win, app):
     assert not win.pane.readout.isVisible() and win.vm.pane.readout == ()
 
 
+@pytest.mark.parametrize("size", [(1064, 700), (1320, 840)])
+def test_the_readout_never_covers_the_cursor(win, app, size):
+    win.resize(*size)
+    for _ in range(5):
+        app.processEvents()
+    pane = win.pane
+    box = pane.plot.vb.sceneBoundingRect()
+    for i in range(1, 20):
+        for j in range(1, 20):
+            pos = QtCore.QPointF(box.x() + i / 20 * box.width(), box.y() + j / 20 * box.height())
+            pane._on_mouse_moved(pos)
+            assert pane.readout.isVisible() and not pane.readout.geometry().contains(pane.glw.mapFromScene(pos))
+
+
 def test_a_click_on_the_free_line_does_not_freeze_the_profiles(win, app):
     from PySide6 import QtCore, QtTest
     vm, pane = win.vm.pane, win.pane

@@ -424,6 +424,9 @@ class ProjectionDataPane(QtWidgets.QWidget):
         if vb.sceneBoundingRect().contains(scene_pos):
             p = vb.mapSceneToView(scene_pos)
             self.vm.hover_at(p.x(), p.y())
+            share = self._readout_share()
+            if share != self.vm.readout_share:
+                self.vm.set_readout_share(*share)
         else:
             self.vm.hover_leave()
 
@@ -468,6 +471,12 @@ class ProjectionDataPane(QtWidgets.QWidget):
         if lines:
             self.readout.adjustSize()
             self._place_readout()
+
+    def _readout_share(self) -> tuple[float, float]:
+        """The part of the image the readout covers, with its margin: (width, height) as fractions."""
+        box, size = self.plot.vb.sceneBoundingRect(), self.readout.sizeHint()
+        return ((size.width() + 2 * READOUT_MARGIN) / max(box.width(), 1.0),
+                (size.height() + 2 * READOUT_MARGIN) / max(box.height(), 1.0))
 
     def _place_readout(self) -> None:
         """Put the readout in ``readout_corner`` of the image (the plot's view box, inside the axes)."""

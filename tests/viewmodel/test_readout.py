@@ -5,7 +5,7 @@ import pytest
 from fakes import non_tof_source, small_demo
 from pet_projection_data_visualization.model import ProjDataset, SliceMode, TofMode
 from pet_projection_data_visualization.viewmodel import Corner, ProjectionPaneViewModel, readout_corner
-from pet_projection_data_visualization.viewmodel.readout import DEFAULT_CORNER, near_corner
+from pet_projection_data_visualization.viewmodel.readout import DEFAULT_CORNER, near_corner, near_for
 
 
 @pytest.mark.parametrize("corner, fx, fy, near", [
@@ -81,3 +81,11 @@ def test_the_readout_moves_away_from_the_cursor():
     assert pane.readout_corner is Corner.TOP_LEFT
     pane.show_dataset(ProjDataset(small_demo()))                       # a new data set starts afresh
     assert pane.readout_corner is DEFAULT_CORNER
+
+
+def test_a_large_readout_moves_away_earlier_and_never_fails_on_a_tiny_image():
+    assert near_for((0.1, 0.2)) == (0.4, 0.4) and near_for((0.7, 0.2)) == (0.7, 0.4)
+    near = near_for((0.7, 0.3))
+    assert readout_corner(Corner.TOP_RIGHT, 0.35, 0.1, near) is Corner.BOTTOM_RIGHT     # both top corners are close
+    near = near_for((0.9, 0.9))
+    assert readout_corner(Corner.TOP_RIGHT, 0.6, 0.3, near) is Corner.BOTTOM_LEFT       # the farthest one

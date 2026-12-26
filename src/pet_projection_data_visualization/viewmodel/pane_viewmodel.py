@@ -30,7 +30,7 @@ from .options import COLORMAPS, LevelMode
 from .playback import PlayMode, next_play_value
 from .profiles import (FreeLine, LineMode, LineProfile, Lor, TofProfile, default_free_line, image_position,
                        fit_free_line, keep_free_line_inside, line_axis_names, line_profile_for, lor_at, tof_profile)
-from .readout import DEFAULT_CORNER, Corner, readout_corner
+from .readout import DEFAULT_CORNER, Corner, near_for, readout_corner
 
 DIM_LABELS = {
     "segment": "Segment",
@@ -195,6 +195,7 @@ class ProjectionPaneViewModel(ObservableObject):
         self._last_pixel: tuple[int, int] | None = None
         self._cursor: tuple[float, float] | None = None     # last hover position in axis coordinates
         self._frozen: Lor | None = None           # the LOR the profiles keep while frozen (a click)
+        self.readout_share = (0.0, 0.0)            # see set_readout_share
         self.data_number = 0                       # counts the data sets shown: tells the view one from the next
         self._profile_lor: Lor | None = None      # the LOR the profiles on screen read
         self._bin_images: tuple[SliceImage, ...] | None = None   # the image in every TOF bin, once the overlay needed it
@@ -546,9 +547,22 @@ class ProjectionPaneViewModel(ObservableObject):
         if self._slice is None or self._dataset is None:
             return
         self._cursor = (x, y)
-        if (im := self.image) is not None:     # move the readout out of the cursor's way
-            self.readout_corner = readout_corner(self.readout_corner, (x - im.x0) / im.width, (y - im.y0) / im.height)
+        self._place_readout()
         self._hover(x, y)
+
+    @_command
+    def set_readout_share(self, width: float, height: float) -> None:
+        """How much of the image the readout covers, as fractions of its width and height: the smaller
+        the image, the earlier the readout moves out of the cursor's way."""
+        self.readout_share = (width, height)
+        self._place_readout()
+
+    def _place_readout(self) -> None:
+        """Move the readout out of the cursor's way."""
+        if (im := self.image) is not None and self._cursor is not None:
+            x, y = self._cursor
+            self.readout_corner = readout_corner(self.readout_corner, (x - im.x0) / im.width, (y - im.y0) / im.height,
+                                                 near_for(self.readout_share))
 
     @_command
     def hover_leave(self) -> None:
@@ -634,6 +648,7 @@ class ProjectionPaneViewModel(ObservableObject):
         if self._bin_images is not None and (dataset is not self._dataset or self._selection is None
                                              or replace(self._selection, tof=sel.tof, tof_mode=sel.tof_mode) != sel):
             self._bin_images = None       # another slice; another TOF bin or reduction shows the same one
+        redrawn = dataset is self._dataset and sel == self._selection     # only the levels or the log display changed
         self._dataset, self._selection = dataset, sel
         info = dataset.info
         self.slice_mode = sel.slice_mode
@@ -665,7 +680,8 @@ class ProjectionPaneViewModel(ObservableObject):
         self._last_pixel = None
         if self._cursor is not None:
             self._hover(*self._cursor)
-        if self._frozen is not None or self._last_pixel is None:      # frozen, or no cursor on the image: not updated by _hover
+        # frozen, or no cursor on the image: not updated by _hover. Redrawn: the profiles still hold, and stay
+        if not redrawn and (self._frozen is not None or self._last_pixel is None):
             self._update_profiles()
 
     def _set_play_axis(self, dim: str | None) -> None:
