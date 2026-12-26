@@ -2,7 +2,8 @@
 # Copyright 2026 Robert Twyman Skelly. Originally developed in STIR (https://github.com/UCL/STIR).
 from __future__ import annotations
 
-from collections import OrderedDict
+import weakref
+from dataclasses import dataclass
 from itertools import count
 from typing import Generic, Hashable, Protocol, TypeVar
 
@@ -13,32 +14,43 @@ def _nbytes(value: object) -> int:
     return int(getattr(value, "nbytes", 0))
 
 
+@dataclass(slots=True)
+class _Entry(Generic[V]):
+    value: V
+    tick: int       # last use, on the budget's clock
+    spare: bool     # kept only because there was room: dropped before anything else
+
+
 class _Evictable(Protocol):
-    """What ``ByteBudget`` needs from a cache."""
+    """What ``ByteBudget`` needs from a cache, whatever the type of its values."""
+
+    pinned: Hashable | None
 
     @property
     def nbytes(self) -> int: ...
 
-    def __len__(self) -> int: ...
+    def entries(self) -> list[tuple[Hashable, bool, int, int]]: ...
 
-    def _oldest_tick(self) -> int: ...
-
-    def popoldest(self) -> None: ...
+    def drop(self, key: Hashable) -> None: ...
 
 
 class ByteBudget:
     """One byte limit shared by several ``LRUCache`` objects.
 
-    When the caches together hold more than ``max_bytes``, the least recently used entry *across all of
-    them* is dropped, until they fit again. The entry that was just added is never dropped, so a single
-    item larger than the whole budget can still be used. ``max_bytes=None`` means no byte limit.
+    When the caches together hold more than ``max_bytes``, entries are dropped until they fit again:
+    first the spare ones (see ``LRUCache.keep_spare``), then the least recently used *across all caches*.
+    The entry that was just added and the pinned entries are never dropped, so what is in use can be
+    larger than the whole budget. ``max_bytes=None`` means no byte limit.
+
+    The caches are held weakly: they refer to their budget, and a cycle would keep the arrays of a data
+    set that is no longer used alive until Python's cyclic garbage collector happens to run.
     """
 
     def __init__(self, max_bytes: int | None) -> None:
         if max_bytes is not None and max_bytes < 0:
             raise ValueError("max_bytes must be >= 0")
         self.max_bytes = max_bytes
-        self._caches: list[_Evictable] = []
+        self._caches: weakref.WeakSet[_Evictable] = weakref.WeakSet()
         self._clock = count()
 
     @property
@@ -46,41 +58,63 @@ class ByteBudget:
         """Bytes held by all caches sharing this budget."""
         return sum(c.nbytes for c in self._caches)
 
-    def _register(self, cache: _Evictable) -> None:
-        self._caches.append(cache)
-
-    def _tick(self) -> int:
+    def tick(self) -> int:
+        """The next time on the clock that orders the entries by last use."""
         return next(self._clock)
 
-    def _enforce(self, newest: _Evictable) -> None:
-        if self.max_bytes is None:
+    def _enforce(self, newest: _Evictable, key: Hashable) -> None:
+        if self.max_bytes is None or self.nbytes <= self.max_bytes:
             return
-        while self.nbytes > self.max_bytes:
-            # every cache's oldest entry, except the entry just added (the only one in ``newest`` if it is first)
-            candidates = [c for c in self._caches if len(c) > (1 if c is newest else 0)]
-            if not candidates:
+        victims = [((not spare, tick), c, k) for c in self._caches for k, spare, tick, _ in c.entries()
+                   if k != c.pinned and not (c is newest and k == key)]
+        for _, cache, k in sorted(victims, key=lambda v: v[0]):
+            cache.drop(k)
+            if self.nbytes <= self.max_bytes:
                 return
-            min(candidates, key=lambda c: c._oldest_tick()).popoldest()
+
+    def _make_room(self, size: int, stale_before: int | None) -> bool:
+        """Whether ``size`` more bytes fit, after dropping spare entries last used before ``stale_before``
+        if that is needed and enough. Nothing is dropped when it is not enough."""
+        if self.max_bytes is None:
+            return True
+        excess = self.nbytes + size - self.max_bytes
+        if excess <= 0:
+            return True
+        if stale_before is None:
+            return False
+        victims = [(tick, c, k, nbytes) for c in self._caches for k, spare, tick, nbytes in c.entries()
+                   if spare and tick < stale_before and k != c.pinned]
+        if sum(v[3] for v in victims) < excess:
+            return False
+        for _, cache, k, nbytes in sorted(victims, key=lambda v: v[0]):
+            cache.drop(k)
+            excess -= nbytes
+            if excess <= 0:
+                break
+        return True
 
 
 class LRUCache(Generic[V]):
-    """Small least-recently-used cache, bounded by entry count and (optionally) by total bytes.
+    """Small least-recently-used cache, bounded by entry count and by total bytes (both optional).
 
     Bytes count ``value.nbytes`` (numpy arrays). Give ``max_bytes`` for a budget of its own, or a shared
     ``budget`` to bound several caches together. The most recently added entry is always kept, even if
-    it alone exceeds the budget, so a single large segment can still be displayed.
+    it alone exceeds the budget, so a single large segment can still be displayed. So is the entry whose
+    key is ``pinned``.
     """
 
-    def __init__(self, maxsize: int, max_bytes: int | None = None, budget: ByteBudget | None = None) -> None:
-        if maxsize < 1:
+    def __init__(self, maxsize: int | None = None, max_bytes: int | None = None,
+                 budget: ByteBudget | None = None) -> None:
+        if maxsize is not None and maxsize < 1:
             raise ValueError("maxsize must be >= 1")
         if max_bytes is not None and budget is not None:
             raise ValueError("give max_bytes or a shared budget, not both")
         self.maxsize = maxsize
+        self.pinned: Hashable | None = None     # the key of an entry that is in use, never dropped
         self.budget = budget if budget is not None else ByteBudget(max_bytes)
-        self.budget._register(self)
-        self._d: OrderedDict[Hashable, tuple[int, V]] = OrderedDict()   # key -> (last use, value)
+        self._d: dict[Hashable, _Entry[V]] = {}
         self._bytes = 0
+        self.budget._caches.add(self)
 
     @property
     def max_bytes(self) -> int | None:
@@ -91,36 +125,58 @@ class LRUCache(Generic[V]):
         return self._bytes
 
     def get(self, key: Hashable) -> V | None:
-        """The value for ``key`` (and mark it as just used), or None."""
-        if key in self._d:
-            value = self._d[key][1]
-            self._d[key] = (self.budget._tick(), value)
-            self._d.move_to_end(key)
-            return value
-        return None
+        """The value for ``key`` (and mark it as just used, no longer spare), or None."""
+        entry = self._d.get(key)
+        if entry is None:
+            return None
+        entry.tick, entry.spare = self.budget.tick(), False
+        return entry.value
 
     def peek(self, key: Hashable) -> V | None:
         """The value for ``key`` without changing its place in the eviction order, or None."""
-        item = self._d.get(key)
-        return None if item is None else item[1]
+        entry = self._d.get(key)
+        return None if entry is None else entry.value
+
+    def touch(self, key: Hashable) -> None:
+        """Mark ``key`` as just used if it is there; a spare entry stays spare."""
+        entry = self._d.get(key)
+        if entry is not None:
+            entry.tick = self.budget.tick()
 
     def put(self, key: Hashable, value: V) -> None:
-        if key in self._d:
-            self._bytes -= _nbytes(self._d[key][1])
-        self._d[key] = (self.budget._tick(), value)
+        self._store(key, value, spare=False)
+        if self.maxsize is not None and len(self._d) > self.maxsize:
+            victims = [k for k in self._d if k != key and k != self.pinned]
+            if victims:
+                self.drop(min(victims, key=lambda k: (not self._d[k].spare, self._d[k].tick)))
+        self.budget._enforce(self, key)
+
+    def keep_spare(self, key: Hashable, value: V, stale_before: int | None = None) -> bool:
+        """Add an entry that may be useful later, only if there is room; returns whether it was added.
+
+        It is dropped before any entry that was asked for (``put`` or ``get``). To make room, only spare
+        entries last used before ``stale_before`` (a ``ByteBudget.tick``) are dropped, or none at all."""
+        if key in self._d or (self.maxsize is not None and len(self._d) >= self.maxsize):
+            return False
+        if not self.budget._make_room(_nbytes(value), stale_before):
+            return False
+        self._store(key, value, spare=True)
+        return True
+
+    def _store(self, key: Hashable, value: V, spare: bool) -> None:
+        self.drop(key)
+        self._d[key] = _Entry(value, self.budget.tick(), spare)
         self._bytes += _nbytes(value)
-        self._d.move_to_end(key)
-        while len(self._d) > self.maxsize:
-            self.popoldest()
-        self.budget._enforce(self)
 
-    def popoldest(self) -> None:
-        """Drop the least recently used entry."""
-        _, (_, old) = self._d.popitem(last=False)
-        self._bytes -= _nbytes(old)
+    def drop(self, key: Hashable) -> None:
+        """Remove ``key`` if it is there."""
+        entry = self._d.pop(key, None)
+        if entry is not None:
+            self._bytes -= _nbytes(entry.value)
 
-    def _oldest_tick(self) -> int:
-        return next(iter(self._d.values()))[0]
+    def entries(self) -> list[tuple[Hashable, bool, int, int]]:
+        """(key, whether it is spare, last use, bytes) of every entry, for ``ByteBudget``."""
+        return [(k, e.spare, e.tick, _nbytes(e.value)) for k, e in self._d.items()]
 
     def clear(self) -> None:
         self._d.clear()

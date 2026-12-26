@@ -22,22 +22,21 @@ class ProjDataset:
     """Slices of a ``ProjDataSource``, with caches.
 
     ``cache_bytes`` bounds the bytes held by all caches together (raw segments, Sum/Mean/Max results and
-    single sinograms); the least recently used entries are dropped first and read again when needed.
-    The entry used last is always kept, even if it alone is larger. ``None`` means no byte limit (then
-    only ``cache_segments`` bounds the number of cached segments).
+    the sinograms of hovered TOF profiles); the least recently used entries are dropped first and read
+    again when needed. The segment used last and the sinograms of the last TOF profile in it are always
+    kept, even if they are larger. ``None`` means no limit: everything read may stay in memory.
     """
 
-    def __init__(self, source: ProjDataSource, cache_segments: int = 8, cache_bytes: int | None = DEFAULT_CACHE_BYTES) -> None:
+    def __init__(self, source: ProjDataSource, cache_bytes: int | None = DEFAULT_CACHE_BYTES) -> None:
         self.source = source
         self.info: ProjDataInfo = source.info
         self.budget = ByteBudget(cache_bytes)
-        # (segment, tof_bin) -> array. Room for all bins of one segment (so TOF playback does not reload)
-        # unless that exceeds the budget; then the least recently used entries are dropped and re-read.
-        self._raw: LRUCache[npt.NDArray[np.float32]] = LRUCache(max(cache_segments, self.info.num_tof_bins + 1),
-                                                                budget=self.budget)
-        self._reduced: LRUCache[npt.NDArray[np.float32]] = LRUCache(cache_segments, budget=self.budget)
-        # (segment, axial, tof_bin) -> sinogram (views, tangential), for cheap per-LOR TOF profiles
-        self._sinograms: LRUCache[npt.NDArray[np.float32]] = LRUCache(max(64, 4 * self.info.num_tof_bins),
+        # (segment, tof_bin) -> array and (segment, tof_mode) -> array; only the bytes are bounded
+        self._raw: LRUCache[npt.NDArray[np.float32]] = LRUCache(budget=self.budget)
+        self._reduced: LRUCache[npt.NDArray[np.float32]] = LRUCache(budget=self.budget)
+        # (segment, axial) -> sinograms of all bins (tof, views, tangential), for cheap per-LOR TOF profiles.
+        # One entry, because a profile needs all of them: single ones would evict each other in a small budget.
+        self._sinograms: LRUCache[npt.NDArray[np.float32]] = LRUCache(max(4, 64 // self.info.num_tof_bins),
                                                                       budget=self.budget)
         self._global: dict[TofMode, tuple[float, float]] = {}
 
@@ -60,40 +59,57 @@ class ProjDataset:
             raise ValueError(f"source returned shape {arr.shape} for segment {segment}, expected {expected}")
         return arr
 
-    def _raw_segment(self, segment: int, tof_bin: int) -> npt.NDArray[np.float32]:
-        key = (segment, tof_bin)
-        arr = self._raw.get(key)
-        if arr is None:
-            arr = self._read_segment(segment, tof_bin)
-            self._raw.put(key, arr)
-        return arr
-
-    def _uncached_segment(self, segment: int, tof_bin: int) -> npt.NDArray[np.float32]:
+    def _cached_or_read(self, segment: int, tof_bin: int) -> npt.NDArray[np.float32]:
         """A segment from the cache if it is there (without refreshing it), else read and not cached."""
         arr = self._raw.peek((segment, tof_bin))
         return self._read_segment(segment, tof_bin) if arr is None else arr
 
-    def segment_array(self, segment: int, tof_mode: TofMode = TofMode.BIN, tof_bin: int | None = None) -> npt.NDArray[np.float32]:
-        """One segment, shape (views, axial, tangential), after TOF selection or reduction."""
-        if tof_mode is TofMode.BIN:
-            return self._raw_segment(segment, self.info.min_tof if tof_bin is None else tof_bin)
-        key = (segment, tof_mode)
-        cached = self._reduced.get(key)
-        if cached is not None:
-            return cached
-        result = self._reduce(segment, tof_mode)
-        self._reduced.put(key, result)
-        return result
+    def _stream_segment(self, segment: int, tof_bin: int, stale_before: int | None = None) -> npt.NDArray[np.float32]:
+        """As ``_cached_or_read``, and kept if there is room (see ``LRUCache.keep_spare``)."""
+        arr = self._cached_or_read(segment, tof_bin)
+        self._raw.keep_spare((segment, tof_bin), arr, stale_before)
+        return arr
 
-    def _reduce(self, segment: int, tof_mode: TofMode) -> npt.NDArray[np.float32]:
+    def segment_array(self, segment: int, tof_mode: TofMode = TofMode.BIN, tof_bin: int | None = None) -> npt.NDArray[np.float32]:
+        """One segment, shape (views, axial, tangential), after TOF selection or reduction.
+
+        It is the one in use from now on: it stays cached until another one is asked for."""
+        if tof_bin is None:
+            tof_bin = self.info.min_tof
+        cache, key = ((self._raw, (segment, tof_bin)) if tof_mode is TofMode.BIN
+                      else (self._reduced, (segment, tof_mode)))
+        arr = cache.get(key)
+        if arr is not None:
+            self._pin(cache, key)
+            return arr
+        arr = self._read_segment(segment, tof_bin) if tof_mode is TofMode.BIN else self._reduce(segment, tof_mode)
+        self._pin(cache, key)      # only now: if the read fails, the previous segment stays in use
+        cache.put(key, arr)
+        return arr
+
+    def _pin(self, cache: LRUCache[npt.NDArray[np.float32]], key: tuple[int, int | TofMode]) -> None:
+        """Make ``key`` the segment in use, and let go of the one before and of a TOF profile elsewhere."""
+        self._raw.pinned = self._reduced.pinned = None
+        cache.pinned = key
+        profile = self._sinograms.pinned
+        if isinstance(profile, tuple) and profile[0] != key[0]:
+            self._sinograms.pinned = None
+
+    def _reduce(self, segment: int, tof_mode: TofMode, keep_bins: bool = True) -> npt.NDArray[np.float32]:
         """Sum, mean or max over the TOF bins of one segment, not cached.
 
-        The bins are streamed: bins already cached are used, the others are read, accumulated and
-        dropped, so the per-bin data is not kept next to the result. Only the accumulator (float64 for
-        Sum and Mean, so 30+ bins add up without float32 rounding) and one bin are alive at a time."""
+        The bins are streamed: bins already cached are used, the others are read, accumulated and, unless
+        there is room for them in the cache (and ``keep_bins``), dropped. Next to the cache, only the
+        accumulator (float64 for Sum and Mean, so 30+ bins add up without float32 rounding) and one bin
+        are alive at a time."""
+        start = self.budget.tick()        # spare bins of other segments, older than this, make way
+        if keep_bins:
+            for k in self.info.tof_bins:
+                self._raw.touch((segment, k))
         acc = None
         for k in self.info.tof_bins:
-            part = self._uncached_segment(segment, k)
+            part = (self._stream_segment(segment, k, start) if keep_bins
+                    else self._cached_or_read(segment, k))
             if acc is None:
                 acc = part.astype(np.float32 if tof_mode is TofMode.MAX else np.float64, copy=True)
             elif tof_mode is TofMode.MAX:
@@ -140,14 +156,16 @@ class ProjDataset:
         """(min, max) of the finite values of the whole data set as displayed in ``sel.tof_mode``:
         for single TOF bins over all segments *and all TOF bins* (so the colour scale stays put while
         stepping or playing through bins); for Sum/Mean/Max over all reduced segments.
-        Reads everything once (without filling the caches) and keeps the result; (0, 1) if there are no finite values."""
+        Reads everything once and keeps the result; (0, 1) if there are no finite values."""
         key = sel.tof_mode
         if key not in self._global:
             lo, hi = np.inf, -np.inf
+            start = self.budget.tick()
             for s in self.info.segments:
-                # streamed, one segment at a time and not cached, so the segments being viewed stay cached
-                parts = ((self._uncached_segment(s, k) for k in self.info.tof_bins)
-                         if sel.tof_mode is TofMode.BIN else iter([self._uncached_reduction(s, sel.tof_mode)]))
+                # streamed, one segment at a time. What is displayed is kept while there is room, so stepping
+                # afterwards is cheap; only spare entries are evicted for it, so what was viewed stays cached.
+                parts = ((self._stream_segment(s, k) for k in self.info.tof_bins)
+                         if sel.tof_mode is TofMode.BIN else iter([self._stream_reduction(s, sel.tof_mode, start)]))
                 for part in parts:
                     r = finite_range(part)
                     if r is not None:
@@ -155,29 +173,40 @@ class ProjDataset:
             self._global[key] = (lo, hi) if lo <= hi else (0.0, 1.0)
         return self._global[key]
 
-    def _uncached_reduction(self, segment: int, tof_mode: TofMode) -> npt.NDArray[np.float32]:
-        cached = self._reduced.peek((segment, tof_mode))
-        return self._reduce(segment, tof_mode) if cached is None else cached
+    def _stream_reduction(self, segment: int, tof_mode: TofMode, stale_before: int) -> npt.NDArray[np.float32]:
+        key = (segment, tof_mode)
+        arr = self._reduced.peek(key)
+        if arr is None:
+            arr = self._reduce(segment, tof_mode, keep_bins=False)     # leave the room to the results
+            self._reduced.keep_spare(key, arr, stale_before)     # one result is worth more than a spare bin
+        return arr
+
+    def _profile_sinograms(self, segment: int, axial: int) -> npt.NDArray[np.float32]:
+        """The sinograms of all TOF bins at one axial position, shape (tof, views, tangential)."""
+        key = (segment, axial)
+        stack = self._sinograms.get(key)
+        if stack is None:
+            i = self.info
+            stack = np.empty((i.num_tof_bins, i.num_views, i.num_tangential), dtype=np.float32)
+            for n, k in enumerate(i.tof_bins):
+                stack[n] = self._sinogram(segment, axial, k)
+            self._sinograms.pinned = None      # the one hovered before may go
+            self._sinograms.put(key, stack)
+        self._sinograms.pinned = key           # not evicted while hovering in this sinogram
+        return stack
 
     def _sinogram(self, segment: int, axial: int, tof_bin: int) -> npt.NDArray[np.float32]:
-        """One sinogram (views, tangential). Served from a cached segment if there is one, else read on its
+        """One sinogram (views, tangential). Taken from a cached segment if there is one, else read on its
         own when the source can (``get_sinogram``), which is much cheaper than a whole segment."""
         a_lo, _ = self.info.axial_range(segment)
-        raw = self._raw.get((segment, tof_bin))
-        if raw is not None:
-            return raw[:, axial - a_lo, :]
         reader = getattr(self.source, "get_sinogram", None)
-        if reader is None:
-            return self._raw_segment(segment, tof_bin)[:, axial - a_lo, :]
-        key = (segment, axial, tof_bin)
-        sino = self._sinograms.get(key)
-        if sino is None:
-            sino = np.asarray(reader(segment, axial, tof_bin), dtype=np.float32)
-            expected = (self.info.num_views, self.info.num_tangential)
-            if sino.shape != expected:
-                raise ValueError(f"source returned sinogram shape {sino.shape} for segment {segment}, "
-                                 f"axial {axial}, expected {expected}")
-            self._sinograms.put(key, sino)
+        if reader is None or (segment, tof_bin) in self._raw:
+            return self._stream_segment(segment, tof_bin)[:, axial - a_lo, :]
+        sino = np.asarray(reader(segment, axial, tof_bin), dtype=np.float32)
+        expected = (self.info.num_views, self.info.num_tangential)
+        if sino.shape != expected:
+            raise ValueError(f"source returned sinogram shape {sino.shape} for segment {segment}, "
+                             f"axial {axial}, expected {expected}")
         return sino
 
     def tof_profile(self, segment: int, view: int, axial: int, tangential: int) -> npt.NDArray[np.float64]:
@@ -191,7 +220,9 @@ class ProjDataset:
                                     ("tangential", tangential, i.min_tangential, i.max_tangential)):
             if not lo <= value <= hi:
                 raise ValueError(f"{name} {value} is outside {lo}..{hi}")
-        return np.array([
-            self._sinogram(segment, axial, k)[view - i.min_view, tangential - i.min_tangential]
-            for k in i.tof_bins
-        ], dtype=np.float64)
+        v, t = view - i.min_view, tangential - i.min_tangential
+        bins = [self._raw.peek((segment, k)) for k in i.tof_bins]
+        cached = [b for b in bins if b is not None]
+        if len(cached) == len(bins):           # nothing to read: no need for a copy of the sinograms
+            return np.array([b[v, axial - a_lo, t] for b in cached], dtype=np.float64)
+        return self._profile_sinograms(segment, axial)[:, v, t].astype(np.float64)

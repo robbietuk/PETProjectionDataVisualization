@@ -99,9 +99,8 @@ def test_caching_avoids_rereads(demo):
     assert src.reads == demo.info.num_tof_bins
     ds.segment_array(0, TofMode.SUM)               # reduced cache
     assert src.reads == demo.info.num_tof_bins
-    ds.segment_array(0, TofMode.BIN, 1)            # the bins summed are not kept: one read
-    ds.segment_array(0, TofMode.BIN, 1)            # raw cache
-    assert src.reads == demo.info.num_tof_bins + 1
+    ds.segment_array(0, TofMode.BIN, 1)            # the bins summed fit in the cache
+    assert src.reads == demo.info.num_tof_bins
 
 
 def test_reduction_uses_bins_already_cached(demo):
@@ -116,15 +115,15 @@ def test_reduction_uses_bins_already_cached(demo):
 
 def test_playback_over_all_bins_fits_in_cache(demo):
     src = CountingSource(demo)
-    ds = ProjDataset(src, cache_segments=1)
+    ds = ProjDataset(src, cache_bytes=demo.info.num_tof_bins * demo.get_segment(0, demo.info.min_tof).nbytes)
     for _ in range(3):
         for k in demo.info.tof_bins:
             ds.segment_array(0, TofMode.BIN, k)
-    assert src.reads == demo.info.num_tof_bins      # no thrashing even with a tiny cache setting
+    assert src.reads == demo.info.num_tof_bins      # no thrashing when they just fit
 
 
 def test_cache_eviction_does_not_change_results(demo):
-    ds = ProjDataset(demo, cache_segments=1)
+    ds = ProjDataset(demo, cache_bytes=0)
     first = ds.segment_array(0, TofMode.SUM).copy()
     ds.segment_array(1, TofMode.SUM)
     ds.segment_array(-1, TofMode.SUM)

@@ -35,7 +35,7 @@ def build_parser() -> argparse.ArgumentParser:
                         "(default: $STIR_PYTHON_PATH, else whatever 'import stir' finds)")
     p.add_argument("--cache-size", type=_cache_size, default=DEFAULT_CACHE_MIB, metavar="MIB",
                    help="memory for cached segments, in MiB (default: %(default)s). The least recently used "
-                        "segments are dropped beyond it; 0 keeps only the last one read")
+                        "segments are dropped beyond it; 0 keeps only what is on screen")
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     p.add_argument("--theme", choices=("dark", "light"), default="dark", help="colour scheme (default: dark)")
     return p
