@@ -22,6 +22,18 @@ changes before they reach a conda-forge release. A failure comments on the one o
 [.github/workflows/stir-master.yml](.github/workflows/stir-master.yml); run it by hand from the Actions tab
 (**STIR master** › **Run workflow**), optionally on another STIR branch, tag or commit.
 
+### Test coverage
+
+```sh
+QT_QPA_PLATFORM=offscreen pytest --cov              # the lines and branches of the package that no test runs
+QT_QPA_PLATFORM=offscreen pytest --cov --cov-report=html      # the same as pages: open htmlcov/index.html
+```
+
+One job of the **tests** workflow (Ubuntu, Python 3.13) measures the same. Its summary, on the page of the run, has
+the table for the whole package and, on a pull request, the changed lines that no test runs. Those lines are also
+marked in the **Files changed** tab. This only informs: low coverage does not fail the check. The real-STIR tests run
+in another workflow and do not count here. The settings are in `pyproject.toml` under `[tool.coverage]`.
+
 ### VS Code
 
 `.vscode/launch.json` adds three configurations to the **Run and Debug** panel (Ctrl+Shift+D / Cmd+Shift+D).
