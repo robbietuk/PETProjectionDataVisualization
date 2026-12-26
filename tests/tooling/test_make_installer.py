@@ -1,32 +1,43 @@
 # SPDX-License-Identifier: Apache-2.0
 """packaging/make_installer.py: installer names and versions, and the Linux installer with a stand-in app."""
-import importlib.util
+
 import os
-import pathlib
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
 import pytest
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
-_spec = importlib.util.spec_from_file_location("make_installer", ROOT / "packaging" / "make_installer.py")
-mi = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(mi)
+from helpers import load_script, need
+
+mi = load_script("make_installer", "packaging")
 
 linux_only = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="the Linux installer")
 
 
-@pytest.mark.parametrize("version, parts, expected", [("2026.12.1", 3, "2026.12.1"), ("2026.12.1", 4, "2026.12.1.0"),
-                                                      ("2026.12.1.dev5+gabc", 3, "2026.12.1"),
-                                                      ("2026.12.0rc1", 4, "2026.12.0.0"), ("unknown", 3, "0.0.0")])
+@pytest.mark.parametrize(
+    ("version", "parts", "expected"),
+    [
+        ("2026.12.1", 3, "2026.12.1"),
+        ("2026.12.1", 4, "2026.12.1.0"),
+        ("2026.12.1.dev5+gabc", 3, "2026.12.1"),
+        ("2026.12.0rc1", 4, "2026.12.0.0"),
+        ("unknown", 3, "0.0.0"),
+    ],
+)
 def test_numeric_version(version, parts, expected):
     assert mi.numeric_version(version, parts) == expected
 
 
-@pytest.mark.parametrize("system, machine, expected", [
-    ("win32", "AMD64", "windows-x86_64-setup.exe"), ("darwin", "arm64", "macos-arm64.pkg"),
-    ("darwin", "x86_64", "macos-x86_64.pkg"), ("linux", "x86_64", "linux-x86_64.run")])
+@pytest.mark.parametrize(
+    ("system", "machine", "expected"),
+    [
+        ("win32", "AMD64", "windows-x86_64-setup.exe"),
+        ("darwin", "arm64", "macos-arm64.pkg"),
+        ("darwin", "x86_64", "macos-x86_64.pkg"),
+        ("linux", "x86_64", "linux-x86_64.run"),
+    ],
+)
 def test_installer_name(system, machine, expected):
     assert mi.installer_name("2026.12.0", system, machine) == f"PETProjectionDataVisualization-2026.12.0-{expected}"
     assert "+" not in mi.installer_name("2026.12.1.dev5+gabc", system, machine)
@@ -34,8 +45,8 @@ def test_installer_name(system, machine, expected):
 
 def test_macos_distribution_offers_a_per_user_install_for_one_processor():
     root = ET.fromstring(mi.distribution_xml("2026.12.1.dev5+gabc", "arm64").encode())
-    assert root.find("options").get("hostArchitectures") == "arm64"
-    assert root.find("domains").get("enable_currentUserHome") == "true"
+    assert need(root.find("options")).get("hostArchitectures") == "arm64"
+    assert need(root.find("domains")).get("enable_currentUserHome") == "true"
     (package,) = [e for e in root.findall("pkg-ref") if e.text]
     assert package.get("version") == "2026.12.1" and package.text == "app.pkg"
 
@@ -43,21 +54,25 @@ def test_macos_distribution_offers_a_per_user_install_for_one_processor():
 @pytest.fixture
 def make(tmp_path):
     """make(version): an installer for a stand-in app that prints its version."""
+
     def build(version):
         bundle = tmp_path / version / mi.NAME
         (bundle / "_internal").mkdir(parents=True)
         (bundle / "_internal" / version).touch()
         exe = bundle / mi.NAME
-        exe.write_text(f"#!/bin/sh\necho {version}\n")
+        exe.write_text(f"#!/bin/sh\necho {version}\n", encoding="utf-8")
         exe.chmod(0o755)
         out = tmp_path / f"{version}.run"
         mi.build_linux(bundle, version, out)
         return out
+
     return build
 
 
 def _sh(*args, home):
-    return subprocess.run(["sh", *map(str, args)], capture_output=True, text=True, env={**os.environ, "HOME": str(home)})
+    return subprocess.run(
+        ["sh", *map(str, args)], check=False, capture_output=True, text=True, env={**os.environ, "HOME": str(home)}
+    )
 
 
 @linux_only
@@ -70,10 +85,10 @@ def test_linux_install_update_and_uninstall(tmp_path, make):
     for version in ("2026.12.0", "2026.12.1"):
         r = _sh(make(version), home=home)
         assert r.returncode == 0, r.stderr
-        assert subprocess.run([command], capture_output=True, text=True).stdout == f"{version}\n"
-        assert [p.name for p in (app / "_internal").iterdir()] == [version]         # nothing left of the old one
-        assert f'Exec="{app}/{mi.NAME}" %f' in desktop.read_text()
-        assert [p.name for p in app.parent.iterdir()] == [mi.NAME]                  # no temporary folder
+        assert subprocess.run([command], check=True, capture_output=True, text=True).stdout == f"{version}\n"
+        assert [p.name for p in (app / "_internal").iterdir()] == [version]  # nothing left of the old one
+        assert f'Exec="{app}/{mi.NAME}" %f' in desktop.read_text(encoding="utf-8")
+        assert [p.name for p in app.parent.iterdir()] == [mi.NAME]  # no temporary folder
     r = _sh(tmp_path / "2026.12.1.run", "--uninstall", home=home)
     assert r.returncode == 0, r.stderr
     assert not app.exists() and not command.is_symlink() and not desktop.exists()
@@ -83,9 +98,15 @@ def test_linux_install_update_and_uninstall(tmp_path, make):
 @linux_only
 def test_a_failed_check_still_uninstalls(tmp_path, make, monkeypatch):
     monkeypatch.setattr(mi.tempfile, "tempdir", str(tmp_path))
-    with pytest.raises(SystemExit, match="self-test"), mi.installed(make("2026.12.0")) as app:
-        assert app.exists()
-        raise SystemExit("self-test failed")
+    installer = make("2026.12.0")
+
+    def fail_the_check():
+        with mi.installed(installer) as app:
+            assert app.exists()
+            raise SystemExit("self-test failed")
+
+    with pytest.raises(SystemExit, match="self-test"):
+        fail_the_check()
     assert not list(tmp_path.glob("petpdv *"))
 
 
@@ -94,11 +115,11 @@ def test_linux_installer_leaves_other_files_alone(tmp_path, make):
     run = make("2026.12.0")
     other = tmp_path / "p" / "opt" / mi.NAME / "notes.txt"
     other.parent.mkdir(parents=True)
-    other.write_text("mine")
+    other.write_text("mine", encoding="utf-8")
     for args in ([], ["--uninstall"]):
         r = _sh(run, *args, "--prefix", tmp_path / "p", home=tmp_path)
         assert r.returncode == 1 and "nothing was changed" in r.stderr
-    assert other.read_text() == "mine"
+    assert other.read_text(encoding="utf-8") == "mine"
     assert _sh(run, "--nonsense", home=tmp_path).returncode == 2
 
 

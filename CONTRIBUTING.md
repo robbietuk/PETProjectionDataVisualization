@@ -6,8 +6,8 @@
 git clone git@github.com:robbietuk/PETProjectionDataVisualization.git
 cd PETProjectionDataVisualization
 python -m venv .venv && . .venv/bin/activate      # Python 3.11 or newer
-pip install -e ".[test]"
-pre-commit install                                  # optional: pip install pre-commit
+pip install -e ".[test]" pre-commit
+pre-commit install                                  # runs the checks below on every git commit
 QT_QPA_PLATFORM=offscreen pytest                    # the same command CI runs
 ```
 
@@ -45,20 +45,50 @@ pip install -e .
 
 Only these two files in `.vscode/` are tracked; others, such as `settings.json`, are git-ignored.
 
+## Linting
+
+[pre-commit](https://pre-commit.com) runs every check on the code, on `git commit` and in CI: whitespace, YAML
+and TOML, [Ruff](https://docs.astral.sh/ruff/) (lint and format), Pyrefly (types) and guardlint (this project's own rules). The last two
+have their own sections below.
+
+```sh
+pre-commit run --all-files                          # everything CI's pre-commit job runs
+pre-commit run ruff-check --all-files               # only Ruff's rules
+pre-commit run ruff-format --all-files              # only the formatter
+```
+
+Ruff's rule groups are named in `pyproject.toml` under `[tool.ruff.lint]`, so a change in Ruff's defaults does
+not affect them; an update can still add or drop rules inside a group. The hook runs with `--fix`: when it can
+fix a finding it edits the file and the commit stops, so look at the change, `git add` it and commit again.
+Say why after a `# noqa: RULE` unless the rule makes it obvious; the hook deletes the ones that are no longer
+needed, with their reasons.
+
+Ruff also formats the Python code, with its default style and the line length in `pyproject.toml`, and stops the
+commit in the same way when it changes a file. A comma after the last item keeps a list or call on several lines.
+The commits that only reformatted the code are in `.git-blame-ignore-revs`. GitHub's blame view skips them by
+itself; on the command line, name the file:
+
+```sh
+git blame --ignore-revs-file .git-blame-ignore-revs <file>
+```
+
 ## Type checking
 
 `src/`, `scripts/` and `packaging/` are type-checked with [Pyrefly](https://pyrefly.org) in strict mode, as a
-pre-commit hook (so also in CI). The settings are in `pyproject.toml` under `[tool.pyrefly]`:
+pre-commit hook (so also in CI). The settings are in `pyproject.toml` under `[tool.pyrefly]`. A second hook checks
+`tests/` with Pyrefly's default checks, set in `tests/pyrefly.toml`:
 
 ```sh
-pre-commit run pyrefly-check --all-files            # the same check CI runs (pinned Pyrefly and dependencies)
-pip install pyrefly==1.4.1 && pyrefly check         # or directly, against the active environment
+pre-commit run pyrefly-check --all-files            # both checks, as CI runs them (pinned Pyrefly and dependencies)
+pre-commit run pyrefly-tests --all-files            # only the tests
+pip install pyrefly==1.5.3 && pyrefly check         # or directly, against the active environment
+pyrefly check -c tests/pyrefly.toml
 ```
 
-The hook checks against numpy 2.4 (the newest numpy that installs on Python 3.11); a direct run uses the
-numpy of the active environment, whose stubs can differ slightly. CI runs the hook.
+The hooks check against numpy 2.4 (the newest numpy that installs on Python 3.11); a direct run uses the
+numpy of the active environment, whose stubs can differ slightly. CI runs the hooks.
 
-What strict means here:
+What strict means here, for the package:
 
 - Every function and method annotates all parameters and its return type; generic classes get their type
   arguments (`frozenset[str]`, `npt.NDArray[np.float32]`, `ChoiceOptions[SliceMode]`), and overriding methods
@@ -67,12 +97,38 @@ What strict means here:
   `stir_interface/swig_gateway.py`: the SWIG `stir` module has no type information, and that file converts
   everything it returns to plain Python and numpy types.
 - pyqtgraph has no type information either. `typings/pyqtgraph/` holds stubs for the part of its API the
-  view uses; extend them when the view starts using more of pyqtgraph.
+  view and its tests use; extend them when more of pyqtgraph is used.
 - A suppression is narrow and says why: `# pyrefly: ignore[<error-kind>]  # <reason>`. Unused suppressions
   are errors.
 
-The tests are not type-checked: they read optional view-model state and monkeypatch fakes on purpose,
-which would need an `assert` or a suppression on most lines.
+In the tests, annotations are optional, with one exception: **annotate a parameter that receives an object from this
+project**, whether from a fixture, `parametrize` or a helper (`win: ViewerWindow`). Pyrefly does not look up what a
+fixture returns, so it checks nothing that is done with a parameter that has no type. Also:
+
+- `need(vm.image).data` (from `tests/helpers.py`) is for view-model state that is `None` until data is loaded: it
+  returns the value, or fails the test if it is `None`.
+- Replace a method with `monkeypatch.setattr(obj, "name", fake)` rather than by assigning to it.
+- Suppressions follow the same rule as in the package. A test that passes a wrong value on purpose needs one.
+
+## guardlint
+
+[guardlint](https://github.com/robbietuk/guardlint) checks what Ruff and Pyrefly can't, such as an `except` that
+hides an error, or a suppression with no reason. It runs as a pre-commit hook with its default rules and this project's
+own, which are in `lint/rules.py`. The settings are in `guardlint.toml`.
+
+```sh
+pre-commit run guardlint --all-files                # the check, and each rule on its own examples
+pip install guardlint==0.3.0                        # for the commands below; the version pre-commit uses
+guardlint exceptions                                # every exception with its reason
+guardlint baseline                                  # take fixed findings out of the baseline
+```
+
+- Fix the cause of a finding. If the rule does not apply there, say why, at the end of the line or on the line above:
+  `# guardlint: ignore[plugin/rule] <reason>`.
+- `guardlint-baseline.json` records the findings from before guardlint was added. They do not fail the check until
+  their code changes. Then fix them, or write an exception. Do not record new ones; only a new rule may add to it,
+  with `guardlint baseline --allow-more <plugin/rule>`.
+- A review comment that keeps coming back can become a rule in `lint/rules.py`, with a bad and a good example.
 
 ## Pull requests
 

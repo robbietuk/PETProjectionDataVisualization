@@ -1,12 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
 """``SwigStirGateway`` against a fake ``stir`` module (adapter logic only: real bindings are
 exercised by test_real_stir_integration.py where STIR is installed)."""
+
 import sys
+import warnings
 
 import numpy as np
 import pytest
 
-from fakes import FakeProjData, make_fake_stir
+from fakes import FakeProjData, FakeSegment, make_fake_stir
 from pet_projection_data_visualization.stir_interface import StirNotFoundError
 from pet_projection_data_visualization.stir_interface.swig_gateway import ENV_VAR, SwigStirGateway, import_stir
 
@@ -40,26 +42,42 @@ def test_open_reads_through_stir_and_names_the_handle():
 
 def test_open_error_becomes_oserror_with_filename():
     gw, _ = gateway()
-    with pytest.raises(OSError, match="missing.hs"):
+    with pytest.raises(OSError, match=r"missing\.hs"):
         gw.open("missing.hs")
 
 
 def test_wrong_axis_order_is_detected_by_shape():
-    pd = FakeProjData(transpose=True)              # as_array returns (axial, view, tangential)
+    pd = FakeProjData(transpose=True)  # as_array returns (axial, view, tangential)
     gw, _ = gateway(pd)
     with pytest.raises(RuntimeError, match="unexpected array shape"):
-        gw.wrap(pd).read_segment(1, 0)             # 4 views vs 3 axial: shapes differ
+        gw.wrap(pd).read_segment(1, 0)  # 4 views vs 3 axial: shapes differ
+
+
+def test_axis_check_that_cannot_run_warns_once(monkeypatch):
+    def broken(self, axial):
+        raise RuntimeError("no sinogram")
+
+    monkeypatch.setattr(FakeSegment, "get_sinogram", broken)
+    gw, pd = gateway()
+    handle = gw.wrap(pd)
+    with pytest.warns(RuntimeWarning, match=r"axis order.*no sinogram"):
+        handle.read_segment(0, 0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        handle.read_segment(1, 0)
 
 
 def test_wrong_axis_order_with_equal_dimensions_is_detected_by_sinogram_check():
     pd = FakeProjData(transpose=True)
     gw, _ = gateway(pd)
-    assert pd.data[(0, 0)].shape[:2] == (4, 4)     # views == axial: shape alone can't tell
-    with pytest.raises(RuntimeError, match="get_sinogram"):
-        gw.wrap(pd).read_segment(0, 0)
+    assert pd.data[(0, 0)].shape[:2] == (4, 4)  # views == axial: shape alone can't tell
+    handle = gw.wrap(pd)
+    for _ in range(2):  # wrong data is refused every time, not only at first
+        with pytest.raises(RuntimeError, match="get_sinogram"):
+            handle.read_segment(0, 0)
 
 
-def test_layout_check_is_done_once_not_per_read():
+def test_layout_check_is_done_once_not_per_read(monkeypatch):
     gw, pd = gateway()
     h = gw.wrap(pd)
     calls = {"n": 0}
@@ -72,47 +90,54 @@ def test_layout_check_is_done_once_not_per_read():
         def counted(a):
             calls["n"] += 1
             return real(a)
-        seg.get_sinogram = counted
+
+        monkeypatch.setattr(seg, "get_sinogram", counted)
         return seg
-    pd.get_segment_by_view = spy
+
+    monkeypatch.setattr(pd, "get_segment_by_view", spy)
     h.read_segment(0, 0)
     h.read_segment(0, 1)
     h.read_segment(1, 1)
     assert calls["n"] == 1
 
 
-def test_metadata_failures_are_ignored():
+def test_metadata_failures_are_ignored(monkeypatch):
     pd = FakeProjData()
-    pd.get_proj_data_info = lambda: (_ for _ in ()).throw(RuntimeError("not in this version"))
+    monkeypatch.setattr(
+        pd, "get_proj_data_info", lambda: (_ for _ in ()).throw(RuntimeError("not in this version")), raising=False
+    )
     gw, _ = gateway(pd)
     assert gw.wrap(pd).metadata() == {}
 
 
-def test_metadata_is_collected_when_available():
+def test_metadata_is_collected_when_available(monkeypatch):
     pd = FakeProjData()
 
     class Scanner:
-        get_name = lambda self: "FakeScanner"            # noqa: E731
-        get_timing_resolution = lambda self: 250         # noqa: E731
+        get_name = lambda self: "FakeScanner"  # noqa: E731
+        get_timing_resolution = lambda self: 250  # noqa: E731
 
     class PDI:
-        get_scanner = lambda self: Scanner()             # noqa: E731
-        get_tof_mash_factor = lambda self: 2             # noqa: E731
+        get_scanner = lambda self: Scanner()  # noqa: E731
+        get_tof_mash_factor = lambda self: 2  # noqa: E731
 
-    pd.get_proj_data_info = lambda: PDI()
+    monkeypatch.setattr(pd, "get_proj_data_info", PDI, raising=False)
     gw, _ = gateway(pd)
-    assert gw.wrap(pd).metadata() == {"scanner": "FakeScanner", "timing resolution (ps)": "250",
-                                      "TOF mashing factor": "2"}
+    assert gw.wrap(pd).metadata() == {
+        "scanner": "FakeScanner",
+        "timing resolution (ps)": "250",
+        "TOF mashing factor": "2",
+    }
 
 
-def test_zero_timing_resolution_is_not_reported():
+def test_zero_timing_resolution_is_not_reported(monkeypatch):
     pd = FakeProjData()
 
     class Scanner:
-        get_name = lambda self: "S"                      # noqa: E731
-        get_timing_resolution = lambda self: 0.0         # noqa: E731
+        get_name = lambda self: "S"  # noqa: E731
+        get_timing_resolution = lambda self: 0.0  # noqa: E731
 
-    pd.get_proj_data_info = lambda: type("P", (), {"get_scanner": lambda s: Scanner()})()
+    monkeypatch.setattr(pd, "get_proj_data_info", type("P", (), {"get_scanner": lambda s: Scanner()}), raising=False)
     gw, _ = gateway(pd)
     assert "timing resolution (ps)" not in gw.wrap(pd).metadata()
 
@@ -120,7 +145,7 @@ def test_zero_timing_resolution_is_not_reported():
 # ---- locating the stir module --------------------------------------------------------------
 def test_missing_stir_gives_actionable_error(monkeypatch):
     monkeypatch.delenv(ENV_VAR, raising=False)
-    monkeypatch.setitem(sys.modules, "stir", None)   # makes `import stir` fail
+    monkeypatch.setitem(sys.modules, "stir", None)  # makes `import stir` fail
     with pytest.raises(StirNotFoundError, match="conda install"):
         import_stir()
 
@@ -133,7 +158,7 @@ def test_nonexistent_path_is_reported(monkeypatch):
 
 def test_explicit_path_is_searched_first_and_env_var_is_honoured(tmp_path, monkeypatch):
     (tmp_path / "stir").mkdir()
-    (tmp_path / "stir" / "__init__.py").write_text("class ProjData: pass\nMARK = 'from tmp'\n")
+    (tmp_path / "stir" / "__init__.py").write_text("class ProjData: pass\nMARK = 'from tmp'\n", encoding="utf-8")
     monkeypatch.delitem(sys.modules, "stir", raising=False)
     monkeypatch.setattr(sys, "path", list(sys.path))
     assert import_stir(str(tmp_path)).MARK == "from tmp"

@@ -15,6 +15,7 @@
 
 Versions are dates, ``YEAR.MONTH.N``: N counts the releases of that month from 0 (2026.12.0, 2026.12.1, 2027.1.0).
 """
+
 from __future__ import annotations
 
 import argparse
@@ -27,8 +28,8 @@ from collections.abc import Iterable
 
 from release_notes import TAG, changelog_section
 
-HEADING = re.compile(r"^## \[(\d[^\]]*)\]", re.M)
-UNRELEASED_LINK = re.compile(r"^\[Unreleased\]: (?P<repo>https://\S+?)/(?:commits|compare)/\S+$", re.M)
+HEADING = re.compile(r"^## \[(\d[^\]]*)\]", re.MULTILINE)
+UNRELEASED_LINK = re.compile(r"^\[Unreleased\]: (?P<repo>https://\S+?)/(?:commits|compare)/\S+$", re.MULTILINE)
 
 
 def next_version(today: datetime.date, taken: Iterable[str]) -> str:
@@ -39,7 +40,7 @@ def next_version(today: datetime.date, taken: Iterable[str]) -> str:
 
 
 def has_entries(changelog: str) -> bool:
-    return re.search(r"^- ", changelog_section(changelog, "Unreleased") or "", re.M) is not None
+    return re.search(r"^- ", changelog_section(changelog, "Unreleased") or "", re.MULTILINE) is not None
 
 
 def decide(changelog: str, before: str, tags: Iterable[str], today: datetime.date) -> tuple[str, str]:
@@ -49,8 +50,11 @@ def decide(changelog: str, before: str, tags: Iterable[str], today: datetime.dat
     if sections and sections[0] not in released:
         if sections[0] not in HEADING.findall(before):
             return "release", sections[0]
-        print(f"::warning::{sections[0]} is in the CHANGELOG but was not released. Re-run the failed jobs of its "
-              "release run. To release main as it is now, start the workflow by hand (CONTRIBUTING.md, Releasing).", file=sys.stderr)
+        print(
+            f"::warning::{sections[0]} is in the CHANGELOG but was not released. Re-run the failed jobs of its "
+            "release run. To release main as it is now, start the workflow by hand (CONTRIBUTING.md, Releasing).",
+            file=sys.stderr,
+        )
         return "none", ""
     if has_entries(changelog):
         return "pr", next_version(today, released | set(sections))
@@ -68,7 +72,7 @@ def cut(changelog: str, version: str, today: datetime.date) -> str:
         raise ValueError("no '[Unreleased]: https://...' link at the bottom of the CHANGELOG")
     repo = link.group("repo")
     links = f"[Unreleased]: {repo}/compare/v{version}...main\n[{version}]: {repo}/releases/tag/v{version}"
-    text = changelog[:link.start()] + links + changelog[link.end():]
+    text = changelog[: link.start()] + links + changelog[link.end() :]
     return text.replace("## [Unreleased]\n", f"## [Unreleased]\n\n## [{version}] - {today.isoformat()}\n", 1)
 
 

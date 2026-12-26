@@ -7,6 +7,7 @@ Uses py-rattler (the conda solver/installer library behind pixi, installed from 
 so that no conda/mamba installation and no shell-profile changes are needed.  Nothing is
 written outside the given prefix and its sibling package cache.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -22,7 +23,7 @@ def read_specs(path: Path = ENV_FILE) -> list[str]:
     """The ``dependencies:`` list of a conda environment file (plain specs only, comments dropped)."""
     specs: list[str] = []
     in_deps = False
-    for line in path.read_text().splitlines():
+    for line in path.read_text(encoding="utf-8").splitlines():
         text = line.split("#", 1)[0].rstrip()
         if not text:
             continue

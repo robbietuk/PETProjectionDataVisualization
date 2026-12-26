@@ -9,29 +9,43 @@ see ``import_stir``:
    see ``stir_config``), e.g. the ``<CMAKE_INSTALL_PREFIX>/python`` of a source build;
 2. whatever ``import stir`` finds in the active environment (e.g. conda-forge ``stir``).
 """
+
 from __future__ import annotations
 
 import importlib
 import os
 import sys
 import warnings
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import ModuleType
-from typing import Any, Callable, Mapping, TypeAlias, TypeVar
+from typing import Any, TypeAlias, TypeVar
 
 import numpy as np
 import numpy.typing as npt
 
 from .gateway import ProjDataLayout, StirNotFoundError
-from .stir_config import (ENV_VAR, ResolvedStirPath, StirLocation, has_stir, is_frozen, load_saved_path, locate_stir,
-                          python_mismatch, set_stir_tables, stir_candidates, windows_dll_dirs)
+from .stir_config import (
+    ENV_VAR,
+    ResolvedStirPath,
+    StirLocation,
+    has_stir,
+    is_dir,
+    is_frozen,
+    load_saved_path,
+    locate_stir,
+    python_mismatch,
+    set_stir_tables,
+    stir_candidates,
+    windows_dll_dirs,
+)
 
 __all__ = ["ENV_VAR", "SwigProjData", "SwigStirGateway", "import_stir"]
 
 # The SWIG-generated ``stir`` module ships no type information, so the module and every object it returns
 # (ProjData, segments, sinograms, ...) are dynamic. This alias is the one place in the package where ``Any``
 # is allowed; everything this file hands to other layers is converted to plain Python / numpy types first.
-StirObject: TypeAlias = Any  # pyrefly: ignore[explicit-any]
+StirObject: TypeAlias = Any  # pyrefly: ignore[explicit-any]  # SWIG has no types, see above
 
 _T = TypeVar("_T")
 
@@ -51,8 +65,8 @@ def _module_dir(module: ModuleType) -> str | None:
     f = getattr(module, "__file__", None)
     if not f:
         return None
-    folder = os.path.dirname(os.path.abspath(f))
-    return os.path.dirname(folder) if os.path.basename(f).startswith("__init__.") else folder
+    file = Path(os.path.abspath(f))  # noqa: PTH100 - Path.resolve() would follow links
+    return str(file.parent.parent if file.name.startswith("__init__.") else file.parent)
 
 
 # where stir came from after a better candidate failed: later calls need not warn about that again
@@ -66,7 +80,7 @@ def _import_from(location: StirLocation | None) -> ModuleType:
     path = None if location is None else location.python_dir
     unregister: list[Callable[[], object]] = []
     if location is not None:
-        if not has_stir(Path(location.python_dir)):      # or another STIR would be used without a word
+        if not has_stir(Path(location.python_dir)):  # or another STIR would be used without a word
             raise ImportError(f"STIR isn't in this folder: {location.python_dir}")
         mismatch = python_mismatch(location)
         if mismatch is not None:
@@ -82,7 +96,7 @@ def _import_from(location: StirLocation | None) -> ModuleType:
             if name.split(".")[0] in ("stir", "_stir"):
                 del sys.modules[name]
         sys.path[:] = before_path
-        for close in unregister:     # a DLL of this STIR must not end up in the next one
+        for close in unregister:  # a DLL of this STIR must not end up in the next one
             close()
         raise
     # last, not first: a conda environment's site-packages must not replace the viewer's own packages
@@ -96,8 +110,9 @@ def _use_tables_of(module: ModuleType) -> None:
         set_stir_tables(locate_stir(where))
 
 
-def import_stir(extra_path: str | None = None, environ: Mapping[str, str] | None = None,
-                config_file: Path | None = None) -> ModuleType:
+def import_stir(
+    extra_path: str | None = None, environ: Mapping[str, str] | None = None, config_file: Path | None = None
+) -> ModuleType:
     """Import and return the ``stir`` module, looked for as ``stir_config`` says: ``extra_path``
     (``--stir-path``), ``$STIR_PYTHON_PATH``, the saved setting, then plain ``import stir``.
 
@@ -112,7 +127,7 @@ def import_stir(extra_path: str | None = None, environ: Mapping[str, str] | None
     explicit = bool(extra_path and extra_path.strip())
     saved = None if explicit or is_frozen() else load_saved_path(config_file)
     candidates = stir_candidates(extra_path, os.environ if environ is None else environ, saved)
-    if explicit and not os.path.isdir(candidates[0].location.python_dir):
+    if explicit and not is_dir(candidates[0].location.python_dir):
         raise StirNotFoundError(f"STIR python path does not exist: {candidates[0].location.python_dir}")
     loaded = sys.modules.get("stir")
     if loaded is not None:
@@ -120,14 +135,17 @@ def import_stir(extra_path: str | None = None, environ: Mapping[str, str] | None
         if candidates and where is not None and (explicit or where != _fallback_dir):
             path = candidates[0].location.python_dir
             if os.path.normcase(where) != os.path.normcase(path):
-                warnings.warn(f"'stir' is already imported from {where}; it cannot be replaced by the one in "
-                              f"{path} in this Python session, so the already imported one is used",
-                              RuntimeWarning, stacklevel=2)
+                warnings.warn(
+                    f"'stir' is already imported from {where}; it cannot be replaced by the one in "
+                    f"{path} in this Python session, so the already imported one is used",
+                    RuntimeWarning,
+                    stacklevel=2,
+                )
         _use_tables_of(loaded)
         return loaded
     attempts: list[ResolvedStirPath | None] = [*candidates]
     if not explicit:
-        attempts.append(None)            # plain ``import stir``
+        attempts.append(None)  # plain ``import stir``
     failures: list[tuple[str, Exception]] = []
     for attempt in attempts:
         try:
@@ -136,12 +154,13 @@ def import_stir(extra_path: str | None = None, environ: Mapping[str, str] | None
             failures.append((_origin(attempt), exc))
             continue
         for origin, exc in failures:
-            warnings.warn(f"could not import 'stir'{origin}, so another STIR is used: {exc}", RuntimeWarning,
-                          stacklevel=2)
+            warnings.warn(
+                f"could not import 'stir'{origin}, so another STIR is used: {exc}", RuntimeWarning, stacklevel=2
+            )
         _fallback_dir = _module_dir(module) if failures else None
         _use_tables_of(module)
         return module
-    origin, first = failures[0]          # the place the user asked for, not the last resort
+    origin, first = failures[0]  # the place the user asked for, not the last resort
     raise StirNotFoundError(
         f"Could not import the 'stir' module{origin}.\n"
         "  * conda:        conda install -c conda-forge stir   (then run inside that environment)\n"
@@ -159,6 +178,7 @@ def _try(fn: Callable[[], _T]) -> _T | None:
     """Best-effort call for optional metadata; STIR API details vary between versions."""
     try:
         return fn()
+    # guardlint: ignore[exceptions/no-silent-fallback] only metadata() uses it: the line is left out of the details
     except Exception:  # noqa: BLE001 - metadata only, never fatal
         return None
 
@@ -177,12 +197,15 @@ class SwigProjData:
         pd = self._pd
         lo, hi = pd.get_min_segment_num(), pd.get_max_segment_num()
         return ProjDataLayout(
-            min_segment=lo, max_segment=hi,
-            min_view=pd.get_min_view_num(), max_view=pd.get_max_view_num(),
-            min_tangential=pd.get_min_tangential_pos_num(), max_tangential=pd.get_max_tangential_pos_num(),
-            min_tof=pd.get_min_tof_pos_num(), max_tof=pd.get_max_tof_pos_num(),
-            axial_ranges={s: (pd.get_min_axial_pos_num(s), pd.get_max_axial_pos_num(s))
-                          for s in range(lo, hi + 1)},
+            min_segment=lo,
+            max_segment=hi,
+            min_view=pd.get_min_view_num(),
+            max_view=pd.get_max_view_num(),
+            min_tangential=pd.get_min_tangential_pos_num(),
+            max_tangential=pd.get_max_tangential_pos_num(),
+            min_tof=pd.get_min_tof_pos_num(),
+            max_tof=pd.get_max_tof_pos_num(),
+            axial_ranges={s: (pd.get_min_axial_pos_num(s), pd.get_max_axial_pos_num(s)) for s in range(lo, hi + 1)},
         )
 
     def layout(self) -> ProjDataLayout:
@@ -195,8 +218,7 @@ class SwigProjData:
         info = _try(lambda: pd.get_proj_data_info())
         scanner = _try(lambda: info.get_scanner()) if info is not None else None
         if scanner is not None:
-            for label, getter in (("scanner", "get_name"),
-                                  ("timing resolution (ps)", "get_timing_resolution")):
+            for label, getter in (("scanner", "get_name"), ("timing resolution (ps)", "get_timing_resolution")):
                 value = _try(lambda g=getter: getattr(scanner, g)())
                 if value not in (None, "", 0, 0.0):
                     extra[label] = str(value)
@@ -211,6 +233,7 @@ class SwigProjData:
         # only, which C++ name hiding (and so SWIG) does not carry over to the subclasses; it is the fallback.
         try:
             return self._pd.get_segment_by_view(segment, tof_bin)
+        # guardlint: ignore[exceptions/no-silent-fallback] the other overload; if that fails too, it raises
         except TypeError:
             return self._pd.get_segment_by_view(self._stir.SegmentIndices(segment, tof_bin))
 
@@ -221,8 +244,10 @@ class SwigProjData:
         lay = self._layout
         expected = (lay.max_view - lay.min_view + 1, lay.max_tangential - lay.min_tangential + 1)
         if arr.shape != expected:
-            raise RuntimeError(f"unexpected sinogram shape {arr.shape} for segment {segment}, axial {axial}, "
-                               f"expected {expected} (views, tangential)")
+            raise RuntimeError(
+                f"unexpected sinogram shape {arr.shape} for segment {segment}, axial {axial}, "
+                f"expected {expected} (views, tangential)"
+            )
         return arr
 
     def read_segment(self, segment: int, tof_bin: int) -> npt.NDArray[np.float32]:
@@ -230,12 +255,12 @@ class SwigProjData:
         arr = np.asarray(seg.as_array(), dtype=np.float32)
         lay = self._layout
         a_lo, a_hi = lay.axial_ranges[segment]
-        expected = (lay.max_view - lay.min_view + 1, a_hi - a_lo + 1,
-                    lay.max_tangential - lay.min_tangential + 1)
+        expected = (lay.max_view - lay.min_view + 1, a_hi - a_lo + 1, lay.max_tangential - lay.min_tangential + 1)
         if arr.shape != expected:
             raise RuntimeError(
                 f"unexpected array shape {arr.shape} for segment {segment}, expected {expected} "
-                "(views, axial, tangential). The STIR array layout may have changed.")
+                "(views, axial, tangential). The STIR array layout may have changed."
+            )
         if not self._layout_checked:
             self._check_axis_order(seg, arr, a_lo)
         return arr
@@ -243,11 +268,17 @@ class SwigProjData:
     def _check_axis_order(self, seg: StirObject, arr: npt.NDArray[np.float32], first_axial: int) -> None:
         """Compare against STIR's own sinogram accessor once, to catch axis-order surprises
         that the shape check cannot see (e.g. when views == axial positions)."""
-        ref = _try(lambda: np.asarray(seg.get_sinogram(first_axial).as_array(), dtype=np.float32))
-        if ref is not None and ref.shape == arr[:, 0, :].shape and not np.array_equal(ref, arr[:, 0, :], equal_nan=True):
+        try:
+            ref = np.asarray(seg.get_sinogram(first_axial).as_array(), dtype=np.float32)
+        except Exception as exc:  # noqa: BLE001 - the data may still be right, so it is shown, with a warning
+            warnings.warn(f"could not check the axis order of the STIR data: {exc}", RuntimeWarning, stacklevel=3)
+            self._layout_checked = True  # warn once
+            return
+        if ref.shape == arr[:, 0, :].shape and not np.array_equal(ref, arr[:, 0, :], equal_nan=True):
             raise RuntimeError(
                 "segment.as_array() does not match segment.get_sinogram(); "
-                "assumed axis order (view, axial, tangential) is wrong for this STIR version.")
+                "assumed axis order (view, axial, tangential) is wrong for this STIR version."
+            )
         self._layout_checked = True
 
 

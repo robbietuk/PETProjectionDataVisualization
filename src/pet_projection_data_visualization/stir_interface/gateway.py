@@ -5,6 +5,7 @@
 Two implementations are expected: ``SwigStirGateway`` (the real thing) and test fakes.
 Nothing above this layer ever sees a ``stir`` object.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass

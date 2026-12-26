@@ -1,16 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
 """scripts/release_plan.py: date-based version numbers, what a push to main releases, and the CHANGELOG cut."""
+
 import datetime
 import pathlib
 import subprocess
-import sys
 
 import pytest
+import release_notes
+import release_plan as plan
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts"))
-import release_notes  # noqa: E402
-import release_plan as plan  # noqa: E402
 
 DAY = datetime.date(2026, 12, 26)
 EMPTY = """# Changelog
@@ -30,14 +29,17 @@ PENDING = EMPTY.replace("## [Unreleased]\n", "## [Unreleased]\n\n### Fixed\n\n- 
 TAGS = ["v2026.11.0", "other"]
 
 
-@pytest.mark.parametrize("today, taken, expected", [
-    ("2026-12-26", [], "2026.12.0"),
-    ("2026-12-26", ["2026.11.4", "2025.12.3"], "2026.12.0"),
-    ("2026-12-26", ["2026.12.0", "2026.12.9", "2026.12.10"], "2026.12.11"),
-    ("2026-12-26", ["2026.12.0rc1"], "2026.12.0"),                    # a pre-release leaves its number free
-    ("2027-01-01", ["2026.12.0"], "2027.1.0"),
-    ("2027-01-01", ["2027.11.5"], "2027.1.0"),
-])
+@pytest.mark.parametrize(
+    ("today", "taken", "expected"),
+    [
+        ("2026-12-26", [], "2026.12.0"),
+        ("2026-12-26", ["2026.11.4", "2025.12.3"], "2026.12.0"),
+        ("2026-12-26", ["2026.12.0", "2026.12.9", "2026.12.10"], "2026.12.11"),
+        ("2026-12-26", ["2026.12.0rc1"], "2026.12.0"),  # a pre-release leaves its number free
+        ("2027-01-01", ["2026.12.0"], "2027.1.0"),
+        ("2027-01-01", ["2027.11.5"], "2027.1.0"),
+    ],
+)
 def test_next_version(today, taken, expected):
     version = plan.next_version(datetime.date.fromisoformat(today), taken)
     assert version == expected
@@ -64,7 +66,7 @@ def test_a_later_push_does_not_release_an_unfinished_version(capsys):
     merged = plan.cut(PENDING, "2026.12.0", DAY)
     assert plan.decide(merged, merged, TAGS, DAY) == ("none", "")
     assert "2026.12.0 is in the CHANGELOG but was not released" in capsys.readouterr().err
-    assert plan.decide(merged, "", TAGS, DAY) == ("release", "2026.12.0")          # started by hand
+    assert plan.decide(merged, "", TAGS, DAY) == ("release", "2026.12.0")  # started by hand
 
 
 def test_cut_moves_the_entries_and_updates_the_links():
@@ -78,16 +80,23 @@ def test_cut_moves_the_entries_and_updates_the_links():
 """)
 
 
-@pytest.mark.parametrize("text, version", [(EMPTY, "2026.12.0"), (PENDING, "2026.11.0"),
-                                           (PENDING.split("[Unreleased]: ")[0], "2026.12.0")])
-def test_cut_refuses_what_it_cannot_do(text, version):
-    with pytest.raises(ValueError):
+@pytest.mark.parametrize(
+    ("text", "version", "why"),
+    [
+        (EMPTY, "2026.12.0", "no entries"),
+        (PENDING, "2026.11.0", "already in"),
+        (PENDING.split("[Unreleased]: ")[0], "2026.12.0", "link at the bottom"),
+    ],
+)
+def test_cut_refuses_what_it_cannot_do(text, version, why):
+    with pytest.raises(ValueError, match=why):
         plan.cut(text, version, DAY)
 
 
 def _git(cwd, *args):
-    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args], cwd=cwd, check=True,
-                   capture_output=True)
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args], cwd=cwd, check=True, capture_output=True
+    )
 
 
 def test_command_line_from_pull_request_to_release(tmp_path, monkeypatch, capsys):

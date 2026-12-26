@@ -1,0 +1,13 @@
+# Type check of the tests with Pyrefly, run by pre-commit (see CONTRIBUTING.md, "Type checking").
+# Pyrefly's default checks, not the strict ones that [tool.pyrefly] in pyproject.toml sets for the package:
+# the tests may leave out annotations. What they call in the package is checked against its real types.
+# Paths are relative to this file.
+project-includes = ["."]
+# the same folders pytest puts on the path, plus the pyqtgraph stubs
+search-path = ["../src", "../typings", ".", "stir_interface", "../scripts"]
+python-version = "3.11"
+# not installed where the check runs: the SWIG module
+ignore-missing-imports = ["stir"]
+
+[errors]
+unused-ignore = "error"             # as for the package: a suppression that is no longer needed goes away
