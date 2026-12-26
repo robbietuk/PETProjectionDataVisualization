@@ -28,17 +28,22 @@ changes before they reach a conda-forge release. A failure comments on the one o
 Pick one from the drop-down and press F5:
 
 - **Viewer: demo data** starts the viewer on the built-in synthetic data set (`--demo`, needs no STIR).
-- **Viewer: pick a file** asks for the path to a `.hs` or `.npy` file, then opens the viewer on it.
+- **Viewer: pick a file** asks for a `.hs`, `.npy` or `.npz` file, then opens the viewer on it. Type the full
+  path without quotes; `~` is not expanded. `.hs` files need STIR.
 - **Pytest: current file** runs pytest on the test file open in the editor. Only this configuration sets
   `QT_QPA_PLATFORM=offscreen`; the viewer configurations open real windows.
 
-VS Code offers the recommended extensions from `.vscode/extensions.json` (Python and Python Debugger) when
-you open the folder. Every configuration runs `${workspaceFolder}/.venv/bin/python`, the environment from
-the setup above. If you use conda instead (for example to have `stir`), either select the conda
-environment with **Python: Select Interpreter** and delete the `"python"` lines from your local copy of
-`launch.json`, or change them to your environment's interpreter, such as
-`~/miniforge3/envs/stir/bin/python`; do not commit that change. On Windows the venv interpreter is
-`.venv\Scripts\python.exe`. Other files in `.vscode/`, such as `settings.json`, are git-ignored.
+VS Code recommends the extensions in `.vscode/extensions.json` (Python and Python Debugger) when you open the
+folder. The configurations run the interpreter chosen with **Python: Select Interpreter**: pick the `.venv` from
+the setup above, or a conda environment if you need STIR. The viewer must be installed in that environment. For
+conda, run this once from the repository root:
+
+```sh
+conda env create -f environment.yml && conda activate stir-viewer
+pip install -e .
+```
+
+Only these two files in `.vscode/` are tracked; others, such as `settings.json`, are git-ignored.
 
 ## Type checking
 

@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Licence and header hygiene for the standalone project."""
+import json
 import pathlib
+
+import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PY_FILES = [p for d in ("src", "tests", "scripts", "packaging") for p in (ROOT / d).rglob("*.py") if p.name != "_version.py"]
@@ -33,3 +36,39 @@ def test_version_stub_is_not_shipped_in_the_wheel():
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     wheel = pyproject["tool"]["hatch"]["build"]["targets"]["wheel"]
     assert "/src/pet_projection_data_visualization/_version.pyi" in wheel.get("exclude", [])
+
+
+@pytest.mark.skipif(not (ROOT / ".git").exists(), reason="the sdist does not ship .vscode/")
+class TestVSCodeLauncher:
+    @staticmethod
+    def _read(name):
+        return json.loads((ROOT / ".vscode" / name).read_text(encoding="utf-8"))
+
+    def test_configurations_run_the_viewer_and_pytest(self):
+        configs = {c["name"]: c for c in self._read("launch.json")["configurations"]}
+        viewer = "pet_projection_data_visualization"
+        assert {name: (c["module"], c["args"]) for name, c in configs.items()} == {
+            "Viewer: demo data": (viewer, ["--demo"]),
+            "Viewer: pick a file": (viewer, ["${input:projDataFile}"]),
+            "Pytest: current file": ("pytest", ["-q", "${file}"]),
+        }
+        assert {c["type"] for c in configs.values()} == {"debugpy"}
+
+    def test_only_pytest_runs_offscreen(self):
+        """The viewer configurations have to open real windows."""
+        envs = {c["name"]: c.get("env") for c in self._read("launch.json")["configurations"]}
+        assert envs.pop("Pytest: current file") == {"QT_QPA_PLATFORM": "offscreen"}
+        assert set(envs.values()) == {None}
+
+    def test_the_selected_interpreter_is_used(self):
+        """A fixed path such as ``.venv/bin/python`` does not exist on Windows or in a conda set-up."""
+        for config in self._read("launch.json")["configurations"]:
+            assert not {"python", "pythonPath"} & config.keys(), config["name"]
+
+    def test_the_file_prompt_is_defined_and_names_the_file_types(self):
+        (prompt,) = self._read("launch.json")["inputs"]
+        assert prompt["id"] == "projDataFile" and prompt["type"] == "promptString"
+        assert all(suffix in prompt["description"] for suffix in (".hs", ".npy", ".npz"))
+
+    def test_the_python_extensions_are_recommended(self):
+        assert self._read("extensions.json")["recommendations"] == ["ms-python.python", "ms-python.debugpy"]
