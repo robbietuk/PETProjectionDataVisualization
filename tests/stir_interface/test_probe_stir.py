@@ -8,6 +8,7 @@ import types
 import pytest
 
 from pet_projection_data_visualization.stir_interface import StirNotFoundError, probe_stir
+from pet_projection_data_visualization.stir_interface.stir_config import save_path
 from pet_projection_data_visualization.stir_interface.swig_gateway import ENV_VAR, import_stir
 
 
@@ -54,7 +55,7 @@ def test_a_missing_environment_path_falls_back_like_import_stir(no_stir, tmp_pat
     assert not ok and "not found" in text
 
 
-def test_an_explicit_path_without_stir_falls_back_to_the_environment(tmp_path, monkeypatch):
+def test_an_explicit_path_without_stir_is_final_but_the_variable_falls_back(tmp_path, monkeypatch):
     monkeypatch.delenv(ENV_VAR, raising=False)
     monkeypatch.delitem(sys.modules, "stir", raising=False)
     package = tmp_path / "env" / "stir"
@@ -62,6 +63,9 @@ def test_an_explicit_path_without_stir_falls_back_to_the_environment(tmp_path, m
     real = importlib.util.find_spec
     monkeypatch.setattr(importlib.util, "find_spec", lambda name, *a: spec if name == "stir" else real(name, *a))
     ok, text = probe_stir(str(tmp_path))
+    assert not ok and "--stir-path" in text                      # import_stir looks nowhere else either
+    monkeypatch.setenv(ENV_VAR, str(tmp_path))
+    ok, text = probe_stir()
     assert ok and str(package) in text
 
 
@@ -82,6 +86,22 @@ def test_a_folder_named_stir_is_not_stir(tmp_path, monkeypatch):
     for extra in (None, str(tmp_path)):
         ok, text = probe_stir(extra)
         assert not ok and "not found" in text
-        with pytest.raises(StirNotFoundError, match="only a folder"):
+        with pytest.raises(StirNotFoundError, match="Could not import the 'stir' module"):
             import_stir(extra)
         assert "stir" not in sys.modules
+
+
+def test_the_path_saved_by_the_setup_window_is_found(no_stir, tmp_path):
+    prefix = tmp_path / "prefix"
+    (prefix / "python").mkdir(parents=True)
+    fake_stir_install(prefix / "python")
+    save_path(str(prefix))
+    ok, text = probe_stir()
+    assert ok and str(prefix / "python") in text and "saved" in text
+
+
+def test_a_stir_for_another_python_is_not_available(no_stir, tmp_path):
+    fake_stir_install(tmp_path)
+    (tmp_path / "stir" / "_stir.cpython-32-x86_64-linux-gnu.so").touch()
+    ok, text = probe_stir(str(tmp_path))
+    assert not ok and "for Python 3.2" in text

@@ -14,10 +14,12 @@ import functools
 import os
 from typing import Callable, Concatenate, Mapping, ParamSpec, TypeVar, cast
 
-from ..model import ProjDataset, ProjDataSource
+from ..model import ProjDataset, ProjDataSource, StirNotFoundError
 from . import formatting
+from .formatting import clean_path
 from .observable import Observed, ObservableObject
 from .pane_viewmodel import ProjectionPaneViewModel
+from .stir_setup import StirSetupService, StirSetupViewModel
 
 DEFAULT_STATUS = "Open a file, or use File > Demo data"
 DEFAULT_TITLE = "STIR projection data viewer"
@@ -33,12 +35,12 @@ _P = ParamSpec("_P")
 _R = TypeVar("_R")
 
 
-def clean_path(text: str) -> str:
-    """Normalise a typed or pasted path: strip whitespace and one pair of surrounding quotes, expand ``~``."""
-    text = (text or "").strip()
-    if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
-        text = text[1:-1].strip()
-    return os.path.expanduser(text) if text else ""
+def _why_stir_failed(exc: Exception) -> str | None:
+    """The reason in one sentence, or None when there simply is no ``stir`` module (nothing to add then)."""
+    cause = exc.__cause__ or exc
+    if isinstance(cause, ModuleNotFoundError) and cause.name == "stir":
+        return None
+    return str(cause)
 
 
 def _command(fn: Callable[Concatenate[ViewerViewModel, _P], _R]) -> Callable[Concatenate[ViewerViewModel, _P], _R]:
@@ -65,14 +67,20 @@ class ViewerViewModel(ObservableObject):
     recent_files: Observed[tuple[str, ...]] = Observed(())   # most recent first; remembered between sessions
     stir_available: Observed[bool] = Observed(False)
     stir_status: Observed[str] = Observed(NO_STIR_PROBE)
+    # a STIR file that could not be opened because ``stir`` is missing: the view opens the setup window
+    stir_setup_file: Observed[str | None] = Observed(None)
 
     def __init__(self, source_factory: SourceFactory, demo_factory: Callable[[], ProjDataSource] | None = None,
-                 stir_probe: StirProbe | None = None) -> None:
-        """``stir_probe`` reports whether STIR can be used and where it is (see ``refresh_stir_status``)."""
+                 stir_probe: StirProbe | None = None, stir_setup: StirSetupService | None = None) -> None:
+        """``stir_probe`` reports whether STIR can be used and where it is (see ``refresh_stir_status``);
+        ``stir_setup`` is what the STIR setup window works with (None: no such window)."""
         super().__init__()
         self._factory = source_factory
         self._demo_factory = demo_factory
         self._stir_probe = stir_probe
+        self._stir_service = stir_setup
+        self._stir_setup: StirSetupViewModel | None = None
+        self._stir_problem: str | None = None
         self.pane = ProjectionPaneViewModel(on_status=self._set_status, on_error=self._report_error)
         self.refresh_stir_status()
 
@@ -103,7 +111,16 @@ class ViewerViewModel(ObservableObject):
             self.error = None              # before showing it: a profile that cannot be read reports an error
             was_locked = self.pane.show_dataset(dataset)
         except Exception as exc:  # noqa: BLE001 - any loader failure is reported, not raised
-            self._report_error(f"Could not load projection data: {exc}")   # the pane stays as it was
+            ask_for_stir = (isinstance(exc, StirNotFoundError) and isinstance(obj, (str, os.PathLike))
+                            and self._stir_service is not None)
+            # the pane stays as it was. The setup window says why STIR did not load
+            self._report_error(f"Couldn't open {os.path.basename(os.fspath(obj))} because STIR isn't set up yet. Open "
+                               "the file again to choose where STIR is installed."
+                               if ask_for_stir else f"Could not load projection data: {exc}")
+            if ask_for_stir:
+                self._stir_problem = _why_stir_failed(exc)
+                self.stir_setup_file = os.fspath(obj)
+                self._mark_changed("stir_setup_file")      # ask again after every such failure
             return False
         self.loaded = True
         self.window_title = f"{DEFAULT_TITLE} - {dataset.info.name}"
@@ -142,6 +159,30 @@ class ViewerViewModel(ObservableObject):
             self._report_error("No demo data is available in this configuration")
             return False
         return self.load(self._demo_factory())
+
+    def open_stir_setup(self) -> StirSetupViewModel | None:
+        """The view model of the STIR setup window for ``stir_setup_file`` (None if nothing asks for one)."""
+        file = self.stir_setup_file
+        if file is None or self._stir_service is None:
+            return None
+        if self._stir_setup is None or self._stir_setup.file != file:
+            self._stir_setup = StirSetupViewModel(self._stir_service, file, self._stir_problem)
+        return self._stir_setup
+
+    @_command
+    def finish_stir_setup(self) -> bool:
+        """The setup window closed. After a Save the new path is applied (this may restart the viewer, which
+        does not return) and the file is opened again. Returns whether it loaded."""
+        setup, self._stir_setup = self._stir_setup, None
+        self.stir_setup_file = None
+        if setup is None or setup.saved_path is None:
+            return False
+        todo = setup.apply()
+        self.refresh_stir_status()
+        if todo is not None:                 # opening the file now would only ask for the setup again
+            self._report_error(todo)
+            return False
+        return self.load(setup.file)
 
     @_command
     def clear_error(self) -> None:

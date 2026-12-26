@@ -29,6 +29,7 @@ from . import components as ui
 from ._compat import override
 from .pane import ProjectionDataPane
 from .rail import IconRail
+from .stir_setup_dialog import StirSetupDialog
 from .styling import apply_theme
 from .theme import DARK, GAP, LIGHT, PALETTES, Palette
 
@@ -83,6 +84,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self._pending_plot_sizes: QtCore.QByteArray | None = None
         self.palette_tokens = palette
         self.resize(1320, 840)
+        self._stir_setup_pending = False         # the STIR setup window is scheduled or open
         self._build_menu()
         self._build_layout()
         self._timer = QtCore.QTimer(self)
@@ -496,6 +498,23 @@ class ViewerWindow(QtWidgets.QMainWindow):
         except Exception as exc:  # noqa: BLE001 - show it in the banner, don't crash the viewer
             self.vm.report_error(f"Could not save the image: {exc}")
 
+    def _on_stir_setup_requested(self) -> None:
+        # opened from the event loop, not from inside the load command that asked for it
+        if self.vm.stir_setup_file is not None and not self._stir_setup_pending:
+            self._stir_setup_pending = True
+            QtCore.QTimer.singleShot(0, self._show_stir_setup)
+
+    def _show_stir_setup(self) -> None:
+        try:
+            setup = self.vm.open_stir_setup()
+            if setup is None:
+                return
+            StirSetupDialog(setup, self).exec()
+        finally:
+            self._stir_setup_pending = False
+        self.save_settings()                      # a restart ends this process without closing the window
+        self._run(self.vm.finish_stir_setup)      # after Save: restart, or load the file again
+
     def _on_timer(self) -> None:
         self.vm.pane.tick()
 
@@ -513,6 +532,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         b("recent_files", self._paint_recent_files)
         b("stir_status", lambda: self.stir_label.setText(self.vm.stir_status))
         b("stir_available", self._paint_stir_available)
+        b("stir_setup_file", self._on_stir_setup_requested)
         b(("data_summary", "loaded"), self.rail.refresh_peek)     # a peek on screen follows the data
 
         pane = self.vm.pane

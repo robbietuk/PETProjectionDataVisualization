@@ -12,6 +12,7 @@ from ._refcount_guard import protect_singletons
 from .sources import make_demo_source
 from .sources.loader import make_source
 from .stir_interface import probe_stir
+from .stir_interface.stir_config import StirSetupActions, is_frozen
 from .view._compat import override
 from .view.styling import apply_theme
 from .view.theme import DEFAULT_PALETTE, PALETTES
@@ -31,12 +32,21 @@ def open_settings() -> QtCore.QSettings:
 
 
 def build(stir_path: str | None = None, theme: str = DEFAULT_PALETTE.name,
-          settings: QtCore.QSettings | None = None) -> tuple[ViewerViewModel, ViewerWindow]:
-    """Create the view model (with the real loader and demo data) and its window. With ``settings`` the
-    window restores the last session's settings and saves its own when it closes."""
+          settings: QtCore.QSettings | None = None, restart_on_save: bool = False) -> tuple[ViewerViewModel, ViewerWindow]:
+    """Create the view model (with the real loader, demo data and STIR setup window) and its window. With
+    ``settings`` the window restores the last session's settings and saves its own when it closes.
+
+    ``restart_on_save``: after the STIR setup window saves a path that needs the library path (Linux, macOS),
+    restart the viewer so it takes effect. Only for a viewer started from the command line: a restart would end the
+    Python session that called ``launch``."""
     protect_singletons()   # also here for callers that build their own window (idempotent)
-    vm = ViewerViewModel(source_factory=lambda obj: make_source(obj, stir_path), demo_factory=make_demo_source,
-                         stir_probe=lambda: probe_stir(stir_path))
+    # with settings, a restarted viewer finds the theme in use there; it may have changed since the start
+    stir_setup = StirSetupActions(cli_path=stir_path, theme=theme if settings is None else None,
+                                  restartable=restart_on_save)
+    vm = ViewerViewModel(source_factory=lambda obj: make_source(obj, stir_setup.stir_path),
+                         demo_factory=make_demo_source,
+                         stir_probe=lambda: probe_stir(stir_setup.stir_path),
+                         stir_setup=None if is_frozen() else stir_setup)    # the packaged app has its own STIR
     return vm, ViewerWindow(vm, PALETTES[theme], settings)
 
 
@@ -93,11 +103,12 @@ def install_file_open_handler(app: QtWidgets.QApplication, vm: ViewerViewModel,
 
 
 def launch(projdata: object = None, stir_path: str | None = None, demo: bool = False,
-           theme: str | None = None) -> int:
+           theme: str | None = None, restart_on_save: bool = False) -> int:
     """Open the viewer. ``projdata`` may be a path, a ``stir.ProjData`` or a ``ProjDataSource``. ``theme``
     None uses the theme of the last session (dark the first time).
 
     Blocks until the window is closed; returns the Qt exit code. A load failure is shown in the window.
+    ``restart_on_save`` is for the command line, see ``build``.
     """
     protect_singletons()   # Python 3.11 + PySide6 6.12 would otherwise abort mid-session (see the module)
     # an existing instance is the GUI application of the caller (e.g. an IPython Qt event loop)
@@ -107,7 +118,7 @@ def launch(projdata: object = None, stir_path: str | None = None, demo: bool = F
     if theme not in PALETTES:
         raise ValueError(f"unknown theme {theme!r}; choose from {sorted(PALETTES)}")
     apply_theme(app, PALETTES[theme])
-    vm, window = build(stir_path, theme, settings)
+    vm, window = build(stir_path, theme, settings, restart_on_save)
     if sys.platform == "darwin":   # only macOS sends QFileOpenEvent
         install_file_open_handler(app, vm, window)
     if demo:

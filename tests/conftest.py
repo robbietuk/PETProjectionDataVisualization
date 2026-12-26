@@ -13,6 +13,8 @@ _exit_status = 0
 # and button is far wider than in the application. Point it at the system's fonts before Qt starts.
 if sys.platform == "win32" and os.environ.get("QT_QPA_PLATFORM", "offscreen") == "offscreen":
     os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"))
+# a hung test fails with a traceback instead of running into the CI job's timeout (see the module)
+pytest_plugins = ["_test_watchdog"]
 
 # PySide6 6.12.0 on Linux over-releases None/True/False; on Python 3.11 (not immortal yet) that aborts the
 # run with exit status 134. Same guard as the application uses in app.launch; see _refcount_guard.
@@ -31,6 +33,11 @@ def _private_settings_folder(tmp_path_factory):
     for scope in (QtCore.QSettings.Scope.UserScope, QtCore.QSettings.Scope.SystemScope):
         QtCore.QSettings.setPath(QtCore.QSettings.Format.IniFormat, scope, str(folder))
     yield
+@pytest.fixture(autouse=True)
+def _private_config_dir(tmp_path_factory, monkeypatch):
+    """Never read or write the real per-user settings (the saved STIR path) from a test."""
+    monkeypatch.setenv("PET_PDV_CONFIG_DIR", str(tmp_path_factory.mktemp("config")))
+    monkeypatch.delenv("PET_PDV_STIR_RESTARTED", raising=False)
 
 
 def pytest_sessionfinish(session, exitstatus):
