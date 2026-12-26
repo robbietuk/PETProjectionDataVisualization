@@ -667,6 +667,20 @@ def test_actions_test_save_and_apply_with_restart(tmp_path, monkeypatch):
     assert args == ["--stir-path", str(inst), "--theme", "light", "--", "-odd name.hs"]
 
 
+def test_a_restart_keeps_the_cache_size(tmp_path, monkeypatch):
+    from pet_projection_data_visualization.cli import build_parser
+    needs_library_path(monkeypatch)
+    inst = fake_install(tmp_path / "inst")
+    for mib in (0, 256):
+        restarts = []
+        actions = StirSetupActions(None, restartable=True, config_file=tmp_path / "c.json", cache_mib=mib,
+                                   restart=lambda loc, args, restarts=restarts: restarts.append(args) or True)
+        assert actions.test(str(inst)).ok
+        assert actions.apply(str(inst), "a.hs") is None
+        parsed = build_parser().parse_args(restarts[0])
+        assert parsed.cache_size == mib and parsed.path == "a.hs"
+
+
 def test_actions_apply_does_not_restart_when_the_library_path_is_not_needed(tmp_path):
     inst, restarts = fake_install(tmp_path / "inst"), []
     actions = StirSetupActions(None, restartable=True, restart=lambda *a: restarts.append(a) or True,

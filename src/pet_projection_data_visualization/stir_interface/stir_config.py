@@ -453,8 +453,10 @@ class StirSetupActions:
     def __init__(self, cli_path: str | None = None, theme: str | None = None, restartable: bool = False,
                  restart: Callable[[StirLocation, Sequence[str]], bool] = restart_viewer,
                  config_file: Path | None = None,
-                 restart_without: Callable[[Sequence[str]], bool] = restart_without_library_path) -> None:
+                 restart_without: Callable[[Sequence[str]], bool] = restart_without_library_path,
+                 cache_mib: int | None = None) -> None:
         self.stir_path = cli_path
+        self._cache_mib = cache_mib
         self._theme = theme
         self._restartable = restartable
         self._restart = restart
@@ -479,7 +481,8 @@ class StirSetupActions:
         ``file`` again."""
         self.stir_path = path          # beats a wrong --stir-path or $STIR_PYTHON_PATH in this session
         location = locate_stir(path)
-        args = ["--stir-path", path, *(["--theme", self._theme] if self._theme else []), "--", file]
+        args = ["--stir-path", path, *(["--theme", self._theme] if self._theme else []),
+                *([] if self._cache_mib is None else ["--cache-size", str(self._cache_mib)]), "--", file]
         if path != self._needs_library_path:
             # the folders of the STIR used before could give this one the wrong libraries
             if self._restartable and has_restart_library_path(os.environ):
