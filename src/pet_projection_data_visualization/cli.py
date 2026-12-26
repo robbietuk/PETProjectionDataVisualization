@@ -28,7 +28,14 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    from .app import launch  # imported here so --help works without Qt
+    from .stir_interface.stir_config import restart_for_saved_path, restart_without_library_path
+    given = sys.argv[1:] if argv is None else argv
+    restart_for_saved_path(given, args.stir_path)     # does not return if the saved STIR needs a library path
+    try:
+        from .app import launch  # imported here so --help works without Qt
+    except ImportError:
+        restart_without_library_path(given)           # does not return if that library path is the cause
+        raise
     return launch(args.filename or args.path, stir_path=args.stir_path, demo=args.demo, theme=args.theme,
                   restart_on_save=True)
 

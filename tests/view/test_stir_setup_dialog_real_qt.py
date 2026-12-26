@@ -104,6 +104,17 @@ def test_browse_puts_the_chosen_folder_in_the_box(dialog, monkeypatch):
     assert d.setup.path == "/chosen"
 
 
+def test_no_text_is_cut_off(dialog):
+    d, _ = dialog
+    d.show()
+    QtWidgets.QApplication.processEvents()
+    d.setup.set_path("/bad")
+    d.test_button.click()
+    QtWidgets.QApplication.processEvents()
+    for label in (d.explanation, d.how_to, d.result_label):
+        assert label.height() >= label.heightForWidth(label.width())
+
+
 # ---- the main window opens it ---------------------------------------------------------------
 class RecordingDialog:
     """Stands in for the modal dialog: records what it was given and 'saves' a path."""

@@ -135,11 +135,18 @@ again and stores it in `config.json` in your config folder:
 | Windows | `%APPDATA%\PETProjectionDataVisualization\config.json` |
 
 The saved path is used at every start. STIR is looked for in this order: `--stir-path`, `STIR_PYTHON_PATH`,
-the saved path, then whatever plain `import stir` finds. Linux and macOS read the library path
-(`LD_LIBRARY_PATH`, `DYLD_LIBRARY_PATH`) only when a process starts. So after Save, a viewer started from the
-command line restarts itself once with `<prefix>/lib` on that path and opens the file again. On Windows,
-STIR's `bin` and `lib` folders are registered with `os.add_dll_directory` and the file opens without a
-restart. `PET_PDV_CONFIG_DIR` overrides the config folder.
+the saved path, then whatever plain `import stir` finds. If the STIR in `STIR_PYTHON_PATH` or the saved path does
+not import, the viewer warns and tries the next one. The packaged app has its own STIR: it ignores the saved path
+and has no setup window.
+
+After Save, the file opens again. Some source builds also need `<prefix>/lib` on the library path
+(`LD_LIBRARY_PATH` on Linux, `DYLD_LIBRARY_PATH` on macOS), which is read only when a process starts. **Test** finds
+out whether yours does. If so, a viewer started from the command line restarts itself with that path, after Save and at
+every later start. A viewer opened with `launch()` tells you what to set instead. On Windows, STIR's `bin` and `lib`
+folders are registered with `os.add_dll_directory`. `PET_PDV_CONFIG_DIR` overrides the config folder.
+
+If `STIR_CONFIG_DIR` does not point at STIR's own tables, the viewer sets it to `share/STIR-<version>/config` of the
+STIR it uses. conda-forge's STIR needs this to read `.hs` files.
 
 ### 3. From Python
 

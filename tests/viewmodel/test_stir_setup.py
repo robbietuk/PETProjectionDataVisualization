@@ -18,6 +18,7 @@ class FakeService:
         self.initial = initial
         self.tested, self.saved, self.applied = [], [], []
         self.on_apply = None
+        self.todo = None
 
     def initial_path(self):
         return self.initial
@@ -34,6 +35,7 @@ class FakeService:
         self.applied.append((path, file))
         if self.on_apply:
             self.on_apply()
+        return self.todo
 
 
 # ---- StirSetupViewModel ----------------------------------------------------------------------
@@ -161,3 +163,28 @@ def test_saved_setup_applies_the_path_and_opens_the_file_again():
     assert setup.save()
     assert vm.finish_stir_setup()
     assert svc.applied == [("/good", "a.hs")] and vm.loaded and vm.error is None and vm.stir_setup_file is None
+
+
+def test_save_reports_a_settings_file_that_cannot_be_written(monkeypatch):
+    svc = FakeService()
+    monkeypatch.setattr(svc, "save", lambda path: (_ for _ in ()).throw(PermissionError("read-only")))
+    s = StirSetupViewModel(svc, "a.hs")
+    s.set_path("/good")
+    assert not s.save()
+    assert s.saved_path is None and not s.result.ok and "read-only" in s.result.message
+
+
+def test_a_path_that_cannot_take_effect_now_is_explained_instead_of_asking_again():
+    svc = FakeService()
+    svc.todo = "Set LD_LIBRARY_PATH and start Python again"
+    loads = []
+
+    def factory(obj):
+        loads.append(obj)
+        raise StirNotFoundError("no stir")
+    vm = ViewerViewModel(factory, stir_setup=svc)
+    vm.load("a.hs")
+    setup = vm.open_stir_setup()
+    setup.set_path("/good")
+    assert setup.save() and not vm.finish_stir_setup()
+    assert vm.error == svc.todo and vm.stir_setup_file is None and loads == ["a.hs"]

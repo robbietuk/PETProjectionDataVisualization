@@ -65,3 +65,33 @@ def test_build_wires_the_stir_setup_into_the_view_model(monkeypatch):
         assert service.stir_path == "/cli/stir" and service._restartable and service.initial_path() == "/cli/stir"
     finally:
         win.close()
+
+
+def test_main_undoes_a_restart_whose_library_path_breaks_the_viewer(monkeypatch):
+    import sys
+
+    from pet_projection_data_visualization.cli import main
+    from pet_projection_data_visualization.stir_interface import stir_config
+    undone = []
+    monkeypatch.setattr(stir_config, "restart_without_library_path", undone.append)
+    monkeypatch.setitem(sys.modules, "pet_projection_data_visualization.app", None)     # its import fails
+    with pytest.raises(ImportError):
+        main(["a.hs"])
+    assert undone == [["a.hs"]]
+
+
+def test_the_packaged_app_has_no_setup_window(monkeypatch):
+    pytest.importorskip("PySide6")
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    import sys
+
+    from PySide6 import QtWidgets
+
+    from pet_projection_data_visualization.app import build
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    _ = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    vm, win = build()
+    try:
+        assert vm._stir_service is None
+    finally:
+        win.close()

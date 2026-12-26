@@ -11,7 +11,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from ._refcount_guard import protect_singletons
 from .sources import make_demo_source
 from .sources.loader import make_source
-from .stir_interface.stir_config import StirSetupActions
+from .stir_interface.stir_config import StirSetupActions, is_frozen
 from .view._compat import override
 from .view.styling import apply_theme
 from .view.theme import DEFAULT_PALETTE, PALETTES
@@ -23,13 +23,14 @@ def build(stir_path: str | None = None, theme: str = DEFAULT_PALETTE.name,
           restart_on_save: bool = False) -> tuple[ViewerViewModel, ViewerWindow]:
     """Create the view model (with the real loader, demo data and STIR setup window) and its window.
 
-    ``restart_on_save``: after the STIR setup window saves a path, restart the viewer (Linux, macOS) so the
-    library path takes effect. Only for a viewer started from the command line: a restart would end the
+    ``restart_on_save``: after the STIR setup window saves a path that needs the library path (Linux, macOS),
+    restart the viewer so it takes effect. Only for a viewer started from the command line: a restart would end the
     Python session that called ``launch``."""
     protect_singletons()   # also here for callers that build their own window (idempotent)
     stir_setup = StirSetupActions(cli_path=stir_path, theme=theme, restartable=restart_on_save)
     vm = ViewerViewModel(source_factory=lambda obj: make_source(obj, stir_setup.stir_path),
-                         demo_factory=make_demo_source, stir_setup=stir_setup)
+                         demo_factory=make_demo_source,
+                         stir_setup=None if is_frozen() else stir_setup)    # the packaged app has its own STIR
     return vm, ViewerWindow(vm, PALETTES[theme])
 
 

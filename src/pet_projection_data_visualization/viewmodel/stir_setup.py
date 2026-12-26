@@ -29,8 +29,9 @@ class StirSetupService(Protocol):
         """Store ``path`` for every later start; returns where it was stored."""
         ...
 
-    def apply(self, path: str, file: str) -> None:
-        """Use ``path`` from now on. May restart the viewer with ``file`` (then it does not return)."""
+    def apply(self, path: str, file: str) -> str | None:
+        """Use ``path`` from now on. May restart the viewer with ``file`` (then it does not return). Returns
+        what the user has to do first if ``path`` cannot be used in this process, else None."""
         ...
 
 
@@ -86,12 +87,16 @@ class StirSetupViewModel(ObservableObject):
             if not check.ok:
                 self.result = StirCheck(False, f"Not saved: {check.message}", check.version_mismatch)
                 return False
-            where = self._service.save(path)
+            try:
+                where = self._service.save(path)
+            except OSError as exc:
+                self.result = StirCheck(False, f"Not saved: STIR works, but the settings file cannot be written: {exc}")
+                return False
             self.result = StirCheck(True, f"Saved to {where}.")
             self.saved_path = path
         return True
 
-    def apply(self) -> None:
-        """After a successful Save: make the path take effect (may restart the viewer)."""
-        if self.saved_path is not None:
-            self._service.apply(self.saved_path, self.file)
+    def apply(self) -> str | None:
+        """After a successful Save: make the path take effect (may restart the viewer). Returns what the user
+        has to do first, if it cannot take effect now."""
+        return None if self.saved_path is None else self._service.apply(self.saved_path, self.file)

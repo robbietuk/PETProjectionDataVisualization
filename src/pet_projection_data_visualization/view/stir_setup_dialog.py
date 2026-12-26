@@ -7,9 +7,10 @@ input to the view model and shows its state; testing, saving and restarting happ
 """
 from __future__ import annotations
 
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..viewmodel import BindingRegistry, StirSetupViewModel
+from ._compat import override
 from .components import silently
 
 
@@ -20,7 +21,7 @@ class StirSetupDialog(QtWidgets.QDialog):
         self.setWindowTitle("Set up STIR")
         self.setModal(True)
         self.setMinimumWidth(560)
-        layout = QtWidgets.QVBoxLayout(self)
+        layout = self._layout = QtWidgets.QVBoxLayout(self)
 
         self.explanation = QtWidgets.QLabel(setup.explanation)
         self.explanation.setWordWrap(True)
@@ -64,6 +65,20 @@ class StirSetupDialog(QtWidgets.QDialog):
         self.bindings.start()
         self.finished.connect(self._on_finished)
 
+    @override
+    def showEvent(self, event: QtGui.QShowEvent) -> None:  # noqa: N802 - Qt override
+        super().showEvent(event)
+        self._fit_height()
+
+    @override
+    def resizeEvent(self, event: QtGui.QResizeEvent) -> None:  # noqa: N802 - Qt override
+        super().resizeEvent(event)
+        self._fit_height()
+
+    def _fit_height(self) -> None:
+        """Never lower than the wrapped texts need: Qt's own minimum ignores that they wrap."""
+        self.setMinimumHeight(self._layout.totalHeightForWidth(self.width()))
+
     def _on_finished(self, _code: int) -> None:
         self.bindings.stop()
 
@@ -96,3 +111,4 @@ class StirSetupDialog(QtWidgets.QDialog):
             return
         mark = "\N{CHECK MARK}" if result.ok else "\N{BALLOT X}"
         self.result_label.setText(f"{mark} {result.message}")
+        self._fit_height()

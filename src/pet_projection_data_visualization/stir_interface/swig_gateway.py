@@ -23,7 +23,8 @@ import numpy as np
 import numpy.typing as npt
 
 from .gateway import ProjDataLayout, StirNotFoundError
-from .stir_config import ENV_VAR, StirLocation, load_saved_path, resolve_stir_path, windows_dll_dirs
+from .stir_config import (ENV_VAR, ResolvedStirPath, StirLocation, is_frozen, load_saved_path, locate_stir,
+                          python_mismatch, set_stir_tables, stir_candidates, windows_dll_dirs)
 
 __all__ = ["ENV_VAR", "SwigProjData", "SwigStirGateway", "import_stir"]
 
@@ -46,50 +47,107 @@ def _add_windows_dll_dirs(location: StirLocation) -> None:
 
 
 def _module_dir(module: ModuleType) -> str | None:
+    """The folder that holds ``module`` (a ``stir`` package, or ``stir.py`` in older STIR versions)."""
     f = getattr(module, "__file__", None)
-    return os.path.dirname(os.path.dirname(os.path.abspath(f))) if f else None
+    if not f:
+        return None
+    folder = os.path.dirname(os.path.abspath(f))
+    return os.path.dirname(folder) if os.path.basename(f).startswith("__init__.") else folder
+
+
+# where stir came from after a better candidate failed: later calls need not warn about that again
+_fallback_dir: str | None = None
+
+
+def _import_from(location: StirLocation | None) -> ModuleType:
+    """``import stir``, looking in ``location`` first. ``sys.path`` and ``sys.modules`` are left as they were
+    after a failure, so the next attempt starts clean."""
+    before_path, before_modules = list(sys.path), set(sys.modules)
+    path = None if location is None else location.python_dir
+    if location is not None:
+        mismatch = python_mismatch(location)
+        if mismatch is not None:
+            raise ImportError(mismatch)
+        sys.path.insert(0, location.python_dir)
+        _add_windows_dll_dirs(location)
+    try:
+        module = importlib.import_module("stir")
+        if not hasattr(module, "ProjData"):
+            raise ImportError("the 'stir' module found is not STIR (it has no ProjData)")
+    except Exception:
+        for name in set(sys.modules) - before_modules:
+            if name.split(".")[0] in ("stir", "_stir"):
+                del sys.modules[name]
+        sys.path[:] = before_path
+        raise
+    # last, not first: a conda environment's site-packages must not replace the viewer's own packages
+    sys.path[:] = before_path if path is None or path in before_path else [*before_path, path]
+    return module
+
+
+def _use_tables_of(module: ModuleType) -> None:
+    where = _module_dir(module)
+    if where is not None:
+        set_stir_tables(locate_stir(where))
 
 
 def import_stir(extra_path: str | None = None, environ: Mapping[str, str] | None = None,
                 config_file: Path | None = None) -> ModuleType:
-    """Import and return the ``stir`` module, looked for as ``stir_config.resolve_stir_path`` says:
-    ``extra_path`` (``--stir-path``), ``$STIR_PYTHON_PATH``, the saved setting, then plain ``import stir``.
+    """Import and return the ``stir`` module, looked for as ``stir_config`` says: ``extra_path``
+    (``--stir-path``), ``$STIR_PYTHON_PATH``, the saved setting, then plain ``import stir``.
 
-    * ``extra_path`` is an explicit request: it must exist.
-    * The environment variable and the saved setting are defaults: one that does not exist is skipped with
-      a warning.
+    * ``extra_path`` is an explicit request: it must exist and work.
+    * The environment variable and the saved setting are defaults: one that does not exist or does not
+      import is skipped with a warning.
+    * The packaged app has its own STIR, so it ignores the saved setting.
     * A ``stir`` that is already imported cannot be replaced (it is a compiled extension); if it comes from
       somewhere else than the requested path a warning says which one is used.
     """
-    resolved = resolve_stir_path(extra_path, os.environ if environ is None else environ,
-                                 load_saved_path(config_file))
-    origin = ""
-    if resolved is not None:
-        path = resolved.location.python_dir
-        origin = f" from {path} (given by {resolved.source.value})"
-        if not os.path.isdir(path):
-            raise StirNotFoundError(f"STIR python path does not exist: {path}")
-        loaded = sys.modules.get("stir")
-        if loaded is not None:
-            where = _module_dir(loaded)
-            if where is not None and os.path.normcase(where) != os.path.normcase(path):
+    global _fallback_dir
+    explicit = bool(extra_path and extra_path.strip())
+    saved = None if explicit or is_frozen() else load_saved_path(config_file)
+    candidates = stir_candidates(extra_path, os.environ if environ is None else environ, saved)
+    if explicit and not os.path.isdir(candidates[0].location.python_dir):
+        raise StirNotFoundError(f"STIR python path does not exist: {candidates[0].location.python_dir}")
+    loaded = sys.modules.get("stir")
+    if loaded is not None:
+        where = _module_dir(loaded)
+        if candidates and where is not None and (explicit or where != _fallback_dir):
+            path = candidates[0].location.python_dir
+            if os.path.normcase(where) != os.path.normcase(path):
                 warnings.warn(f"'stir' is already imported from {where}; it cannot be replaced by the one in "
                               f"{path} in this Python session, so the already imported one is used",
                               RuntimeWarning, stacklevel=2)
-            return loaded
-        if path not in sys.path:
-            sys.path.insert(0, path)
-        _add_windows_dll_dirs(resolved.location)
-    try:
-        return importlib.import_module("stir")
-    except ImportError as exc:
-        raise StirNotFoundError(
-            f"Could not import the 'stir' module{origin}.\n"
-            "  * conda:        conda install -c conda-forge stir   (then run inside that environment)\n"
-            "  * source build: pass --stir-path <install prefix>/python (or set STIR_PYTHON_PATH) and make\n"
-            "                  sure the STIR shared libraries are on LD_LIBRARY_PATH / DYLD_LIBRARY_PATH / PATH.\n"
-            f"  Original error: {exc}"
-        ) from exc
+        _use_tables_of(loaded)
+        return loaded
+    attempts: list[ResolvedStirPath | None] = [*candidates]
+    if not explicit:
+        attempts.append(None)            # plain ``import stir``
+    failures: list[tuple[str, Exception]] = []
+    for attempt in attempts:
+        try:
+            module = _import_from(None if attempt is None else attempt.location)
+        except Exception as exc:  # noqa: BLE001 - a build that does not fit can fail in any way
+            failures.append((_origin(attempt), exc))
+            continue
+        for origin, exc in failures:
+            warnings.warn(f"could not import 'stir'{origin}, so another STIR is used: {exc}", RuntimeWarning,
+                          stacklevel=2)
+        _fallback_dir = _module_dir(module) if failures else None
+        _use_tables_of(module)
+        return module
+    origin, first = failures[0]          # the place the user asked for, not the last resort
+    raise StirNotFoundError(
+        f"Could not import the 'stir' module{origin}.\n"
+        "  * conda:        conda install -c conda-forge stir   (then run inside that environment)\n"
+        "  * source build: pass --stir-path <install prefix>/python (or set STIR_PYTHON_PATH) and make\n"
+        "                  sure the STIR shared libraries are on LD_LIBRARY_PATH / DYLD_LIBRARY_PATH / PATH.\n"
+        f"  Original error: {first}"
+    ) from first
+
+
+def _origin(attempt: ResolvedStirPath | None) -> str:
+    return "" if attempt is None else f" from {attempt.location.python_dir} (given by {attempt.source.value})"
 
 
 def _try(fn: Callable[[], _T]) -> _T | None:

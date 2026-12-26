@@ -235,13 +235,16 @@ class ViewerViewModel(ObservableObject):
 
     @_command
     def finish_stir_setup(self) -> bool:
-        """The setup window closed. After a Save the new path is applied (on Linux and macOS this restarts
-        the viewer, which does not return) and the file is opened again. Returns whether it loaded."""
+        """The setup window closed. After a Save the new path is applied (this may restart the viewer, which
+        does not return) and the file is opened again. Returns whether it loaded."""
         setup, self._stir_setup = self._stir_setup, None
         self.stir_setup_file = None
         if setup is None or setup.saved_path is None:
             return False
-        setup.apply()
+        todo = setup.apply()
+        if todo is not None:                 # opening the file now would only ask for the setup again
+            self._report_error(todo)
+            return False
         return self.load(setup.file)
 
     @_command
