@@ -24,6 +24,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from xml.sax.saxutils import escape, quoteattr
 
+from macos_signing import Signer
+
 HERE = Path(__file__).resolve().parent
 NAME = "PETProjectionDataVisualization"
 TITLE = "PET Projection Data Visualization"
@@ -104,7 +106,7 @@ def distribution_xml(version: str, machine: str) -> str:
 """
 
 
-def build_macos(bundle: Path, version: str, out: Path) -> None:
+def build_macos(bundle: Path, version: str, out: Path, signer: Signer | None) -> None:
     with tempfile.TemporaryDirectory() as name:
         tmp = Path(name)
         root = tmp / "root"
@@ -131,16 +133,19 @@ def build_macos(bundle: Path, version: str, out: Path) -> None:
             tmp / "app.pkg",
         )
         (tmp / "distribution.xml").write_text(distribution_xml(version, platform.machine()), encoding="utf-8")
-        run("/usr/bin/productbuild", "--distribution", tmp / "distribution.xml", "--package-path", tmp, out)
+        sign: list[str | Path] = []
+        if signer:
+            sign = ["--sign", signer.installer, "--keychain", signer.keychain, "--timestamp"]
+        run("/usr/bin/productbuild", "--distribution", tmp / "distribution.xml", "--package-path", tmp, *sign, out)
 
 
-def build(bundle: Path, version: str, dist: Path) -> Path:
+def build(bundle: Path, version: str, dist: Path, signer: Signer | None = None) -> Path:
     out = dist / installer_name(version, sys.platform, platform.machine())
     out.unlink(missing_ok=True)
     if sys.platform == "win32":
         build_windows(bundle, version, out)
     elif sys.platform == "darwin":
-        build_macos(bundle, version, out)
+        build_macos(bundle, version, out, signer)
     else:
         build_linux(bundle, version, out)
     return out

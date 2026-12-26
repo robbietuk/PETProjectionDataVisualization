@@ -91,7 +91,7 @@ exclude = ["/src/pet_projection_data_visualization/_version.pyi"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src", "tests", "scripts"]
+pythonpath = ["src", "tests", "scripts", "packaging"]
 
 [tool.ruff]
 line-length = 120
