@@ -217,7 +217,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.readout.setAccessibleName("Value under the cursor")
         self.readout.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents)   # the image still gets the mouse
         self.readout.setVisible(False)
-        self.glw.installEventFilter(self)          # resizes move the readout with the image
+        self.plot.vb.installEventFilter(self)      # the readout and the title follow the size of the image
         self.glw.pressed.connect(self._on_image_pressed)
         image_row = QtWidgets.QHBoxLayout()
         image_row.setSpacing(GAP)
@@ -567,8 +567,9 @@ class ProjectionDataPane(QtWidgets.QWidget):
 
     @override
     def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:  # noqa: N802 - Qt override
-        if watched is self.glw and event.type() == QtCore.QEvent.Type.Resize:
-            QtCore.QTimer.singleShot(0, self._on_image_resized)     # once the plot inside has been resized too
+        # the plot area, not the widget: wider tick labels take room from it without a resize of the widget
+        if watched is self.plot.vb and event.type() == QtCore.QEvent.Type.GraphicsSceneResize:
+            QtCore.QTimer.singleShot(0, self._on_image_resized)     # once the layout has settled
         return False
 
     def _paint_scanner_available(self) -> None:
