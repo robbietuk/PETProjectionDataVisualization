@@ -12,7 +12,7 @@ from pet_projection_data_visualization.model import ProjDataSource
 
 T = TypeVar("T")
 
-SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def need(value: T | None) -> T:
@@ -27,9 +27,9 @@ def as_is(source: object) -> ProjDataSource:
     return cast(ProjDataSource, source)
 
 
-def load_script(name: str) -> ModuleType:
-    """``scripts/<name>.py`` as a new module: the folder is not a package."""
-    spec = need(importlib.util.spec_from_file_location(name, SCRIPTS / f"{name}.py"))
+def load_script(name: str, folder: str = "scripts") -> ModuleType:
+    """``<folder>/<name>.py`` as a new module: the folder is not a package."""
+    spec = need(importlib.util.spec_from_file_location(name, ROOT / folder / f"{name}.py"))
     module = importlib.util.module_from_spec(spec)
     need(spec.loader).exec_module(module)
     return module

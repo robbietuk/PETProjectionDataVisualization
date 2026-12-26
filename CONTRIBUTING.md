@@ -154,44 +154,37 @@ request and fix the findings. They never merge. How it works, the commands and t
 
 ## Versioning
 
-The project follows [Semantic Versioning](https://semver.org/). The **git tag is the only source of
-truth** for the version. No file in the repository holds a version number: `pyproject.toml` declares
-`dynamic = ["version"]`, and hatch-vcs reads it from the latest `vMAJOR.MINOR.PATCH` tag when the
-package is built or installed. `pet-projection-data-visualization --version` and
-`pet_projection_data_visualization.__version__` report the same value.
+Versions are dates: `YEAR.MONTH.N`, where `N` counts the releases of that month from 0. The first release of
+December 2026 is `2026.12.0`, the next one `2026.12.1`, and the first of January `2027.1.0` (no leading zero:
+Python packages drop it). The number says when a version came out, not whether it is compatible, so an incompatible
+change to the command line, the Python API (`launch`, the sources) or the supported file layouts is marked
+`**Breaking:**` in CHANGELOG.md.
 
-| Change | Bump | Example |
-| --- | --- | --- |
-| Incompatible change to the command line, the Python API (`launch`, the sources), or supported file layouts | MAJOR | 1.4.2 -> 2.0.0 |
-| New feature, backwards compatible | MINOR | 1.4.2 -> 1.5.0 |
-| Bug fix only | PATCH | 1.4.2 -> 1.4.3 |
-
-A build between tags gets a development version such as `1.4.3.dev5+g1a2b3c4`. Pre-releases use tags
-like `v2.0.0rc1`, `v2.0.0b1` or `v2.0.0a1` (no dash or dot before the suffix; the same rule is in
-`pyproject.toml` and `scripts/release_notes.py`). A pre-release is published to PyPI as a pre-release
-(pip installs it only with `--pre` or an explicit version), and its GitHub Release is marked as a
-pre-release; its notes come from `## [X.Y.ZrcN]` if present, otherwise from `## [Unreleased]`.
-The first release is `v1.0.0`.
+The **git tag** (`v2026.12.0`) **is the only source of truth** for the version. No file in the repository holds
+a version number: `pyproject.toml` declares `dynamic = ["version"]`, and hatch-vcs reads it from the latest tag
+when the package is built or installed. `pet-projection-data-visualization --version` and
+`pet_projection_data_visualization.__version__` report the same value. A build between tags gets a development
+version such as `2026.12.1.dev5+g1a2b3c4`.
 
 ## Releasing
 
-1. Open a pull request that renames `## [Unreleased]` in CHANGELOG.md to `## [X.Y.Z] - YYYY-MM-DD`,
-   adds a new empty `## [Unreleased]` above it, and updates the compare links at the bottom. Merge it.
-2. Tag the merge commit on `main` and push the tag:
+Releases are cut by [release.yml](.github/workflows/release.yml):
 
-   ```sh
-   git switch main && git pull
-   git tag -a vX.Y.Z -m "vX.Y.Z"
-   git push origin vX.Y.Z
-   ```
+1. After every merge to `main` with entries under `## [Unreleased]`, it opens or updates one pull request,
+   **Release YEAR.MONTH.N**, which moves those entries under the next version. Leave it open for as long as you like.
+2. **Merge that pull request to release.** The workflow then tests the merged commit on every platform, builds the
+   installers, installs and starts each one, and last creates the tag and a GitHub Release with the CHANGELOG section
+   as its notes and these files attached: an installer each for Windows, macOS (Apple silicon and Intel) and Linux,
+   and the wheel and source archive.
 
-3. `build.yml` checks that the tag is a valid semantic version, that the built packages report the same
-   version, and that CHANGELOG.md has a `## [X.Y.Z]` section. It then publishes to TestPyPI, then PyPI,
-   and creates a GitHub Release with that changelog section as its notes.
+Merges without Unreleased entries (docs, CI, tests) release nothing. The tag comes last, so a release that fails
+leaves none: re-run the failed jobs of that run. If the fix needs a new commit, merge it and start the workflow by
+hand on `main` (Actions › **release** › **Run workflow**). That releases `main` as it is then: if other changes were
+merged in the meantime, first move their entries from Unreleased to the version being released.
 
-Before the first release, set up the publishing side once:
+For a pre-release, tag a commit on `main` by hand: `v2026.12.0rc1`, `b1` or `a1`, with no dash or dot before the
+suffix (the same rule is in `pyproject.toml` and `scripts/release_notes.py`). It goes through the same steps, is
+marked as a pre-release on GitHub, and takes its notes from `## [2026.12.0rc1]` if present, otherwise from `## [Unreleased]`.
 
-- Add a trusted publisher on test.pypi.org and on pypi.org: owner `robbietuk`, repository
-  `PETProjectionDataVisualization`, workflow `build.yml`, environments `testpypi` and `pypi`.
-- In the repository settings, under Environments, create `testpypi` and `pypi`. Give `pypi` a required
-  reviewer, so a release waits for a click.
+Before the first release, once: in the repository settings, under Actions › General, turn on **Allow GitHub Actions to
+create and approve pull requests**. The package is not published on PyPI.

@@ -25,7 +25,7 @@ def _read(name: str) -> str:
 
 
 @needs_workflows
-@pytest.mark.parametrize("name", [*CI, "stir-master.yml"])
+@pytest.mark.parametrize("name", [*CI, "release.yml", "stir-master.yml"])
 def test_actions_are_pinned_to_a_commit(name):
     """A tag can be moved to other code; a commit can't. Dependabot updates both the commit and the comment."""
     for used in re.findall(r"uses: (.+)", _read(name)):
@@ -46,10 +46,18 @@ def test_only_outdated_pull_request_runs_are_cancelled():
 
 
 @needs_workflows
-@pytest.mark.parametrize("name", CI)
+@pytest.mark.parametrize("name", [*CI, "release.yml"])
 def test_every_job_that_runs_steps_has_a_time_limit(name):
     text = _read(name)
     assert text.count("\n    timeout-minutes: ") == text.count("\n    runs-on: ")
+
+
+@needs_workflows
+def test_a_release_waits_for_every_check():
+    text = _read("release.yml")
+    assert "  github-release:\n    needs: [plan, build, tests, real-stir, app]\n" in text
+    for name in CI:
+        assert "contents: write" not in _read(name), name
 
 
 # A stand-in for `curl`: fails the first $FAKE_FAILURES calls (as a crash would), then writes the URL it was given.
@@ -97,6 +105,15 @@ def test_fetch_retries_a_crashed_download(tmp_path):
     assert code == 0
     assert files == {"b.hs": "https://x/rel_1/a/b.hs", "d.s": "https://x/rel_1/c/d.s"}
     assert calls == 4
+
+
+@needs_bash
+def test_fetch_keeps_files_from_the_cache(tmp_path):
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "b.hs").write_text("cached", encoding="utf-8")
+    code, files, calls = _fetch(tmp_path, failures=0)
+    assert code == 0 and calls == 1
+    assert files == {"b.hs": "cached", "d.s": "https://x/rel_1/c/d.s"}
 
 
 @needs_bash

@@ -3,7 +3,7 @@
 `recipe.yaml` is the conda-forge recipe for `petprojectiondatavisualization`,
 in the v1 (rattler-build) format that
 [conda-forge/staged-recipes](https://github.com/conda-forge/staged-recipes) accepts.
-It builds a `noarch: python` package from the PyPI sdist and depends on the
+It builds a `noarch: python` package from the sdist attached to the GitHub Release and depends on the
 conda-forge `stir` package, so a single
 
 ```bash
@@ -15,8 +15,8 @@ the feedstock exists; after that, change the recipe in the feedstock instead.
 
 ## How the recipe builds
 
-- The version is dynamic: `pyproject.toml` takes it from the git tag `vX.Y.Z` with
-  [hatch-vcs](https://github.com/ofek/hatch-vcs). The PyPI sdist has no git metadata,
+- The version is dynamic: `pyproject.toml` takes it from the git tag `vYEAR.MONTH.N` with
+  [hatch-vcs](https://github.com/ofek/hatch-vcs). The sdist has no git metadata,
   so the version comes from its `PKG-INFO`, but hatchling still loads the `vcs` hook;
   `hatch-vcs` is therefore a host requirement (without it the build fails with
   `Unknown build hook: vcs`), next to `hatchling >=1.27` (needed for PEP 639
@@ -34,9 +34,9 @@ the feedstock exists; after that, change the recipe in the feedstock instead.
 
 1. The recipe's base branches must be merged to `main`: `feature/versioning` (hatch-vcs
    versioning, release workflow) and, through it, `port/rename` (`LICENSE`, `NOTICE`).
-2. Version 1.0.0 must be on PyPI as an sdist named
-   `petprojectiondatavisualization-1.0.0.tar.gz` (hatchling's normalised name), built
-   from the `v1.0.0` tag.
+2. Version 2026.12.0 must be a GitHub Release with an sdist named
+   `petprojectiondatavisualization-2026.12.0.tar.gz` (hatchling's normalised name), built
+   from the `v2026.12.0` tag.
 
 ## Submit to staged-recipes
 
@@ -62,12 +62,10 @@ the feedstock exists; after that, change the recipe in the feedstock instead.
 
    Do not copy this README; staged-recipes wants only the recipe.
 
-3. Fill in the sha256. Take it from the "Download files" page of
-   https://pypi.org/project/PETProjectionDataVisualization/#files ("view hashes"
-   next to the `.tar.gz`), or compute it from the published file:
+3. Fill in the sha256, computed from the published file:
 
    ```bash
-   curl -sL https://pypi.org/packages/source/p/petprojectiondatavisualization/petprojectiondatavisualization-1.0.0.tar.gz | shasum -a 256
+   curl -sL https://github.com/robbietuk/PETProjectionDataVisualization/releases/download/v2026.12.0/petprojectiondatavisualization-2026.12.0.tar.gz | shasum -a 256
    ```
 
    Replace the all-zero `sha256:` and delete the placeholder comment above it.
@@ -101,7 +99,7 @@ the feedstock exists; after that, change the recipe in the feedstock instead.
 
 ## After the feedstock exists
 
-- The auto-update bot (`regro-cf-autotick-bot`) watches PyPI. When a new version
+- The auto-update bot (`regro-cf-autotick-bot`) watches the GitHub Releases. When a new version
   is released it opens a PR on the feedstock bumping `version` and `sha256`;
   check the dependencies still match `pyproject.toml`, then merge it.
 - For recipe-only fixes, bump `build.number` in the feedstock and open a PR there.
