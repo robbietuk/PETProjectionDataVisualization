@@ -10,6 +10,7 @@ from typing import cast
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ._refcount_guard import protect_singletons
+from .model.dataset import DEFAULT_CACHE_BYTES
 from .sources import make_demo_source
 from .sources.loader import make_source
 from .stir_interface import probe_stir
@@ -36,7 +37,8 @@ def open_settings() -> QtCore.QSettings:
 
 
 def build(stir_path: str | None = None, theme: str = DEFAULT_PALETTE.name,
-          settings: QtCore.QSettings | None = None, restart_on_save: bool = False) -> tuple[ViewerViewModel, ViewerWindow]:
+          settings: QtCore.QSettings | None = None, restart_on_save: bool = False,
+          cache_bytes: int | None = DEFAULT_CACHE_BYTES) -> tuple[ViewerViewModel, ViewerWindow]:
     """Create the view model (with the real loader, demo data and STIR setup window) and its window. With
     ``settings`` the window restores the last session's settings and saves its own when it closes.
 
@@ -46,11 +48,13 @@ def build(stir_path: str | None = None, theme: str = DEFAULT_PALETTE.name,
     protect_singletons()   # also here for callers that build their own window (idempotent)
     # with settings, a restarted viewer finds the theme in use there; it may have changed since the start
     stir_setup = StirSetupActions(cli_path=stir_path, theme=theme if settings is None else None,
-                                  restartable=restart_on_save)
+                                  restartable=restart_on_save,
+                                  cache_mib=None if cache_bytes is None else cache_bytes >> 20)
     vm = ViewerViewModel(source_factory=lambda obj: make_source(obj, stir_setup.stir_path),
                          demo_factory=make_demo_source,
                          stir_probe=lambda: probe_stir(stir_setup.stir_path),
-                         stir_setup=None if is_frozen() else stir_setup)    # the packaged app has its own STIR
+                         stir_setup=None if is_frozen() else stir_setup,    # the packaged app has its own STIR
+                         cache_bytes=cache_bytes)
     return vm, ViewerWindow(vm, PALETTES[theme], settings)
 
 
@@ -107,9 +111,11 @@ def install_file_open_handler(app: QtWidgets.QApplication, vm: ViewerViewModel,
 
 
 def launch(projdata: object = None, stir_path: str | None = None, demo: bool = False,
-           theme: str | None = None, restart_on_save: bool = False) -> int:
+           theme: str | None = None, restart_on_save: bool = False,
+           cache_bytes: int | None = DEFAULT_CACHE_BYTES) -> int:
     """Open the viewer. ``projdata`` may be a path, a ``stir.ProjData`` or a ``ProjDataSource``. ``theme``
-    None uses the theme of the last session (dark the first time).
+    None uses the theme of the last session (dark the first time). ``cache_bytes`` bounds the memory used
+    to cache segments (None: unlimited).
 
     Blocks until the window is closed; returns the Qt exit code. A load failure is shown in the window.
     ``restart_on_save`` is for the command line, see ``build``.
@@ -122,7 +128,7 @@ def launch(projdata: object = None, stir_path: str | None = None, demo: bool = F
     if theme not in PALETTES:
         raise ValueError(f"unknown theme {theme!r}; choose from {sorted(PALETTES)}")
     apply_theme(app, PALETTES[theme])
-    vm, window = build(stir_path, theme, settings, restart_on_save)
+    vm, window = build(stir_path, theme, settings, restart_on_save, cache_bytes)
     if sys.platform == "darwin":   # only macOS sends QFileOpenEvent
         install_file_open_handler(app, vm, window)
     if demo:

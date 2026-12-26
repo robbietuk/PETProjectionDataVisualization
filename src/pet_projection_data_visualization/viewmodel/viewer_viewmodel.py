@@ -15,6 +15,7 @@ import os
 from typing import Callable, Concatenate, Mapping, ParamSpec, TypeVar, cast
 
 from ..model import ProjDataset, ProjDataSource, StirNotFoundError
+from ..model.dataset import DEFAULT_CACHE_BYTES
 from . import formatting
 from .formatting import clean_path
 from .observable import Observed, ObservableObject
@@ -71,11 +72,16 @@ class ViewerViewModel(ObservableObject):
     stir_setup_file: Observed[str | None] = Observed(None)
 
     def __init__(self, source_factory: SourceFactory, demo_factory: Callable[[], ProjDataSource] | None = None,
-                 stir_probe: StirProbe | None = None, stir_setup: StirSetupService | None = None) -> None:
+                 stir_probe: StirProbe | None = None, stir_setup: StirSetupService | None = None,
+                 cache_bytes: int | None = DEFAULT_CACHE_BYTES) -> None:
         """``stir_probe`` reports whether STIR can be used and where it is (see ``refresh_stir_status``);
-        ``stir_setup`` is what the STIR setup window works with (None: no such window)."""
+        ``stir_setup`` is what the STIR setup window works with (None: no such window). ``cache_bytes`` is
+        the memory budget of each loaded data set's caches (None: unlimited)."""
         super().__init__()
+        if cache_bytes is not None and cache_bytes < 0:
+            raise ValueError("cache_bytes must be >= 0")
         self._factory = source_factory
+        self._cache_bytes = cache_bytes
         self._demo_factory = demo_factory
         self._stir_probe = stir_probe
         self._stir_service = stir_setup
@@ -107,7 +113,7 @@ class ViewerViewModel(ObservableObject):
         """Load a path, ``stir.ProjData`` or ``ProjDataSource`` through the injected factory into the pane.
         On failure the previous data stays, ``error`` is set and False is returned."""
         try:
-            dataset = ProjDataset(self._factory(obj))
+            dataset = ProjDataset(self._factory(obj), cache_bytes=self._cache_bytes)
             self.error = None              # before showing it: a profile that cannot be read reports an error
             was_locked = self.pane.show_dataset(dataset)
         except Exception as exc:  # noqa: BLE001 - any loader failure is reported, not raised
