@@ -58,6 +58,25 @@ def test_image_rect_is_pixel_centred_in_bin_numbers():
     assert (need(im).row_label, need(im).col_label) == ("view", "tangential") and need(im).data.dtype == np.float32
 
 
+def test_every_successful_load_announces_the_source_path():
+    """Also when it is the file already shown: the path box may hold another path, typed for a load that failed."""
+
+    def factory(obj):
+        if obj == "bad.npy":
+            raise OSError("no such file")
+        return small_demo()
+
+    vm = ViewerViewModel(factory)
+    assert vm.load("a.npy")
+    notes = []
+    vm.subscribe(notes.append)
+    assert not vm.load("bad.npy")
+    assert vm.source_path == "a.npy" and not any("source_path" in n for n in notes)
+    notes.clear()
+    assert vm.load("a.npy")
+    assert len(notes) == 1 and "source_path" in notes[0]
+
+
 def test_load_failure_reports_and_keeps_previous_data():
     def factory(obj):
         if obj == "bad":
