@@ -5,9 +5,9 @@ import numpy as np
 
 from fakes import CountingSource, small_demo
 from helpers import as_is, need
-from pet_projection_data_visualization.model import ProjDataset, Selection, SliceMode
+from pet_projection_data_visualization.model import ProjDataset, Selection
 from pet_projection_data_visualization.sources import ArraySource
-from pet_projection_data_visualization.viewmodel import LevelMode, ViewerViewModel
+from pet_projection_data_visualization.viewmodel import ImageType, LevelMode, ViewerViewModel
 
 
 def make_vm(source=None):
@@ -33,7 +33,7 @@ def test_tof_profile_refreshes_after_segment_mode_and_playback_changes():
     vm.pane.set_value("segment", 1)
     assert "segment 1," in need(vm.pane.tof_profile).title
     height = need(vm.pane.image).height
-    vm.pane.set_slice_mode(SliceMode.VIEWGRAM)  # the same place on the screen is now an axial position
+    vm.pane.set_slice_mode(ImageType.VIEWGRAM)  # the same place on the screen is now an axial position
     axial = int(3.5 / height * need(vm.pane.image).height + need(vm.pane.image).y0 + 0.5)
     assert (
         f"axial {axial}," in need(vm.pane.tof_profile).title

@@ -14,10 +14,9 @@ from PySide6 import QtCore, QtWidgets
 
 from fakes import non_tof_source, small_demo
 from helpers import as_is, need
-from pet_projection_data_visualization.model import SliceMode, TofMode
 from pet_projection_data_visualization.view.styling import apply_theme
 from pet_projection_data_visualization.view.window import ViewerWindow
-from pet_projection_data_visualization.viewmodel import LevelMode, LineMode, ViewerViewModel
+from pet_projection_data_visualization.viewmodel import ImageType, LevelMode, LineMode, TofDisplay, ViewerViewModel
 
 
 @pytest.fixture(scope="module")
@@ -41,10 +40,10 @@ def test_user_edits_flow_into_the_view_model(win: ViewerWindow):
     win.dim_controls["axial"]._spin.setValue(3)
     assert need(win.vm.pane._selection).axial == 3
     win.mode_control._buttons[1].click()
-    assert win.vm.pane.slice_mode is SliceMode.VIEWGRAM
-    win.tof_mode_control._buttons[list(TofMode).index(TofMode.SUM)].click()
+    assert win.vm.pane.slice_mode is ImageType.VIEWGRAM
+    win.tof_mode_control._buttons[list(TofDisplay).index(TofDisplay.SUM)].click()
     tof_play = win.dim_controls["tof"].play_button
-    assert win.vm.pane.tof_mode is TofMode.SUM and not tof_play.isEnabled() and "Sum" in tof_play.toolTip()
+    assert win.vm.pane.tof_mode is TofDisplay.SUM and not tof_play.isEnabled() and "Sum" in tof_play.toolTip()
     win.dim_controls["segment"].play_button.click()
     assert win.vm.pane.play_axis == "segment"
     win.dim_controls["segment"]._next.click()
@@ -64,12 +63,12 @@ def test_view_model_changes_flow_into_the_widgets(win: ViewerWindow):
     vm = win.vm
     vm.pane.set_value("axial", 5)
     assert win.dim_controls["axial"]._spin.value() == 5
-    vm.pane.set_slice_mode(SliceMode.TANGENTIAL)
-    assert win.mode_control.choice() is SliceMode.TANGENTIAL
+    vm.pane.set_slice_mode(ImageType.TANGENTIAL)
+    assert win.mode_control.choice() is ImageType.TANGENTIAL
     assert not win.dim_controls["tangential"].isHidden() and win.dim_controls["axial"].isHidden()
-    vm.pane.set_tof_mode(TofMode.MEAN)
+    vm.pane.set_tof_mode(TofDisplay.MEAN)
     tof = win.dim_controls["tof"]
-    assert win.tof_mode_control.choice() is TofMode.MEAN and not tof._spin.isEnabled()
+    assert win.tof_mode_control.choice() is TofDisplay.MEAN and not tof._spin.isEnabled()
     assert not tof.play_button.isEnabled() and win.tof_mode_control.isEnabled()  # Bin can be chosen again
     assert "Source" in win.info_view.toPlainText()
 
@@ -97,7 +96,7 @@ def test_playback_timer_follows_the_view_model(win: ViewerWindow):
     before = need(win.vm.pane._selection).tof
     win._on_timer()
     assert need(win.vm.pane._selection).tof != before
-    win.vm.pane.set_tof_mode(TofMode.SUM)
+    win.vm.pane.set_tof_mode(TofDisplay.SUM)
     assert not win._timer.isActive() and not tof_play.isChecked()
 
 
@@ -304,7 +303,7 @@ def test_image_is_fixed_no_zoom_pan_or_menu_but_keeps_axes(win: ViewerWindow, ap
 
 
 def test_view_refits_to_the_image_when_the_slice_geometry_changes(win: ViewerWindow, app: QtWidgets.QApplication):
-    for mode in SliceMode:
+    for mode in ImageType:
         win.vm.pane.set_slice_mode(mode)
         app.processEvents()
         assert _view_range(win) == pytest.approx(_image_extent(win)), mode
@@ -495,9 +494,9 @@ def _asymmetric_source():
 @pytest.mark.parametrize(
     ("mode", "rows", "cols"),
     [
-        (SliceMode.SINOGRAM, ("view", 2, 5), ("tangential", -2, 2)),
-        (SliceMode.VIEWGRAM, ("axial", 5, 7), ("tangential", -2, 2)),
-        (SliceMode.TANGENTIAL, ("view", 2, 5), ("axial", 5, 7)),
+        (ImageType.SINOGRAM, ("view", 2, 5), ("tangential", -2, 2)),
+        (ImageType.VIEWGRAM, ("axial", 5, 7), ("tangential", -2, 2)),
+        (ImageType.TANGENTIAL, ("view", 2, 5), ("axial", 5, 7)),
     ],
 )
 def test_row_0_is_drawn_at_the_top_and_column_0_at_the_left(

@@ -9,16 +9,13 @@ import ast
 import re
 import sys
 from collections.abc import Iterable, Iterator
+from itertools import pairwise
 from pathlib import Path
 
 from guardlint import File, Use, file_rule, rule
 
 _PKG = "pet_projection_data_visualization"
 _VM = f"from {_PKG}.viewmodel import ViewerViewModel\n"
-
-# Choices that a view model may pass through the view, from ``ChoiceOptions`` to a control and back. The view may
-# neither name them nor use their members. All other model types are reported.
-_OPAQUE_CHOICES = frozenset({"SliceMode", "TofMode"})
 
 # numpy calls with which a view only hands an array on to Qt
 _HAND_OVER = frozenset({"ascontiguousarray", "asarray"})
@@ -29,8 +26,21 @@ _READS_FILES = [
     "os.getenv",
     "os.listdir",
     "os.path.exists",
+    "os.path.getmtime",
+    "os.path.getsize",
+    "os.path.isdir",
+    "os.path.isfile",
+    "os.scandir",
+    "os.stat",
+    "os.walk",
+    "numpy.fromfile",
+    "numpy.load",
+    "numpy.memmap",
+    "numpy.save",
+    "numpy.savez",
     "pathlib.Path.cwd",
     "pathlib.Path.exists",
+    "pathlib.Path.glob",
     "pathlib.Path.home",
     "pathlib.Path.is_dir",
     "pathlib.Path.is_file",
@@ -39,6 +49,9 @@ _READS_FILES = [
     "pathlib.Path.open",
     "pathlib.Path.read_bytes",
     "pathlib.Path.read_text",
+    "pathlib.Path.rglob",
+    "pathlib.Path.stat",
+    "pathlib.Path.touch",
     "pathlib.Path.unlink",
     "pathlib.Path.write_bytes",
     "pathlib.Path.write_text",
@@ -48,6 +61,8 @@ _READS_FILES = [
     "tempfile",
     "urllib",
 ]
+_DATA_FORMATS = ["configparser", "csv", "json", "pickle", "sqlite3", "tomllib"]
+_QT_FILES = ["QDir", "QFile", "QFileInfo", "QProcess", "QSaveFile", "QSettings"]
 
 
 # ---- names read from the package, so that the rules follow the code --------------------------------------------------
@@ -62,8 +77,9 @@ def _public_names(layer: str, *, members: bool) -> list[str]:
 
     guardlint knows what an object is, but a rule can only ask about members by name. So this lists them."""
     found: list[str] = []
-    for path in sorted((Path(__file__).resolve().parents[1] / "src" / _PKG / layer).glob("*.py")):
-        module = f"{_PKG}.{layer}.{path.stem}"
+    package = Path(__file__).resolve().parents[1] / "src" / _PKG
+    for path in sorted((package / layer).rglob("*.py")):
+        module = ".".join([_PKG, *path.relative_to(package).with_suffix("").parts]).removesuffix(".__init__")
         tree = ast.parse(path.read_text(encoding="utf-8"))
         scopes = [(module, tree.body)]
         if members:
@@ -112,6 +128,31 @@ def _imported(node: ast.AST) -> list[str]:
 def no_upward_import(use: Use) -> Iterator[str]:
     """Bans importing the view, the view model or the application from the layers below them."""
     yield f"`{use.name}` is above this layer"
+
+
+@rule(
+    uses=[f"{_PKG}.{name}" for name in ("sources", "stir_interface")],
+    help="The model is given its data as a `ProjDataSource`, and does not know where it comes from.",
+    bad=[
+        f"def f():\n    from {_PKG}.sources import make_demo_source",
+        f"from {_PKG}.stir_interface import open_stir_source",
+    ],
+    good=[f"from {_PKG}.model.info import ProjDataSource"],
+)
+def no_data_source_in_model(use: Use) -> Iterator[str]:
+    """Bans a model that imports the code that reads its data."""
+    yield f"the model may not depend on `{use.name}`"
+
+
+@rule(
+    uses=[f"{_PKG}.sources"],
+    help="sources/ chooses between the kinds of file and uses stir_interface/, never the other way round.",
+    bad=[f"from {_PKG}.sources.loader import make_source"],
+    good=[f"from {_PKG}.model import ProjDataSource"],
+)
+def no_sources_in_stir_interface(use: Use) -> Iterator[str]:
+    """Bans a STIR layer that imports the other data sources."""
+    yield f"the STIR layer may not depend on `{use.name}`"
 
 
 @rule(
@@ -287,6 +328,37 @@ def _is_reached_from_view_model(node: ast.expr, names: set[str], attributes: set
             return False
 
 
+def _statements(function: ast.AST) -> Iterator[ast.AST]:
+    """The nodes of a function without those of the functions inside it."""
+    for node in ast.iter_child_nodes(function):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            yield node
+            yield from _statements(node)
+
+
+def _writes_through_a_local(tree: ast.Module, names: set[str], attributes: set[str]) -> Iterator[ast.expr]:
+    """Writes such as ``im = self.vm.image`` and then ``im.data[0] = 0``: ``im`` is still the view model's."""
+    for function in ast.walk(tree):
+        if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        body = list(_statements(function))
+        given = [
+            (target.id, value)
+            for node in body
+            if isinstance(node, (ast.Assign, ast.NamedExpr, ast.AnnAssign)) and (value := node.value) is not None
+            for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
+            if isinstance(target, ast.Name)
+        ]
+        known, before = set(names), -1
+        while len(known) > before:  # data = im.data, after im = vm.image
+            before = len(known)
+            known |= {name for name, value in given if _is_reached_from_view_model(value, known, attributes)}
+        for node in body:
+            is_write = isinstance(node, (ast.Attribute, ast.Subscript)) and isinstance(node.ctx, (ast.Store, ast.Del))
+            if is_write and _is_reached_from_view_model(node.value, known - names, set()):
+                yield node
+
+
 @rule(
     uses=_public_names("model", members=True),
     unknown=False,
@@ -295,7 +367,6 @@ def _is_reached_from_view_model(node: ast.expr, names: set[str], attributes: set
     bad=[
         f"from {_PKG}.model import ProjDataset\ndef f(all: list[ProjDataset]):\n    return [x.info for x in all]",
         f"from {_PKG}.model import Selection\ndef f(sel: Selection | None):\n    return sel and sel.with_value",
-        _VM + "def f(vm: ViewerViewModel):\n    return vm.pane.slice_mode.fixed_dimension",
     ],
     good=[
         _VM + "def f(vm: ViewerViewModel, box):\n    print(vm.tof_available, vm.image and vm.image.data, box.info)",
@@ -320,11 +391,15 @@ def no_model_member_in_view(use: Use) -> Iterator[str]:
         "def f(vm: 'ViewerViewModel | None'):\n    setattr(vm, 'fps', 8)",
         "class W:\n    vm: 'ViewerViewModel'\n    def g(self):\n        vm = self.vm\n        vm.fps = 8",
         _VM + "def f(vms: list[ViewerViewModel]):\n    for x in vms:\n        x.status = ''",
+        "class W:\n    vm: 'ViewerViewModel'\n    def g(self):\n        im = self.vm.image\n        im.data[im.data < 0] = 0",
+        "def f(vm: 'ViewerViewModel'):\n    if (im := vm.image) is not None:\n        data = im.data\n        data[0] = 0",
     ],
     good=[
         _VM + "class W:\n    def __init__(self, vm: ViewerViewModel):\n        self.vm = vm\n        self.fps = vm.fps",
         _VM + "def f(vm: ViewerViewModel):\n    vm.set_fps(8)\n    x = vm.fps",
         "def f(widget):\n    widget.value = 8",
+        "def f(vm: 'ViewerViewModel'):\n    rows = {r.name: r for r in vm.rows}\n    rows['x'] = 1",
+        "def f(vm: 'ViewerViewModel'):\n    row = vm.rows\ndef g(row):\n    row[0] = 1",
     ],
 )
 def view_calls_commands(file: File) -> Iterator[tuple[ast.AST, str]]:
@@ -337,6 +412,10 @@ def view_calls_commands(file: File) -> Iterator[tuple[ast.AST, str]]:
             yield node, f"the view changes `{ast.unparse(node)}` itself"
     # and by the annotations in this file, for where the type is not known (a widget, if PySide6 is not installed)
     names, attributes = _view_models(file.tree)
+    for node in _writes_through_a_local(file.tree, names, attributes):
+        if node not in known:
+            known.add(node)
+            yield node, f"the view changes `{ast.unparse(node)}`, which it got from the view model"
     for node in ast.walk(file.tree):
         if isinstance(node, (ast.Attribute, ast.Subscript)) and isinstance(node.ctx, (ast.Store, ast.Del)):
             if node not in known and _is_reached_from_view_model(node.value, names, attributes):
@@ -373,6 +452,8 @@ def view_is_given_its_view_model(file: File) -> Iterator[tuple[ast.AST, str]]:
         "class W:\n    def g(self):\n        return self.vm._dataset",
         f"from {_PKG}.viewmodel.viewer_viewmodel import _LevelLock",
         "from .viewmodel.observable import _same",
+        "class W:\n    vm: 'ViewerViewModel'\n    def _show(self):\n        self.vm._show()",
+        "def f(vm: 'ViewerViewModel'):\n    vm._show()\ndef _show(): ...",
     ],
     good=[
         (
@@ -395,13 +476,16 @@ def no_foreign_private(file: File) -> Iterator[tuple[ast.AST, str]]:
                 own.add(node.attr)
         elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
             own.add(node.id)  # also a field of a dataclass
+    names, attributes = _view_models(file.tree)
     for node in ast.walk(file.tree):
         if isinstance(node, ast.ImportFrom):
             for alias in node.names:
                 if _is_private(alias.name) and node.module:  # `from . import _compat` is a module of this folder
                     yield node, f"`{alias.name}` is private to `{node.module}`"
-        elif isinstance(node, ast.Attribute) and _is_private(node.attr) and node.attr not in own:
+        elif isinstance(node, ast.Attribute) and _is_private(node.attr):
             owner = node.value.func if isinstance(node.value, ast.Call) else node.value
+            if node.attr in own and not _is_reached_from_view_model(node.value, names, attributes):
+                continue  # another object of a class in this file, as in `self._a == other._a`
             if not (isinstance(owner, ast.Name) and owner.id in {"self", "cls", "super"}):
                 yield node, f"`{node.attr}` is private to the class of `{ast.unparse(node.value)}`"
 
@@ -410,7 +494,7 @@ def no_foreign_private(file: File) -> Iterator[tuple[ast.AST, str]]:
 
 
 @rule(
-    uses=[*_READS_FILES, "json", "pickle", "PySide6.QtCore.QSettings", "PySide6.QtCore.QFile"],
+    uses=[*_READS_FILES, *_DATA_FORMATS, *(f"PySide6.QtCore.{name}" for name in _QT_FILES)],
     unknown=False,
     help="Give the view model a command for it, with a service that app.py injects (as `StirSetupService`). The view "
     "may ask for a path in a file dialog, and use a `QSettings` that it is given.",
@@ -420,6 +504,8 @@ def no_foreign_private(file: File) -> Iterator[tuple[ast.AST, str]]:
         "import os\nos.environ['HOME']",
         "import json",
         "from PySide6 import QtCore\nQtCore.QSettings('a', 'b')",
+        "from PySide6 import QtCore\nQtCore.QFileInfo('a').exists()",
+        "import os\nos.path.isfile('a')",
     ],
     good=[
         "from pathlib import PurePath\nPurePath('a').name",
@@ -498,20 +584,31 @@ def no_numpy_maths_in_view(file: File) -> Iterator[tuple[ast.AST, str]]:
     good=[
         "def f(label, lo, hi):\n    label.setText(f'{lo} - {hi}')",
         "f'{size}px'",
+        "f'padding: {w:.1f}px'",
+        "'width: %dpx' % size",
         "x = 7 % 2",
         "def f(label, width):\n    return f'{label:<{width}} {label:>12}', '%s' % label, '{:>8}'.format(label)",
     ],
 )
 def no_number_format_in_view(file: File) -> Iterator[tuple[ast.AST, str]]:
     """Bans choosing the digits of a number in the view."""
+    sizes = {  # of a style sheet: {w:.1f}px
+        value
+        for text in ast.walk(file.tree)
+        if isinstance(text, ast.JoinedStr)
+        for value, after in pairwise(text.values)
+        if isinstance(after, ast.Constant) and re.match(r"p[xt]\b", str(after.value))
+    }
     for node in ast.walk(file.tree):
+        if node in sizes:
+            continue
         if isinstance(node, ast.FormattedValue) and isinstance(node.format_spec, ast.JoinedStr):
             parts = [p.value if isinstance(p, ast.Constant) else "{" for p in node.format_spec.values]
             # not a width or an alignment, as in f"{label:<12}": those lay out text
             if re.search(r"\.[\d{]|[,_defgEFGn%]$", "".join(map(str, parts))):
                 yield node, f"the digits of `{ast.unparse(node.value)}` are chosen here"
         elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod) and isinstance(node.left, ast.Constant):
-            if isinstance(node.left.value, str) and re.search(r"%[-+ #0-9.*]*[defgEFG]", node.left.value):
+            if isinstance(node.left.value, str) and re.search(r"%[-+ #0-9.*]*[defgEFG](?!p[xt]\b)", node.left.value):
                 yield node, "the digits of a number are chosen here"
         elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "format":
             text = node.func.value.value if isinstance(node.func.value, ast.Constant) else None
@@ -544,11 +641,14 @@ def no_look_in_viewmodel(file: File) -> Iterator[tuple[ast.AST, str]]:
 
 
 @file_rule(
-    help="Return a display dataclass, a plain value or text (as `DisplayImage` and `DimensionState`), and make this "
+    help="Return a display dataclass, a plain value or text (as `DisplayImage` and `AxisRow`), and make this "
     "one private. A test can look at those too.",
     bad=[
         f"from {_PKG}.model import Selection\nclass V:\n    @property\n    def selection(self) -> Selection: ...",
         f"from {_PKG}.model import SliceImage\nclass V:\n    image: Observed[SliceImage | None] = Observed(None)",
+        f"from {_PKG}.model import SliceMode\nclass V:\n    mode: Observed[SliceMode] = Observed(SliceMode.SINOGRAM)",
+        f"from {_PKG}.model import SliceImage\nclass V:\n    image = Observed[SliceImage | None](None)",
+        f"from {_PKG}.model import ProjDataset\nclass V:\n    def show(self, data: ProjDataset):\n        self.data = data",
         (
             "from .model.dataset import ProjDataset as D\n"
             "class V:\n    def __init__(self, d: 'D') -> None:\n        self.data: D = d"
@@ -559,7 +659,6 @@ def no_look_in_viewmodel(file: File) -> Iterator[tuple[ast.AST, str]]:
             f"from {_PKG}.model import Selection\nclass V:\n    def _current(self) -> Selection: ...\n"
             "    def __init__(self) -> None:\n        self._selection: Selection | None = None"
         ),
-        f"from {_PKG}.model import SliceMode\nclass V:\n    mode: Observed[SliceMode] = Observed(SliceMode.SINOGRAM)",
         f"from {_PKG}.model import SliceImage\ndef describe(image: SliceImage) -> str: ...",
         f"from {_PKG}.model import SliceImage\nclass _Rendered:\n    image: SliceImage",
         f"from {_PKG}.model import StirCheck\nclass Service(Protocol):\n    def test(self) -> StirCheck: ...",
@@ -570,7 +669,7 @@ def no_model_through_viewmodel(file: File) -> Iterator[tuple[ast.AST, str]]:
     model = dict[str, str]()
     for node in ast.walk(file.tree):
         if isinstance(node, ast.ImportFrom) and "model" in (node.module or "").split("."):
-            model.update({a.asname or a.name: a.name for a in node.names if a.name not in _OPAQUE_CHOICES})
+            model.update({a.asname or a.name: a.name for a in node.names})
 
     def of_model(annotation: ast.AST | None) -> list[str]:
         words = set(re.findall(r"\w+", ast.unparse(annotation))) if annotation is not None else set[str]()
@@ -582,14 +681,25 @@ def no_model_through_viewmodel(file: File) -> Iterator[tuple[ast.AST, str]]:
         if any(ast.unparse(base).endswith("Protocol") for base in owner.bases):
             continue  # a service that a view model is given, and the view never sees
         for member in owner.body:
+            public: list[tuple[ast.AST, str, ast.AST | None]]
             if isinstance(member, ast.AnnAssign) and isinstance(member.target, ast.Name):
                 public = [(member, member.target.id, member.annotation)]
+            elif isinstance(member, ast.Assign) and isinstance(member.value, ast.Call):  # Observed[X](None)
+                public = [(member, t.id, member.value.func) for t in member.targets if isinstance(t, ast.Name)]
             elif isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 public = [(member, member.name, member.returns)]
                 public += [
                     (inner, inner.target.attr, inner.annotation)
                     for inner in ast.walk(member)
                     if isinstance(inner, ast.AnnAssign) and isinstance(inner.target, ast.Attribute)
+                ]
+                given = {a.arg: a.annotation for a in ast.walk(member.args) if isinstance(a, ast.arg)}
+                public += [  # self.data = data
+                    (inner, target.attr, given.get(inner.value.id))
+                    for inner in ast.walk(member)
+                    if isinstance(inner, ast.Assign) and isinstance(inner.value, ast.Name)
+                    for target in inner.targets
+                    if isinstance(target, ast.Attribute)
                 ]
             else:
                 continue
@@ -599,10 +709,12 @@ def no_model_through_viewmodel(file: File) -> Iterator[tuple[ast.AST, str]]:
 
 
 def _in_error(file: File, node: ast.AST) -> bool:
-    """Whether a text is for an error or for debugging, not for the window."""
+    """Whether a text is for an error, a warning, the log or debugging, not for the window."""
     around: Iterable[ast.AST] = file.parents(node)
     return any(
-        isinstance(p, (ast.Raise, ast.Assert)) or (isinstance(p, ast.FunctionDef) and p.name in {"__repr__", "__str__"})
+        (isinstance(p, ast.Call) and re.match(r"(warnings|_?log|_?logger|logging)\.", ast.unparse(p.func)))
+        or isinstance(p, (ast.Raise, ast.Assert))
+        or (isinstance(p, ast.FunctionDef) and p.name in {"__repr__", "__str__"})
         for p in around
     )
 
@@ -613,12 +725,15 @@ def _in_error(file: File, node: ast.AST) -> bool:
         "def title(s):\n    return f'Sinogram  segment {s}'",
         "from enum import Enum\nclass Mode(Enum):\n    A = 'Single TOF bin'",
         "NO_GEOMETRY = 'No scanner geometry in this data'",
+        "LABELS = {'segment': 'Segment'}",
+        "def label():\n    return 'Axial position'",
     ],
     good=[
         "def f(x):\n    raise ValueError(f'segment {x} is outside the data')",
         "class A:\n    def __repr__(self) -> str:\n        return f'A({1})'",
         "from enum import Enum\nclass Mode(Enum):\n    A = 'sinogram'\n    B = 2",
         "k = at(table, 3, 'TOF bin')",
+        "import warnings\nwarnings.warn(f'segment {1} is missing', stacklevel=2)",
         '__all__ = ["ProjDataset"]\nAXES = ("segment", "axial")\nclass A:\n    """Holds a segment."""\n    x: "A"',
     ],
 )
@@ -641,5 +756,7 @@ def no_display_text_in_model(file: File) -> Iterator[tuple[ast.AST, str]]:
                 and isinstance(parents[1], ast.ClassDef)
                 and any(ast.unparse(base).endswith("Enum") for base in parents[1].bases)
             )
-            if re.match(r"[A-Z][a-z]*\b" if is_member else r"[A-Z]\w* \w+ \w", node.value):
+            is_label = is_member or isinstance(parents[0], ast.Return)
+            is_label = is_label or (isinstance(parents[0], ast.Dict) and node in parents[0].values)
+            if re.match(r"[A-Z][a-z]*\b" if is_label else r"[A-Z]\w* \w+ \w", node.value):
                 yield node, f"`{node.value}` is a label for the screen"

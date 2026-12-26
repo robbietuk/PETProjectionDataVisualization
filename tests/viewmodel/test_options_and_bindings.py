@@ -4,7 +4,6 @@ from typing import TypeVar
 
 import pytest
 
-from pet_projection_data_visualization.model import SliceMode, TofMode
 from pet_projection_data_visualization.viewmodel import (
     COLORMAP_OPTIONS,
     COLORMAPS,
@@ -13,8 +12,10 @@ from pet_projection_data_visualization.viewmodel import (
     TOF_MODE_OPTIONS,
     BindingRegistry,
     ChoiceOptions,
+    ImageType,
     LevelMode,
     ProjectionPaneViewModel,
+    TofDisplay,
     ViewerViewModel,
     observed_names,
 )
@@ -25,8 +26,8 @@ T = TypeVar("T", bound=Hashable)
 
 # ---- ChoiceOptions ------------------------------------------------------------------
 def test_option_sets_cover_their_enums_in_order():
-    assert SLICE_MODE_OPTIONS.values == tuple(SliceMode) and len(SLICE_MODE_OPTIONS.labels) == 3
-    assert TOF_MODE_OPTIONS.values == tuple(TofMode)
+    assert SLICE_MODE_OPTIONS.values == tuple(ImageType) and len(SLICE_MODE_OPTIONS.labels) == 3
+    assert TOF_MODE_OPTIONS.values == tuple(TofDisplay)
     assert LEVEL_MODE_OPTIONS.values == tuple(LevelMode)
     assert COLORMAP_OPTIONS.values == COLORMAPS
 
@@ -60,8 +61,8 @@ def test_invalid_option_sets_are_rejected():
 
 
 def test_from_enum_uses_custom_labels_and_falls_back_to_values():
-    opts = ChoiceOptions.from_enum(TofMode, {TofMode.BIN: "B"})
-    assert opts.labels[0] == "B" and opts.labels[1] == TofMode.SUM.value
+    opts = ChoiceOptions.from_enum(TofDisplay, {TofDisplay.BIN: "B"})
+    assert opts.labels[0] == "B" and opts.labels[1] == TofDisplay.SUM.value
 
 
 # ---- observed_names / BindingRegistry ---------------------------------------------------

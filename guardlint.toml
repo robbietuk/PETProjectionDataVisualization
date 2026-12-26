@@ -13,6 +13,10 @@ only-in = [
     "src/pet_projection_data_visualization/sources/**",
     "src/pet_projection_data_visualization/stir_interface/**",
 ]
+[rules."python/no-data-source-in-model"]
+only-in = ["src/pet_projection_data_visualization/model/**"]
+[rules."python/no-sources-in-stir-interface"]
+only-in = ["src/pet_projection_data_visualization/stir_interface/**"]
 [rules."python/viewmodel-imports-model-only"]
 only-in = ["src/pet_projection_data_visualization/viewmodel/**"]
 [rules."python/no-data-source-in-view"]

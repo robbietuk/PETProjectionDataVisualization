@@ -11,13 +11,13 @@ import pytest
 
 from fakes import CountingSource, FakeProjData, SinogramCountingSource, make_fake_stir, small_demo
 from helpers import as_is, need
-from pet_projection_data_visualization.model import ProjDataset, SliceMode, TofMode
+from pet_projection_data_visualization.model import ProjDataset, TofMode
 from pet_projection_data_visualization.model.cache import LRUCache
 from pet_projection_data_visualization.sources import ArraySource
 from pet_projection_data_visualization.sources.array_source import standard_segment_sequence
 from pet_projection_data_visualization.stir_interface import StirNotFoundError
 from pet_projection_data_visualization.stir_interface.swig_gateway import ENV_VAR, SwigStirGateway, import_stir
-from pet_projection_data_visualization.viewmodel import LevelMode, ViewerViewModel
+from pet_projection_data_visualization.viewmodel import ImageType, LevelMode, TofDisplay, ViewerViewModel
 from pet_projection_data_visualization.viewmodel.viewer_viewmodel import clean_path
 
 
@@ -57,8 +57,8 @@ def test_1_load_whose_first_slice_fails_keeps_the_previous_data_set_entirely():
     "change",
     [
         lambda vm: vm.pane.set_value("segment", 1),
-        lambda vm: vm.pane.set_slice_mode(SliceMode.VIEWGRAM),
-        lambda vm: vm.pane.set_tof_mode(TofMode.SUM),
+        lambda vm: vm.pane.set_slice_mode(ImageType.VIEWGRAM),
+        lambda vm: vm.pane.set_tof_mode(TofDisplay.SUM),
         lambda vm: (vm.pane.set_playing(True), vm.pane.tick()),
     ],
     ids=["set_value", "set_slice_mode", "set_tof_mode", "tick"],
@@ -77,7 +77,8 @@ def test_2_failed_read_keeps_selection_controls_and_picture_consistent(change):
     change(vm)
     assert vm.error and "Could not read" in vm.error
     assert vm.pane._selection == before_sel and vm.pane.image is before_img and vm.pane.axis_rows == before_dims
-    assert vm.pane.slice_mode is need(before_sel).slice_mode and vm.pane.tof_mode is need(before_sel).tof_mode
+    shown = (vm.pane.slice_mode.name, vm.pane.tof_mode.name)
+    assert shown == (need(before_sel).slice_mode.name, need(before_sel).tof_mode.name)
     assert not vm.pane.playing
     assert any("axis_rows" in n for n in seen)  # the view is told to put its widgets back
 

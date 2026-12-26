@@ -4,8 +4,8 @@ import pytest
 
 from fakes import CountingSource, non_tof_source, shifted_tof_source, small_demo
 from helpers import as_is, need
-from pet_projection_data_visualization.model import SliceMode, TofMode
-from pet_projection_data_visualization.viewmodel import COLORMAPS, LevelMode, ViewerViewModel
+from pet_projection_data_visualization.model import TofMode
+from pet_projection_data_visualization.viewmodel import COLORMAPS, ImageType, LevelMode, TofDisplay, ViewerViewModel
 from pet_projection_data_visualization.viewmodel.pane_viewmodel import MAX_FPS, MIN_FPS
 
 
@@ -27,8 +27,8 @@ def test_initial_state_is_empty_and_commands_are_harmless():
     assert vm.pane.play_target is None
     vm.pane.set_value("axial", 3)
     vm.pane.step_active(1)
-    vm.pane.set_slice_mode(SliceMode.VIEWGRAM)
-    vm.pane.set_tof_mode(TofMode.SUM)
+    vm.pane.set_slice_mode(ImageType.VIEWGRAM)
+    vm.pane.set_tof_mode(TofDisplay.SUM)
     vm.pane.tick()
     vm.pane.hover_at(0, 0)
     vm.pane.set_playing(True)
@@ -110,9 +110,9 @@ def test_loading_non_tof_data_has_no_tof_row_and_space_plays_the_fixed_axis():
 @pytest.mark.parametrize(
     ("mode", "rows"),
     [
-        (SliceMode.SINOGRAM, ["segment", "axial", "tof"]),
-        (SliceMode.VIEWGRAM, ["segment", "view", "tof"]),
-        (SliceMode.TANGENTIAL, ["segment", "tangential", "tof"]),
+        (ImageType.SINOGRAM, ["segment", "axial", "tof"]),
+        (ImageType.VIEWGRAM, ["segment", "view", "tof"]),
+        (ImageType.TANGENTIAL, ["segment", "tangential", "tof"]),
     ],
 )
 def test_one_toolbar_row_per_axis_not_shown_in_the_image(mode, rows):
@@ -126,9 +126,9 @@ def test_one_toolbar_row_per_axis_not_shown_in_the_image(mode, rows):
 @pytest.mark.parametrize(
     ("mode", "rows"),
     [
-        (SliceMode.SINOGRAM, ["segment", "axial"]),
-        (SliceMode.VIEWGRAM, ["segment", "view"]),
-        (SliceMode.TANGENTIAL, ["segment", "tangential"]),
+        (ImageType.SINOGRAM, ["segment", "axial"]),
+        (ImageType.VIEWGRAM, ["segment", "view"]),
+        (ImageType.TANGENTIAL, ["segment", "tangential"]),
     ],
 )
 def test_non_tof_data_has_no_tof_row_in_any_image_type(mode, rows):
@@ -157,7 +157,7 @@ def test_step_and_step_active():
     a = need(vm.pane._selection).axial
     vm.pane.step_active(1)
     assert need(vm.pane._selection).axial == a + 1
-    vm.pane.set_slice_mode(SliceMode.VIEWGRAM)
+    vm.pane.set_slice_mode(ImageType.VIEWGRAM)
     v = need(vm.pane._selection).view
     vm.pane.step_active(-1)
     assert need(vm.pane._selection).view == v - 1 and need(vm.pane._selection).axial == a + 1
@@ -179,9 +179,9 @@ def test_rows_with_a_single_value_are_disabled_and_cannot_play():
 # ---- slice and TOF modes ------------------------------------------------------------------------------
 def test_slice_modes_change_shape_and_labels():
     vm, _ = make_vm()
-    vm.pane.set_slice_mode(SliceMode.VIEWGRAM)
+    vm.pane.set_slice_mode(ImageType.VIEWGRAM)
     assert need(vm.pane.image).data.shape == (8, 15) and need(vm.pane.image).row_label == "axial"
-    vm.pane.set_slice_mode(SliceMode.TANGENTIAL)
+    vm.pane.set_slice_mode(ImageType.TANGENTIAL)
     assert need(vm.pane.image).data.shape == (12, 8) and need(vm.pane.image).col_label == "axial"
 
 
@@ -189,19 +189,19 @@ def test_tof_collapse_disables_play_and_marker():
     vm, _ = make_vm()
     vm.pane.set_playing(True)
     assert vm.pane.playing
-    vm.pane.set_tof_mode(TofMode.SUM)
+    vm.pane.set_tof_mode(TofDisplay.SUM)
     assert not vm.pane.playing and not vm.pane.can_play and vm.pane.tof_marker is None
     tof = vm.pane.dimension("tof")
     assert not tof.enabled and not tof.can_play and "sum over" in need(vm.pane.image).title.lower()
     assert "Sum" in tof.play_tip and "Bin" in tof.play_tip  # the tooltip says why, and what to do
-    vm.pane.set_tof_mode(TofMode.BIN)
+    vm.pane.set_tof_mode(TofDisplay.BIN)
     assert vm.pane.can_play and vm.pane.tof_marker == need(vm.pane._selection).tof and vm.pane.dimension("tof").enabled
 
 
 def test_collapsed_image_equals_sum_of_bins():
     src = small_demo()
     vm, _ = make_vm(src)
-    vm.pane.set_tof_mode(TofMode.SUM)
+    vm.pane.set_tof_mode(TofDisplay.SUM)
     whole = np.sum([src.get_segment(0, k) for k in src.info.tof_bins], axis=0)
     expect = whole[:, need(vm.pane._selection).axial, :]
     np.testing.assert_allclose(need(vm.pane.image).data, expect, rtol=1e-5)
@@ -390,11 +390,11 @@ def test_hover_builds_tof_profile_once_per_pixel(monkeypatch):
 
 def test_hover_profile_uses_the_correct_lor_in_each_slice_mode():
     vm, _ = make_vm()
-    vm.pane.set_slice_mode(SliceMode.VIEWGRAM)  # rows: axial, cols: tangential; fixed: view
+    vm.pane.set_slice_mode(ImageType.VIEWGRAM)  # rows: axial, cols: tangential; fixed: view
     vm.pane.set_value("view", 4)
     vm.pane.hover_at(2, 5)
     assert "view 4, axial 5, tangential 2" in need(vm.pane.tof_profile).title
-    vm.pane.set_slice_mode(SliceMode.TANGENTIAL)  # rows: view, cols: axial; fixed: tangential
+    vm.pane.set_slice_mode(ImageType.TANGENTIAL)  # rows: view, cols: axial; fixed: tangential
     vm.pane.set_value("tangential", -2)
     vm.pane.hover_at(6, 3)
     assert "view 3, axial 6, tangential -2" in need(vm.pane.tof_profile).title
@@ -410,7 +410,7 @@ def test_profile_sum_equals_collapsed_pixel():
     vm, _ = make_vm()
     vm.pane.hover_at(0, 3)
     total = sum(need(vm.pane.tof_profile).y)
-    vm.pane.set_tof_mode(TofMode.SUM)
+    vm.pane.set_tof_mode(TofDisplay.SUM)
     vm.pane.hover_at(0, 3)
     assert float(vm.pane.pixel_text.split(":")[1]) == pytest.approx(total, rel=1e-4)
 
@@ -448,9 +448,9 @@ def test_every_command_notifies_at_most_once():
     vm.pane.subscribe(notes.append)  # the pane's own notifications (status messages go to the window)
     commands = [
         lambda: vm.pane.set_value("view", 5),
-        lambda: vm.pane.set_slice_mode(SliceMode.VIEWGRAM),
-        lambda: vm.pane.set_tof_mode(TofMode.MEAN),
-        lambda: vm.pane.set_tof_mode(TofMode.BIN),
+        lambda: vm.pane.set_slice_mode(ImageType.VIEWGRAM),
+        lambda: vm.pane.set_tof_mode(TofDisplay.MEAN),
+        lambda: vm.pane.set_tof_mode(TofDisplay.BIN),
         lambda: vm.pane.tick(),
         lambda: vm.pane.set_log_display(True),
         lambda: vm.pane.hover_at(0, 0),
@@ -518,7 +518,7 @@ def test_cache_budget_is_passed_to_each_loaded_dataset():
     for budget in (0, 12345, None):
         vm = ViewerViewModel(source_factory=as_is, cache_bytes=budget)
         assert vm.load(small_demo()) and need(vm.pane._dataset).cache_bytes == budget
-        vm.pane.set_tof_mode(TofMode.SUM)
+        vm.pane.set_tof_mode(TofDisplay.SUM)
         vm.pane.step("segment", 1)
         assert budget is None or need(vm.pane._dataset).cached_bytes <= max(
             budget, need(vm.pane._dataset)._reduced.nbytes

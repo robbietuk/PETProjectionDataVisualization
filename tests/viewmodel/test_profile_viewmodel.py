@@ -13,7 +13,13 @@ import pytest
 from fakes import CountingSource, SinogramCountingSource, non_tof_source, small_demo
 from helpers import need
 from pet_projection_data_visualization.model import ProjDataset, SliceMode, TofMode
-from pet_projection_data_visualization.viewmodel import LevelMode, LineMode, ProjectionPaneViewModel
+from pet_projection_data_visualization.viewmodel import (
+    ImageType,
+    LevelMode,
+    LineMode,
+    ProjectionPaneViewModel,
+    TofDisplay,
+)
 from pet_projection_data_visualization.viewmodel.profiles import (
     default_free_line,
     fit_free_line,
@@ -159,7 +165,7 @@ def test_the_free_line_is_ignored_outside_free_mode_and_reset_for_another_image_
     pane.set_free_line(-5.0, 1.0, 5.0, 9.0)
     pane.set_value("axial", need(pane._selection).axial + 1)  # same image axes: the line stays
     assert pane.free_line == (-5.0, 1.0, 5.0, 9.0)
-    pane.set_slice_mode(SliceMode.VIEWGRAM)  # other axes: a line across the new image
+    pane.set_slice_mode(ImageType.VIEWGRAM)  # other axes: a line across the new image
     assert pane.free_line == default_free_line(need(pane._dataset).slice(need(pane._selection)))
     pane.set_free_line(float("nan"), 0, 1, 1)  # rejected
     assert pane.free_line == default_free_line(need(pane._dataset).slice(need(pane._selection)))
@@ -173,7 +179,7 @@ def test_the_free_line_is_ignored_outside_free_mode_and_reset_for_another_image_
 def test_the_overlay_has_one_curve_per_tof_bin_along_the_same_line(slice_mode, line_mode):
     pane, _ = _pane()
     pane.set_slice_mode(slice_mode)
-    pane.set_tof_mode(TofMode.SUM)
+    pane.set_tof_mode(TofDisplay.SUM)
     pane.set_line_mode(line_mode)
     (x, y), _ = _centre(pane)
     pane.hover_at(x, y)
@@ -259,7 +265,7 @@ def test_frozen_profiles_keep_their_lor_while_the_slice_changes():
     assert need(pane.tof_profile).y == need(tof).y and pane.frozen_at == (x, y)  # the same LOR
     image = need(pane._dataset).slice(need(pane._selection))
     assert np.allclose(need(pane.line_profile).y, image.data[row, :])  # the same row, in the new slice
-    pane.set_slice_mode(SliceMode.VIEWGRAM)  # x tangential, y axial
+    pane.set_slice_mode(ImageType.VIEWGRAM)  # x tangential, y axial
     assert pane.frozen_at == (float(lor["tangential"]), float(lor["axial"]))
     assert need(pane.tof_profile).y == need(tof).y
 
@@ -318,7 +324,7 @@ def test_frozen_profiles_follow_the_slice_with_the_cursor_on_the_image():
     pane.toggle_play_axis("axial")
     pane.tick()
     assert np.allclose(need(pane.line_profile).y, need(pane._dataset).slice(need(pane._selection)).data[row, :])
-    pane.set_tof_mode(TofMode.SUM)
+    pane.set_tof_mode(TofDisplay.SUM)
     assert "Sum" in need(pane.tof_profile).context and need(pane.tof_profile).reference is not None
     assert np.allclose(need(pane.line_profile).y, need(pane._dataset).slice(need(pane._selection)).data[row, :])
 
@@ -378,7 +384,7 @@ def test_the_overlay_follows_a_new_data_set_of_the_same_shape():
 
 def test_the_context_does_not_claim_the_image_shows_a_frozen_lor_of_another_slice():
     pane, _ = _pane()
-    pane.set_tof_mode(TofMode.SUM)
+    pane.set_tof_mode(TofDisplay.SUM)
     (x, y), _ = _centre(pane)
     pane.click_at(x, y)
     assert "the image shows their Sum" in need(pane.tof_profile).context
@@ -408,7 +414,7 @@ def test_a_free_line_is_cut_along_its_own_direction():
 
 def test_the_free_line_stays_within_a_shorter_segment_and_comes_back():
     pane, _ = _pane()
-    pane.set_slice_mode(SliceMode.VIEWGRAM)  # y is axial: segments differ in length
+    pane.set_slice_mode(ImageType.VIEWGRAM)  # y is axial: segments differ in length
     pane.set_value("segment", 0)
     pane.set_line_mode(LineMode.FREE)
     drawn = (-3.0, 0.0, 3.0, float(need(pane._dataset).info.axial_range(0)[1]))
@@ -474,15 +480,15 @@ def test_profiles_come_back_on_the_pixel_the_cursor_left_before_the_release():
 
 def test_a_resting_cursor_reads_the_bin_under_it_when_the_image_changes_size():
     pane, _ = _pane()
-    pane.set_slice_mode(SliceMode.VIEWGRAM)
+    pane.set_slice_mode(ImageType.VIEWGRAM)
     pane.set_value("segment", 0)
     for fx, fy in ((0.5, 0.97), (0.3, 0.4)):
         im = pane.image
         pane.hover_at(need(im).x0 + fx * need(im).width, need(im).y0 + fy * need(im).height)
         for change in (
             lambda: pane.set_value("segment", 1),
-            lambda: pane.set_slice_mode(SliceMode.SINOGRAM),
-            lambda: pane.set_slice_mode(SliceMode.VIEWGRAM),
+            lambda: pane.set_slice_mode(ImageType.SINOGRAM),
+            lambda: pane.set_slice_mode(ImageType.VIEWGRAM),
             lambda: pane.set_value("segment", 0),
         ):
             change()
@@ -540,7 +546,7 @@ def test_the_free_line_follows_a_segment_whose_axial_positions_start_elsewhere()
     from dataclasses import replace
 
     pane, _ = _pane()
-    pane.set_slice_mode(SliceMode.VIEWGRAM)
+    pane.set_slice_mode(ImageType.VIEWGRAM)
     pane.set_line_mode(LineMode.FREE)
     image = pane._slice
     pane._slice = replace(need(image), row_origin=need(image).row_origin + 100)  # as many positions, other numbers
@@ -589,7 +595,7 @@ def test_playback_does_not_read_every_tof_bin_for_the_overlay_at_each_step(bins_
     pane = ProjectionPaneViewModel()
     dataset = ProjDataset(source, cache_bytes=bins_cached * 4 * int(np.prod(info.expected_shape(0))))
     pane.show_dataset(dataset)
-    pane.set_slice_mode(SliceMode.VIEWGRAM)
+    pane.set_slice_mode(ImageType.VIEWGRAM)
     pane.set_line_mode(LineMode.FREE)
     pane.set_show_tof_overlay(True)
     assert len(need(pane.line_profile).overlay) == info.num_tof_bins
@@ -609,7 +615,7 @@ def test_playing_the_segments_with_the_overlay_reads_each_segment_once():
     info = source.info
     pane = ProjectionPaneViewModel()
     pane.show_dataset(ProjDataset(source))
-    pane.set_slice_mode(SliceMode.VIEWGRAM)
+    pane.set_slice_mode(ImageType.VIEWGRAM)
     pane.set_line_mode(LineMode.FREE)
     pane.set_show_tof_overlay(True)
     pane.toggle_play_axis("segment")
@@ -629,7 +635,7 @@ def test_the_free_line_comes_back_after_a_look_at_a_row():
     pane.set_line_mode(LineMode.FREE)
     assert pane.free_line == (-5.0, 1.0, 5.0, 9.0)
     pane.set_line_mode(LineMode.ROW)
-    pane.set_slice_mode(SliceMode.VIEWGRAM)  # other axes: the line means nothing there
+    pane.set_slice_mode(ImageType.VIEWGRAM)  # other axes: the line means nothing there
     pane.set_line_mode(LineMode.FREE)
     assert pane.free_line == default_free_line(need(pane._dataset).slice(need(pane._selection)))
 
@@ -639,7 +645,7 @@ def _pane_with_overlay(source, slice_mode, tof_mode, cache_bytes):
     pane = ProjectionPaneViewModel()
     pane.show_dataset(ProjDataset(source, cache_bytes=cache_bytes))
     pane.set_slice_mode(slice_mode)
-    pane.set_tof_mode(TofMode.MAX)  # results that are not needed any more
+    pane.set_tof_mode(TofDisplay.MAX)  # results that are not needed any more
     pane.set_tof_mode(tof_mode)
     pane.set_line_mode(LineMode.FREE)
     pane.set_show_tof_overlay(True)

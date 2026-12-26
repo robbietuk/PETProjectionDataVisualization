@@ -8,7 +8,9 @@ from fakes import CountingSource, non_tof_source, small_demo
 from helpers import as_is, need
 from pet_projection_data_visualization.model import ProjDataset, Selection, SliceMode, TofMode
 from pet_projection_data_visualization.viewmodel import (
+    ImageType,
     PlayMode,
+    TofDisplay,
     ViewerViewModel,
     next_play_value,
     play_blocker,
@@ -79,7 +81,7 @@ def test_tof_cannot_play_while_collapsed_and_the_reason_names_the_mode(tof_mode)
 
 def test_collapsing_tof_keeps_the_tof_row_with_its_play_disabled():
     vm = make_vm()
-    vm.pane.set_tof_mode(TofMode.MEAN)
+    vm.pane.set_tof_mode(TofDisplay.MEAN)
     tof = vm.pane.dimension("tof")
     assert not tof.can_play and not tof.enabled and "Mean" in tof.play_tip
     vm.pane.toggle_play_axis("tof")
@@ -124,11 +126,11 @@ def test_space_plays_and_pauses_the_axis_played_last():
 def test_space_falls_back_when_the_last_axis_became_an_image_axis():
     vm = make_vm()
     vm.pane.toggle_play_axis("axial")
-    vm.pane.set_slice_mode(SliceMode.VIEWGRAM)  # axial is now an axis of the image
+    vm.pane.set_slice_mode(ImageType.VIEWGRAM)  # axial is now an axis of the image
     assert not vm.pane.playing and vm.pane.play_target == "tof"
     vm = make_vm(non_tof_source())
     vm.pane.toggle_play_axis("axial")
-    vm.pane.set_slice_mode(SliceMode.TANGENTIAL)
+    vm.pane.set_slice_mode(ImageType.TANGENTIAL)
     assert not vm.pane.playing and vm.pane.play_target == "tangential"
     assert vm.pane.space_hint == "Space plays the tangential position"
 
@@ -136,20 +138,20 @@ def test_space_falls_back_when_the_last_axis_became_an_image_axis():
 def test_changing_the_image_type_keeps_tof_and_segment_playing():
     vm = make_vm()
     vm.pane.toggle_play_axis("segment")
-    vm.pane.set_slice_mode(SliceMode.TANGENTIAL)
+    vm.pane.set_slice_mode(ImageType.TANGENTIAL)
     assert vm.pane.play_axis == "segment"
     vm.pane.toggle_play_axis("tof")
-    vm.pane.set_slice_mode(SliceMode.VIEWGRAM)
+    vm.pane.set_slice_mode(ImageType.VIEWGRAM)
     assert vm.pane.play_axis == "tof"
 
 
 def test_collapsing_tof_stops_tof_but_not_another_axis():
     vm = make_vm()
     vm.pane.toggle_play_axis("tof")
-    vm.pane.set_tof_mode(TofMode.SUM)
+    vm.pane.set_tof_mode(TofDisplay.SUM)
     assert not vm.pane.playing and not vm.pane.can_play  # Space would play TOF: disabled
     vm.pane.toggle_play_axis("axial")
-    vm.pane.set_tof_mode(TofMode.MAX)
+    vm.pane.set_tof_mode(TofDisplay.MAX)
     assert vm.pane.play_axis == "axial" and vm.pane.can_play
 
 
@@ -292,7 +294,7 @@ def test_playing_the_segments_summed_over_tof_reduces_each_segment_once():
     pane = vm.pane
     raw = 4 * int(np.prod(info.expected_shape(0))) * info.num_tof_bins * info.num_segments
     pane.show_dataset(ProjDataset(source, cache_bytes=raw // 4))
-    pane.set_tof_mode(TofMode.SUM)
+    pane.set_tof_mode(TofDisplay.SUM)
     pane.toggle_play_axis("segment")
     ticks(vm, info.num_segments, "segment")
     reads = source.reads

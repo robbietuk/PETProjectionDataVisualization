@@ -14,7 +14,9 @@ from .options import (
     SLICE_MODE_OPTIONS,
     TOF_MODE_OPTIONS,
     ChoiceOptions,
+    ImageType,
     LevelMode,
+    TofDisplay,
 )
 from .pane_viewmodel import (
     TOOLBAR_DIMENSIONS,
@@ -45,6 +47,7 @@ __all__ = [
     "ChoiceOptions",
     "Corner",
     "DisplayImage",
+    "ImageType",
     "LevelMode",
     "LineMode",
     "LineProfile",
@@ -56,6 +59,7 @@ __all__ = [
     "StirSetupResult",
     "StirSetupService",
     "StirSetupViewModel",
+    "TofDisplay",
     "TofProfile",
     "ViewerViewModel",
     "next_play_value",

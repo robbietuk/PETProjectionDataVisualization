@@ -5,11 +5,13 @@ import pytest
 
 from fakes import non_tof_source, small_demo
 from helpers import as_is, need
-from pet_projection_data_visualization.model import DIMENSIONS, ProjDataset, SliceMode
+from pet_projection_data_visualization.model import DIMENSIONS, ProjDataset, SliceMode, TofMode
 from pet_projection_data_visualization.viewmodel import (
     TOOLBAR_DIMENSIONS,
+    ImageType,
     LevelMode,
     ProjectionPaneViewModel,
+    TofDisplay,
     ViewerViewModel,
 )
 
@@ -37,8 +39,8 @@ def test_a_pane_works_without_a_window():
     assert was_locked is False and errors == []
     assert pane.image is not None and pane.levels is not None and "demo" in pane.title
     assert pane.tof_available and pane.tof_range == (0, 4)
-    pane.set_slice_mode(SliceMode.VIEWGRAM)
-    assert pane.slice_mode is SliceMode.VIEWGRAM
+    pane.set_slice_mode(ImageType.VIEWGRAM)
+    assert pane.slice_mode is ImageType.VIEWGRAM
 
 
 def test_default_callbacks_do_nothing():
@@ -102,3 +104,32 @@ def test_window_state_is_separate_from_the_pane():
 
 def test_every_dimension_of_the_model_has_a_place_in_the_toolbar():
     assert TOOLBAR_DIMENSIONS == DIMENSIONS
+
+
+@pytest.mark.parametrize(("shown", "model"), [(ImageType, SliceMode), (TofDisplay, TofMode)])
+def test_the_views_choices_stand_for_the_models(shown, model):
+    assert [choice.name for choice in shown] == [mode.name for mode in model]
+
+
+def test_choices_reach_the_model_and_come_back_as_the_views_own():
+    pane = ProjectionPaneViewModel()
+    pane.show_dataset(ProjDataset(small_demo()))
+    for image_type in ImageType:
+        for tof in TofDisplay:
+            pane.set_slice_mode(image_type)
+            pane.set_tof_mode(tof)
+            selection = need(pane._selection)
+            assert (selection.slice_mode, selection.tof_mode) == (SliceMode[image_type.name], TofMode[tof.name])
+            assert pane.slice_mode is image_type and pane.tof_mode is tof
+
+
+@pytest.mark.parametrize("log_display", [False, True])
+@pytest.mark.parametrize("image_type", list(ImageType))
+def test_the_view_cannot_write_into_the_data_set(image_type: ImageType, log_display: bool):
+    pane = ProjectionPaneViewModel()
+    pane.show_dataset(ProjDataset(small_demo()))
+    pane.set_slice_mode(image_type)
+    pane.set_log_display(log_display)
+    data = need(pane.image).data
+    with pytest.raises(ValueError, match="read-only"):
+        data[0, 0] = 0

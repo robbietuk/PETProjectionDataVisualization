@@ -6,8 +6,13 @@ import pytest
 
 from fakes import CountingSource, non_tof_source, small_demo
 from helpers import as_is, need
-from pet_projection_data_visualization.model import SliceMode, TofMode
-from pet_projection_data_visualization.viewmodel import LEVEL_MODE_OPTIONS, LevelMode, ViewerViewModel
+from pet_projection_data_visualization.viewmodel import (
+    LEVEL_MODE_OPTIONS,
+    ImageType,
+    LevelMode,
+    TofDisplay,
+    ViewerViewModel,
+)
 from pet_projection_data_visualization.viewmodel.formatting import format_level_lock
 
 
@@ -36,16 +41,16 @@ def every_navigation(vm: ViewerViewModel):
         ("segment back", lambda: vm.pane.step("segment", -2)),
         ("TOF bin", lambda: vm.pane.set_value("tof", 0)),
         ("TOF step", lambda: vm.pane.step("tof", 3)),
-        ("viewgram", lambda: vm.pane.set_slice_mode(SliceMode.VIEWGRAM)),
+        ("viewgram", lambda: vm.pane.set_slice_mode(ImageType.VIEWGRAM)),
         ("view", lambda: vm.pane.set_value("view", 0)),
         ("view step", lambda: vm.pane.step_active(5)),
-        ("tangential mode", lambda: vm.pane.set_slice_mode(SliceMode.TANGENTIAL)),
+        ("tangential mode", lambda: vm.pane.set_slice_mode(ImageType.TANGENTIAL)),
         ("tangential", lambda: vm.pane.set_value("tangential", -6)),
-        ("TOF sum", lambda: vm.pane.set_tof_mode(TofMode.SUM)),
-        ("TOF mean", lambda: vm.pane.set_tof_mode(TofMode.MEAN)),
-        ("TOF max", lambda: vm.pane.set_tof_mode(TofMode.MAX)),
-        ("TOF bin mode", lambda: vm.pane.set_tof_mode(TofMode.BIN)),
-        ("sinogram", lambda: vm.pane.set_slice_mode(SliceMode.SINOGRAM)),
+        ("TOF sum", lambda: vm.pane.set_tof_mode(TofDisplay.SUM)),
+        ("TOF mean", lambda: vm.pane.set_tof_mode(TofDisplay.MEAN)),
+        ("TOF max", lambda: vm.pane.set_tof_mode(TofDisplay.MAX)),
+        ("TOF bin mode", lambda: vm.pane.set_tof_mode(TofDisplay.BIN)),
+        ("sinogram", lambda: vm.pane.set_slice_mode(ImageType.SINOGRAM)),
         (
             "play",
             lambda: (
@@ -275,7 +280,7 @@ def test_failed_read_while_locked_keeps_the_lock_and_the_values():
     src.fail = True
     before = vm.pane._selection
     vm.pane.set_value("segment", 1)
-    vm.pane.set_tof_mode(TofMode.SUM)
+    vm.pane.set_tof_mode(TofDisplay.SUM)
     assert vm.error and vm.pane._selection == before
     assert vm.pane.level_mode is LevelMode.LOCKED and vm.pane.levels == (1.0, 2.0)
     src.fail = False

@@ -17,7 +17,7 @@ from helpers import as_is, need
 from pet_projection_data_visualization.view.pane import ProjectionDataPane
 from pet_projection_data_visualization.view.rail import IconRail
 from pet_projection_data_visualization.view.window import ViewerWindow
-from pet_projection_data_visualization.viewmodel import ProjectionPaneViewModel, ViewerViewModel
+from pet_projection_data_visualization.viewmodel import ImageType, ProjectionPaneViewModel, ViewerViewModel
 
 
 @pytest.fixture(scope="module")
@@ -295,7 +295,7 @@ def test_space_presses_the_button_reached_with_tab(win: ViewerWindow, app: QtWid
     space_on(row._prev)
     assert need(vm._selection).segment == before - 1 and not vm.playing
     space_on(win.mode_control._buttons[1])
-    assert vm.slice_mode.fixed_dimension == "view" and not vm.playing
+    assert vm.slice_mode is ImageType.VIEWGRAM and not vm.playing
 
 
 def test_closing_a_flyout_with_the_mouse_leaves_space_to_play(win: ViewerWindow, app: QtWidgets.QApplication):

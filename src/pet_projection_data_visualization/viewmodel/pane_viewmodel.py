@@ -27,7 +27,7 @@ import numpy.typing as npt
 from ..model import ProjDataInfo, ProjDataset, Selection, SliceImage, SliceMode, SliceStats, TofMode, finite_range
 from . import formatting
 from .observable import ObservableObject, Observed
-from .options import COLORMAPS, LevelMode
+from .options import COLORMAPS, ImageType, LevelMode, TofDisplay
 from .playback import PlayMode, next_play_value
 from .profiles import (
     FreeLine,
@@ -140,6 +140,13 @@ class _LevelLock:
         return float(np.expm1(self.lo)), float(np.expm1(self.hi))
 
 
+def _read_only(data: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:
+    """``data`` for the view, which cannot write to it: it may be the data set's cached segment, not a copy."""
+    shown = data.view()
+    shown.flags.writeable = False
+    return shown
+
+
 def _min_span(value: float) -> float:
     """Smallest usable width of a level range starting at ``value`` (for constant data)."""
     return max(abs(value) * 1e-6, float(np.finfo(np.float32).tiny))
@@ -173,8 +180,8 @@ class ProjectionPaneViewModel(ObservableObject):
     # ---- observable state (read-only for the view) --------------------------------
     title: Observed[str] = Observed("")  # name of the data set shown in this pane
     axis_rows: Observed[tuple[AxisRow, ...]] = Observed(())  # the slice toolbar's rows, in order
-    slice_mode: Observed[SliceMode] = Observed(SliceMode.SINOGRAM)
-    tof_mode: Observed[TofMode] = Observed(TofMode.BIN)
+    slice_mode: Observed[ImageType] = Observed(ImageType.SINOGRAM)
+    tof_mode: Observed[TofDisplay] = Observed(TofDisplay.BIN)
     tof_available: Observed[bool] = Observed(False)
     tof_range: Observed[tuple[int, int] | None] = Observed(None)  # (first, last) TOF bin; None for non-TOF data
     can_play: Observed[bool] = Observed(False)  # Space (``toggle_play``) can play the axis played last
@@ -351,16 +358,16 @@ class ProjectionPaneViewModel(ObservableObject):
             self.step(sel.active_dimension, delta)
 
     @_command
-    def set_slice_mode(self, mode: SliceMode) -> None:
+    def set_slice_mode(self, mode: ImageType) -> None:
         if (current := self._current()) is not None:
             _, sel = current
-            self._show(sel.with_slice_mode(mode))
+            self._show(sel.with_slice_mode(SliceMode[mode.name]))
 
     @_command
-    def set_tof_mode(self, mode: TofMode) -> None:
+    def set_tof_mode(self, mode: TofDisplay) -> None:
         if (current := self._current()) is not None:
             _, sel = current
-            self._show(sel.with_tof_mode(mode))
+            self._show(sel.with_tof_mode(TofMode[mode.name]))
 
     @_command
     def set_playing(self, playing: bool) -> None:
@@ -686,8 +693,8 @@ class ProjectionPaneViewModel(ObservableObject):
         redrawn = dataset is self._dataset and sel == self._selection  # only the levels or the log display changed
         self._dataset, self._selection = dataset, sel
         info = dataset.info
-        self.slice_mode = sel.slice_mode
-        self.tof_mode = sel.tof_mode
+        self.slice_mode = ImageType[sel.slice_mode.name]
+        self.tof_mode = TofDisplay[sel.tof_mode.name]
         self.tof_marker = sel.tof if info.is_tof and sel.tof_mode is TofMode.BIN else None
         if self.play_axis is not None and play_blocker(info, sel, self.play_axis) is not None:
             self._set_play_axis(None)  # e.g. TOF collapsed, or the playing axis is now an image axis
@@ -697,7 +704,7 @@ class ProjectionPaneViewModel(ObservableObject):
         old = self.image
         rows, cols = image.shape
         new = DisplayImage(
-            rendered.display,
+            _read_only(rendered.display),
             image.col_origin - 0.5,
             image.row_origin - 0.5,
             float(cols),
