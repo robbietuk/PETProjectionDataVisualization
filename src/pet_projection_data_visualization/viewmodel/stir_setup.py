@@ -29,25 +29,29 @@ class StirSetupService(Protocol):
         """Store ``path`` for every later start; returns where it was stored."""
         ...
 
-    def apply(self, path: str, file: str) -> None:
-        """Use ``path`` from now on. May restart the viewer with ``file`` (then it does not return)."""
+    def apply(self, path: str, file: str) -> str | None:
+        """Use ``path`` from now on. May restart the viewer with ``file`` (then it does not return). Returns
+        what the user has to do first if ``path`` cannot be used in this process, else None."""
         ...
 
 
 PYTHON_VERSION = f"{sys.version_info.major}.{sys.version_info.minor}"
 
 EXPLANATION = (
-    "Opening {name} needs STIR's Python module ('stir'), and this viewer could not import it. STIR is not "
-    "installed together with the viewer from PyPI: tell it where your STIR installation is. The path is "
-    "saved for every later start.")
+    "The viewer uses STIR to open {name}, but couldn't load it. Choose the folder where STIR is installed. "
+    "The viewer remembers it for next time.")
 
-HOW_TO = (
-    "Where to find STIR:\n"
-    "  \N{BULLET} conda: the environment folder, e.g. ~/miniforge3/envs/stir (list them with "
-    "'conda env list'). STIR comes from 'conda install -c conda-forge stir'.\n"
-    "  \N{BULLET} source build: the CMAKE_INSTALL_PREFIX you installed STIR to (the folder containing "
-    "python/stir), or that python folder itself.\n"
-    f"STIR must be built for Python {PYTHON_VERSION}, the one running this viewer.")
+# (question, answer) pairs shown under the path
+HOW_TO: tuple[tuple[str, str], ...] = (
+    ("Installed with conda?",
+     "Choose the environment's folder, for example ~/miniforge3/envs/stir. "
+     "To see where yours is, run: conda env list"),
+    ("Built it yourself?",
+     "Choose the folder you installed STIR to (CMAKE_INSTALL_PREFIX)."),
+    ("Don't have STIR yet?",
+     f"Install it for Python {PYTHON_VERSION}, which this viewer uses: "
+     f"conda create -n stir -c conda-forge python={PYTHON_VERSION} stir"),
+)
 
 
 class StirSetupViewModel(ObservableObject):
@@ -55,13 +59,16 @@ class StirSetupViewModel(ObservableObject):
     result: Observed[StirCheck | None] = Observed(None)     # the last Test (or failed Save) result
     saved_path: Observed[str | None] = Observed(None)       # set by a successful Save
 
-    def __init__(self, service: StirSetupService, file: str) -> None:
+    def __init__(self, service: StirSetupService, file: str, problem: str | None = None) -> None:
+        """``problem``: why a STIR that was found did not load, shown until the user tests or edits the path."""
         super().__init__()
         self._service = service
         self.file = file
         self.explanation = EXPLANATION.format(name=os.path.basename(file) or file)
         self.how_to = HOW_TO
         self.path = service.initial_path()
+        if problem is not None:
+            self.result = StirCheck(False, f"STIR didn't load. Details: {problem}")
 
     def set_path(self, text: str) -> None:
         """The user typed or browsed; an old Test result no longer applies."""
@@ -84,14 +91,18 @@ class StirSetupViewModel(ObservableObject):
             self._mark_changed("result")
             check = self._service.test(path)
             if not check.ok:
-                self.result = StirCheck(False, f"Not saved: {check.message}", check.version_mismatch)
+                self.result = StirCheck(False, f"Not saved. {check.message}", check.version_mismatch)
                 return False
-            where = self._service.save(path)
-            self.result = StirCheck(True, f"Saved to {where}.")
+            try:
+                where = self._service.save(path)
+            except OSError as exc:
+                self.result = StirCheck(False, f"STIR works, but your choice couldn't be saved: {exc}")
+                return False
+            self.result = StirCheck(True, f"Saved in {where}.")
             self.saved_path = path
         return True
 
-    def apply(self) -> None:
-        """After a successful Save: make the path take effect (may restart the viewer)."""
-        if self.saved_path is not None:
-            self._service.apply(self.saved_path, self.file)
+    def apply(self) -> str | None:
+        """After a successful Save: make the path take effect (may restart the viewer). Returns what the user
+        has to do first, if it cannot take effect now."""
+        return None if self.saved_path is None else self._service.apply(self.saved_path, self.file)

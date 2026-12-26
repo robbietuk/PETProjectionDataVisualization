@@ -21,3 +21,4 @@ class StirCheck:
     ok: bool
     message: str
     version_mismatch: bool = False   # the folder's STIR was built for another Python version
+    needs_library_path: bool = False   # it imports only with its library folder on LD_/DYLD_LIBRARY_PATH

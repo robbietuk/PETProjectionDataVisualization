@@ -18,6 +18,7 @@ class FakeService:
         self.initial = initial
         self.tested, self.saved, self.applied = [], [], []
         self.on_apply = None
+        self.todo = None
 
     def initial_path(self):
         return self.initial
@@ -34,15 +35,17 @@ class FakeService:
         self.applied.append((path, file))
         if self.on_apply:
             self.on_apply()
+        return self.todo
 
 
 # ---- StirSetupViewModel ----------------------------------------------------------------------
 def test_setup_starts_with_the_initial_path_and_explains_what_is_missing():
     s = StirSetupViewModel(FakeService(initial="/opt/stir"), "/data/scan.hs")
     assert s.path == "/opt/stir" and s.result is None and s.saved_path is None
-    assert "scan.hs" in s.explanation and "'stir'" in s.explanation
-    assert "conda" in s.how_to and "CMAKE_INSTALL_PREFIX" in s.how_to and "python/stir" in s.how_to
-    assert f"Python {sys.version_info.major}.{sys.version_info.minor}" in s.how_to
+    assert "scan.hs" in s.explanation and "STIR" in s.explanation
+    how_to = " ".join(text for pair in s.how_to for text in pair)
+    assert "conda env list" in how_to and "CMAKE_INSTALL_PREFIX" in how_to
+    assert f"Python {sys.version_info.major}.{sys.version_info.minor}" in how_to
 
 
 def test_test_cleans_the_path_and_reports_the_result():
@@ -103,7 +106,7 @@ def test_opening_a_hs_file_without_stir_asks_for_setup(tmp_path, no_stir):
     notes = []
     vm.subscribe(notes.append)
     assert not vm.load(str(tmp_path / "scan.hs"))
-    assert vm.stir_setup_file == str(tmp_path / "scan.hs") and "Could not load" in vm.error
+    assert vm.stir_setup_file == str(tmp_path / "scan.hs") and "scan.hs because STIR isn't set up" in vm.error
     vm.load(tmp_path / "scan.hs")                            # a second failure asks again
     assert "stir_setup_file" in notes[-1]
     setup = vm.open_stir_setup()
@@ -161,3 +164,42 @@ def test_saved_setup_applies_the_path_and_opens_the_file_again():
     assert setup.save()
     assert vm.finish_stir_setup()
     assert svc.applied == [("/good", "a.hs")] and vm.loaded and vm.error is None and vm.stir_setup_file is None
+
+
+def test_save_reports_a_settings_file_that_cannot_be_written(monkeypatch):
+    svc = FakeService()
+    monkeypatch.setattr(svc, "save", lambda path: (_ for _ in ()).throw(PermissionError("read-only")))
+    s = StirSetupViewModel(svc, "a.hs")
+    s.set_path("/good")
+    assert not s.save()
+    assert s.saved_path is None and not s.result.ok and "read-only" in s.result.message
+
+
+def test_a_path_that_cannot_take_effect_now_is_explained_instead_of_asking_again():
+    svc = FakeService()
+    svc.todo = "Set LD_LIBRARY_PATH and start Python again"
+    loads = []
+
+    def factory(obj):
+        loads.append(obj)
+        raise StirNotFoundError("no stir")
+    vm = ViewerViewModel(factory, stir_setup=svc)
+    vm.load("a.hs")
+    setup = vm.open_stir_setup()
+    setup.set_path("/good")
+    assert setup.save() and not vm.finish_stir_setup()
+    assert vm.error == svc.todo and vm.stir_setup_file is None and loads == ["a.hs"]
+
+
+def test_the_setup_says_why_a_stir_that_was_found_did_not_load():
+    def failing(cause):
+        def factory(obj):
+            raise StirNotFoundError("long help text") from cause
+        vm = ViewerViewModel(factory, stir_setup=FakeService())
+        vm.load("a.hs")
+        return vm.open_stir_setup()
+    setup = failing(ImportError("libstir.so: cannot open shared object file"))
+    assert not setup.result.ok and "libstir.so" in setup.result.message
+    setup.set_path("/other")
+    assert setup.result is None
+    assert failing(ModuleNotFoundError("No module named 'stir'", name="stir")).result is None     # nothing to add
