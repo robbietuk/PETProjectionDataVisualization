@@ -66,10 +66,10 @@ needed, with their reasons.
 Ruff also formats the Python code, with its default style and the line length in `pyproject.toml`, and stops the
 commit in the same way when it changes a file. A comma after the last item keeps a list or call on several lines.
 The commits that only reformatted the code are in `.git-blame-ignore-revs`. GitHub's blame view skips them by
-itself; for `git blame`, run this once in your clone:
+itself; on the command line, name the file:
 
 ```sh
-git config blame.ignoreRevsFile .git-blame-ignore-revs
+git blame --ignore-revs-file .git-blame-ignore-revs <file>
 ```
 
 ## Type checking

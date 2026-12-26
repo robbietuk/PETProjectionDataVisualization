@@ -521,8 +521,11 @@ def test_check_says_when_the_library_path_is_needed(tmp_path, monkeypatch):
 @pytest.mark.skipif(sys.platform.startswith("win"), reason="Windows does not use a library path")
 @pytest.mark.parametrize(
     ("failure", "shown"),
-    [("raise ImportError('undefined symbol: qt')", "undefined symbol: qt"), ("os._exit(134)", "exit status 134")],
-)  # Qt aborts like this
+    [
+        ("raise ImportError('undefined symbol: qt')", "undefined symbol: qt"),
+        ("os._exit(134)", "exit status 134"),  # Qt aborts like this
+    ],
+)
 def test_check_refuses_a_library_path_that_breaks_the_viewer(tmp_path, monkeypatch, failure, shown):
     inst = fake_install(tmp_path / "inst", NEEDS_LIB)
     (tmp_path / "mods").mkdir()

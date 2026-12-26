@@ -491,8 +491,8 @@ def test_row_0_is_drawn_at_the_top_and_column_0_at_the_left(
     assert need(win.img.image).shape == (n_rows, n_cols)
     rect = need(win.img.mapRectToView(win.img.boundingRect()))
     assert (rect.left(), rect.top(), rect.width(), rect.height()) == pytest.approx(
-        (cols[1] - 0.5, rows[1] - 0.5, n_cols, n_rows)
-    )  # integer axis values are pixel centres
+        (cols[1] - 0.5, rows[1] - 0.5, n_cols, n_rows)  # integer axis values are pixel centres
+    )
 
     def scene_of(r, c):  # where the centre of image pixel (row r, column c) lands in the scene
         p = win.img.mapToScene(QtCore.QPointF(c + 0.5, r + 0.5))

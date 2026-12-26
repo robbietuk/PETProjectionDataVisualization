@@ -33,8 +33,8 @@ def build(
     vm = ViewerViewModel(
         source_factory=lambda obj: make_source(obj, stir_setup.stir_path),
         demo_factory=make_demo_source,
-        stir_setup=None if is_frozen() else stir_setup,
-    )  # the packaged app has its own STIR
+        stir_setup=None if is_frozen() else stir_setup,  # the packaged app has its own STIR
+    )
     return vm, ViewerWindow(vm, PALETTES[theme])
 
 
