@@ -194,8 +194,10 @@ between the plots to share its height). It shows:
   oblique segment; a viewgram is a plane with its image on it; a tangential slice is the LORs that touch
   a cylinder. Drag to rotate, turn the wheel to zoom and double-click to reset (or, once it is clicked, the arrow
   keys, `+` / `-` and Home); *Along axis*, *Side* and *Face view* (along the LORs of the current view) turn it to
-  those angles. While a single TOF bin is shown, the part of the LOR it covers is thicker. It never changes the slice. Detectors are drawn as simplified blocks. It needs
-  STIR data from a cylindrical scanner: other data shows a note instead, and the demo's scanner is invented;
+  those angles. While a single TOF bin is shown, the part of the LOR it covers is thicker. It never changes the slice. Detectors are drawn as simplified blocks, and
+  for axially compressed data every detector that adds to a bin is lit. Arc-corrected bins outside the detector ring
+  have no LOR, so nothing is drawn for them. It needs STIR data from a cylindrical scanner: other data shows a
+  note instead, and the demo's scanner is invented;
 * the **TOF profile** of the LOR under the cursor (TOF data only), with the current bin marked. While
   TOF is collapsed (Sum, Mean or Max) it is still shown, as context: "TOF bins at this LOR (the image
   shows their Sum: …)", with the collapsed value as a dashed reference line;

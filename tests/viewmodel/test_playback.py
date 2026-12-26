@@ -250,3 +250,23 @@ def test_playing_the_axial_positions_moves_where_the_segments_start_from():
     while pane.selection.segment != 0:
         pane.tick()
     assert pane.selection.axial == clamped
+
+
+def test_an_unreadable_profile_stops_playback(monkeypatch):
+    """The image of the bin on screen reads fine, so nothing else would stop it: the same error at every step."""
+    from pet_projection_data_visualization.model import ProjDataset
+
+    def unreadable(self, *args, **kwargs):
+        raise OSError("bad bin")
+
+    vm = make_vm()
+    vm.pane.hover_at(0, 3)
+    vm.pane.toggle_play_axis("axial")
+    ticks(vm, 1, "axial")
+    assert vm.pane.playing
+    monkeypatch.setattr(ProjDataset, "tof_profile", unreadable)
+    axial = ticks(vm, 1, "axial")[0]
+    assert not vm.pane.playing and "bad bin" in vm.error
+    assert not any(row.playing for row in vm.pane.axis_rows)
+    vm.clear_error()
+    assert ticks(vm, 2, "axial") == [axial, axial] and vm.error is None
