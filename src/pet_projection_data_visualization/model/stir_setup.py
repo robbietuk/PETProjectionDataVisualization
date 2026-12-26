@@ -5,6 +5,7 @@
 They live here so the view model can tell "STIR is missing" from any other load failure without
 importing ``stir_interface``.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -20,5 +21,5 @@ class StirCheck:
 
     ok: bool
     message: str
-    version_mismatch: bool = False   # the folder's STIR was built for another Python version
-    needs_library_path: bool = False   # it imports only with its library folder on LD_/DYLD_LIBRARY_PATH
+    version_mismatch: bool = False  # the folder's STIR was built for another Python version
+    needs_library_path: bool = False  # it imports only with its library folder on LD_/DYLD_LIBRARY_PATH

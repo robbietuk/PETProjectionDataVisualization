@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """STIR lookup, the saved setting, the Test import and the restart, all without real STIR (fake ``stir``
 packages in ``tmp_path``)."""
+
 import json
 import os
 import subprocess
@@ -65,7 +66,10 @@ def test_config_dir_follows_each_platform(tmp_path):
     assert config_dir({"XDG_CONFIG_HOME": "/x/cfg"}, "linux", home) == Path("/x/cfg/PETProjectionDataVisualization")
     assert config_dir({"XDG_CONFIG_HOME": "rel"}, "linux", home) == home / ".config" / "PETProjectionDataVisualization"
     assert config_dir({}, "darwin", home) == home / "Library" / "Application Support" / "PETProjectionDataVisualization"
-    assert config_dir({"APPDATA": str(tmp_path / "roam")}, "win32", home) == tmp_path / "roam" / "PETProjectionDataVisualization"
+    assert (
+        config_dir({"APPDATA": str(tmp_path / "roam")}, "win32", home)
+        == tmp_path / "roam" / "PETProjectionDataVisualization"
+    )
     assert config_dir({}, "win32", home) == home / "AppData" / "Roaming" / "PETProjectionDataVisualization"
     assert config_dir({CONFIG_DIR_ENV_VAR: str(tmp_path / "o")}, "darwin", home) == tmp_path / "o"
 
@@ -75,11 +79,13 @@ def test_config_dir_checks_xdg_with_posix_rules_on_any_host(tmp_path):
     # and ntpath.isabs("C:\\cfg") is True; XDG_CONFIG_HOME follows POSIX rules either way.
     home = tmp_path / "home"
     assert config_dir({"XDG_CONFIG_HOME": "/x/cfg"}, "linux", home) == Path("/x/cfg") / "PETProjectionDataVisualization"
-    assert config_dir({"XDG_CONFIG_HOME": "C:\\cfg"}, "linux", home) == home / ".config" / "PETProjectionDataVisualization"
+    assert (
+        config_dir({"XDG_CONFIG_HOME": "C:\\cfg"}, "linux", home) == home / ".config" / "PETProjectionDataVisualization"
+    )
 
 
 def test_tests_use_a_private_config_folder(tmp_path):
-    assert os.environ[CONFIG_DIR_ENV_VAR] in str(config_file_path())     # conftest: never the user's real file
+    assert os.environ[CONFIG_DIR_ENV_VAR] in str(config_file_path())  # conftest: never the user's real file
 
 
 def test_save_then_load_round_trip_keeps_other_settings(tmp_path):
@@ -112,7 +118,7 @@ def test_a_broken_config_file_is_ignored_with_a_warning(tmp_path, text, match):
     with pytest.warns(RuntimeWarning, match=match):
         assert load_saved_path(file) is None
     with pytest.warns(RuntimeWarning):
-        save_path("/opt/stir", file)                      # overwritten with a valid file
+        save_path("/opt/stir", file)  # overwritten with a valid file
     assert load_saved_path(file) == str(Path("/opt/stir").absolute())
 
 
@@ -125,13 +131,16 @@ def test_non_string_saved_value_is_ignored(tmp_path):
 # ---- locating stir in what the user gave -----------------------------------------------------
 def test_locate_the_module_folder_itself(tmp_path):
     fake_install(tmp_path / "inst")
-    assert locate_stir(str(tmp_path / "inst" / "python")) == StirLocation(str(tmp_path / "inst" / "python"),
-                                                                          str(tmp_path / "inst"))
+    assert locate_stir(str(tmp_path / "inst" / "python")) == StirLocation(
+        str(tmp_path / "inst" / "python"), str(tmp_path / "inst")
+    )
 
 
 def test_locate_from_the_install_prefix(tmp_path):
     fake_install(tmp_path / "inst")
-    assert locate_stir(str(tmp_path / "inst")) == StirLocation(str(tmp_path / "inst" / "python"), str(tmp_path / "inst"))
+    assert locate_stir(str(tmp_path / "inst")) == StirLocation(
+        str(tmp_path / "inst" / "python"), str(tmp_path / "inst")
+    )
 
 
 def test_locate_in_a_conda_environment(tmp_path):
@@ -139,7 +148,7 @@ def test_locate_in_a_conda_environment(tmp_path):
     site = env / "lib" / f"python{current_python()}" / "site-packages"
     fake_stir(site)
     assert locate_stir(str(env)) == StirLocation(str(site), str(env))
-    assert locate_stir(str(site)) == StirLocation(str(site), str(env))         # site-packages chosen directly
+    assert locate_stir(str(site)) == StirLocation(str(site), str(env))  # site-packages chosen directly
 
 
 def test_locate_in_a_windows_conda_environment(tmp_path):
@@ -158,9 +167,12 @@ def test_candidates_are_the_env_var_then_the_saved_path(tmp_path):
     cli, env, saved = (fake_install(tmp_path / n) for n in ("cli", "env", "saved"))
     environ = {ENV_VAR: str(env)}
     assert [(c.location.prefix, c.source) for c in stir_candidates(None, environ, str(saved))] == [
-        (str(env), StirPathSource.ENV), (str(saved), StirPathSource.CONFIG)]
+        (str(env), StirPathSource.ENV),
+        (str(saved), StirPathSource.CONFIG),
+    ]
     assert [(c.location.prefix, c.source) for c in stir_candidates(str(cli), environ, str(saved))] == [
-        (str(cli), StirPathSource.CLI)]                      # explicit: nothing else is tried
+        (str(cli), StirPathSource.CLI)
+    ]  # explicit: nothing else is tried
     assert stir_candidates(None, {}, None) == []
 
 
@@ -171,14 +183,14 @@ def test_blank_values_count_as_unset(tmp_path):
 
 
 def test_a_missing_cli_path_is_kept_so_the_import_can_report_it(tmp_path):
-    c, = stir_candidates(str(tmp_path / "nope"), {}, None)
+    (c,) = stir_candidates(str(tmp_path / "nope"), {}, None)
     assert c.source is StirPathSource.CLI and c.location.python_dir == str(tmp_path / "nope")
 
 
 def test_missing_env_and_saved_paths_are_skipped_with_a_warning(tmp_path):
     saved = fake_install(tmp_path / "saved")
     with pytest.warns(RuntimeWarning, match=r"\$STIR_PYTHON_PATH"):
-        c, = stir_candidates(None, {ENV_VAR: str(tmp_path / "gone")}, str(saved))
+        (c,) = stir_candidates(None, {ENV_VAR: str(tmp_path / "gone")}, str(saved))
     assert c.source is StirPathSource.CONFIG
     with pytest.warns(RuntimeWarning, match="saved setting"):
         assert stir_candidates(None, {}, str(tmp_path / "gone")) == []
@@ -192,11 +204,11 @@ def clean_stir(monkeypatch):
     # some CI jobs have the real STIR installed
     monkeypatch.setattr(sys, "path", [p for p in sys.path if not stir_config.has_stir(Path(p))])
     monkeypatch.setattr(swig_gateway, "_fallback_dir", None)
-    monkeypatch.setenv(STIR_CONFIG_ENV_VAR, "")              # import_stir may set it: restored afterwards
+    monkeypatch.setenv(STIR_CONFIG_ENV_VAR, "")  # import_stir may set it: restored afterwards
 
 
 def test_import_stir_uses_the_saved_path(tmp_path, clean_stir):
-    save_path(str(fake_install(tmp_path / "inst", "MARK = 'saved'\n")))      # the prefix, not python/
+    save_path(str(fake_install(tmp_path / "inst", "MARK = 'saved'\n")))  # the prefix, not python/
     assert swig_gateway.import_stir().MARK == "saved"
 
 
@@ -215,6 +227,7 @@ def test_import_failure_names_where_it_looked(tmp_path, clean_stir):
 
 class DllHandle:
     """What os.add_dll_directory returns."""
+
     def __init__(self, folder, closed):
         self.close = lambda: closed.append(folder)
 
@@ -236,8 +249,9 @@ def test_windows_dll_folders_are_registered_for_every_source(tmp_path, clean_sti
     inst = fake_install(tmp_path / "inst")
     (inst / "bin").mkdir()
     added = []
-    monkeypatch.setattr(swig_gateway.os, "add_dll_directory",
-                        lambda d: added.append(d) or DllHandle(d, []), raising=False)
+    monkeypatch.setattr(
+        swig_gateway.os, "add_dll_directory", lambda d: added.append(d) or DllHandle(d, []), raising=False
+    )
     cli = None
     if source == "cli":
         cli = str(inst / "python")
@@ -252,7 +266,8 @@ def test_windows_dll_folders_are_registered_for_every_source(tmp_path, clean_sti
 def test_windows_dll_dirs_include_condas_library_bin(tmp_path):
     (tmp_path / "Library" / "bin").mkdir(parents=True)
     assert windows_dll_dirs(StirLocation(str(tmp_path / "Lib" / "site-packages"), str(tmp_path))) == [
-        str(tmp_path / "Library" / "bin")]
+        str(tmp_path / "Library" / "bin")
+    ]
 
 
 # ---- a STIR that does not work gives way to one that does -------------------------------------
@@ -265,7 +280,7 @@ def test_a_broken_saved_path_does_not_block_the_environments_stir(tmp_path, clea
     with pytest.warns(RuntimeWarning, match="saved setting.*broken build"):
         assert swig_gateway.import_stir().MARK == "environment"
     with warnings.catch_warnings():
-        warnings.simplefilter("error")                       # said once, not at every file
+        warnings.simplefilter("error")  # said once, not at every file
         assert swig_gateway.import_stir().MARK == "environment"
 
 
@@ -285,7 +300,7 @@ def test_a_broken_env_var_does_not_block_the_saved_path(tmp_path, clean_stir, mo
 
 def test_a_failed_import_does_not_shadow_the_next_one(tmp_path, clean_stir):
     bad, good = fake_install(tmp_path / "bad", BROKEN), fake_install(tmp_path / "good", "MARK = 'good'\n")
-    sys.path.append(str(good / "python"))                    # already there, behind the bad one
+    sys.path.append(str(good / "python"))  # already there, behind the bad one
     before = list(sys.path)
     with pytest.raises(StirNotFoundError, match="broken build"):
         swig_gateway.import_stir(str(bad))
@@ -309,7 +324,7 @@ def test_a_stir_module_without_projdata_is_not_stir(tmp_path, clean_stir):
 
 
 def test_an_explicit_folder_without_stir_never_uses_another_stir(tmp_path, clean_stir):
-    (tmp_path / "envs" / "stir").mkdir(parents=True)          # only a folder that is called stir
+    (tmp_path / "envs" / "stir").mkdir(parents=True)  # only a folder that is called stir
     sys.path.insert(0, str(fake_stir(tmp_path / "site")))
     with pytest.raises(StirNotFoundError, match="STIR isn't in this folder"):
         swig_gateway.import_stir(str(tmp_path / "envs"))
@@ -347,14 +362,14 @@ def test_find_stir_tables_takes_the_newest_version(tmp_path):
     assert find_stir_tables(str(tmp_path)) is None
     tables(tmp_path, "6.5")
     newest = tables(tmp_path, "6.10")
-    (tmp_path / "share" / "STIR-7.0" / "config").mkdir(parents=True)       # no tables in it
+    (tmp_path / "share" / "STIR-7.0" / "config").mkdir(parents=True)  # no tables in it
     assert find_stir_tables(str(tmp_path)) == str(newest)
 
 
 def test_import_stir_points_stir_at_its_tables(tmp_path, clean_stir, monkeypatch):
     inst = fake_install(tmp_path / "inst")
     folder = tables(inst, "6.5")
-    monkeypatch.chdir(folder)                                # unset, and a table in the current folder
+    monkeypatch.chdir(folder)  # unset, and a table in the current folder
     for value in ("", str(tmp_path / "stale")):
         monkeypatch.setenv(STIR_CONFIG_ENV_VAR, value)
         swig_gateway.import_stir(str(inst))
@@ -362,7 +377,7 @@ def test_import_stir_points_stir_at_its_tables(tmp_path, clean_stir, monkeypatch
 
 
 def test_tables_are_found_for_a_stir_that_is_a_single_module(tmp_path, clean_stir):
-    site = tmp_path / "env" / "lib" / f"python{current_python()}" / "site-packages"      # older conda-forge STIR
+    site = tmp_path / "env" / "lib" / f"python{current_python()}" / "site-packages"  # older conda-forge STIR
     site.mkdir(parents=True)
     (site / "stir.py").write_text("class ProjData: pass\n", encoding="utf-8")
     folder = tables(tmp_path / "env", "6.3")
@@ -433,8 +448,9 @@ def test_a_matching_extension_tag_is_not_a_mismatch(tmp_path):
 
 
 def test_check_detects_a_python_version_mismatch_from_the_error(tmp_path):
-    inst = fake_install(tmp_path / "inst",
-                        "raise ImportError('Module use of python39.dll conflicts with this version of Python.')\n")
+    inst = fake_install(
+        tmp_path / "inst", "raise ImportError('Module use of python39.dll conflicts with this version of Python.')\n"
+    )
     r = check_stir(str(inst))
     assert not r.ok and r.version_mismatch and "doesn't match the viewer's Python" in r.message
 
@@ -451,7 +467,7 @@ def test_check_does_not_import_stir_here(tmp_path, clean_stir):
 
 def test_check_refuses_a_folder_that_only_contains_one_called_stir(tmp_path):
     fake_stir(tmp_path / "envs" / "stir" / "lib" / f"python{current_python()}" / "site-packages")
-    r = check_stir(str(tmp_path / "envs"))                    # the parent of a conda environment named stir
+    r = check_stir(str(tmp_path / "envs"))  # the parent of a conda environment named stir
     assert not r.ok and "STIR isn't in this folder" in r.message
     assert check_stir(str(tmp_path / "envs" / "stir")).ok
 
@@ -503,16 +519,22 @@ def test_check_says_when_the_library_path_is_needed(tmp_path, monkeypatch):
 
 
 @pytest.mark.skipif(sys.platform.startswith("win"), reason="Windows does not use a library path")
-@pytest.mark.parametrize(("failure", "shown"), [("raise ImportError('undefined symbol: qt')", "undefined symbol: qt"),
-                                            ("os._exit(134)", "exit status 134"),  # Qt aborts like this
-                                            ])
+@pytest.mark.parametrize(
+    ("failure", "shown"),
+    [
+        ("raise ImportError('undefined symbol: qt')", "undefined symbol: qt"),
+        ("os._exit(134)", "exit status 134"),  # Qt aborts like this
+    ],
+)
 def test_check_refuses_a_library_path_that_breaks_the_viewer(tmp_path, monkeypatch, failure, shown):
     inst = fake_install(tmp_path / "inst", NEEDS_LIB)
     (tmp_path / "mods").mkdir()
     # a module of the viewer that does not load with STIR's library folder, like Qt with another Qt's libraries
     (tmp_path / "mods" / "viewer_part.py").write_text(
         "import os\nif 'inst' in os.environ.get('LD_LIBRARY_PATH', '') + os.environ.get('DYLD_LIBRARY_PATH', ''):\n"
-        f"    {failure}\n", encoding="utf-8")
+        f"    {failure}\n",
+        encoding="utf-8",
+    )
     monkeypatch.setattr(stir_config, "VIEWER_MODULES", ("viewer_part",))
     r = check_stir(str(inst), {**os.environ, "PYTHONPATH": str(tmp_path / "mods")})
     assert not r.ok and "viewer can't run with that folder" in r.message and shown in r.message
@@ -521,6 +543,7 @@ def test_check_refuses_a_library_path_that_breaks_the_viewer(tmp_path, monkeypat
 # ---- restart ---------------------------------------------------------------------------------
 class Exec:
     """Stands in for os.execve."""
+
     def __init__(self):
         self.calls = []
 
@@ -534,22 +557,30 @@ def test_restart_only_on_linux_and_macos_and_only_once_per_library_folder(tmp_pa
     assert not can_restart(a, {}, "win32")
     restarted = {RESTART_MARKER: str(tmp_path / "a" / "lib")}
     assert not can_restart(a, restarted, "linux")
-    assert can_restart(b, restarted, "linux")                 # another STIR may still need its own restart
+    assert can_restart(b, restarted, "linux")  # another STIR may still need its own restart
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     assert not can_restart(a, {}, "linux")
 
 
 def test_restart_command(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    assert restart_command(["--", "a.hs"], "/py") == ["/py", "-P", "-m", "pet_projection_data_visualization",
-                                                      "--", "a.hs"]
-    monkeypatch.chdir(Path(stir_config.__file__).resolve().parents[2])      # run from the source folder
+    assert restart_command(["--", "a.hs"], "/py") == [
+        "/py",
+        "-P",
+        "-m",
+        "pet_projection_data_visualization",
+        "--",
+        "a.hs",
+    ]
+    monkeypatch.chdir(Path(stir_config.__file__).resolve().parents[2])  # run from the source folder
     assert restart_command([], "/py") == ["/py", "-m", "pet_projection_data_visualization"]
 
 
 def test_the_restart_command_ignores_python_files_in_the_current_folder(tmp_path, monkeypatch):
     for name in ("numpy", "argparse"):
-        (tmp_path / f"{name}.py").write_text("raise SystemExit('ran a file from the current folder')\n", encoding="utf-8")
+        (tmp_path / f"{name}.py").write_text(
+            "raise SystemExit('ran a file from the current folder')\n", encoding="utf-8"
+        )
     monkeypatch.chdir(tmp_path)
     out = subprocess.run(restart_command(["--version"]), check=False, capture_output=True, text=True, cwd=tmp_path)
     assert out.returncode == 0 and "current folder" not in out.stdout + out.stderr
@@ -561,7 +592,7 @@ def test_restart_execs_once_with_the_library_path(tmp_path, monkeypatch, platfor
     inst = fake_install(tmp_path / "inst")
     run = Exec()
     assert restart_viewer(locate_stir(str(inst)), ["--", "a.hs"], {"HOME": "/h"}, platform, python="/py", exec_fn=run)
-    (exe, argv, env), = run.calls
+    ((exe, argv, env),) = run.calls
     assert exe == "/py" and argv == restart_command(["--", "a.hs"], "/py")
     assert env == {"HOME": "/h", var: str(inst / "lib"), RESTART_MARKER: str(inst / "lib")}
     # the restarted viewer has the marker: it does not restart for the same folders again
@@ -579,10 +610,10 @@ def test_a_later_start_restarts_for_a_saved_path_that_needs_the_library_path(tmp
     inst, file, run = fake_install(tmp_path / "inst"), tmp_path / "c.json", Exec()
     save_path(str(inst), file)
     assert not saved_path_needs_library_path(file)
-    assert not restart_for_saved_path(["a.hs"], None, {}, "linux", file, run)            # not needed
+    assert not restart_for_saved_path(["a.hs"], None, {}, "linux", file, run)  # not needed
     save_path(str(inst), file, needs_library_path=True)
     assert restart_for_saved_path(["a.hs"], None, {}, "linux", file, run)
-    (_, argv, env), = run.calls
+    ((_, argv, env),) = run.calls
     assert argv[-1] == "a.hs" and env["LD_LIBRARY_PATH"] == str(inst / "lib")
     # not again in the restarted viewer, not on Windows, and not when another STIR is asked for
     other = fake_install(tmp_path / "other")
@@ -599,7 +630,7 @@ def test_a_later_start_restarts_although_the_env_var_is_set(tmp_path):
     inst, file = fake_install(tmp_path / "inst"), tmp_path / "c.json"
     save_path(str(inst), file, needs_library_path=True)
     broken = fake_install(tmp_path / "broken", BROKEN)
-    for value in (inst / "python", broken):                  # the same STIR, and one that does not work
+    for value in (inst / "python", broken):  # the same STIR, and one that does not work
         run = Exec()
         assert restart_for_saved_path([], None, {**os.environ, ENV_VAR: str(value)}, "linux", file, run)
         assert run.calls[0][2]["LD_LIBRARY_PATH"].split(os.pathsep)[0] == str(inst / "lib")
@@ -620,8 +651,10 @@ def test_a_restart_for_another_stir_drops_the_folders_of_the_first(tmp_path):
     run = Exec()
     environ = {"LD_LIBRARY_PATH": os.pathsep.join([str(a / "lib"), "/own"]), RESTART_MARKER: str(a / "lib")}
     assert restart_viewer(locate_stir(str(b)), [], environ, "linux", exec_fn=run)
-    assert run.calls[0][2] == {"LD_LIBRARY_PATH": os.pathsep.join([str(b / "lib"), "/own"]),
-                               RESTART_MARKER: str(b / "lib")}
+    assert run.calls[0][2] == {
+        "LD_LIBRARY_PATH": os.pathsep.join([str(b / "lib"), "/own"]),
+        RESTART_MARKER: str(b / "lib"),
+    }
 
 
 def test_a_restart_that_breaks_the_viewer_is_undone_once(tmp_path):
@@ -629,10 +662,10 @@ def test_a_restart_that_breaks_the_viewer_is_undone_once(tmp_path):
     run = Exec()
     broken = {"LD_LIBRARY_PATH": os.pathsep.join([lib, "/own"]), RESTART_MARKER: lib}
     assert restart_without_library_path(["a.hs"], broken, "linux", run)
-    (_, argv, env), = run.calls
+    ((_, argv, env),) = run.calls
     assert argv[-1] == "a.hs" and env == {"LD_LIBRARY_PATH": "/own", RESTART_MARKER: lib}
     assert not restart_without_library_path(["a.hs"], env, "linux", run)
-    assert not restart_without_library_path(["a.hs"], {"LD_LIBRARY_PATH": lib}, "linux", run)    # the user's own
+    assert not restart_without_library_path(["a.hs"], {"LD_LIBRARY_PATH": lib}, "linux", run)  # the user's own
     assert len(run.calls) == 1
 
 
@@ -656,27 +689,38 @@ def test_actions_test_save_and_apply_with_restart(tmp_path, monkeypatch):
     needs_library_path(monkeypatch)
     inst = fake_install(tmp_path / "inst")
     restarts = []
-    actions = StirSetupActions("/wrong", theme="light", restartable=True, config_file=tmp_path / "c.json",
-                               restart=lambda loc, args: restarts.append((loc, args)) or True)
+    actions = StirSetupActions(
+        "/wrong",
+        theme="light",
+        restartable=True,
+        config_file=tmp_path / "c.json",
+        restart=lambda loc, args: restarts.append((loc, args)) or True,
+    )
     assert actions.test(str(inst)).ok
     assert actions.save(str(inst)) == str(tmp_path / "c.json")
     assert load_saved_path(tmp_path / "c.json") == str(inst)
     assert saved_path_needs_library_path(tmp_path / "c.json")
     assert actions.apply(str(inst), "-odd name.hs") is None
-    assert actions.stir_path == str(inst)                 # used from now on, above the wrong --stir-path
-    (loc, args), = restarts
+    assert actions.stir_path == str(inst)  # used from now on, above the wrong --stir-path
+    ((loc, args),) = restarts
     assert loc == locate_stir(str(inst))
     assert args == ["--stir-path", str(inst), "--theme", "light", "--", "-odd name.hs"]
 
 
 def test_a_restart_keeps_the_cache_size(tmp_path, monkeypatch):
     from pet_projection_data_visualization.cli import build_parser
+
     needs_library_path(monkeypatch)
     inst = fake_install(tmp_path / "inst")
     for mib in (0, 256):
         restarts = []
-        actions = StirSetupActions(None, restartable=True, config_file=tmp_path / "c.json", cache_mib=mib,
-                                   restart=lambda loc, args, restarts=restarts: restarts.append(args) or True)
+        actions = StirSetupActions(
+            None,
+            restartable=True,
+            config_file=tmp_path / "c.json",
+            cache_mib=mib,
+            restart=lambda loc, args, restarts=restarts: restarts.append(args) or True,
+        )
         assert actions.test(str(inst)).ok
         assert actions.apply(str(inst), "a.hs") is None
         parsed = build_parser().parse_args(restarts[0])
@@ -685,8 +729,9 @@ def test_a_restart_keeps_the_cache_size(tmp_path, monkeypatch):
 
 def test_actions_apply_does_not_restart_when_the_library_path_is_not_needed(tmp_path):
     inst, restarts = fake_install(tmp_path / "inst"), []
-    actions = StirSetupActions(None, restartable=True, restart=lambda *a: restarts.append(a) or True,
-                               config_file=tmp_path / "c.json")
+    actions = StirSetupActions(
+        None, restartable=True, restart=lambda *a: restarts.append(a) or True, config_file=tmp_path / "c.json"
+    )
     assert actions.test(str(inst)).ok
     actions.save(str(inst))
     assert actions.apply(str(inst), "a.hs") is None
@@ -709,7 +754,7 @@ def test_actions_apply_restarts_without_the_folders_of_the_stir_used_before(tmp_
     inst, undone = fake_install(tmp_path / "inst"), []
     actions = StirSetupActions(None, restartable=True, restart_without=lambda args: undone.append(args) or True)
     actions.apply(str(inst), "a.hs")
-    assert undone == []                                      # not a restarted viewer
+    assert undone == []  # not a restarted viewer
     monkeypatch.setenv(stir_config.library_path_var(), "/a/lib")
     monkeypatch.setenv(RESTART_MARKER, "/a/lib")
     actions.apply(str(inst), "a.hs")
@@ -719,7 +764,7 @@ def test_actions_apply_restarts_without_the_folders_of_the_stir_used_before(tmp_
 def test_actions_apply_says_what_to_do_where_a_restart_is_not_possible(tmp_path, monkeypatch):
     needs_library_path(monkeypatch)
     inst = fake_install(tmp_path / "inst")
-    for restartable in (False, True):                        # launch(), and a viewer that restarted before
+    for restartable in (False, True):  # launch(), and a viewer that restarted before
         actions = StirSetupActions(None, restartable=restartable, restart=lambda *a: False)
         actions.test(str(inst))
         todo = need(actions.apply(str(inst), "a.hs"))
@@ -728,5 +773,6 @@ def test_actions_apply_says_what_to_do_where_a_restart_is_not_possible(tmp_path,
 
 def test_restarted_args_parse_back_to_the_same_launch(tmp_path):
     from pet_projection_data_visualization.cli import build_parser
+
     a = build_parser().parse_args(["--stir-path", "/s", "--theme", "light", "--", "-odd.hs"])
     assert (a.path, a.stir_path, a.theme) == ("-odd.hs", "/s", "light")

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """macOS hands documents to a running app as QFileOpenEvent (Dock drop, Finder "Open With")."""
+
 import os
 
 import numpy as np
@@ -50,7 +51,7 @@ def test_file_open_event_loads_the_file(app: QtWidgets.QApplication, viewer: Vie
     path = _array_file(tmp_path, "sino.npy")
     assert not vm.loaded
     _open(app, str(path))
-    app.processEvents()                       # loading happens on a 0 ms timer
+    app.processEvents()  # loading happens on a 0 ms timer
     assert vm.loaded and vm.error is None
     assert vm.source_path == str(path)
     assert window.isVisible()

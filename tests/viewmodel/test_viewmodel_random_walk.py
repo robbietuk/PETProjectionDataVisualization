@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Seeded random command sequences: invariants must hold after every single command."""
+
 import random
 from collections.abc import Callable
 
@@ -16,26 +17,28 @@ from pet_projection_data_visualization.viewmodel import COLORMAPS, LevelMode, Vi
 def named_random_command(vm: ViewerViewModel, rng: random.Random):
     """(name of the view-model command, a call of it with random arguments)."""
     dim = rng.choice(DIMENSIONS)
-    return rng.choice([
-        ("set_value", lambda: vm.set_value(dim, rng.randint(-50, 50))),
-        ("step", lambda: vm.step(dim, rng.choice([-3, -1, 1, 3]))),
-        ("step_active", lambda: vm.step_active(rng.choice([-1, 1]))),
-        ("set_slice_mode", lambda: vm.set_slice_mode(rng.choice(list(SliceMode)))),
-        ("set_tof_mode", lambda: vm.set_tof_mode(rng.choice(list(TofMode)))),
-        ("set_playing", lambda: vm.set_playing(rng.random() < 0.5)),
-        ("toggle_play", lambda: vm.toggle_play()),
-        ("tick", lambda: vm.tick()),
-        ("set_fps", lambda: vm.set_fps(rng.randint(-5, 60))),
-        ("set_colormap", lambda: vm.set_colormap(rng.choice(COLORMAPS))),
-        ("set_level_mode", lambda: vm.set_level_mode(rng.choice(list(LevelMode)))),
-        ("set_log_display", lambda: vm.set_log_display(rng.random() < 0.5)),
-        ("set_manual_levels", lambda: vm.set_manual_levels(rng.uniform(-1, 3), rng.uniform(-1, 3))),
-        ("set_level_bounds", lambda: vm.set_level_bounds(**{rng.choice(["low", "high"]): rng.uniform(-1, 3)})),
-        ("toggle_level_lock", lambda: vm.toggle_level_lock()),
-        ("lock_global_range", lambda: vm.lock_global_range()),
-        ("hover_at", lambda: vm.hover_at(rng.uniform(-20, 20), rng.uniform(-5, 20))),
-        ("hover_leave", lambda: vm.hover_leave()),
-    ])
+    return rng.choice(
+        [
+            ("set_value", lambda: vm.set_value(dim, rng.randint(-50, 50))),
+            ("step", lambda: vm.step(dim, rng.choice([-3, -1, 1, 3]))),
+            ("step_active", lambda: vm.step_active(rng.choice([-1, 1]))),
+            ("set_slice_mode", lambda: vm.set_slice_mode(rng.choice(list(SliceMode)))),
+            ("set_tof_mode", lambda: vm.set_tof_mode(rng.choice(list(TofMode)))),
+            ("set_playing", lambda: vm.set_playing(rng.random() < 0.5)),
+            ("toggle_play", lambda: vm.toggle_play()),
+            ("tick", lambda: vm.tick()),
+            ("set_fps", lambda: vm.set_fps(rng.randint(-5, 60))),
+            ("set_colormap", lambda: vm.set_colormap(rng.choice(COLORMAPS))),
+            ("set_level_mode", lambda: vm.set_level_mode(rng.choice(list(LevelMode)))),
+            ("set_log_display", lambda: vm.set_log_display(rng.random() < 0.5)),
+            ("set_manual_levels", lambda: vm.set_manual_levels(rng.uniform(-1, 3), rng.uniform(-1, 3))),
+            ("set_level_bounds", lambda: vm.set_level_bounds(**{rng.choice(["low", "high"]): rng.uniform(-1, 3)})),
+            ("toggle_level_lock", lambda: vm.toggle_level_lock()),
+            ("lock_global_range", lambda: vm.lock_global_range()),
+            ("hover_at", lambda: vm.hover_at(rng.uniform(-20, 20), rng.uniform(-5, 20))),
+            ("hover_leave", lambda: vm.hover_leave()),
+        ]
+    )
 
 
 def random_command(vm: ViewerViewModel, rng: random.Random):

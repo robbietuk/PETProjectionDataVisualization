@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Regression tests for defects found by the independent code review."""
+
 import numpy as np
 
 from fakes import CountingSource, small_demo
@@ -20,7 +21,7 @@ def test_tof_profile_is_not_stale_after_the_selection_changes():
     vm = make_vm()
     vm.hover_at(0, 3)
     assert f"axial {need(vm.selection).axial}," in need(vm.tof_profile).title
-    vm.set_value("axial", 1)                            # no hover_at after this
+    vm.set_value("axial", 1)  # no hover_at after this
     assert "axial 1," in need(vm.tof_profile).title and "view 3," in need(vm.tof_profile).title
     expected = need(vm.dataset).tof_profile(need(vm.selection).segment, 3, 1, 0)
     np.testing.assert_allclose(need(vm.tof_profile).y, expected)
@@ -31,15 +32,15 @@ def test_tof_profile_refreshes_after_segment_mode_and_playback_changes():
     vm.hover_at(0, 3)
     vm.set_value("segment", 1)
     assert "segment 1," in need(vm.tof_profile).title
-    vm.set_slice_mode(SliceMode.VIEWGRAM)               # same cursor now means (axial 3, tangential 0)
+    vm.set_slice_mode(SliceMode.VIEWGRAM)  # same cursor now means (axial 3, tangential 0)
     assert "axial 3," in need(vm.tof_profile).title and f"view {need(vm.selection).view}," in need(vm.tof_profile).title
     before = vm.tof_profile
     vm.set_playing(True)
-    vm.tick()                                           # TOF bin changes, the LOR does not
+    vm.tick()  # TOF bin changes, the LOR does not
     assert vm.tof_profile == before and vm.tof_marker == need(vm.selection).tof
     vm.hover_leave()
     vm.set_value("view", 0)
-    assert vm.tof_profile is None                       # no cursor: no profile for a LOR nobody points at
+    assert vm.tof_profile is None  # no cursor: no profile for a LOR nobody points at
 
 
 def test_a_read_error_stops_playback():
@@ -52,7 +53,7 @@ def test_a_read_error_stops_playback():
     assert vm.error and not vm.playing
     errors = []
     vm.subscribe(lambda n: errors.append(n) if "error" in n else None)
-    vm.tick()                                            # a stale timer firing must not pile up errors
+    vm.tick()  # a stale timer firing must not pile up errors
     assert errors == []
 
 
@@ -92,7 +93,7 @@ def test_loading_new_data_leaves_manual_mode_consistent():
 def test_load_demo_command_uses_the_injected_factory():
     vm = ViewerViewModel(as_is, demo_factory=small_demo)
     assert vm.load_demo() and vm.loaded
-    assert not ViewerViewModel(as_is).load_demo()          # no demo factory configured -> reported, not raised
+    assert not ViewerViewModel(as_is).load_demo()  # no demo factory configured -> reported, not raised
 
 
 def test_levels_can_be_typed_in_via_numeric_commands():
@@ -102,5 +103,5 @@ def test_levels_can_be_typed_in_via_numeric_commands():
     hi = need(vm.levels)[1]
     vm.set_level_bounds(high=hi + 5)
     assert vm.levels == (0.5, hi + 5)
-    vm.set_level_bounds(low=hi + 100)                           # would invert the range: ignored
+    vm.set_level_bounds(low=hi + 100)  # would invert the range: ignored
     assert vm.levels == (0.5, hi + 5)

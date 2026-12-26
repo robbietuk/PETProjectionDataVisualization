@@ -46,7 +46,8 @@ def test_slice_values_match_raw_array(ds: ProjDataset, demo: ArraySource):
     np.testing.assert_array_equal(ds.slice(sel(ds, axial=3)).data, raw[:, 3, :])
     np.testing.assert_array_equal(ds.slice(sel(ds, view=5, slice_mode=SliceMode.VIEWGRAM)).data, raw[5])
     np.testing.assert_array_equal(
-        ds.slice(sel(ds, tangential=-4, slice_mode=SliceMode.TANGENTIAL)).data, raw[:, :, -4 + 7])
+        ds.slice(sel(ds, tangential=-4, slice_mode=SliceMode.TANGENTIAL)).data, raw[:, :, -4 + 7]
+    )
 
 
 def test_slice_origins_are_real_bin_numbers(ds: ProjDataset):
@@ -98,16 +99,16 @@ def test_caching_avoids_rereads(demo: ArraySource):
     ds = ProjDataset(src)
     ds.segment_array(0, TofMode.SUM)
     assert src.reads == demo.info.num_tof_bins
-    ds.segment_array(0, TofMode.SUM)               # reduced cache
+    ds.segment_array(0, TofMode.SUM)  # reduced cache
     assert src.reads == demo.info.num_tof_bins
-    ds.segment_array(0, TofMode.BIN, 1)            # the bins summed fit in the cache
+    ds.segment_array(0, TofMode.BIN, 1)  # the bins summed fit in the cache
     assert src.reads == demo.info.num_tof_bins
 
 
 def test_reduction_uses_bins_already_cached(demo: ArraySource):
     src = CountingSource(demo)
     ds = ProjDataset(src)
-    for k in demo.info.tof_bins:                   # e.g. after playing through the bins
+    for k in demo.info.tof_bins:  # e.g. after playing through the bins
         ds.segment_array(0, TofMode.BIN, k)
     for mode in (TofMode.SUM, TofMode.MEAN, TofMode.MAX):
         ds.segment_array(0, mode)
@@ -120,7 +121,7 @@ def test_playback_over_all_bins_fits_in_cache(demo: ArraySource):
     for _ in range(3):
         for k in demo.info.tof_bins:
             ds.segment_array(0, TofMode.BIN, k)
-    assert src.reads == demo.info.num_tof_bins      # no thrashing when they just fit
+    assert src.reads == demo.info.num_tof_bins  # no thrashing when they just fit
 
 
 def test_cache_eviction_does_not_change_results(demo: ArraySource):
@@ -152,26 +153,29 @@ def test_global_range_bounds_every_slice_and_is_cached(demo: ArraySource):
         assert lo <= a.min() and a.max() <= hi
     reads = src.reads
     assert ds.global_range(s) == (lo, hi) and src.reads == reads
-    assert ds.global_range(sel(ds, tof_mode=TofMode.SUM))[1] > hi        # collapsed data is brighter
+    assert ds.global_range(sel(ds, tof_mode=TofMode.SUM))[1] > hi  # collapsed data is brighter
 
 
 def test_tof_profile_peaks_where_the_phantom_says():
     # View 0 has theta=0: the hot spot at (x, y) = (8, -10) sits at tangential 8 and TOF position
     # u = y = -10; with 5 bins centred at (k-2)*5 that is bin 0. Axial centre 0.6*(8-1)=4.2 -> axial 4.
-    ds = ProjDataset(small_demo(num_tangential=21))           # tangential -10..10 so that x=8 is in range
+    ds = ProjDataset(small_demo(num_tangential=21))  # tangential -10..10 so that x=8 is in range
     prof = ds.tof_profile(0, view=0, axial=4, tangential=8)
     assert prof.shape == (5,) and int(np.argmax(prof)) == 0 and prof[0] > 2 * prof[1]
 
 
-@pytest.mark.parametrize("kwargs", [
-    {"segment": 9, "view": 0, "axial": 0, "tangential": 0},
-    {"segment": 0, "view": -1, "axial": 0, "tangential": 0},        # would wrap to the last view in numpy
-    {"segment": 0, "view": 12, "axial": 0, "tangential": 0},
-    {"segment": 0, "view": 0, "axial": -1, "tangential": 0},
-    {"segment": 0, "view": 0, "axial": 8, "tangential": 0},
-    {"segment": 0, "view": 0, "axial": 0, "tangential": -8},
-    {"segment": 0, "view": 0, "axial": 0, "tangential": 8},
-])
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"segment": 9, "view": 0, "axial": 0, "tangential": 0},
+        {"segment": 0, "view": -1, "axial": 0, "tangential": 0},  # would wrap to the last view in numpy
+        {"segment": 0, "view": 12, "axial": 0, "tangential": 0},
+        {"segment": 0, "view": 0, "axial": -1, "tangential": 0},
+        {"segment": 0, "view": 0, "axial": 8, "tangential": 0},
+        {"segment": 0, "view": 0, "axial": 0, "tangential": -8},
+        {"segment": 0, "view": 0, "axial": 0, "tangential": 8},
+    ],
+)
 def test_tof_profile_rejects_out_of_range_lor(ds: ProjDataset, kwargs):
     with pytest.raises(ValueError, match="is outside"):
         ds.tof_profile(**kwargs)

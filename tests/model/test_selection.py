@@ -22,6 +22,7 @@ def test_initial_is_central_and_valid(info: ProjDataInfo):
 
 def test_initial_when_segment_zero_or_tangential_zero_absent():
     from pet_projection_data_visualization.model import ProjDataInfo
+
     info = ProjDataInfo("x", 1, 2, 0, 3, 5, 9, {1: (0, 3), 2: (0, 1)})
     s = Selection.initial(info)
     assert (s.segment, s.tangential) == (1, 5) and s.is_valid_for(info)
@@ -30,7 +31,7 @@ def test_initial_when_segment_zero_or_tangential_zero_absent():
 def test_selection_is_immutable(info: ProjDataInfo):
     s = Selection.initial(info)
     with pytest.raises(dataclasses.FrozenInstanceError):
-        s.segment = 3   # type: ignore[misc]
+        s.segment = 3  # type: ignore[misc]
     t = s.with_value(info, "view", 4)
     assert s.view != 4 and t.view == 4
 
@@ -47,7 +48,7 @@ def test_with_value_clamps_both_ends(info: ProjDataInfo, dim):
 def test_changing_segment_reclamps_axial(info: ProjDataInfo):
     s = Selection.initial(info).with_value(info, "axial", 7)
     assert s.range(info, "axial") == (0, 7)
-    t = s.with_value(info, "segment", 1)          # segment +-1 has fewer axial positions
+    t = s.with_value(info, "segment", 1)  # segment +-1 has fewer axial positions
     assert t.range(info, "axial") == (0, 3) and t.axial == 3 and t.is_valid_for(info)
 
 
@@ -59,8 +60,9 @@ def test_unknown_dimension_raises(info: ProjDataInfo):
         s.range(info, "nope")
 
 
-@pytest.mark.parametrize(("mode", "dim"), [(SliceMode.SINOGRAM, "axial"), (SliceMode.VIEWGRAM, "view"),
-                                      (SliceMode.TANGENTIAL, "tangential")])
+@pytest.mark.parametrize(
+    ("mode", "dim"), [(SliceMode.SINOGRAM, "axial"), (SliceMode.VIEWGRAM, "view"), (SliceMode.TANGENTIAL, "tangential")]
+)
 def test_active_dimension(info: ProjDataInfo, mode, dim):
     assert Selection.initial(info).with_slice_mode(mode).active_dimension == dim
 
@@ -70,7 +72,7 @@ def test_step_tof_wraps_both_directions(info: ProjDataInfo):
     assert s.step_tof(info, 1).tof == info.min_tof
     assert s.step_tof(info, -1).tof == info.max_tof - 1
     assert Selection.initial(info).with_value(info, "tof", info.min_tof).step_tof(info, -1).tof == info.max_tof
-    assert s.step_tof(info, info.num_tof_bins).tof == s.tof          # full cycle is the identity
+    assert s.step_tof(info, info.num_tof_bins).tof == s.tof  # full cycle is the identity
 
 
 def test_step_tof_on_non_tof_data_is_identity():

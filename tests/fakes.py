@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Shared test doubles. None of these need Qt or STIR."""
+
 from __future__ import annotations
 
 import dataclasses
@@ -20,8 +21,7 @@ def small_demo(**kw) -> ArraySource:
 
 def non_tof_source(seed: int = 1) -> ArraySource:
     rng = np.random.default_rng(seed)
-    return ArraySource({-1: rng.random((6, 3, 7)), 0: rng.random((6, 4, 7)), 1: rng.random((6, 3, 7))},
-                       name="non-tof")
+    return ArraySource({-1: rng.random((6, 3, 7)), 0: rng.random((6, 4, 7)), 1: rng.random((6, 3, 7))}, name="non-tof")
 
 
 def shifted_tof_source(min_tof: int, **kw) -> ArraySource:
@@ -65,13 +65,21 @@ class LazyTofSource:
     Values depend on segment, bin and position, so reductions can be checked. Counts ``get_segment`` and
     ``get_sinogram`` calls."""
 
-    def __init__(self, tof_bins: int = 31, views: int = 48, tangential: int = 65, rings: int = 24,
-                 max_segment: int = 3):
+    def __init__(
+        self, tof_bins: int = 31, views: int = 48, tangential: int = 65, rings: int = 24, max_segment: int = 3
+    ):
         self.info = ProjDataInfo(
-            name="lazy TOF", min_segment=-max_segment, max_segment=max_segment, min_view=0, max_view=views - 1,
-            min_tangential=-(tangential // 2), max_tangential=tangential - 1 - tangential // 2,
+            name="lazy TOF",
+            min_segment=-max_segment,
+            max_segment=max_segment,
+            min_view=0,
+            max_view=views - 1,
+            min_tangential=-(tangential // 2),
+            max_tangential=tangential - 1 - tangential // 2,
             axial_ranges={s: (0, rings - abs(s) - 1) for s in range(-max_segment, max_segment + 1)},
-            min_tof=-(tof_bins // 2), max_tof=tof_bins - 1 - tof_bins // 2)
+            min_tof=-(tof_bins // 2),
+            max_tof=tof_bins - 1 - tof_bins // 2,
+        )
         self.reads = 0
         self.sinogram_reads = 0
 
@@ -79,24 +87,33 @@ class LazyTofSource:
         self.reads += 1
         v, a, t = self.info.expected_shape(segment)
         f = np.float32
-        out = np.add.outer(np.add.outer(np.arange(v, dtype=f), np.arange(a, dtype=f) * f(0.5)),
-                           np.arange(t, dtype=f) * f(0.25))
+        out = np.add.outer(
+            np.add.outer(np.arange(v, dtype=f), np.arange(a, dtype=f) * f(0.5)), np.arange(t, dtype=f) * f(0.25)
+        )
         out *= f(1 + 0.1 * (tof_bin - self.info.min_tof))
         out += f(abs(segment))
         return out
 
     def get_sinogram(self, segment, axial, tof_bin):
         self.sinogram_reads += 1
-        self.reads -= 1                               # counted as a sinogram read only
+        self.reads -= 1  # counted as a sinogram read only
         # a copy: a view would keep the whole segment alive behind a sinogram-sized ``nbytes``
         return self.get_segment(segment, tof_bin)[:, axial - self.info.axial_range(segment)[0], :].copy()
 
 
 # ---- gateway-level fakes ---------------------------------------------------------------
 def layout_of(info: ProjDataInfo) -> ProjDataLayout:
-    return ProjDataLayout(info.min_segment, info.max_segment, info.min_view, info.max_view,
-                          info.min_tangential, info.max_tangential, info.min_tof, info.max_tof,
-                          dict(info.axial_ranges))
+    return ProjDataLayout(
+        info.min_segment,
+        info.max_segment,
+        info.min_view,
+        info.max_view,
+        info.min_tangential,
+        info.max_tangential,
+        info.min_tof,
+        info.max_tof,
+        dict(info.axial_ranges),
+    )
 
 
 class FakeHandle:
@@ -162,18 +179,19 @@ class FakeProjData:
 
     def __init__(self, transpose: bool = False):
         rng = np.random.default_rng(0)
-        self.data = {(s, t): rng.random((4, 3 + (1 - abs(s)), 5)).astype(np.float32)
-                     for s in (-1, 0, 1) for t in (-1, 0, 1)}
+        self.data = {
+            (s, t): rng.random((4, 3 + (1 - abs(s)), 5)).astype(np.float32) for s in (-1, 0, 1) for t in (-1, 0, 1)
+        }
         self.transpose = transpose
 
-    get_min_segment_num = lambda self: -1          # noqa: E731
-    get_max_segment_num = lambda self: 1           # noqa: E731
-    get_min_view_num = lambda self: 0              # noqa: E731
-    get_max_view_num = lambda self: 3              # noqa: E731
-    get_min_tangential_pos_num = lambda self: -2   # noqa: E731
-    get_max_tangential_pos_num = lambda self: 2    # noqa: E731
-    get_min_tof_pos_num = lambda self: -1          # noqa: E731
-    get_max_tof_pos_num = lambda self: 1           # noqa: E731
+    get_min_segment_num = lambda self: -1  # noqa: E731
+    get_max_segment_num = lambda self: 1  # noqa: E731
+    get_min_view_num = lambda self: 0  # noqa: E731
+    get_max_view_num = lambda self: 3  # noqa: E731
+    get_min_tangential_pos_num = lambda self: -2  # noqa: E731
+    get_max_tangential_pos_num = lambda self: 2  # noqa: E731
+    get_min_tof_pos_num = lambda self: -1  # noqa: E731
+    get_max_tof_pos_num = lambda self: 1  # noqa: E731
 
     def get_min_axial_pos_num(self, segment):
         return 0

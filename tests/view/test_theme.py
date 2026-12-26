@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Colour scheme and stylesheet: pure Python, runs without Qt."""
+
 import re
 
 import pytest
@@ -69,13 +70,14 @@ def test_stylesheet_covers_every_component_object_name():
 
 
 def test_light_and_dark_stylesheets_differ_only_in_colours():
-    strip = lambda s: re.sub(r"#[0-9a-fA-F]{6}\b", "#X", s)       # noqa: E731
+    strip = lambda s: re.sub(r"#[0-9a-fA-F]{6}\b", "#X", s)  # noqa: E731
     assert strip(build_stylesheet(DARK)) == strip(build_stylesheet(LIGHT))
 
 
 def test_theme_module_does_not_import_qt():
     import ast
     import inspect
+
     tree = ast.parse(inspect.getsource(theme))
     roots = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
     roots |= {n.module.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module}
@@ -102,7 +104,9 @@ def test_disabled_text_and_monospace_rules_exist():
 @pytest.mark.parametrize("palette", PALETTES.values(), ids=lambda p: p.name)
 def test_subtle_roles_sit_between_the_surface_and_the_strong_ones(palette: Palette):
     # card outlines are quieter than control outlines, but still visible on a card
-    assert 1.1 < contrast_ratio(palette.surface, palette.border_subtle) < contrast_ratio(palette.surface, palette.border)
+    assert (
+        1.1 < contrast_ratio(palette.surface, palette.border_subtle) < contrast_ratio(palette.surface, palette.border)
+    )
     # the chip fill is told apart from the card behind it, and text stays readable on it
     assert contrast_ratio(palette.surface, palette.accent_subtle) > 1.1
     assert ("text", "accent_subtle") in TEXT_PAIRS and ("on_accent", "accent_hover") in TEXT_PAIRS

@@ -4,6 +4,7 @@
 Static check: parse every source file and resolve every import (including relative and function-level).
 Dynamic check: import the Qt-free layers in a clean interpreter and look at ``sys.modules``.
 """
+
 import ast
 import pathlib
 import subprocess
@@ -20,10 +21,10 @@ ROOT = SRC / PKG
 # layer -> internal layers it may import. Top-level package files (cli, __main__) may import anything.
 ALLOWED_INTERNAL = {
     "model": {"model"},
-    "sources": {"model", "sources", "stir_interface"},      # loader reaches stir_interface lazily
+    "sources": {"model", "sources", "stir_interface"},  # loader reaches stir_interface lazily
     "stir_interface": {"model", "stir_interface"},
     "viewmodel": {"model", "viewmodel"},
-    "view": {"model", "viewmodel", "view"},          # no sources: demo data is injected into the view model
+    "view": {"model", "viewmodel", "view"},  # no sources: demo data is injected into the view model
 }
 QT = {"PySide6", "pyqtgraph"}
 
@@ -52,7 +53,7 @@ def imports_of(path: pathlib.Path):
             else:
                 name = node.module or ""
             yield name, node.lineno
-            for a in node.names:                                  # `from . import x` imports submodule x
+            for a in node.names:  # `from . import x` imports submodule x
                 yield f"{name}.{a.name}", node.lineno
 
 
@@ -63,8 +64,9 @@ def test_there_are_files_to_check():
     assert len(FILES) > 15 and {layer_of(f) for f in FILES} >= set(ALLOWED_INTERNAL)
 
 
-@pytest.mark.parametrize("path", [f for f in FILES if layer_of(f) in ALLOWED_INTERNAL],
-                         ids=lambda p: str(p.relative_to(ROOT)))
+@pytest.mark.parametrize(
+    "path", [f for f in FILES if layer_of(f) in ALLOWED_INTERNAL], ids=lambda p: str(p.relative_to(ROOT))
+)
 def test_internal_imports_respect_layers(path):
     layer = need(layer_of(path))
     for name, line in imports_of(path):
@@ -74,7 +76,8 @@ def test_internal_imports_respect_layers(path):
         target = parts[1] if len(parts) > 1 else None
         if target in ALLOWED_INTERNAL:
             assert target in ALLOWED_INTERNAL[layer], (
-                f"{path.relative_to(ROOT)}:{line} imports {name}: layer '{layer}' may not depend on '{target}'")
+                f"{path.relative_to(ROOT)}:{line} imports {name}: layer '{layer}' may not depend on '{target}'"
+            )
 
 
 @pytest.mark.parametrize("path", FILES, ids=lambda p: str(p.relative_to(ROOT)))
@@ -91,23 +94,33 @@ def test_third_party_imports_are_confined(path):
 
 def test_swig_gateway_imports_stir_only_lazily():
     tree = ast.parse((ROOT / "stir_interface" / "swig_gateway.py").read_text(encoding="utf-8"))
-    for node in tree.body:                                         # module level
+    for node in tree.body:  # module level
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             names = [a.name for a in node.names] + [getattr(node, "module", "") or ""]
             assert not any(n.split(".")[0] == "stir" for n in names)
 
 
-@pytest.mark.parametrize("modules", [
-    ["pet_projection_data_visualization.model"],
-    ["pet_projection_data_visualization.sources"],
-    ["pet_projection_data_visualization.stir_interface"],
-    ["pet_projection_data_visualization.viewmodel"],
-    ["pet_projection_data_visualization.stir_interface.stir_config",          # STIR lookup and saved setting
-     "pet_projection_data_visualization.stir_interface.swig_gateway",
-     "pet_projection_data_visualization.viewmodel.stir_setup"],
-    ["pet_projection_data_visualization.model", "pet_projection_data_visualization.sources", "pet_projection_data_visualization.stir_interface",
-     "pet_projection_data_visualization.viewmodel", "pet_projection_data_visualization.cli"],
-])
+@pytest.mark.parametrize(
+    "modules",
+    [
+        ["pet_projection_data_visualization.model"],
+        ["pet_projection_data_visualization.sources"],
+        ["pet_projection_data_visualization.stir_interface"],
+        ["pet_projection_data_visualization.viewmodel"],
+        [
+            "pet_projection_data_visualization.stir_interface.stir_config",  # STIR lookup and saved setting
+            "pet_projection_data_visualization.stir_interface.swig_gateway",
+            "pet_projection_data_visualization.viewmodel.stir_setup",
+        ],
+        [
+            "pet_projection_data_visualization.model",
+            "pet_projection_data_visualization.sources",
+            "pet_projection_data_visualization.stir_interface",
+            "pet_projection_data_visualization.viewmodel",
+            "pet_projection_data_visualization.cli",
+        ],
+    ],
+)
 def test_qt_free_layers_import_without_loading_qt_or_stir(modules):
     code = (
         "import sys\n"
@@ -115,7 +128,8 @@ def test_qt_free_layers_import_without_loading_qt_or_stir(modules):
         f"for m in {modules!r}:\n"
         "    __import__(m)\n"
         "bad = sorted(m for m in sys.modules if m.split('.')[0] in {'PySide6', 'pyqtgraph', 'stir', 'matplotlib'})\n"
-        "assert not bad, bad\n")
+        "assert not bad, bad\n"
+    )
     r = subprocess.run([sys.executable, "-I", "-c", code], check=False, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
 
@@ -157,7 +171,8 @@ def test_theme_and_shared_viewmodel_logic_import_without_qt():
         "          'pet_projection_data_visualization.viewmodel.bindings'):\n"
         "    __import__(m)\n"
         "bad = sorted(m for m in sys.modules if m.split('.')[0] in {'PySide6', 'pyqtgraph', 'stir'})\n"
-        "assert not bad, bad\n")
+        "assert not bad, bad\n"
+    )
     r = subprocess.run([sys.executable, "-I", "-c", code], check=False, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
 
