@@ -1,0 +1,192 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The painted shadows under the raised surfaces, and the light/dark switch, on real (offscreen) Qt."""
+
+import os
+
+import pytest
+
+pytest.importorskip("PySide6")
+pytest.importorskip("pyqtgraph")
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6 import QtCore, QtGui, QtTest, QtWidgets
+
+from helpers import need
+from pet_projection_data_visualization.sources import make_demo_source
+from pet_projection_data_visualization.view import elevation
+from pet_projection_data_visualization.view.elevation import FloatingShadow, ShadowedWidget, shadow_tile
+from pet_projection_data_visualization.view.styling import apply_theme
+from pet_projection_data_visualization.view.theme import CARD, DARK, FLOATING, LIGHT, PALETTES, SHEET, TOOLBAR
+from pet_projection_data_visualization.view.theme_switch import ThemeSwitch
+from pet_projection_data_visualization.view.window import ViewerWindow
+from pet_projection_data_visualization.viewmodel import ViewerViewModel
+
+
+@pytest.fixture
+def app():
+    application = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    assert isinstance(application, QtWidgets.QApplication)
+    apply_theme(application, DARK)
+    yield application
+    apply_theme(application, DARK)
+
+
+@pytest.mark.parametrize("ratio", [1.0, 1.5, 2.0])
+@pytest.mark.parametrize("level", [CARD, SHEET, TOOLBAR, FLOATING])
+def test_the_tile_is_dark_in_the_middle_and_fades_to_nothing(app: QtWidgets.QApplication, level, ratio):
+    tile = shadow_tile(level, QtGui.QColor(10, 20, 30, 100), ratio)
+    side, middle = tile.width(), tile.width() // 2
+    assert side == tile.height() and side % 2 == 1  # one middle pixel to stretch
+    across = [tile.pixelColor(x, middle).alpha() for x in range(middle + 1)]
+    assert across == sorted(across) and across[0] <= 2
+    assert across[-1] == across[-2] == pytest.approx(100 * level.strength, abs=2)
+    assert tile.pixelColor(middle, 0).alpha() == across[0] and tile.pixelColor(0, 0).alpha() == 0
+
+
+def _card_on_white(app: QtWidgets.QApplication):
+    host = ShadowedWidget()
+    host.resize(300, 200)
+    card = QtWidgets.QFrame(host)
+    card.setGeometry(60, 40, 180, 100)
+    host.shadows.add(card, CARD)
+    host.show()
+    app.processEvents()
+    return host, card
+
+
+def _shade(host: QtWidgets.QWidget, x: int, y: int) -> int:
+    image = QtGui.QImage(host.size(), QtGui.QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(QtCore.Qt.GlobalColor.white)
+    host.render(image, QtCore.QPoint(), QtGui.QRegion(), QtWidgets.QWidget.RenderFlag.DrawChildren)
+    return 255 - image.pixelColor(x, y).red()
+
+
+def test_a_shadow_lies_around_its_surface_and_follows_it(app: QtWidgets.QApplication):
+    host, card = _card_on_white(app)
+    below, above, far = _shade(host, 150, 145), _shade(host, 150, 34), _shade(host, 150, 195)
+    assert below > above > 0 and far == 0  # the light comes from above
+    card.move(60, 80)
+    assert _shade(host, 150, 185) > 0 and _shade(host, 150, 42) == 0
+    card.hide()
+    assert _shade(host, 150, 185) == 0
+    host.close()
+
+
+def test_a_moved_surface_leaves_no_shadow_behind_on_the_screen(app: QtWidgets.QApplication):
+    """What the window shows after Qt's own partial repaints is what a full repaint would show."""
+    host, card = _card_on_white(app)
+    for change in (lambda: card.move(20, 60), lambda: card.resize(90, 60), card.hide, card.show):
+        change()
+        QtTest.QTest.qWait(60)  # Qt gathers repaints for a few ms
+        shown = need(host.screen()).grabWindow(host.winId()).toImage()
+        assert shown == host.grab().toImage().convertToFormat(shown.format())
+    host.close()
+
+
+def test_a_shadow_is_blurred_once_per_theme_however_often_it_is_painted(app: QtWidgets.QApplication, monkeypatch):
+    made = []
+    monkeypatch.setattr(elevation, "shadow_tile", lambda *a: made.append(a) or shadow_tile(*a))
+    host, card = _card_on_white(app)
+    for width in range(100, 200, 10):
+        card.resize(width, 100)
+        host.grab()
+    assert len(made) == 1
+    apply_theme(app, LIGHT)
+    host.grab()
+    assert len(made) == 2 and made[1][1].alpha() < made[0][1].alpha()
+    host.close()
+
+
+def test_a_floating_shadow_lies_just_under_its_panel(app: QtWidgets.QApplication):
+    host = QtWidgets.QWidget()
+    host.resize(300, 200)
+    content, panel = QtWidgets.QWidget(host), QtWidgets.QFrame(host)
+    panel.setGeometry(50, 50, 100, 60)
+    shadow = FloatingShadow(panel, FLOATING)
+    host.show()
+    shadow.follow()
+    order = host.children()
+    assert order.index(content) < order.index(shadow) < order.index(panel)
+    assert shadow.isVisible() and shadow.geometry().contains(panel.geometry())
+    assert host.childAt(48, 48) is not shadow  # the mouse goes through it
+    panel.hide()
+    shadow.follow()
+    assert not shadow.isVisible()
+    host.close()
+
+
+# ---- the light/dark switch ------------------------------------------------------------------------------------
+def _window(app: QtWidgets.QApplication) -> ViewerWindow:
+    window = ViewerWindow(ViewerViewModel(lambda _source: make_demo_source()))
+    window.resize(1320, 840)
+    window.show()
+    app.processEvents()
+    return window
+
+
+def test_the_switch_is_at_the_right_of_the_top_bar_and_works_without_data(app: QtWidgets.QApplication):
+    window = _window(app)
+    switch = window.theme_switch
+    at = switch.mapTo(window, QtCore.QPoint(0, 0))
+    assert at.y() < 20 and at.x() + switch.width() > window.width() - 40
+    for expected in (LIGHT, DARK):
+        QtTest.QTest.mouseClick(switch, QtCore.Qt.MouseButton.LeftButton)
+        assert window.palette_tokens is expected and window.act_light.isChecked() is (expected is LIGHT)
+        assert expected.canvas in app.styleSheet()
+    assert not switch.hasFocus()  # Space still plays after a click on it
+    window.close()
+
+
+def test_the_switch_can_be_pressed_with_the_keyboard(app: QtWidgets.QApplication):
+    window = _window(app)
+    window.theme_switch.setFocus(QtCore.Qt.FocusReason.TabFocusReason)
+    window._on_shortcut(QtCore.Qt.Key.Key_Space)
+    assert window.palette_tokens is LIGHT
+    window.close()
+
+
+def test_the_knob_slides_to_the_icon_of_the_theme_in_use(app: QtWidgets.QApplication):
+    switch = ThemeSwitch(DARK)
+    chosen: list[str] = []
+    switch.themeChosen.connect(chosen.append)
+    assert switch.knob_position() == 1.0 and switch.isChecked() and "light" in switch.toolTip()
+    switch.show()
+    switch.set_palette(LIGHT)
+    assert chosen == []  # only user input is announced
+    deadline = QtCore.QDeadlineTimer(2000)
+    while switch.knob_position() > 0.0 and not deadline.hasExpired():
+        QtTest.QTest.qWait(10)
+    assert switch.knob_position() == 0.0
+    assert not switch.isChecked() and "dark" in switch.toolTip()
+    switch.close()
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_the_sun_and_the_moon_are_both_drawn(app: QtWidgets.QApplication, theme):
+    p = PALETTES[theme]
+    switch = ThemeSwitch(p)
+    switch.resize(switch.sizeHint())
+    image = switch.grab().toImage()
+    sun, moon = (16, 16), (image.width() - 19, 18)  # the sun's disc; the moon's lower left, away from the bite
+    on, off = (moon, sun) if theme == "dark" else (sun, moon)
+    assert image.pixelColor(*on).name() == p.on_accent and image.pixelColor(*off).name() == p.text_muted
+    switch.close()
+
+
+def test_a_flyout_has_a_shadow_only_while_it_is_open(app: QtWidgets.QApplication):
+    window = _window(app)
+    shadow = window.rail._flyout_shadow
+    assert not shadow.isVisible()
+    window.rail.open("display")
+    assert shadow.isVisible() and shadow.geometry().contains(window.rail.flyouts.geometry())
+    window.rail.open(None)
+    assert not shadow.isVisible()
+    window.close()
+
+
+def test_the_window_stays_usable_on_a_small_laptop(app: QtWidgets.QApplication):
+    window = _window(app)
+    window.vm.load("demo")
+    app.processEvents()
+    assert window.minimumSizeHint().width() <= 1100 and window.minimumSizeHint().height() <= 640
+    window.close()

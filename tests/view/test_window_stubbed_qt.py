@@ -93,6 +93,8 @@ def window_module(monkeypatch):
     monkeypatch.setattr(pane_module, "style_line_roi", lambda roi, palette: None)
     # indexes a real colour table; the real-Qt tests cover it
     monkeypatch.setattr(pane_module, "coloured", lambda *args: None)
+    # folds the plot column by width; test_narrow_window_real_qt covers it
+    monkeypatch.setattr(pane_module.ProjectionDataPane, "_fit_body", lambda pane: None)
     yield module
     for name in _view_modules():
         sys.modules.pop(name, None)  # never leave stub-bound modules behind for later tests

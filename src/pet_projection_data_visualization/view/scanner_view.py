@@ -180,7 +180,7 @@ class ScannerView(QtWidgets.QWidget):
                 self._draw(painter, self._boxes)
             if self.hasFocus():
                 painter.setBrush(QtCore.Qt.BrushStyle.NoBrush)
-                painter.setPen(QtGui.QPen(QtGui.QColor(self._palette.accent), 1.5))
+                painter.setPen(QtGui.QPen(QtGui.QColor(self._palette.ring), 1.5))
                 painter.drawRoundedRect(QtCore.QRectF(self.rect()).adjusted(1, 1, -1, -1), 4, 4)
         finally:
             painter.end()  # also after an error: an active painter would block the window
@@ -216,7 +216,7 @@ class ScannerView(QtWidgets.QWidget):
     ) -> None:
         p = self._palette
         edge = QtGui.QPen(QtGui.QColor(p.canvas), 0.8)
-        lit_brush = QtGui.QBrush(_mixed(p.surface, p.accent, 0.75))
+        lit_brush = QtGui.QBrush(_mixed(p.surface, p.ring, 0.75))
         # darker or lighter by how squarely a box faces the eye, in a few steps: a brush each
         shades = [QtGui.QBrush(_mixed(p.surface, p.plot_axis, 0.30 + 0.22 * i / 8)) for i in range(9)]
         steps = np.rint(8 * np.abs(boxes.normals @ eye)).astype(int)
@@ -240,7 +240,7 @@ class ScannerView(QtWidgets.QWidget):
         p = self._palette
         styles = {
             on: (QtGui.QPen(_faded(colour, line), 0.9), QtGui.QBrush(_faded(colour, fill)))
-            for on, colour, line, fill in ((True, p.accent, 150, 38), (False, p.plot_axis, 55, 10))
+            for on, colour, line, fill in ((True, p.ring, 150, 38), (False, p.plot_axis, 55, 10))
         }
         for i in order.tolist():
             pen, brush = styles[bool(lit[i])]
@@ -271,7 +271,7 @@ class ScannerView(QtWidgets.QWidget):
 
     def _draw_scene(self, painter: QtGui.QPainter, scene: ScannerScene, extent: float, eye: Points) -> None:
         p = self._palette
-        fill = _faded(p.accent, 60)
+        fill = _faded(p.ring, 60)
         painter.setPen(QtCore.Qt.PenStyle.NoPen)
         painter.setBrush(fill)
         for points in scene.fills:
@@ -291,8 +291,8 @@ class ScannerView(QtWidgets.QWidget):
     def _draw_lines(self, painter: QtGui.QPainter, lines: list[SceneLine], extent: float) -> None:
         p = self._palette
         pens = {
-            Role.LOR: QtGui.QPen(_faded(p.accent, 150), 1.0),
-            Role.OUTLINE: QtGui.QPen(QtGui.QColor(p.accent), 2.0),
+            Role.LOR: QtGui.QPen(_faded(p.ring, 150), 1.0),
+            Role.OUTLINE: QtGui.QPen(QtGui.QColor(p.ring), 2.0),
             Role.MARKER: QtGui.QPen(QtGui.QColor(p.marker), 2.4),
             Role.TOF: QtGui.QPen(
                 QtGui.QColor(p.marker), 7.0, QtCore.Qt.PenStyle.SolidLine, QtCore.Qt.PenCapStyle.FlatCap
@@ -337,7 +337,7 @@ class ScannerView(QtWidgets.QWidget):
                 painter.setTransform(transform, True)
                 painter.drawImage(QtCore.QPointF(0, 0), image)
                 painter.restore()
-        painter.setPen(QtGui.QPen(QtGui.QColor(p.accent), 2.0))
+        painter.setPen(QtGui.QPen(QtGui.QColor(p.ring), 2.0))
         painter.setBrush(QtCore.Qt.BrushStyle.NoBrush)
         painter.drawPolygon(corners)
 

@@ -56,6 +56,9 @@ def vm():
 def view_of(vm, palette=DARK, size=(300, 260)):
     view = ScannerView(palette)
     view.resize(*size)
+    colours = view.palette()  # the card behind it, whatever theme an earlier test left in the application
+    colours.setColor(QtGui.QPalette.ColorRole.Window, QtGui.QColor(palette.surface))
+    view.setPalette(colours)
     view.set_scanner(vm.scanner_boxes)
     view.set_scene(vm.scanner_scene)
     if vm.slice_mode is SliceMode.VIEWGRAM:
@@ -88,7 +91,7 @@ def test_every_slice_type_paints(vm, palette, mode, segment):
     vm.hover_at(1, 1)
     view = view_of(vm, palette)
     # a tangential slice near the edge or an oblique fan has outlines in the accent colour, like the others
-    assert has_colour(view, palette.marker) and has_colour(view, palette.accent)
+    assert has_colour(view, palette.marker) and has_colour(view, palette.ring)
 
 
 def test_the_viewgram_image_is_on_the_panel_the_right_way_round(vm):

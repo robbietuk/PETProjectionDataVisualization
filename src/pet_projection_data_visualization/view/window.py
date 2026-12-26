@@ -32,19 +32,19 @@ from ..viewmodel import (
     SLICE_MODE_OPTIONS,
     TOF_MODE_OPTIONS,
     BindingRegistry,
-    ChoiceOptions,
     ViewerViewModel,
 )
 from . import components as ui
 from ._compat import override
+from .elevation import ShadowedWidget
 from .pane import ProjectionDataPane
 from .rail import IconRail
 from .scanner_view import ScannerView
 from .stir_setup_dialog import StirSetupDialog
 from .styling import apply_theme
-from .theme import DARK, GAP, LIGHT, PALETTES, Palette
+from .theme import DARK, GAP, GUTTER, LIGHT, PALETTES, SHEET, TOOLBAR, Palette
+from .theme_switch import ThemeSwitch
 
-THEME_OPTIONS = ChoiceOptions.from_values(tuple(PALETTES), tuple(name.capitalize() for name in PALETTES))
 TOOLBAR_PAD = 8  # above and below the toolbar's content (a card has PAD)
 TOOLBAR_ROW_SPACING = 2  # between the toolbar's axis rows
 # QSettings keys
@@ -114,7 +114,20 @@ class ViewerWindow(QtWidgets.QMainWindow):
 
     # ------------------------------------------------------------------ construction
     def _build_menu(self) -> None:
-        menu = self.menuBar().addMenu("&File")
+        """The top bar: the menus on the left and the light/dark switch on the right. The switch is not a
+        corner widget of the menu bar, because on macOS the menus leave the window and would take it along."""
+        bar = QtWidgets.QWidget()
+        bar.setObjectName("TopBar")
+        row = QtWidgets.QHBoxLayout(bar)
+        row.setContentsMargins(4, 4, GUTTER, 0)
+        self.menu_bar = QtWidgets.QMenuBar()
+        row.addWidget(self.menu_bar, 1)
+        self.theme_switch = ThemeSwitch(self.palette_tokens)
+        self.theme_switch.themeChosen.connect(self._on_theme_chosen)
+        self._focus_by_tab_only(self.theme_switch)
+        row.addWidget(self.theme_switch)
+        self.setMenuWidget(bar)
+        menu = self.menu_bar.addMenu("&File")
         act_open = menu.addAction("&Open...")
         act_open.setShortcut(QtGui.QKeySequence.StandardKey.Open)
         act_open.triggered.connect(self._open_file)
@@ -126,17 +139,17 @@ class ViewerWindow(QtWidgets.QMainWindow):
         act_quit = menu.addAction("&Quit")
         act_quit.setShortcut(QtGui.QKeySequence.StandardKey.Quit)
         act_quit.triggered.connect(self.close)
-        view_menu = self.menuBar().addMenu("&View")
+        view_menu = self.menu_bar.addMenu("&View")
         self.act_light = view_menu.addAction("&Light theme")
         self.act_light.setCheckable(True)
         self.act_light.setChecked(self.palette_tokens.name == "light")
         self.act_light.toggled.connect(self._on_light_toggled)
 
     def _build_layout(self) -> None:
-        root = QtWidgets.QWidget()
+        root = ShadowedWidget()
         root.setObjectName("Root")
         row = QtWidgets.QHBoxLayout(root)
-        row.setContentsMargins(GAP, GAP, GAP, GAP)
+        row.setContentsMargins(GAP // 2, GUTTER // 2, GUTTER, GUTTER)
         row.setSpacing(GAP)
         row.addWidget(self._build_rail())
         self.pages = QtWidgets.QStackedWidget()
@@ -153,7 +166,13 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.banner = ui.Banner()  # outside the pages: visible even if the first load fails
         self.banner.dismissed.connect(lambda: self.vm.clear_error())
         main.addWidget(self.banner)
-        main.addWidget(self.pages, 1)
+        sheet = QtWidgets.QFrame()  # the one main work area; the rail and the bars lie on the window itself
+        sheet.setObjectName("Sheet")
+        on_sheet = QtWidgets.QVBoxLayout(sheet)
+        on_sheet.setContentsMargins(0, 0, 0, 0)
+        on_sheet.addWidget(self.pages)
+        root.shadows.add(sheet, SHEET)
+        main.addWidget(sheet, 1)
         row.addLayout(main, 1)
         self.setCentralWidget(root)
         self._buttons_focus_by_tab_only(root)
@@ -199,7 +218,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         )
         self._build_display_flyout(
             self.rail.add_flyout(
-                "display", "Display", "Display", "Display: colour map, log display and theme", peek=self._display_peek
+                "display", "Display", "Display", "Display: colour map and log display", peek=self._display_peek
             )
         )
         self._build_settings_flyout(
@@ -219,10 +238,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
 
     def _display_peek(self) -> str:
         pane = self.vm.pane
-        return (
-            f"Colour map: {pane.colormap}\nLog display: {'on' if pane.log_display else 'off'}\n"
-            f"Theme: {THEME_OPTIONS.label_of(self.palette_tokens.name)}"
-        )
+        return f"Colour map: {pane.colormap}\nLog display: {'on' if pane.log_display else 'off'}"
 
     def _settings_peek(self) -> str:
         pane = self.vm.pane
@@ -282,35 +298,30 @@ class ViewerWindow(QtWidgets.QMainWindow):
     def _build_display_flyout(self, display: ui.Card) -> None:
         self.cmap_control = ui.ChoiceCombo(COLORMAP_OPTIONS)
         self.cmap_control.choiceChanged.connect(self._slot(lambda: self.vm.pane.set_colormap))
-        self.log_switch = QtWidgets.QCheckBox("log(1 + x) display")
+        self.log_switch = ui.Switch("log(1 + x) display")
         self.log_switch.toggled.connect(self._slot(lambda: self.vm.pane.set_log_display))
-        self.theme_control = ui.SegmentedControl(THEME_OPTIONS)
-        self.theme_control.setAccessibleName("Theme")
-        self.theme_control.set_choice(self.palette_tokens.name)
-        self.theme_control.choiceChanged.connect(self._on_theme_chosen)
         self.cmap_row = ui.LabeledRow("Colour map", self.cmap_control)
         display.body.addWidget(self.cmap_row)
         display.body.addWidget(self.log_switch)
-        display.body.addWidget(ui.LabeledRow("Theme", self.theme_control))
 
     def _build_settings_flyout(self, card: ui.Card) -> None:
         card.body.addWidget(_section("Beside the image"))
-        self.scanner_view_switch = QtWidgets.QCheckBox("Scanner view")
+        self.scanner_view_switch = ui.Switch("Scanner view")
         self.scanner_view_switch.setToolTip("Show the scanner in 3D, with the lines of response of the current slice")
         self.scanner_view_switch.toggled.connect(self._slot(lambda: self.vm.pane.set_show_scanner_view))
         card.body.addWidget(self.scanner_view_switch)
-        self.tof_profile_switch = QtWidgets.QCheckBox("TOF profile")
+        self.tof_profile_switch = ui.Switch("TOF profile")
         self.tof_profile_switch.setToolTip("Show the TOF profile of the LOR under the cursor (TOF data only)")
         self.tof_profile_switch.toggled.connect(self._slot(lambda: self.vm.pane.set_show_tof_profile))
         card.body.addWidget(self.tof_profile_switch)
-        self.line_profile_switch = QtWidgets.QCheckBox("Line profile")
+        self.line_profile_switch = ui.Switch("Line profile")
         self.line_profile_switch.setToolTip(
             "Show the line profile: the row or column through the cursor, or a free line"
         )
         self.line_profile_switch.toggled.connect(self._slot(lambda: self.vm.pane.set_show_line_profile))
         card.body.addWidget(self.line_profile_switch)
         card.body.addWidget(_section("Animation"))
-        self.fps_spin = QtWidgets.QSpinBox()
+        self.fps_spin = ui.SpinBox()
         self.fps_spin.setRange(1, 30)
         self.fps_spin.setSuffix(" fps")
         self.fps_spin.setAccessibleName("Animation speed")
@@ -341,10 +352,10 @@ class ViewerWindow(QtWidgets.QMainWindow):
         card.body.addWidget(self.shortcut_list)
 
     def _build_viewer_page(self) -> QtWidgets.QWidget:
-        page = QtWidgets.QWidget()
+        page = ShadowedWidget()
         col = QtWidgets.QVBoxLayout(page)
-        col.setContentsMargins(0, 0, 0, 0)
-        col.setSpacing(GAP)
+        col.setContentsMargins(GUTTER, GUTTER, 0, GUTTER)  # the pane goes to the right edge: its cards' shadows
+        col.setSpacing(GAP // 2)
         self.pane = ProjectionDataPane(self.vm.pane, self.palette_tokens)
         self.pane.focusFreed.connect(lambda: self.pages.setFocus())
         # the colour level controls are the pane's, beside its colour bar
@@ -352,17 +363,21 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.level_edits = self.pane.level_edits
         self.global_button = self.pane.global_button
         col.addWidget(self.pane, 1)
-        col.addWidget(self._build_toolbar())
+        toolbar = self._build_toolbar()
+        page.shadows.add(toolbar, TOOLBAR)
+        under = QtWidgets.QHBoxLayout()
+        under.setContentsMargins(0, 0, GUTTER, 0)
+        under.addWidget(toolbar)
+        col.addLayout(under)
         return page
 
     def _build_toolbar(self) -> QtWidgets.QWidget:
         """The slice toolbar under the image: the image type tabs on the left, and on the right one row
         per axis not shown in the image (which rows, and their state, come from ``vm.pane.axis_rows``)."""
         self.toolbar = ui.Card()
+        self.toolbar.setObjectName("Toolbar")
         self.toolbar.setAccessibleName("Slice toolbar")
         self.toolbar.set_vertical_padding(TOOLBAR_PAD)  # up to three rows: every pixel goes to the image
-        row = QtWidgets.QHBoxLayout()
-        row.setSpacing(2 * GAP)
         left = QtWidgets.QVBoxLayout()
         left.setSpacing(6)
         self.mode_control = ui.SegmentedControl(SLICE_MODE_OPTIONS)
@@ -377,7 +392,6 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.space_hint.setObjectName("Muted")
         left.addWidget(self.space_hint)
         left.addStretch(1)
-        row.addLayout(left)
 
         rows = QtWidgets.QVBoxLayout()
         rows.setSpacing(TOOLBAR_ROW_SPACING)
@@ -397,8 +411,8 @@ class ViewerWindow(QtWidgets.QMainWindow):
             ctrl.setVisible(False)
             self.dim_controls[dim] = ctrl
             rows.addWidget(ctrl)
-        row.addLayout(rows, 1)
-        self.toolbar.body.addLayout(row)
+        self.toolbar_row = ui.StackingRow(left, rows, spacing=2 * GAP)  # stacked in a narrow window
+        self.toolbar.body.addWidget(self.toolbar_row)
         return self.toolbar
 
     def _axis_slot(self, dim: str, command: Callable[[], Callable[[str, int], object]]) -> Callable[[int], None]:
@@ -430,9 +444,11 @@ class ViewerWindow(QtWidgets.QMainWindow):
 
     def _on_escape(self) -> None:
         """Esc closes the open flyout (giving the focus back to its rail button); otherwise it releases
-        frozen profiles."""
+        frozen profiles; otherwise it puts the popped-out profile plots away."""
         if self.rail.open_flyout is not None:
             self.rail.open(None)
+        elif self.vm.pane.frozen_at is None and self.pane.plot_panel.popped_out:
+            self.pane.plot_panel.set_open(False)
         else:
             self._run(self.vm.pane.release_freeze)
 
@@ -504,11 +520,11 @@ class ViewerWindow(QtWidgets.QMainWindow):
         # the window exists, so the GUI application does too
         apply_theme(cast(QtWidgets.QApplication, QtWidgets.QApplication.instance()), palette)
         self.pane.set_palette(palette)
-        # the View menu and the Display flyout both choose the theme; keep them in step
+        # the View menu and the switch in the top bar both choose the theme; keep them in step
         was = self.act_light.blockSignals(True)
         self.act_light.setChecked(palette.name == LIGHT.name)
         self.act_light.blockSignals(was)
-        self.theme_control.set_choice(palette.name)
+        self.theme_switch.set_palette(palette)
 
     # ------------------------------------------------------------------ user input -> commands
     def _run(self, command: Callable[_P, object], *args: _P.args, **kwargs: _P.kwargs) -> None:
