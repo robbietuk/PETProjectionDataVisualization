@@ -573,7 +573,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
     def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
         # the plot area, not the widget: wider tick labels take room from it without a resize of the widget
         if watched is self.plot.vb and event.type() == QtCore.QEvent.Type.GraphicsSceneResize:
-            QtCore.QTimer.singleShot(0, self, self._on_image_resized)  # once the layout has settled
+            ui.soon(self, self._on_image_resized)  # once the layout has settled
         return False
 
     def _on_image_resized(self) -> None:
