@@ -1,0 +1,108 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Robert Twyman Skelly. Originally developed in STIR (https://github.com/UCL/STIR).
+"""View model of the STIR setup window, shown when a STIR file is opened and ``stir`` cannot be imported.
+
+The real work (testing an import, writing the config file, restarting) is injected as a
+``StirSetupService``, so this file knows nothing about STIR, the file system or Qt.
+"""
+from __future__ import annotations
+
+import os
+import sys
+from typing import Protocol
+
+from ..model import StirCheck
+from .formatting import clean_path
+from .observable import Observed, ObservableObject
+
+
+class StirSetupService(Protocol):
+    def initial_path(self) -> str:
+        """The path to show first (the one tried, if any), or ""."""
+        ...
+
+    def test(self, path: str) -> StirCheck:
+        """Try to import STIR from ``path`` without affecting this process."""
+        ...
+
+    def save(self, path: str) -> str:
+        """Store ``path`` for every later start; returns where it was stored."""
+        ...
+
+    def apply(self, path: str, file: str) -> str | None:
+        """Use ``path`` from now on. May restart the viewer with ``file`` (then it does not return). Returns
+        what the user has to do first if ``path`` cannot be used in this process, else None."""
+        ...
+
+
+PYTHON_VERSION = f"{sys.version_info.major}.{sys.version_info.minor}"
+
+EXPLANATION = (
+    "The viewer uses STIR to open {name}, but couldn't load it. Choose the folder where STIR is installed. "
+    "The viewer remembers it for next time.")
+
+# (question, answer) pairs shown under the path
+HOW_TO: tuple[tuple[str, str], ...] = (
+    ("Installed with conda?",
+     "Choose the environment's folder, for example ~/miniforge3/envs/stir. "
+     "To see where yours is, run: conda env list"),
+    ("Built it yourself?",
+     "Choose the folder you installed STIR to (CMAKE_INSTALL_PREFIX)."),
+    ("Don't have STIR yet?",
+     f"Install it for Python {PYTHON_VERSION}, which this viewer uses: "
+     f"conda create -n stir -c conda-forge python={PYTHON_VERSION} stir"),
+)
+
+
+class StirSetupViewModel(ObservableObject):
+    path: Observed[str] = Observed("")
+    result: Observed[StirCheck | None] = Observed(None)     # the last Test (or failed Save) result
+    saved_path: Observed[str | None] = Observed(None)       # set by a successful Save
+
+    def __init__(self, service: StirSetupService, file: str, problem: str | None = None) -> None:
+        """``problem``: why a STIR that was found did not load, shown until the user tests or edits the path."""
+        super().__init__()
+        self._service = service
+        self.file = file
+        self.explanation = EXPLANATION.format(name=os.path.basename(file) or file)
+        self.how_to = HOW_TO
+        self.path = service.initial_path()
+        if problem is not None:
+            self.result = StirCheck(False, f"STIR didn't load. Details: {problem}")
+
+    def set_path(self, text: str) -> None:
+        """The user typed or browsed; an old Test result no longer applies."""
+        with self.transaction():
+            self.path = text
+            self.result = None
+
+    def test(self) -> StirCheck:
+        path = clean_path(self.path)
+        check = self._service.test(path)
+        with self.transaction():
+            self.result = check
+            self._mark_changed("result")  # re-announced even if unchanged: the view showed "Testing..." meanwhile
+        return check
+
+    def save(self) -> bool:
+        """Test, then store the path if STIR imports from it. Returns True when saved (the window closes)."""
+        path = clean_path(self.path)
+        with self.transaction():
+            self._mark_changed("result")
+            check = self._service.test(path)
+            if not check.ok:
+                self.result = StirCheck(False, f"Not saved. {check.message}", check.version_mismatch)
+                return False
+            try:
+                where = self._service.save(path)
+            except OSError as exc:
+                self.result = StirCheck(False, f"STIR works, but your choice couldn't be saved: {exc}")
+                return False
+            self.result = StirCheck(True, f"Saved in {where}.")
+            self.saved_path = path
+        return True
+
+    def apply(self) -> str | None:
+        """After a successful Save: make the path take effect (may restart the viewer). Returns what the user
+        has to do first, if it cannot take effect now."""
+        return None if self.saved_path is None else self._service.apply(self.saved_path, self.file)
