@@ -44,7 +44,9 @@ class FoldTab(QtWidgets.QAbstractButton):
             painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
             painter.setPen(QtGui.QPen(colours.color(line), 1))
             painter.setBrush(colours.color(role.Highlight if chosen else role.Button))
-            painter.drawRoundedRect(QtCore.QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), RADIUS_SMALL, RADIUS_SMALL)
+            painter.drawRoundedRect(
+                QtCore.QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), RADIUS_SMALL, RADIUS_SMALL
+            )
             painter.setPen(QtGui.QPen(ink, 1.6))
             tip = 2.5 if chosen else -2.5  # points right to put the panel away, left to bring it out
             x, y = self.width() / 2, 18.0
