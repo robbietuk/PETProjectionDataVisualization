@@ -6,6 +6,7 @@ A stuck test otherwise runs until the CI job's timeout, and GitHub keeps no log 
 nobody can see where it hung (the real-STIR Windows jobs did this). This uses only the standard library
 (``faulthandler``), so it adds no dependency.
 """
+
 from __future__ import annotations
 
 import faulthandler
@@ -27,6 +28,7 @@ def timeout_seconds(environ: Mapping[str, str] = os.environ) -> float:
         return DEFAULT_TIMEOUT_S
     try:
         return max(0.0, float(raw))
+    # guardlint: ignore[exceptions/no-silent-fallback] a mistyped limit must not turn the watchdog off
     except ValueError:
         return DEFAULT_TIMEOUT_S
 

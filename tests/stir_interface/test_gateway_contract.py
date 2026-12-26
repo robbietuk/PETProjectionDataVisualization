@@ -3,10 +3,11 @@
 
 The real-STIR variant lives in test_real_stir_integration.py and reuses ``check_handle_contract``.
 """
+
 import numpy as np
 import pytest
 
-from fakes import FakeHandle, FakeProjData, FakeProjDataIndicesOnly, FakeScanner, make_fake_stir, small_demo
+from fakes import FakeHandle, FakeProjData, FakeProjDataIndicesOnly, FakeScanner, known, make_fake_stir, small_demo
 from pet_projection_data_visualization.model import ScannerGeometry
 from pet_projection_data_visualization.stir_interface import ProjDataLayout, StirProjDataHandle
 from pet_projection_data_visualization.stir_interface.swig_gateway import SwigStirGateway
@@ -24,12 +25,14 @@ def check_handle_contract(h: StirProjDataHandle) -> None:
     meta = h.metadata()
     assert all(isinstance(k, str) and isinstance(v, str) for k, v in meta.items())
 
-    geometry = h.geometry()                    # the geometry, for every bin, or a note saying why there is none
+    geometry = h.geometry()  # the geometry, for every bin, or a note saying why there is none
     if isinstance(geometry, ScannerGeometry):
         for seg, (lo, hi) in lay.axial_ranges.items():
-            for view, axial, tangential in ((lay.min_view, lo, lay.min_tangential),
-                                            (lay.max_view, hi, lay.max_tangential)):
-                assert geometry.lor_ends(seg, view, axial, tangential).shape == (2, 3)
+            for view, axial, tangential in (
+                (lay.min_view, lo, lay.min_tangential),
+                (lay.max_view, hi, lay.max_tangential),
+            ):
+                assert known(geometry.lor_ends(seg, view, axial, tangential)).shape == (2, 3)
         assert (geometry.k is not None) == (lay.max_tof > lay.min_tof)
     else:
         assert isinstance(geometry, str) and geometry
@@ -42,8 +45,8 @@ def check_handle_contract(h: StirProjDataHandle) -> None:
             assert a.dtype == np.float32
             assert a.shape == (n_view, hi - lo + 1, n_tang)
             assert np.isfinite(a).all()
-            np.testing.assert_array_equal(a, h.read_segment(seg, tof))      # repeatable
-    with pytest.raises(Exception):                                          # noqa: B017 - any failure is fine
+            np.testing.assert_array_equal(a, h.read_segment(seg, tof))  # repeatable
+    with pytest.raises(Exception):  # noqa: B017, PT011 - any failure is fine
         h.read_segment(lay.max_segment + 5, lay.min_tof)
 
     # one sinogram must equal the corresponding slice of the segment
@@ -74,9 +77,10 @@ def _swig_over_fake_stir_indices_only():
     return SwigStirGateway(stir_module=make_fake_stir(pd)).wrap(pd)
 
 
-@pytest.mark.parametrize("make", [_fake_handle, _swig_over_fake_stir, _swig_over_fake_stir_with_geometry,
-                                  _swig_over_fake_stir_indices_only],
-                         ids=["fake-handle", "swig-gateway-fake-stir", "swig-gateway-with-geometry",
-                              "swig-gateway-segment-indices-only"])
+@pytest.mark.parametrize(
+    "make",
+    [_fake_handle, _swig_over_fake_stir, _swig_over_fake_stir_with_geometry, _swig_over_fake_stir_indices_only],
+    ids=["fake-handle", "swig-gateway-fake-stir", "swig-gateway-with-geometry", "swig-gateway-segment-indices-only"],
+)
 def test_handle_contract(make):
     check_handle_contract(make())

@@ -93,9 +93,47 @@ exclude = ["/src/pet_projection_data_visualization/_version.pyi"]
 testpaths = ["tests"]
 pythonpath = ["src", "tests"]
 
+[tool.ruff]
+line-length = 120
+src = ["src", "tests", "tests/*"]  # first-party imports, also the test helpers (fakes.py)
+# the Python version to write for comes from requires-python above
+
+[tool.ruff.format]
+exclude = ["*.md"]  # the examples in README.md are laid out by hand
+
+[tool.ruff.lint]
+# Named here so that Ruff's defaults, which change between releases (0.17 leaves out E402, for one), do not
+# matter. An update can still add or drop rules inside a group such as B or UP.
+# Run by pre-commit (see CONTRIBUTING.md, "Linting").
+select = [
+    "E4", "E7", "E9", "F",  # pycodestyle and Pyflakes, the rules that were on before this list
+    "I",                    # import order
+    "UP",                   # syntax that is out of date for the oldest supported Python
+    "B",                    # likely bugs
+    "C4",                   # comprehensions and literals
+    "PLW1510",              # subprocess.run says whether a failure raises
+    "BLE001",               # `except Exception` needs a noqa that says why
+    "RUF",                  # Ruff's own checks, such as noqa comments that suppress nothing
+    "SIM", "PERF", "FURB",  # simpler or faster ways to write the same
+    "PIE", "RET", "RSE",    # needless code around returns, raises and literals
+    "PTH",                  # pathlib instead of os.path and open()
+    "PT",                   # pytest style, such as pytest.raises that would accept any ValueError
+    "NPY",                  # numpy calls that are deprecated or gone
+    "ISC",                  # strings joined by a missing comma
+    "DTZ",                  # dates without a time zone
+    "G", "LOG",             # logging calls
+    "T10",                  # debugger calls left in
+    "PGH",                  # noqa and type: ignore comments that name no rule
+    "W",                    # whitespace
+]
+ignore = [
+    "RUF001", "RUF002", "RUF003",  # look-alike characters: the interface text uses en dashes on purpose
+    "PT018",                       # assert a and b: the tests group related checks on one line
+]
+
 [tool.pyrefly]
 # Strict static type checking with Pyrefly, run by pre-commit (see CONTRIBUTING.md, "Type checking").
-# The tests are not checked: they assert on optional view-model state and monkeypatch fakes on purpose.
+# The tests have their own, lighter check: tests/pyrefly.toml.
 project-includes = ["src", "scripts", "packaging", "typings"]
 # typings/ holds partial stubs for pyqtgraph, which ships no type information (it shadows the real package)
 search-path = ["src", "typings"]

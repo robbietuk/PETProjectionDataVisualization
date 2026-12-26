@@ -1,0 +1,105 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Rules for the CI workflows in .github/workflows/, and scripts/ci_fetch_stir_data.sh."""
+
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+
+import pytest
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+WORKFLOWS = ROOT / ".github" / "workflows"
+CI = ["app.yml", "build.yml", "pre-commit.yml", "stir.yml", "test.yml"]
+
+needs_workflows = pytest.mark.skipif(not WORKFLOWS.is_dir(), reason="the sdist does not ship .github/")
+needs_bash = pytest.mark.skipif(
+    shutil.which("bash") is None or sys.platform == "win32", reason="run by a bash step in CI"
+)
+
+
+def _read(name: str) -> str:
+    return (WORKFLOWS / name).read_text(encoding="utf-8")
+
+
+@needs_workflows
+@pytest.mark.parametrize("name", [*CI, "stir-master.yml"])
+def test_actions_are_pinned_to_a_commit(name):
+    """A tag can be moved to other code; a commit can't. Dependabot updates both the commit and the comment."""
+    for used in re.findall(r"uses: (.+)", _read(name)):
+        assert used.startswith("./") or re.fullmatch(r"[\w./-]+@[0-9a-f]{40} # v[\d.]+", used), used
+
+
+@needs_workflows
+def test_only_outdated_pull_request_runs_are_cancelled():
+    groups = []
+    for name in CI:
+        text = _read(name)
+        groups += re.findall(
+            r"^  group: (\S+)-\$\{\{ github\.event\.pull_request\.number \|\| github\.run_id \}\}$", text, re.MULTILINE
+        )
+        assert "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n" in text, name
+    # a workflow called by another one would cancel its caller if they shared a group
+    assert len(set(groups)) == len(CI)
+
+
+@needs_workflows
+@pytest.mark.parametrize("name", CI)
+def test_every_job_that_runs_steps_has_a_time_limit(name):
+    text = _read(name)
+    assert text.count("\n    timeout-minutes: ") == text.count("\n    runs-on: ")
+
+
+# A stand-in for `curl`: fails the first $FAKE_FAILURES calls (as a crash would), then writes the URL it was given.
+FAKE_CURL = """#!/usr/bin/env bash
+echo x >> "$FAKE_LOG"
+while [ $# -gt 1 ]; do [ "$1" = -o ] && out=$2; shift; done
+printf 'partial' > "$out"
+[ "$(wc -l < "$FAKE_LOG")" -gt "$FAKE_FAILURES" ] || exit 139
+printf '%s' "$1" > "$out"
+"""
+
+
+def _fetch(tmp_path, failures):
+    curl = tmp_path / "bin" / "curl"
+    curl.parent.mkdir()
+    curl.write_text(FAKE_CURL, encoding="utf-8")
+    curl.chmod(0o755)
+    log, dest = tmp_path / "curl.log", tmp_path / "data"
+    env = {
+        **os.environ,
+        "PATH": f"{curl.parent}{os.pathsep}{os.environ['PATH']}",
+        "FAKE_LOG": str(log),
+        "FAKE_FAILURES": str(failures),
+        "RETRY_WAIT": "0",
+        "STIR_DATA_TAG": "rel_1",
+        "STIR_DATA_URL": "https://x",
+    }
+    r = subprocess.run(
+        ["bash", str(ROOT / "scripts" / "ci_fetch_stir_data.sh"), str(dest), "a/b.hs", "c/d.s"],
+        check=False,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    return (
+        r.returncode,
+        {p.name: p.read_text(encoding="utf-8") for p in dest.iterdir()},
+        len(log.read_text(encoding="utf-8").splitlines()),
+    )
+
+
+@needs_bash
+def test_fetch_retries_a_crashed_download(tmp_path):
+    code, files, calls = _fetch(tmp_path, failures=2)
+    assert code == 0
+    assert files == {"b.hs": "https://x/rel_1/a/b.hs", "d.s": "https://x/rel_1/c/d.s"}
+    assert calls == 4
+
+
+@needs_bash
+def test_fetch_gives_up_without_leaving_a_partial_file(tmp_path):
+    code, files, calls = _fetch(tmp_path, failures=99)
+    assert code == 1 and files == {} and calls == 5

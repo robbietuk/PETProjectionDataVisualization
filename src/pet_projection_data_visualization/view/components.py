@@ -8,9 +8,11 @@ Shared behaviour is written once:
   input only, ``set_choice(value)`` updates silently.
 * ``silently`` runs a widget update with its signals blocked (used by every programmatic update).
 """
+
 from __future__ import annotations
 
-from typing import Callable, Generic, Hashable, Iterable, TypeVar
+from collections.abc import Callable, Hashable, Iterable
+from typing import Generic, TypeVar
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -34,16 +36,16 @@ def silently(widget: QtWidgets.QWidget, fn: Callable[[], object]) -> None:
 class ChoiceControl(QtWidgets.QWidget, Generic[T]):
     """Interface + shared state for choice widgets."""
 
-    choiceChanged = QtCore.Signal(object)           # emits a ``T``
+    choiceChanged = QtCore.Signal(object)  # emits a ``T``
 
     def __init__(self, options: ChoiceOptions[T], parent: QtWidgets.QWidget | None = None) -> None:
         super().__init__(parent)
         self.options = options
 
-    def set_choice(self, value: T) -> None:        # pragma: no cover - interface
+    def set_choice(self, value: T) -> None:  # pragma: no cover - interface
         raise NotImplementedError
 
-    def choice(self) -> T | None:                   # pragma: no cover - interface
+    def choice(self) -> T | None:  # pragma: no cover - interface
         raise NotImplementedError
 
 
@@ -155,25 +157,27 @@ class ElidedLabel(QtWidgets.QLabel):
         return self._elided_text() != self.text()
 
     def _elided_text(self) -> str:
-        return self.fontMetrics().elidedText(self.text(), QtCore.Qt.TextElideMode.ElideRight,
-                                             self.contentsRect().width())
+        return self.fontMetrics().elidedText(
+            self.text(), QtCore.Qt.TextElideMode.ElideRight, self.contentsRect().width()
+        )
 
     @override
-    def minimumSizeHint(self) -> QtCore.QSize:  # noqa: N802 - Qt override
+    def minimumSizeHint(self) -> QtCore.QSize:
         hint = super().minimumSizeHint()
         return QtCore.QSize(min(hint.width(), self.fontMetrics().horizontalAdvance("Mmm…")), hint.height())
 
     @override
-    def paintEvent(self, event: QtGui.QPaintEvent) -> None:  # noqa: N802 - Qt override
+    def paintEvent(self, event: QtGui.QPaintEvent) -> None:
         painter = QtGui.QPainter(self)
         try:
-            painter.drawText(self.contentsRect(), int(self.alignment() | QtCore.Qt.AlignmentFlag.AlignVCenter),
-                             self._elided_text())
+            painter.drawText(
+                self.contentsRect(), int(self.alignment() | QtCore.Qt.AlignmentFlag.AlignVCenter), self._elided_text()
+            )
         finally:
             painter.end()
 
     @override
-    def resizeEvent(self, event: QtGui.QResizeEvent) -> None:  # noqa: N802 - Qt override
+    def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
         super().resizeEvent(event)
         self.setToolTip(self.text() if self.is_elided() else "")
 
@@ -195,7 +199,7 @@ class Chip(QtWidgets.QFrame):
         self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Fixed, QtWidgets.QSizePolicy.Policy.Fixed)
 
     @override
-    def sizeHint(self) -> QtCore.QSize:  # noqa: N802 - Qt override
+    def sizeHint(self) -> QtCore.QSize:
         return super().sizeHint().expandedTo(self.minimumSize())
 
 
@@ -221,10 +225,10 @@ class ChipRow(QtWidgets.QWidget):
             chip = Chip("")
             self._row.insertWidget(len(self._chips), chip)
             self._chips.append(chip)
-        for chip, text in zip(self._chips, texts):
+        for chip, text in zip(self._chips, texts, strict=False):  # spare chips are hidden below
             chip.label.setText(text)
             chip.setVisible(True)
-        for chip in self._chips[len(texts):]:
+        for chip in self._chips[len(texts) :]:
             chip.setVisible(False)
 
 
@@ -272,11 +276,11 @@ class MetricGrid(QtWidgets.QWidget):
             n = len(self._tiles)
             self._grid.addWidget(tile, n // self._shown_columns, n % self._shown_columns)
             self._tiles.append(tile)
-        for tile, (name, value) in zip(self._tiles, pairs):
+        for tile, (name, value) in zip(self._tiles, pairs, strict=False):  # spare tiles are hidden below
             tile.name.setText(name)
             tile.value.setText(value)
             tile.setVisible(True)
-        for tile in self._tiles[len(pairs):]:
+        for tile in self._tiles[len(pairs) :]:
             tile.setVisible(False)
         # new values may need wider tiles: reflow once the tiles have taken the new text
         QtCore.QTimer.singleShot(0, self, self._reflow_to_width)
@@ -297,7 +301,7 @@ class MetricGrid(QtWidgets.QWidget):
         shown = max(1, sum(1 for t in self._tiles if not t.isHidden()))
         rows = -(-shown // columns)
         while columns > self._min_columns and -(-shown // (columns - 1)) == rows:
-            columns -= 1                        # same number of rows, fuller last row: 3 + 3, not 5 + 1
+            columns -= 1  # same number of rows, fuller last row: 3 + 3, not 5 + 1
         if columns == self._shown_columns:
             return
         self._shown_columns = columns
@@ -305,16 +309,16 @@ class MetricGrid(QtWidgets.QWidget):
             self._grid.removeWidget(tile)
         for n, tile in enumerate(self._tiles):
             self._grid.addWidget(tile, n // columns, n % columns)
-        for c in range(self._columns):          # columns left over from the wider layout take no space
+        for c in range(self._columns):  # columns left over from the wider layout take no space
             self._grid.setColumnStretch(c, 1 if c < columns else 0)
 
     @override
-    def minimumSizeHint(self) -> QtCore.QSize:  # noqa: N802 - Qt override
+    def minimumSizeHint(self) -> QtCore.QSize:
         hint = super().minimumSizeHint()
         return QtCore.QSize(min(hint.width(), self._row_width(self._min_columns)), hint.height())
 
     @override
-    def resizeEvent(self, event: QtGui.QResizeEvent) -> None:  # noqa: N802 - Qt override
+    def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
         super().resizeEvent(event)
         self._reflow(event.size().width())
 
@@ -357,7 +361,7 @@ class EmptyState(QtWidgets.QWidget):
         self.title_label.setObjectName("EmptyTitle")
         self.hint_label = QtWidgets.QLabel(hint)
         self.hint_label.setObjectName("EmptyHint")
-        self.hint_label.setWordWrap(True)          # long hints wrap instead of widening the window
+        self.hint_label.setWordWrap(True)  # long hints wrap instead of widening the window
         for lbl in (self.title_label, self.hint_label):
             lbl.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
             lay.addWidget(lbl)
@@ -390,7 +394,7 @@ class DimensionControl(QtWidgets.QWidget):
         self._range.setObjectName("Muted")
         self._slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
         self._spin = QtWidgets.QSpinBox()
-        self._spin.setMinimumWidth(72)            # a minimum, not a fixed width: the panel can narrow
+        self._spin.setMinimumWidth(72)  # a minimum, not a fixed width: the panel can narrow
         head = QtWidgets.QHBoxLayout()
         head.setContentsMargins(0, 0, 0, 0)
         head.addWidget(self._label)
@@ -414,6 +418,7 @@ class DimensionControl(QtWidgets.QWidget):
             for w in (self._slider, self._spin):
                 w.setRange(lo, hi)
                 w.setValue(value)
+
         silently(self._slider, lambda: silently(self._spin, apply))
         self._label.setText(label)
         self._range.setText(f"{lo} – {hi}")
@@ -435,7 +440,7 @@ class SidePanel(QtWidgets.QScrollArea):
         self.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Preferred)
         self.setMaximumWidth(max_width)
-        self.setWidget(content)          # QScrollArea installs its event filter on the content
+        self.setWidget(content)  # QScrollArea installs its event filter on the content
 
     def _chrome(self) -> int:
         return 2 * self.frameWidth() + self.verticalScrollBar().sizeHint().width()
@@ -450,28 +455,28 @@ class SidePanel(QtWidgets.QScrollArea):
             self.setMaximumWidth(width)
 
     @override
-    def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:  # noqa: N802 - Qt override
+    def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
         if watched is self.widget() and event.type() == QtCore.QEvent.Type.LayoutRequest:
-            self._fit_maximum()          # the content's minimum may have changed (fonts, style, texts)
+            self._fit_maximum()  # the content's minimum may have changed (fonts, style, texts)
         return super().eventFilter(watched, event)
 
     @override
-    def showEvent(self, event: QtGui.QShowEvent) -> None:  # noqa: N802 - Qt override
-        self._fit_maximum()              # the content is polished by now, so its minimum is final
+    def showEvent(self, event: QtGui.QShowEvent) -> None:
+        self._fit_maximum()  # the content is polished by now, so its minimum is final
         super().showEvent(event)
 
     @override
-    def changeEvent(self, event: QtCore.QEvent) -> None:  # noqa: N802 - Qt override
+    def changeEvent(self, event: QtCore.QEvent) -> None:
         super().changeEvent(event)
         if event.type() in (QtCore.QEvent.Type.StyleChange, QtCore.QEvent.Type.FontChange):
-            self._fit_maximum()          # the frame and the scroll bar may have changed size
+            self._fit_maximum()  # the frame and the scroll bar may have changed size
 
     @override
-    def minimumSizeHint(self) -> QtCore.QSize:  # noqa: N802 - Qt override
+    def minimumSizeHint(self) -> QtCore.QSize:
         return QtCore.QSize(self._needed_width(), super().minimumSizeHint().height())
 
     @override
-    def sizeHint(self) -> QtCore.QSize:  # noqa: N802 - Qt override
+    def sizeHint(self) -> QtCore.QSize:
         return QtCore.QSize(self.maximumWidth(), super().sizeHint().height())
 
 
@@ -498,7 +503,7 @@ class NumberEdit(QtWidgets.QLineEdit):
     def _commit(self) -> None:
         text = self.text().strip()
         if text == self._shown:
-            return                         # focus-out without an edit
+            return  # focus-out without an edit
         value = parse_number(text)
         if value is None:
             silently(self, lambda: self.setText(self._shown))

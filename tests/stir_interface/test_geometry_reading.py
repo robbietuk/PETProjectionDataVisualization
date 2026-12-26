@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """``SwigProjData.geometry`` against a fake ``stir``. test_real_stir_geometry.py checks the real numbers."""
+
 import numpy as np
 import pytest
 
-from fakes import FakeProjData, FakeProjDataInfo, FakeScanner, make_fake_stir
+from fakes import FakeProjData, FakeProjDataInfo, FakeScanner, known, make_fake_stir
 from pet_projection_data_visualization.model import CYLINDRICAL_ONLY, NO_GEOMETRY, UNREADABLE_GEOMETRY, ScannerGeometry
 from pet_projection_data_visualization.stir_interface import open_stir_source
 from pet_projection_data_visualization.stir_interface.swig_gateway import SwigStirGateway
@@ -36,26 +37,30 @@ def test_tables_have_one_entry_per_bin_and_the_right_values():
 
 
 def test_h_is_half_the_axial_distance_between_the_detectors():
-    assert geometry().h == pytest.approx({-1: -10, 0: 0, 1: 10})       # read at s = 3, not at s = 0
+    assert geometry().h == pytest.approx({-1: -10, 0: 0, 1: 10})  # read at s = 3, not at s = 0
 
 
-def test_non_tof_data_has_no_tof_positions():
+def test_non_tof_data_has_no_tof_positions(monkeypatch):
     pd = FakeProjData(scanner=FakeScanner())
-    pd.get_min_tof_pos_num = pd.get_max_tof_pos_num = lambda: 0
-    assert source(pd).info.geometry.k is None
+    monkeypatch.setattr(pd, "get_min_tof_pos_num", lambda: 0)
+    monkeypatch.setattr(pd, "get_max_tof_pos_num", lambda: 0)
+    assert known(source(pd).info.geometry).k is None
 
 
-@pytest.mark.parametrize("scanner, note", [
-    (None, UNREADABLE_GEOMETRY),                                       # no get_proj_data_info at all
-    (dict(detectors=0), NO_GEOMETRY),
-    (dict(rings=0), NO_GEOMETRY),
-    (dict(radius=0.0), NO_GEOMETRY),
-    (dict(spacing=0.0), NO_GEOMETRY),
-    (dict(radius=float("nan")), UNREADABLE_GEOMETRY),
-    (dict(radius=2.0), UNREADABLE_GEOMETRY),                   # every tangential position is outside the ring
-    (dict(kind="BlocksOnCylindrical"), CYLINDRICAL_ONLY),
-    (dict(kind="Generic"), CYLINDRICAL_ONLY),
-])
+@pytest.mark.parametrize(
+    ("scanner", "note"),
+    [
+        (None, UNREADABLE_GEOMETRY),  # no get_proj_data_info at all
+        ({"detectors": 0}, NO_GEOMETRY),
+        ({"rings": 0}, NO_GEOMETRY),
+        ({"radius": 0.0}, NO_GEOMETRY),
+        ({"spacing": 0.0}, NO_GEOMETRY),
+        ({"radius": float("nan")}, UNREADABLE_GEOMETRY),
+        ({"radius": 2.0}, UNREADABLE_GEOMETRY),  # every tangential position is outside the ring
+        ({"kind": "BlocksOnCylindrical"}, CYLINDRICAL_ONLY),
+        ({"kind": "Generic"}, CYLINDRICAL_ONLY),
+    ],
+)
 def test_a_file_without_usable_geometry_still_opens(scanner, note):
     src = source(FakeProjData(scanner=None if scanner is None else FakeScanner(**scanner)))
     assert src.info.geometry is None and src.info.geometry_note == note
@@ -66,6 +71,7 @@ def test_a_file_without_usable_geometry_still_opens(scanner, note):
 def test_a_failing_stir_call_only_costs_the_geometry_and_is_logged(method, monkeypatch, caplog):
     def fail(self, b):
         raise RuntimeError("not in this version")
+
     monkeypatch.setattr(FakeProjDataInfo, method, fail)
     info = source(FakeProjData(scanner=FakeScanner())).info
     assert info.geometry is None and info.geometry_note == UNREADABLE_GEOMETRY
@@ -81,7 +87,7 @@ def test_missing_crystal_counts_become_zero():
 
 
 def test_bins_outside_the_ring_do_not_cost_the_geometry():
-    g = geometry(radius=30.0)                                  # s from -37 to 43
+    g = geometry(radius=30.0)  # s from -37 to 43
     assert g.lor_ends(0, 0, 0, 2) is None and g.lor_ends(0, 0, 0, 0) is not None
 
 

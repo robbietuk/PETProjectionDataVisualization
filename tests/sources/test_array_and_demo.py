@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 import dataclasses
+from typing import Any
 
 import numpy as np
 import pytest
 
-from fakes import non_tof_source, shifted_tof_source, small_demo
+from fakes import known, non_tof_source, shifted_tof_source, small_demo
 from pet_projection_data_visualization.sources import ArraySource, make_demo_source
 
 
@@ -12,7 +13,7 @@ def test_demo_info():
     i = small_demo(num_tangential=21, axial_base=10).info
     assert (i.min_segment, i.max_segment) == (-1, 1)
     assert i.num_views == 12 and i.num_tangential == 21 and i.num_tof_bins == 5 and i.is_tof
-    assert (i.min_tangential, i.max_tangential) == (-10, 10)          # centred like STIR
+    assert (i.min_tangential, i.max_tangential) == (-10, 10)  # centred like STIR
     assert i.num_axial(0) == 10 and i.num_axial(1) == 6
 
 
@@ -33,14 +34,14 @@ def test_demo_arrays_are_float32_nonnegative_and_correct_shape():
 def test_demo_tof_bins_sum_to_non_tof_ridge():
     """Collapsing TOF bins of a spot gives a bin-independent total: the TOF kernel only redistributes."""
     src = make_demo_source(num_segments=1, num_views=8, num_tangential=41, axial_base=10, tof_bins=15, seed=0)
-    total = sum(src.get_segment(0, k) for k in src.info.tof_bins)
+    total = np.sum([src.get_segment(0, k) for k in src.info.tof_bins], axis=0)
     # with the TOF centre grid wide enough, each view carries (almost) the same total counts
     per_view = total.sum(axis=(1, 2))
     assert per_view.std() / per_view.mean() < 0.35
 
 
 def test_demo_rejects_even_segment_count():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="must be odd"):
         make_demo_source(num_segments=4)
 
 
@@ -51,16 +52,19 @@ def test_array_source_accepts_3d_and_4d():
     assert ArraySource({0: a4}).info.num_tof_bins == 2
 
 
-@pytest.mark.parametrize("segments", [
-    {},
-    {0: np.zeros((4, 4))},                                           # 2D
-    {0: np.zeros((4, 3, 5)), 1: np.zeros((4, 3, 6))},                # tangential mismatch
-    {0: np.zeros((4, 3, 5)), 1: np.zeros((5, 3, 5))},                # view mismatch
-    {0: np.zeros((4, 3, 5)), 1: np.zeros((2, 4, 3, 5))},             # TOF bin mismatch
-    {0: np.zeros((4, 3, 5)), 2: np.zeros((4, 3, 5))},                # gap in segment numbers
-])
-def test_array_source_validation(segments):
-    with pytest.raises(ValueError):
+@pytest.mark.parametrize(
+    ("segments", "message"),
+    [
+        ({}, "at least one segment"),
+        ({0: np.zeros((4, 4))}, "got 2D"),
+        ({0: np.zeros((4, 3, 5)), 1: np.zeros((4, 3, 6))}, "inconsistent with segment 0"),  # tangential mismatch
+        ({0: np.zeros((4, 3, 5)), 1: np.zeros((5, 3, 5))}, "inconsistent with segment 0"),  # view mismatch
+        ({0: np.zeros((4, 3, 5)), 1: np.zeros((2, 4, 3, 5))}, "inconsistent with segment 0"),  # TOF bin mismatch
+        ({0: np.zeros((4, 3, 5)), 2: np.zeros((4, 3, 5))}, "must be contiguous"),  # gap in segment numbers
+    ],
+)
+def test_array_source_validation(segments, message):
+    with pytest.raises(ValueError, match=message):
         ArraySource(segments)
 
 
@@ -97,14 +101,14 @@ def test_numpy_data_has_no_geometry():
 
 def test_demo_geometry_covers_every_bin():
     info = make_demo_source().info
-    g = info.geometry
-    assert g is not None and g.invented
+    g = known(info.geometry)
+    assert g.invented
     for seg in info.segments:
         lo, hi = info.axial_range(seg)
         for axial in range(lo, hi + 1):
             for view in (info.min_view, info.max_view):
                 for tangential in (info.min_tangential, info.max_tangential):
-                    ends = g.lor_ends(seg, view, axial, tangential)
+                    ends = known(g.lor_ends(seg, view, axial, tangential))
                     np.testing.assert_allclose(np.hypot(ends[:, 0], ends[:, 1]), 410)
                     assert np.abs(ends[:, 2]).max() <= g.axial_length / 2
 
@@ -115,7 +119,7 @@ def test_demo_tof_positions_agree_with_the_phantom():
     src = make_demo_source()
     axial, tangential = 8, -12
     profile = [src.get_segment(0, k)[0, axial, tangential - src.info.min_tangential] for k in src.info.tof_bins]
-    part = src.info.geometry.tof_part(0, 0, axial, tangential, int(np.argmax(profile)))
+    part = known(known(src.info.geometry).tof_part(0, 0, axial, tangential, int(np.argmax(profile))))
     assert part[:, 1].min() <= 32 <= part[:, 1].max()
 
 
@@ -125,30 +129,39 @@ def test_info_with_geometry_can_be_compared_and_replaced():
 
 
 def test_a_very_wide_demo_still_fits_its_scanner():
-    g = make_demo_source(num_tangential=201).info.geometry
+    g = known(make_demo_source(num_tangential=201).info.geometry)
     assert max(map(abs, g.s)) == pytest.approx(300)
 
 
 def test_a_demo_with_one_tof_bin_has_no_tof_positions():
-    assert make_demo_source(tof_bins=1).info.geometry.k is None
+    assert known(make_demo_source(tof_bins=1).info.geometry).k is None
 
 
 def test_shifted_tof_bins_keep_their_positions():
-    g = shifted_tof_source(-2).info.geometry
-    np.testing.assert_allclose(g.tof_part(0, 0, 0, 0, -2), small_demo().info.geometry.tof_part(0, 0, 0, 0, 0))
+    g = known(shifted_tof_source(-2).info.geometry)
+    expected = known(small_demo().info.geometry).tof_part(0, 0, 0, 0, 0)
+    np.testing.assert_allclose(known(g.tof_part(0, 0, 0, 0, -2)), known(expected))
 
 
 def test_geometry_fits_only_the_data_it_was_made_for():
     info = make_demo_source().info
-    g = info.geometry
+    g = known(info.geometry)
     assert info.geometry_fits()
-    for wrong in (dict(phi=g.phi[:3]), dict(min_view=5), dict(min_tangential=0), dict(s=g.s[1:]), dict(k=None),
-                  dict(min_tof=2), dict(min_axial={seg: 1 for seg in g.m})):
+    changes: tuple[dict[str, Any], ...] = (
+        {"phi": g.phi[:3]},
+        {"min_view": 5},
+        {"min_tangential": 0},
+        {"s": g.s[1:]},
+        {"k": None},
+        {"min_tof": 2},
+        {"min_axial": dict.fromkeys(g.m, 1)},
+    )
+    for wrong in changes:
         assert not dataclasses.replace(info, geometry=dataclasses.replace(g, **wrong)).geometry_fits(), wrong
     assert not dataclasses.replace(info, geometry=None).geometry_fits()
 
 
-@pytest.mark.parametrize("size", [{}, dict(axial_base=4), dict(num_segments=13)])
+@pytest.mark.parametrize("size", [{}, {"axial_base": 4}, {"num_segments": 13}])
 def test_every_demo_lor_ends_inside_the_invented_scanner(size):
-    g = make_demo_source(**size).info.geometry
+    g = known(make_demo_source(**size).info.geometry)
     assert max(abs(m) + abs(g.h[seg]) for seg, row in g.m.items() for m in row) < g.axial_length / 2

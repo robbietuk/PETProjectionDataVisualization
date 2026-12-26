@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 def project_version() -> str:
     """A static [project] version, else the package's own __version__ (dynamic, e.g. hatch-vcs)."""
-    static = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"].get("version")
+    static = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"].get("version")
     if static:
         return static
     try:
