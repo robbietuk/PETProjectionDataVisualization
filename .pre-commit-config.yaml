@@ -22,6 +22,7 @@ repos:
   hooks:
   - id: pyrefly-check
     name: pyrefly (strict type check)
+    types_or: [python, pyi, toml]  # toml: also when only the settings change
     # the runtime dependencies whose types are checked against; pyqtgraph comes from the stubs in typings/.
     # pytest is only for the tests, in the same list so that both hooks share one environment.
     # numpy 2.4 (not 2.5) because it still installs on Python 3.11, the oldest version the package supports.
@@ -29,5 +30,6 @@ repos:
   - id: pyrefly-check
     alias: pyrefly-tests
     name: pyrefly (tests, default checks)
+    types_or: [python, pyi, toml]
     args: [--config, tests/pyrefly.toml]
     additional_dependencies: *pyrefly-deps

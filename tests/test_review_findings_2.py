@@ -129,7 +129,7 @@ def test_6_standard_segment_sequence_matches_stir():
     assert standard_segment_sequence(5) == [0, 1, -1, 2, -2]
 
 
-def _stir_as_array(demo):
+def _stir_as_array(demo: ArraySource):
     """Build what ProjData.as_array() returns: (tof, all sinograms in standard order, views, tang)."""
     order = standard_segment_sequence(demo.info.num_segments)
     tof = []

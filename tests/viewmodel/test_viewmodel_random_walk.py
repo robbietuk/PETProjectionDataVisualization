@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Seeded random command sequences: invariants must hold after every single command."""
 import random
+from collections.abc import Callable
 
 import numpy as np
 import pytest
@@ -8,6 +9,7 @@ import pytest
 from fakes import non_tof_source, small_demo
 from helpers import as_is, need
 from pet_projection_data_visualization.model import DIMENSIONS, SliceMode, TofMode
+from pet_projection_data_visualization.sources import ArraySource
 from pet_projection_data_visualization.viewmodel import COLORMAPS, LevelMode, ViewerViewModel
 
 
@@ -61,7 +63,7 @@ def check_invariants(vm: ViewerViewModel):
 
 @pytest.mark.parametrize("seed", range(6))
 @pytest.mark.parametrize("source", [small_demo, non_tof_source], ids=["tof", "non-tof"])
-def test_invariants_hold_under_random_commands(seed, source):
+def test_invariants_hold_under_random_commands(seed, source: Callable[[], ArraySource]):
     rng = random.Random(seed)
     vm = ViewerViewModel(as_is)
     vm.load(source())
@@ -75,7 +77,7 @@ LEVEL_EDITS = ("set_level_mode", "toggle_level_lock", "lock_global_range", "set_
 
 @pytest.mark.parametrize("seed", range(8))
 @pytest.mark.parametrize("source", [small_demo, non_tof_source], ids=["tof", "non-tof"])
-def test_locked_levels_change_only_through_explicit_level_edits(seed, source):
+def test_locked_levels_change_only_through_explicit_level_edits(seed, source: Callable[[], ArraySource]):
     """While locked, no navigation (indices, slice/TOF mode, playback, hover, colour map) moves the levels;
     a log toggle maps them, and toggling back restores them exactly."""
     rng = random.Random(1000 + seed)

@@ -90,9 +90,9 @@ What strict means here, for the package:
 - A suppression is narrow and says why: `# pyrefly: ignore[<error-kind>]  # <reason>`. Unused suppressions
   are errors.
 
-In the tests, annotations are optional, with one exception: **annotate the parameters that take a fixture from this
-project** (`win: ViewerWindow`). Pyrefly does not look up what a fixture returns, so it checks nothing that is done
-with a parameter that has no type. Also:
+In the tests, annotations are optional, with one exception: **annotate a parameter that receives an object from this
+project**, whether from a fixture, `parametrize` or a helper (`win: ViewerWindow`). Pyrefly does not look up what a
+fixture returns, so it checks nothing that is done with a parameter that has no type. Also:
 
 - `need(vm.image).data` (from `tests/helpers.py`) is for view-model state that is `None` until data is loaded: it
   returns the value, or fails the test if it is `None`.

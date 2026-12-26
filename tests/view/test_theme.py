@@ -10,6 +10,7 @@ from pet_projection_data_visualization.view.theme import (
     LIGHT,
     PALETTES,
     TEXT_PAIRS,
+    Palette,
     build_stylesheet,
     contrast_ratio,
 )
@@ -18,20 +19,20 @@ HEX = re.compile(r"^#[0-9a-f]{6}$")
 
 
 @pytest.mark.parametrize("palette", PALETTES.values(), ids=lambda p: p.name)
-def test_every_token_is_a_hex_colour(palette):
+def test_every_token_is_a_hex_colour(palette: Palette):
     colours = theme.palette_colours(palette)
     assert colours and all(HEX.match(v) for v in colours.values()), colours
 
 
 @pytest.mark.parametrize("palette", PALETTES.values(), ids=lambda p: p.name)
 @pytest.mark.parametrize(("fg", "bg"), TEXT_PAIRS)
-def test_text_pairs_meet_wcag_aa(palette, fg, bg):
+def test_text_pairs_meet_wcag_aa(palette: Palette, fg, bg):
     ratio = contrast_ratio(getattr(palette, fg), getattr(palette, bg))
     assert ratio >= 4.5, f"{palette.name}: {fg} on {bg} is {ratio:.2f}:1"
 
 
 @pytest.mark.parametrize("palette", PALETTES.values(), ids=lambda p: p.name)
-def test_surfaces_are_distinguishable(palette):
+def test_surfaces_are_distinguishable(palette: Palette):
     assert contrast_ratio(palette.canvas, palette.surface) > 1.02
     assert contrast_ratio(palette.surface, palette.raised) > 1.02
     assert contrast_ratio(palette.surface, palette.border) > 1.1
@@ -51,7 +52,7 @@ def test_contrast_ratio_known_values():
 
 
 @pytest.mark.parametrize("palette", PALETTES.values(), ids=lambda p: p.name)
-def test_stylesheet_uses_only_palette_colours_and_braces_balance(palette):
+def test_stylesheet_uses_only_palette_colours_and_braces_balance(palette: Palette):
     css = build_stylesheet(palette)
     assert css.count("{") == css.count("}") and "{{" not in css and "}}" not in css
     allowed = set(theme.palette_colours(palette).values())
@@ -99,7 +100,7 @@ def test_disabled_text_and_monospace_rules_exist():
 
 
 @pytest.mark.parametrize("palette", PALETTES.values(), ids=lambda p: p.name)
-def test_subtle_roles_sit_between_the_surface_and_the_strong_ones(palette):
+def test_subtle_roles_sit_between_the_surface_and_the_strong_ones(palette: Palette):
     # card outlines are quieter than control outlines, but still visible on a card
     assert 1.1 < contrast_ratio(palette.surface, palette.border_subtle) < contrast_ratio(palette.surface, palette.border)
     # the chip fill is told apart from the card behind it, and text stays readable on it
