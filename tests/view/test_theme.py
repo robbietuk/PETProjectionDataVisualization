@@ -34,9 +34,20 @@ def test_text_pairs_meet_wcag_aa(palette: Palette, fg, bg):
 
 @pytest.mark.parametrize("palette", PALETTES.values(), ids=lambda p: p.name)
 def test_surfaces_are_distinguishable(palette: Palette):
-    assert contrast_ratio(palette.canvas, palette.surface) > 1.02
+    assert contrast_ratio(palette.canvas, palette.sheet) > 1.1
+    assert contrast_ratio(palette.sheet, palette.surface) > 1.04
     assert contrast_ratio(palette.surface, palette.raised) > 1.02
     assert contrast_ratio(palette.surface, palette.border) > 1.1
+
+
+def test_each_layer_is_lighter_than_the_one_behind_it():
+    for palette in PALETTES.values():
+        layers = [theme.luminance(c) for c in (palette.canvas, palette.sheet, palette.surface)]
+        assert layers == sorted(set(layers)), palette.name
+
+
+def test_there_are_exactly_two_themes():
+    assert set(PALETTES) == {"dark", "light"} == set(theme.SHADOW_ALPHA)
 
 
 def test_dark_is_dark_and_light_is_light():
@@ -64,7 +75,18 @@ def test_stylesheet_uses_only_palette_colours_and_braces_balance(palette: Palett
 
 def test_stylesheet_covers_every_component_object_name():
     css = build_stylesheet(DARK)
-    for name in ("Card", "Chip", "Tile", "Banner", "Segmented", "EmptyState", "TileValue", "CardTitle"):
+    for name in (
+        "Sheet",
+        "Card",
+        "Toolbar",
+        "Chip",
+        "Tile",
+        "Banner",
+        "Segmented",
+        "EmptyState",
+        "TileValue",
+        "CardTitle",
+    ):
         assert f"#{name}" in css, name
     assert 'segment="true"' in css and 'variant="primary"' in css
 

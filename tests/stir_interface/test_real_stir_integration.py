@@ -17,7 +17,7 @@ import pytest
 
 stir = pytest.importorskip("stir")
 
-from helpers import load_script  # noqa: E402
+from helpers import load_script, need  # noqa: E402 - only where stir is there
 from pet_projection_data_visualization.model import ProjDataset, Selection, SliceMode, TofMode  # noqa: E402
 from pet_projection_data_visualization.stir_interface import open_stir_source  # noqa: E402
 from pet_projection_data_visualization.stir_interface.swig_gateway import SwigStirGateway  # noqa: E402
@@ -159,3 +159,82 @@ def test_tof_sum_is_the_sum_over_bins_and_the_profile_has_one_value_per_bin(tof_
     if generated:
         fill_value = load_script("make_tof_projdata").fill_value
         np.testing.assert_array_equal(prof, [fill_value(0, k) for k in i.tof_bins])
+
+
+# ---- headers that do not match their data file ---------------------------------------------------
+def _edited(tof_file: tuple[str, bool], folder: pathlib.Path, old: str, new: str) -> str:
+    """A copy of the generated file with one change in its header."""
+    path, generated = tof_file
+    if not generated:
+        pytest.skip("needs the generated file")
+    header = pathlib.Path(path).read_text(encoding="latin-1")
+    assert old in header
+    (folder / "scan.hs").write_text(header.replace(old, new), encoding="latin-1")
+    data = pathlib.Path(path).with_suffix(".s")
+    (folder / data.name).write_bytes(data.read_bytes())
+    return str(folder / "scan.hs")
+
+
+def test_the_unchanged_header_matches(tof_file, tmp_path):
+    source = open_stir_source(_edited(tof_file, tmp_path, "number format", "number format"))
+    assert need(source.info.header).guesses == () and need(source.info.header).size_difference == 0
+    dataset = ProjDataset(source)
+    assert not dataset.looks_misread(Selection.initial(source.info))
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "keyword"),
+    [
+        ("!number format := float\n", "", "number format"),
+        ("imagedata byte order := LITTLEENDIAN\n", "", "imagedata byte order"),
+        (":= LITTLEENDIAN", ":= little endian", "imagedata byte order"),
+    ],
+)
+def test_stir_really_assumes_what_the_warning_says(tof_file, tmp_path, old, new, keyword):
+    guessed = open_stir_source(_edited(tof_file, tmp_path, old, new))
+    (guess,) = need(guessed.info.header).guesses
+    assert guess.keyword == keyword
+    spelled_out = f"{keyword} := {guess.assumed}"
+    (tmp_path / "same").mkdir()
+    explicit = open_stir_source(
+        _edited(tof_file, tmp_path / "same", old if not new else f"{keyword} {old}", spelled_out + "\n" * (not new))
+    )
+    np.testing.assert_array_equal(guessed.get_segment(0, 0), explicit.get_segment(0, 0))
+
+
+def test_a_wrong_byte_order_looks_misread(tof_file, tmp_path):
+    source = open_stir_source(_edited(tof_file, tmp_path, ":= LITTLEENDIAN", ":= BIGENDIAN"))
+    assert ProjDataset(source).looks_misread(Selection.initial(source.info))
+
+
+def test_a_wrong_number_size_is_noticed(tof_file, tmp_path):
+    path = _edited(tof_file, tmp_path, "bytes per pixel := 4", "bytes per pixel := 2")
+    text = (
+        pathlib.Path(path)
+        .read_text(encoding="latin-1")
+        .replace("number format := float", "number format := signed integer")
+    )
+    pathlib.Path(path).write_text(text, encoding="latin-1")
+    assert need(open_stir_source(path).info.header).size_difference == 1
+    text = text.replace("bytes per pixel := 2", "bytes per pixel := 4").replace("signed integer", "float")
+    pathlib.Path(path).write_text(text, encoding="latin-1")
+    data = next(tmp_path.glob("*.s"))
+    data.write_bytes(data.read_bytes()[: data.stat().st_size // 2])
+    with pytest.raises(OSError, match="too short"):
+        open_stir_source(path)
+
+
+def test_small_mismatches_open_and_show_the_message(tof_file, tmp_path):
+    """The commonest slips are far below 5%: a header one column off, a forgotten offset, an interrupted copy."""
+    columns = open_stir_source(tof_file[0]).info.num_tangential
+    column = _edited(tof_file, tmp_path, f"!matrix size [1] := {columns}", f"!matrix size [1] := {columns - 1}")
+    vm = ViewerViewModel(open_stir_source)
+    assert vm.load(column) and "longer than the header says" in need(vm.load_message).detail
+    path = _edited(tof_file, tmp_path, "number format", "number format")
+    data = next(tmp_path.glob("*.s"))
+    whole = data.read_bytes()
+    assert vm.load(path) and vm.load_message is None
+    data.write_bytes(bytes(512) + whole)
+    assert vm.load(path) and "longer than the header says" in need(vm.load_message).detail
+    data.write_bytes(whole[: int(len(whole) * 0.97)])
+    assert vm.load(path) and "3.0% shorter than the header says" in need(vm.load_message).detail
