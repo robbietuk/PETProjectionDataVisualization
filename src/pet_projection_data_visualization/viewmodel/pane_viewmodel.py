@@ -5,7 +5,8 @@
 A pane owns everything about the data set it shows: the selection (slice mode, indices, TOF mode),
 the display (colour map, log display, colour levels and their lock), the hover readout (and the corner
 it floats in), the profiles (the TOF profile and the Row | Column | Free line profile, see ``profiles``;
-a click freezes them at one LOR, ``release_freeze`` lets them follow the cursor again) and playback.
+a click freezes them at one LOR, ``release_freeze`` lets them follow the cursor again), the shapes of the 3D
+scanner view (``scanner_scene``, with the LOR the profiles read) and playback.
 
 The slice toolbar has one row (``axis_rows``) per axis not shown in the image: the segment, the fixed
 axis of the image type and, for TOF data, the TOF bin. Each row can play its axis; only one plays at a
@@ -22,7 +23,7 @@ from typing import Callable, Concatenate, Mapping, ParamSpec, TypeVar
 import numpy as np
 import numpy.typing as npt
 
-from ..model import (ProjDataInfo, ProjDataset, Selection, SliceImage, SliceMode, SliceStats, TofMode,
+from ..model import (NO_GEOMETRY, ProjDataInfo, ProjDataset, Selection, SliceImage, SliceMode, SliceStats, TofMode,
                      finite_range)
 from . import formatting
 from .observable import Observed, ObservableObject
@@ -31,6 +32,8 @@ from .playback import PlayMode, next_play_value
 from .profiles import (FreeLine, LineMode, LineProfile, Lor, TofProfile, default_free_line, image_position,
                        fit_free_line, line_axis_names, line_profile_for, lor_at, tof_profile)
 from .readout import DEFAULT_CORNER, Corner, readout_corner
+from .scanner_boxes import DetectorBoxes, build_boxes
+from .scanner_scene import ScannerScene, build_slice, with_lor
 
 DIM_LABELS = {
     "segment": "Segment",
@@ -41,6 +44,7 @@ DIM_LABELS = {
 }
 DIM_NOUNS = {dim: label if label.startswith("TOF") else label.lower() for dim, label in DIM_LABELS.items()}
 MIN_FPS, MAX_FPS = 1, 30
+SCANNER_TITLE = "Scanner view"
 
 MessageSink = Callable[[str], None]
 
@@ -170,6 +174,12 @@ class ProjectionPaneViewModel(ObservableObject):
     show_tof_overlay: Observed[bool] = Observed(False)         # one faint line-profile curve per TOF bin
     line_profile: Observed[LineProfile | None] = Observed(None)
     frozen_at: Observed[tuple[float, float] | None] = Observed(None)   # where the frozen LOR is on the image
+    show_scanner_view: Observed[bool] = Observed(True)
+    scanner_title: Observed[str] = Observed(SCANNER_TITLE)      # says so if the scanner is invented (the demo)
+    scanner_note: Observed[str] = Observed("")                  # why there is no 3D view of this data; "" if there is
+    scanner_boxes: Observed[DetectorBoxes | None] = Observed(None)   # the detectors; None without a geometry
+    scanner_scene: Observed[ScannerScene | None] = Observed(None)    # the slice and the LOR; None while hidden
+    view_angle: Observed[float] = Observed(0.0)                 # phi of the current view in radians, from the geometry
     metrics: Observed[tuple[tuple[str, str], ...]] = Observed(())   # (label, value) for the current slice
     context: Observed[tuple[str, ...]] = Observed(())   # chips describing the current selection
 
@@ -191,6 +201,7 @@ class ProjectionPaneViewModel(ObservableObject):
         self._free_line_axes: tuple[str, str] | None = None   # the image axes the free line was drawn on
         self._free_line_drawn: FreeLine | None = None         # the free line as drawn, before a smaller image cut it
         self._free_line_shape: tuple[int, int] | None = None  # the image size ``free_line`` was fitted to
+        self._scanner_slice: tuple[Selection, ScannerScene] | None = None   # the slice's shapes, without an LOR
         self._last_play_axis: str | None = None   # the axis whose play button was pressed last
         self._play_axial: int | None = None       # the axial position to keep while the segments play
         self._play_direction = 1                  # +1 or -1; turns round at the ends in BOUNCE mode
@@ -230,7 +241,7 @@ class ProjectionPaneViewModel(ObservableObject):
         return {"colormap": self.colormap, "log_display": self.log_display, "fps": self.fps,
                 "play_mode": self.play_mode.name, "show_tof_profile": self.show_tof_profile,
                 "show_line_profile": self.show_line_profile, "line_mode": self.line_mode.name,
-                "show_tof_overlay": self.show_tof_overlay}
+                "show_tof_overlay": self.show_tof_overlay, "show_scanner_view": self.show_scanner_view}
 
     # ---- commands --------------------------------------------------------------------
     @_command
@@ -261,6 +272,8 @@ class ProjectionPaneViewModel(ObservableObject):
             self.set_show_line_profile(value)
         if (value := flag("show_tof_overlay")) is not None:
             self.set_show_tof_overlay(value)
+        if (value := flag("show_scanner_view")) is not None:
+            self.set_show_scanner_view(value)
 
     @_command
     def show_dataset(self, dataset: ProjDataset) -> bool:
@@ -288,6 +301,7 @@ class ProjectionPaneViewModel(ObservableObject):
         self._frozen = None
         self._free_line_axes = None
         self.free_line = None
+        self._load_scanner(dataset.info)
         self._commit(dataset, selection, rendered)
         return was_locked
 
@@ -360,6 +374,13 @@ class ProjectionPaneViewModel(ObservableObject):
         self.show_line_profile = bool(shown)
         if self._ready():
             self._update_line_profile()
+
+    @_command
+    def set_show_scanner_view(self, shown: bool) -> None:
+        """Show or hide the 3D scanner view. While it is hidden nothing is computed for it."""
+        self.show_scanner_view = bool(shown)
+        if self._ready():
+            self._update_scanner_scene()
 
     @_command
     def set_line_mode(self, mode: LineMode) -> None:
@@ -712,6 +733,43 @@ class ProjectionPaneViewModel(ObservableObject):
             except Exception as exc:  # noqa: BLE001
                 self._report_error(f"TOF profile unavailable: {exc}")
         self._update_line_profile()
+        self._update_scanner_scene()
+
+    def _load_scanner(self, info: ProjDataInfo) -> None:
+        """The scanner of a new data set. A problem with it only costs the 3D view (see ``scanner_note``)."""
+        self._scanner_slice = None
+        self.scanner_scene = None
+        self.scanner_boxes = None
+        self.scanner_title = SCANNER_TITLE
+        self.scanner_note = info.geometry_note or NO_GEOMETRY
+        if (geometry := info.geometry) is None:
+            return
+        try:
+            self.scanner_boxes = build_boxes(geometry)
+        except Exception:  # noqa: BLE001 - the slices do not need the 3D view
+            return
+        self.scanner_note = ""
+        if geometry.invented:
+            self.scanner_title = f"{SCANNER_TITLE} (invented scanner)"
+
+    def _update_scanner_scene(self) -> None:
+        dataset, sel = self._loaded()
+        geometry, boxes = dataset.info.geometry, self.scanner_boxes
+        if geometry is None or boxes is None or not self.show_scanner_view:
+            self.scanner_scene = None
+            return
+        # the slice's shapes do not depend on TOF, nor on the LOR, which changes with every mouse move
+        key = replace(sel, tof=0, tof_mode=TofMode.BIN)
+        try:
+            if self._scanner_slice is None or self._scanner_slice[0] != key:
+                self._scanner_slice = key, build_slice(geometry, boxes, sel)
+            self.view_angle = geometry.phi[sel.view - geometry.min_view]
+            self.scanner_scene = with_lor(self._scanner_slice[1], geometry, self._profile_lor)
+        except Exception:  # noqa: BLE001 - as in _load_scanner; not an error banner for every slice
+            self.scanner_boxes = None
+            self.scanner_scene = None
+            self.scanner_title = SCANNER_TITLE
+            self.scanner_note = NO_GEOMETRY
 
     def _update_line_profile(self) -> None:
         if not self.show_line_profile:
