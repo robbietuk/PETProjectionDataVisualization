@@ -50,7 +50,7 @@ def decide(changelog: str, before: str, tags: Iterable[str], today: datetime.dat
         if sections[0] not in HEADING.findall(before):
             return "release", sections[0]
         print(f"::warning::{sections[0]} is in the CHANGELOG but was not released. Re-run the failed jobs of its "
-              "release run, or start the release workflow by hand.", file=sys.stderr)
+              "release run. To release main as it is now, start the workflow by hand (CONTRIBUTING.md, Releasing).", file=sys.stderr)
         return "none", ""
     if has_entries(changelog):
         return "pr", next_version(today, released | set(sections))

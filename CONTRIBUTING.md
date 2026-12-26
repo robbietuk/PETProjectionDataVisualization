@@ -123,7 +123,8 @@ Releases are cut by [release.yml](.github/workflows/release.yml):
 
 Merges without Unreleased entries (docs, CI, tests) release nothing. The tag comes last, so a release that fails
 leaves none: re-run the failed jobs of that run. If the fix needs a new commit, merge it and start the workflow by
-hand on `main` (Actions › **release** › **Run workflow**).
+hand on `main` (Actions › **release** › **Run workflow**). That releases `main` as it is then: if other changes were
+merged in the meantime, first move their entries from Unreleased to the version being released.
 
 For a pre-release, tag a commit on `main` by hand: `v2026.12.0rc1`, `b1` or `a1`, with no dash or dot before the
 suffix (the same rule is in `pyproject.toml` and `scripts/release_notes.py`). It goes through the same steps, is

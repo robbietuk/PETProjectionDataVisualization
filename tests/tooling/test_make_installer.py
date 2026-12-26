@@ -81,6 +81,15 @@ def test_linux_install_update_and_uninstall(tmp_path, make):
 
 
 @linux_only
+def test_a_failed_check_still_uninstalls(tmp_path, make, monkeypatch):
+    monkeypatch.setattr(mi.tempfile, "tempdir", str(tmp_path))
+    with pytest.raises(SystemExit, match="self-test"), mi.installed(make("2026.12.0")) as app:
+        assert app.exists()
+        raise SystemExit("self-test failed")
+    assert not list(tmp_path.glob("petpdv *"))
+
+
+@linux_only
 def test_linux_installer_leaves_other_files_alone(tmp_path, make):
     run = make("2026.12.0")
     other = tmp_path / "p" / "opt" / mi.NAME / "notes.txt"

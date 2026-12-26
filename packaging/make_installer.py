@@ -150,8 +150,10 @@ def installed(installer: Path) -> Iterator[Path]:
     run(*install)
     if not app.exists():
         raise SystemExit(f"{installer.name} did not install {app}")
-    yield app
-    run(*uninstall)
-    _wait_until_gone(app)
-    if sys.platform.startswith("linux"):
-        shutil.rmtree(app.parents[2])
+    try:
+        yield app
+    finally:            # also when the self-test failed
+        run(*uninstall)
+        _wait_until_gone(app)
+        if sys.platform.startswith("linux"):
+            shutil.rmtree(app.parents[2])
