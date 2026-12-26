@@ -248,7 +248,8 @@ def _axial_positions(
     info: StirObject, new_bin: Callable[..., StirObject], ranges: dict[int, tuple[int, int]], ring_spacing: float
 ) -> dict[int, tuple[float, ...]] | None:
     """``get_m`` of every axial position, by segment, worked out as STIR does: each segment is centred in the
-    scanner. None if that puts positions where no pair of rings is.
+    scanner. None if that puts compressed data where no pair of rings is. Uncompressed data that is not centred
+    on the rings gets positions half a ring off, as in STIR, which only warns about it.
 
     ``get_m`` itself must not be called for such data, for example compressed data with one axial position
     trimmed off: STIR then throws where Python cannot catch it, which ends the process."""
@@ -325,6 +326,8 @@ class SwigProjData:
         ``_axial_positions``) and the scanner's ``get_num_transaxial_blocks``, which divides by zero for an
         unknown scanner."""
         info = self._pd.get_proj_data_info()
+        if type(info).__name__.startswith(("ProjDataInfoBlocksOnCylindrical", "ProjDataInfoGeneric")):
+            return CYLINDRICAL_ONLY  # STIR 6.5 has these types, but no ``get_scanner`` for them in Python
         scanner = info.get_scanner()
         try:
             kind = str(scanner.get_scanner_geometry())
@@ -339,6 +342,9 @@ class SwigProjData:
             return NO_GEOMETRY
 
         lay, new_bin = self._layout, self._stir.Bin
+        # far more bins than detectors: a wrong header, and reading the position of each could take minutes
+        if max(lay.max_view - lay.min_view, lay.max_tangential - lay.min_tangential) > 10 * detectors:
+            return UNREADABLE_GEOMETRY
         segments = range(lay.min_segment, lay.max_segment + 1)
         view, segment = lay.min_view, 0 if 0 in segments else lay.min_segment
         axial = lay.axial_ranges[segment][0]

@@ -8,7 +8,6 @@ import math
 import pathlib
 import subprocess
 import sys
-import types
 
 import numpy as np
 import pytest
@@ -21,6 +20,7 @@ from pet_projection_data_visualization.model import (  # noqa: E402 - only with 
     UNREADABLE_GEOMETRY,
     ScannerGeometry,
 )
+from pet_projection_data_visualization.stir_interface import open_stir_source  # noqa: E402 - only with stir
 from pet_projection_data_visualization.stir_interface.swig_gateway import SwigStirGateway  # noqa: E402 - only with stir
 
 SRC = pathlib.Path(__file__).resolve().parents[2] / "src"
@@ -110,12 +110,67 @@ def test_forward_projected_point_lies_on_the_predicted_lor(name, max_ring_differ
     assert checked == 3 * len(g.phi)
 
 
-def test_blocks_scanner_gives_the_cylindrical_only_note():
-    # STIR 6.5's Python bindings cannot make projection data for this scanner, so only the scanner is swapped in
-    scanner = stir.Scanner.get_scanner_from_name("SAFIRDualRingPrototype")
-    handle = SwigStirGateway(stir_module=stir).wrap(make_projdata("Siemens mMR", 1, 8, 21)[0])
-    handle._pd = types.SimpleNamespace(get_proj_data_info=lambda: types.SimpleNamespace(get_scanner=lambda: scanner))
-    assert handle.geometry() == CYLINDRICAL_ONLY
+BLOCKS_HEADER = """!INTERFILE :=
+name of data file := blocks.s
+originating system := NeuroLF_15mm
+!version of keys := STIR6.0
+!GENERAL DATA :=
+!GENERAL IMAGE DATA :=
+!type of data := PET
+imagedata byte order := LITTLEENDIAN
+!PET STUDY (General) :=
+!PET data type := Emission
+applied corrections := {None}
+!number format := float
+!number of bytes per pixel := 4
+number of dimensions := 4
+matrix axis label [4] := segment
+!matrix size [4] := 1
+matrix axis label [3] := view
+!matrix size [3] := 128
+matrix axis label [2] := axial coordinate
+!matrix size [2] := { 48 }
+matrix axis label [1] := tangential coordinate
+!matrix size [1] := 10
+minimum ring difference per segment := { 0 }
+maximum ring difference per segment := { 0 }
+Scanner parameters :=
+Scanner type := NeuroLF_15mm
+Number of rings := 48
+Number of detectors per ring := 256
+Inner ring diameter (cm) := 27.1
+Average depth of interaction (cm) := 0.826007
+Distance between rings (cm) := 0.3313
+Default bin size (cm) := 0.16565
+View offset (degrees) := -178.143
+Maximum number of non-arc-corrected bins := 180
+Default number of arc-corrected bins := 180
+Number of blocks per bucket in transaxial direction := 4
+Number of blocks per bucket in axial direction := 6
+Number of crystals per block in axial direction := 8
+Number of crystals per block in transaxial direction := 8
+Number of detector layers := 1
+Number of crystals per singles unit in axial direction := 1
+Number of crystals per singles unit in transaxial direction := 1
+Scanner geometry (BlocksOnCylindrical/Cylindrical/Generic) := BlocksOnCylindrical
+Distance between crystals in axial direction (cm) := 0.3313
+Distance between crystals in transaxial direction (cm) := 0.3313
+Distance between blocks in axial direction (cm) := 2.736
+Distance between blocks in transaxial direction (cm) := 2.736
+End scanner parameters :=
+number of time frames := 1
+!END OF INTERFILE :=
+"""
+
+
+def test_a_file_from_a_block_scanner_opens_with_the_cylindrical_only_note(tmp_path, caplog):
+    """The header is cut down from STIR's own NeuroLF example."""
+    (tmp_path / "blocks.hs").write_text(BLOCKS_HEADER, encoding="utf-8")
+    np.zeros((48, 128, 10), "<f4").tofile(tmp_path / "blocks.s")
+    source = open_stir_source(str(tmp_path / "blocks.hs"), gateway=SwigStirGateway(stir_module=stir))
+    assert source.info.geometry is None and source.info.geometry_note == CYLINDRICAL_ONLY
+    assert source.get_segment(0, 0).shape == (128, 48, 10)
+    assert "Traceback" not in caplog.text
 
 
 def test_unknown_scanner_does_not_crash():

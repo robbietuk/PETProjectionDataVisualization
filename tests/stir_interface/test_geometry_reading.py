@@ -69,6 +69,18 @@ def test_data_without_segment_0_and_with_axial_positions_from_3(monkeypatch):
     assert g.min_axial == {1: 3} and g.m == {1: (-5, 0, 5)} and g.h == pytest.approx({1: 10})
 
 
+@pytest.mark.parametrize("method", ["get_max_view_num", "get_max_tangential_pos_num"])
+def test_a_header_with_far_too_many_bins_is_not_read_bin_by_bin(method, monkeypatch):
+    def fail(self, b):
+        raise AssertionError("must not be asked")
+
+    monkeypatch.setattr(FakeProjData, method, lambda self: 2**31 - 2)
+    monkeypatch.setattr(FakeProjDataInfo, "get_s", fail)
+    monkeypatch.setattr(FakeProjDataInfo, "get_phi", fail)
+    info = source(FakeProjData(scanner=FakeScanner())).info
+    assert info.geometry is None and info.geometry_note == UNREADABLE_GEOMETRY
+
+
 def test_compressed_data_off_the_rings_opens_without_geometry(monkeypatch):
     """Two axial positions for each ring: segment 0 with 4 of them cannot be centred on the 4 rings."""
     monkeypatch.setattr(FakeProjDataInfo, "SAMPLING", 2.5)
