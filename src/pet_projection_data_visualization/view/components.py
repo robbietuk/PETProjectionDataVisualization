@@ -250,24 +250,52 @@ class Switch(QtWidgets.QCheckBox):
             painter.end()
 
 
+_SpinPart = QtWidgets.QStyle.SubControl
+
+
 class SpinBox(QtWidgets.QSpinBox):
     """A spin box with small chevrons for its buttons (Fusion draws broken lines once a stylesheet gives the
-    box a border, and a stylesheet can only draw arrows from image files)."""
+    box a border, and a stylesheet can only draw arrows from image files).
+
+    It also places its own text: with a stylesheet, some Qt versions (6.11.3, 6.12.0) make the text of a box
+    without buttons 1 px wide, so the box looks empty."""
+
+    _EDGE = 7  # the border and padding of a compact box in the stylesheet
+
+    @override
+    def event(self, event: QtCore.QEvent) -> bool:
+        handled = super().event(event)  # Qt places the text again on several events: resize, show, style change
+        self._place_text()
+        return handled
+
+    def _place_text(self) -> None:
+        field = self._part(_SpinPart.SC_SpinBoxEditField)
+        field.setLeft(max(field.left(), self._EDGE))
+        field.setRight(
+            self._part(_SpinPart.SC_SpinBoxUp).left() if self._has_buttons() else self.width() - self._EDGE - 1
+        )
+        if self.lineEdit().geometry() != field:
+            self.lineEdit().setGeometry(field)
+
+    def _has_buttons(self) -> bool:
+        return self.buttonSymbols() != QtWidgets.QAbstractSpinBox.ButtonSymbols.NoButtons
+
+    def _part(self, part: QtWidgets.QStyle.SubControl) -> QtCore.QRect:
+        option = QtWidgets.QStyleOptionSpinBox()
+        self.initStyleOption(option)
+        return self.style().subControlRect(QtWidgets.QStyle.ComplexControl.CC_SpinBox, option, part, self)
 
     @override
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:
         super().paintEvent(event)
-        option = QtWidgets.QStyleOptionSpinBox()
-        self.initStyleOption(option)
-        style, part = self.style(), QtWidgets.QStyle.SubControl
+        if not self._has_buttons():
+            return
         painter = QtGui.QPainter(self)
         try:
             painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
             painter.setPen(QtGui.QPen(self.palette().color(QtGui.QPalette.ColorRole.Text), 1.4))
-            for button, tip in ((part.SC_SpinBoxUp, -1.5), (part.SC_SpinBoxDown, 1.5)):
-                at = QtCore.QRectF(
-                    style.subControlRect(QtWidgets.QStyle.ComplexControl.CC_SpinBox, option, button, self)
-                ).center()
+            for button, tip in ((_SpinPart.SC_SpinBoxUp, -1.5), (_SpinPart.SC_SpinBoxDown, 1.5)):
+                at = QtCore.QRectF(self._part(button)).center()
                 painter.drawPolyline(
                     [at + QtCore.QPointF(-3, -tip), at + QtCore.QPointF(0, tip), at + QtCore.QPointF(3, -tip)]
                 )
@@ -598,7 +626,7 @@ class AxisRowControl(QtWidgets.QWidget):
         self._label.setObjectName("Muted")
         self._prev = self._small_button("‹")
         self._next = self._small_button("›")
-        self._spin = QtWidgets.QSpinBox()
+        self._spin = SpinBox()
         self._spin.setProperty("compact", "true")  # less padding: three rows must not eat the image
         self._spin.setButtonSymbols(QtWidgets.QAbstractSpinBox.ButtonSymbols.NoButtons)  # ‹ and › are beside it
         self._spin.setMinimumWidth(64)

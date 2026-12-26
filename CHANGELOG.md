@@ -121,6 +121,9 @@ first release, everything under Unreleased below is the work since the viewer wa
 
 ### Fixed
 
+- The number boxes for the segment, axial position, view, tangential position and TOF bin show their number
+  again with PySide6 6.11.3 and 6.12.0, where they were empty (#214).
+
 These came out of two independent code reviews, before the split from STIR:
 
 - A failed load or slice read leaves the previous data, selection and widgets exactly as they were.
@@ -160,10 +163,12 @@ These came out of two independent code reviews, before the split from STIR:
 - `launch()` now blocks until its window is closed also when a Qt event loop is already running, where it
   returned -1 at once, and no longer waits for other windows of the calling program to close (#103).
 - A STIR header that does not match its data file no longer opens without a word. A data file more than 5% shorter
-  than its header describes, or compressed by a Siemens scanner, is refused. With any other
+  than its header describes is refused. With any other
   size difference, when STIR had to guess the number format or the byte order, or when the values are impossible for
   projection data, noisy or not, it opens with a warning. A pop-up names the file, and its *Open log* button opens the
   new log file (`viewer.log` in the config folder), which explains what is wrong.
+- Data compressed by a Siemens scanner is refused with a message that says so, and no longer shows as noise. STIR
+  cannot uncompress it. The log says what to do.
 
 ### Changed
 
