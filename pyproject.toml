@@ -46,7 +46,7 @@ Source = "https://github.com/robbietuk/PETProjectionDataVisualization"
 Issues = "https://github.com/robbietuk/PETProjectionDataVisualization/issues"
 
 [project.optional-dependencies]
-test = ["pytest>=7"]
+test = ["pytest>=7", "pytest-cov>=5", "pillow"]  # pillow: the animation in README.md (scripts/screenshots.py)
 
 [project.scripts]
 pet-projection-data-visualization = "pet_projection_data_visualization.cli:main"
@@ -92,6 +92,16 @@ exclude = ["/src/pet_projection_data_visualization/_version.pyi"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src", "tests", "scripts"]
+
+[tool.coverage.run]
+# used by `pytest --cov`; see CONTRIBUTING.md, "Test coverage"
+source_pkgs = ["pet_projection_data_visualization"]
+branch = true
+relative_files = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
 
 [tool.ruff]
 line-length = 120

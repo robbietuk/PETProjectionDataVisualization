@@ -1,10 +1,16 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Headless screenshots of the main window with the demo data, in both themes and at two widths.
+"""Headless pictures of the main window with the demo data.
 
     QT_QPA_PLATFORM=offscreen python scripts/screenshots.py --out-dir shots [--prefix after]
 
 Writes ``<prefix>-<theme>-<width>.png`` for the dark and light themes at a normal (1320 px) and a
 narrow (1064 px, about the least) width. Used for the before/after evidence of visual changes in pull requests.
+
+    QT_QPA_PLATFORM=offscreen python scripts/screenshots.py --readme [--out-dir docs/screenshots]
+
+Retakes the pictures that README.md shows (``README_PICTURES``). The release workflow runs this for every
+release pull request (release.yml, job ``pictures``). It needs Pillow, which writes the animation, and the
+Inter font for the look the viewer is designed with.
 """
 
 from __future__ import annotations
@@ -12,47 +18,176 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+from collections import Counter
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+if TYPE_CHECKING:
+    from PySide6 import QtGui, QtWidgets
+
+    from pet_projection_data_visualization.view.window import ViewerWindow
+
 WIDTHS = (1320, 1064)
 HEIGHT = 840
+README_HEIGHT = 900  # room for both profiles with all their captions
+HALF_SCREEN = 960  # half of a 1920 px screen
+GIF_WIDTH = 880  # about the width of a README on GitHub
+GIF_FRAME_MS = 350
+HOT_SPOT = (12.0, 43.0)  # (tangential, view) of a bright spot in the first sinogram of the demo data
+
+
+@contextmanager
+def demo_window(app: QtWidgets.QApplication, theme: str) -> Generator[ViewerWindow, None, None]:
+    """The viewer in ``theme`` with the demo data loaded."""
+    from pet_projection_data_visualization.app import build
+    from pet_projection_data_visualization.view.styling import apply_theme
+    from pet_projection_data_visualization.view.theme import PALETTES
+
+    apply_theme(app, PALETTES[theme])
+    vm, window = build(theme=theme)
+    if not vm.load_demo():
+        raise RuntimeError(f"load failed: {vm.error}")
+    window.show()
+    try:
+        yield window
+    finally:
+        window.close()
+
+
+def grab(app: QtWidgets.QApplication, window: ViewerWindow, width: int, height: int = HEIGHT) -> QtGui.QPixmap:
+    window.resize(width, height)
+    for _ in range(5):
+        app.processEvents()
+    if window.vm.error:
+        raise RuntimeError(window.vm.error)
+    return window.grab()
+
+
+def save(picture: QtGui.QPixmap, path: Path) -> None:
+    if not picture.save(str(path)):
+        raise RuntimeError(f"could not save {path}")
+    print(path)
+
+
+# ---- the README's pictures ------------------------------------------------------------------------------------
+def frozen_sinogram(window: ViewerWindow) -> None:
+    """A sinogram with both profiles frozen on a bright spot."""
+    window.vm.pane.click_at(*HOT_SPOT)
+
+
+def viewgram(window: ViewerWindow) -> None:
+    """A viewgram summed over TOF in another colour map, with the profile of every TOF bin."""
+    from pet_projection_data_visualization.model import SliceMode, TofMode
+
+    pane = window.vm.pane
+    pane.set_slice_mode(SliceMode.VIEWGRAM)
+    pane.set_tof_mode(TofMode.SUM)
+    pane.set_colormap("inferno")
+    pane.set_show_tof_overlay(True)
+    if (image := pane.image) is not None:
+        row, col = divmod(int(image.data.argmax()), image.data.shape[1])
+        rows, cols = image.data.shape
+        pane.set_manual_levels(0.0, float(image.data.max()))
+        pane.click_at(image.x0 + (col + 0.5) * image.width / cols, image.y0 + (row + 0.5) * image.height / rows)
+
+
+def popped_out_profiles(window: ViewerWindow) -> None:
+    """The profiles in front of a narrow window."""
+    frozen_sinogram(window)
+    window.pane.plot_panel.set_open(True)
+
+
+# file name: (theme, window width, what to show)
+README_PICTURES: dict[str, tuple[str, int, Callable[[ViewerWindow], None]]] = {
+    "dark.png": ("dark", WIDTHS[0], frozen_sinogram),
+    "light.png": ("light", WIDTHS[0], frozen_sinogram),
+    "viewgram.png": ("dark", WIDTHS[0], viewgram),
+    "narrow.png": ("light", HALF_SCREEN, popped_out_profiles),
+}
+README_ANIMATION = "tof.gif"
+
+
+def save_animation(app: QtWidgets.QApplication, path: Path) -> None:
+    """Plays once through the TOF bins, with the colour levels locked to the whole data set."""
+    from PIL import Image
+    from PySide6 import QtCore
+
+    frames: list[Image.Image] = []
+    with demo_window(app, "dark") as window:
+        pane = window.vm.pane
+        frozen_sinogram(window)
+        pane.lock_global_range()
+        tof = pane.dimension("tof")
+        for tof_bin in range(tof.lo, tof.hi + 1):
+            pane.set_value("tof", tof_bin)
+            shot = grab(app, window, WIDTHS[0], README_HEIGHT).toImage()
+            shot = shot.scaledToWidth(GIF_WIDTH, QtCore.Qt.TransformationMode.SmoothTransformation)
+            shot = shot.convertToFormat(shot.Format.Format_RGB888)
+            raw = bytes(shot.constBits())
+            frames.append(Image.frombytes("RGB", (shot.width(), shot.height()), raw, "raw", "RGB", shot.bytesPerLine()))
+    # one palette for every frame, so that what does not change does not flicker: the commonest colours as they
+    # are (the surfaces of the window), and the rest spread over the colour map
+    sheet = Image.new("RGB", (GIF_WIDTH, sum(f.height for f in frames)))
+    for i, frame in enumerate(frames):
+        sheet.paste(frame, (0, i * frame.height))
+    pixels = sheet.tobytes()
+    counts = Counter(pixels[i : i + 3] for i in range(0, len(pixels), 3 * 7))  # every 7th pixel is enough
+    common = b"".join(colour for colour, _ in counts.most_common(56))
+    spread = sheet.quantize(200, method=Image.Quantize.MAXCOVERAGE).getpalette() or []
+    palette = Image.new("P", (1, 1))
+    palette.putpalette(common + bytes(spread[: 200 * 3]))
+    still = [f.quantize(palette=palette, dither=Image.Dither.NONE) for f in frames]
+    still[0].save(path, save_all=True, append_images=still[1:], duration=GIF_FRAME_MS, loop=0, optimize=False)
+    print(path)
+
+
+def take_readme_pictures(app: QtWidgets.QApplication, out_dir: Path) -> None:
+    for name, (theme, width, prepare) in README_PICTURES.items():
+        with demo_window(app, theme) as window:
+            grab(app, window, width, README_HEIGHT)  # the final layout first: a narrow window folds its profiles
+            prepare(window)
+            save(grab(app, window, width, README_HEIGHT), out_dir / name)
+    save_animation(app, out_dir / README_ANIMATION)
+
+
+# ---- before and after a visual change ---------------------------------------------------------------------------
+def take_comparison_pictures(app: QtWidgets.QApplication, out_dir: Path, prefix: str) -> None:
+    from pet_projection_data_visualization.view.theme import PALETTES
+
+    for theme in PALETTES:
+        with demo_window(app, theme) as window:
+            for width in WIDTHS:
+                save(grab(app, window, width), out_dir / f"{prefix}-{theme}-{width}.png")
 
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser()
-    p.add_argument("--out-dir", default="screenshots")
-    p.add_argument("--prefix", default="shot")
+    p.add_argument("--readme", action="store_true", help="retake the pictures in README.md")
+    p.add_argument("--out-dir", help="default: screenshots, or docs/screenshots with --readme")
+    p.add_argument("--prefix", default="shot", help="start of the file names (not with --readme)")
     args = p.parse_args(argv)
-    out_dir = Path(str(args.out_dir))
+    default = Path(__file__).resolve().parents[1] / "docs" / "screenshots" if args.readme else Path("screenshots")
+    out_dir = Path(str(args.out_dir)) if args.out_dir else default
     out_dir.mkdir(parents=True, exist_ok=True)
 
     from PySide6 import QtWidgets
-
-    from pet_projection_data_visualization.app import build
-    from pet_projection_data_visualization.view.styling import apply_theme
-    from pet_projection_data_visualization.view.theme import PALETTES
 
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv[:1])
     if not isinstance(app, QtWidgets.QApplication):
         print("a non-GUI application already exists", file=sys.stderr)
         return 1
-    for name, palette in PALETTES.items():
-        apply_theme(app, palette)
-        vm, window = build(theme=name)
-        if not vm.load_demo():
-            print(f"load failed: {vm.error}", file=sys.stderr)
-            return 1
-        window.show()
-        for width in WIDTHS:
-            window.resize(width, HEIGHT)
-            for _ in range(5):
-                app.processEvents()
-            path = out_dir / f"{args.prefix}-{name}-{width}.png"
-            window.grab().save(str(path))
-            print(path)
-        window.close()
+    try:
+        if args.readme:
+            take_readme_pictures(app, out_dir)
+        else:
+            take_comparison_pictures(app, out_dir, str(args.prefix))
+    except RuntimeError as e:
+        print(e, file=sys.stderr)
+        return 1
     return 0
 
 

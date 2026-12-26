@@ -26,7 +26,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
   # Every workflow that runs on pull requests, by name (tests/tooling/test_workflows.py checks the list).
   # This event always runs main's copy of this file, with its secrets, so only branches of this repository count.
-  workflow_run:
+  workflow_run: # zizmor: ignore[dangerous-triggers] only runs of this repository's branches, never of forks
     workflows: [app, build, pre-commit, real STIR, tests]
     types: [completed]
   issue_comment:

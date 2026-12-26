@@ -1,5 +1,15 @@
 # PETProjectionDataVisualization
 
+**Look inside your PET projection data.** An interactive desktop viewer for
+[STIR](https://github.com/UCL/STIR) sinograms, viewgrams and tangential slices, with a time-of-flight (TOF)
+dimension you can step through, play back or collapse.
+
+<!-- The pictures are retaken for every release: scripts/screenshots.py --readme -->
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/light.png">
+  <img src="docs/screenshots/dark.png" alt="The viewer with a sinogram of the demo data. The TOF profile and the line profile of a bright spot are plotted beside it.">
+</picture>
+
 [![tests](https://github.com/robbietuk/PETProjectionDataVisualization/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/robbietuk/PETProjectionDataVisualization/actions/workflows/test.yml?query=branch%3Amain)
 [![pre-commit](https://github.com/robbietuk/PETProjectionDataVisualization/actions/workflows/pre-commit.yml/badge.svg?branch=main)](https://github.com/robbietuk/PETProjectionDataVisualization/actions/workflows/pre-commit.yml?query=branch%3Amain)
 [![real STIR](https://github.com/robbietuk/PETProjectionDataVisualization/actions/workflows/stir.yml/badge.svg?branch=main)](https://github.com/robbietuk/PETProjectionDataVisualization/actions/workflows/stir.yml?query=branch%3Amain)
@@ -13,13 +23,43 @@
 [![commits since latest release](https://img.shields.io/github/commits-since/robbietuk/PETProjectionDataVisualization/latest/main)](https://github.com/robbietuk/PETProjectionDataVisualization/commits/main)
 [![license](https://img.shields.io/github/license/robbietuk/PETProjectionDataVisualization)](https://github.com/robbietuk/PETProjectionDataVisualization/blob/main/LICENSE)
 
-Interactive viewer for STIR projection data: sinograms, viewgrams and tangential slices, with
-a time-of-flight (TOF) dimension you can step through, play back, or collapse.
-PySide6 + pyqtgraph (no matplotlib), Python >= 3.11. A development tool: run it as a script,
-no compiled executable.
+## See it move
 
-This started as a rewrite of STIR's `examples/python/projdata_visualisation` (PyQt5 + matplotlib), which is
-still part of STIR and unchanged. See [docs/PLAN.md](https://github.com/robbietuk/PETProjectionDataVisualization/blob/main/docs/PLAN.md) for design decisions and the roadmap.
+Press Space to play through the TOF bins. Here the colour levels are locked to the range of the whole data set, and
+the profiles are frozen on one line of response:
+
+![Playing through the TOF bins of the demo data](docs/screenshots/tof.gif)
+
+| Viewgram, summed over TOF | Half a screen, with the profiles popped out |
+| --- | --- |
+| ![A viewgram in the inferno colour map, with one line profile per TOF bin](docs/screenshots/viewgram.png) | ![The light theme in a narrow window, with the profile plots in front of the image](docs/screenshots/narrow.png) |
+
+## What you can do
+
+* **Slice three ways:** sinogram, viewgram or tangential, through every segment.
+* **Explore TOF:** step or play through the bins, or show their Sum, Mean or Max.
+* **Read values:** hover for the value and the TOF profile of a line of response; click to freeze it.
+* **Plot profiles** along a row, a column or any line you draw, also one curve per TOF bin.
+* **Compare slices fairly:** lock the colour levels, or set them to the range of the whole data set.
+* **Work in light or dark,** full screen or in half of one.
+* **Open** STIR `.hs` files, numpy `.npy`/`.npz` arrays, or a `stir.ProjData` straight from
+  [Python](#3-from-python).
+
+## Try it in a minute
+
+No data and no STIR needed, only Python 3.11 or newer. In a virtual environment:
+
+```sh
+pip install https://github.com/robbietuk/PETProjectionDataVisualization/archive/refs/heads/main.zip
+pet-projection-data-visualization --demo
+```
+
+For your own `.hs` files you also need STIR, which the installers and the conda route bring along:
+see [Getting set up](#getting-set-up).
+
+The viewer is built with PySide6 and pyqtgraph. It started as a rewrite of STIR's
+`examples/python/projdata_visualisation` (PyQt5 + matplotlib), which is still part of STIR and unchanged. See
+[docs/PLAN.md](https://github.com/robbietuk/PETProjectionDataVisualization/blob/main/docs/PLAN.md) for design decisions and the roadmap.
 
 ## Getting set up
 
@@ -35,8 +75,8 @@ and common problems (such as macOS's built-in `/usr/bin/python3`, which is 3.9 a
   `pip install https://github.com/robbietuk/PETProjectionDataVisualization/archive/refs/heads/main.zip`. Numpy
   files and the demo work; `.hs` files need STIR from elsewhere.
 
-Then run `pet-projection-data-visualization --demo`. Until the conda-forge package is published,
-the guide shows how to install from GitHub instead. Developer set-up (editable install, pre-commit, tests) is in
+Then run `pet-projection-data-visualization --demo`. Until the first release and the conda-forge package are
+published, the guide shows where to get an installer and how to install from GitHub. Developer set-up (editable install, pre-commit, tests) is in
 [CONTRIBUTING.md](https://github.com/robbietuk/PETProjectionDataVisualization/blob/main/CONTRIBUTING.md).
 
 ## Versions and changes
@@ -82,7 +122,7 @@ Run these from an environment where the viewer is installed (see [Install](#inst
 
 ```sh
 pet-projection-data-visualization my_sinogram.hs                    # STIR projection data
-pet-projection-data-visualization -f my_sinogram.hs                 # same, old-tool spelling
+pet-projection-data-visualization -f my_sinogram.hs                 # same, old-tool spelling (or --filename)
 python -m pet_projection_data_visualization my_sinogram.hs          # same, without the console script
 pet-projection-data-visualization data.npz                          # numpy arrays
 pet-projection-data-visualization --demo                            # synthetic TOF demo
@@ -147,7 +187,7 @@ After saving, the file opens. Some source builds also need `<prefix>/lib` on the
 out whether yours does. If so, a viewer started from the command line restarts itself with that path, after saving and at
 every later start. A viewer opened with `launch()` tells you what to set instead. On Windows, STIR's `bin` and `lib`
 folders are registered with `os.add_dll_directory`. `PET_PDV_CONFIG_DIR` overrides the
-config folder, which also holds the settings remembered between sessions (`viewer.ini`).
+config folder, which also holds the settings remembered between sessions (`viewer.ini`) and the log (`viewer.log`).
 
 If `STIR_CONFIG_DIR` does not point at STIR's own tables, the viewer sets it to `share/STIR-<version>/config` of the
 STIR it uses. conda-forge's STIR needs this to read `.hs` files.
@@ -210,8 +250,8 @@ How each slice is laid out on screen (which axis is up and which way it runs) is
 The image takes most of the window. Hovering an icon of the rail on the left (or tabbing to it) shows a
 short summary; clicking it (or Enter/Space) opens its flyout, which stays open until you click it again,
 click elsewhere or press Esc: *Data* (path box, Browse, Load, demo data, the files opened recently,
-and whether STIR was found), *Info* (the data set's metadata), *Display* (colour map, log display and
-theme) and *Settings* (show or hide the TOF profile and the line profile, animation speed, loop or
+and whether STIR was found), *Info* (the data set's metadata), *Display* (colour map and log display)
+and *Settings* (show or hide the TOF profile and the line profile, animation speed, loop or
 bounce at the end of an axis, the keyboard shortcuts). The slice toolbar under the image has the image
 type tabs (Sinogram | Viewgram | Tangential) on the left and, on the right, one row for each axis the
 image does not show: the segment, the fixed axis (axial position for a sinogram, view for a viewgram,
@@ -224,7 +264,10 @@ Beside the colour bar are the colour levels: Max at the top, Min at the bottom, 
 *Global range* (see below). Hovering shows a readout in a corner of the image (segment, view, axial and
 tangential position, TOF bin and value); when the cursor comes close to it, it moves to another corner.
 The plot column on the right has a fixed width, so what it shows never resizes the image (drag the edge
-between the plots to share its height). It shows:
+between the plots to share its height). In a narrow window, such as
+half a screen, the column folds into a *Profiles* tab at the right edge, and the slice toolbar puts the image
+type tabs above the sliders. Click the tab to pop the plots out over the window; they stay open and keep
+following the cursor until you click the tab again or press Esc. The plots are:
 
 * the **TOF profile** of the LOR under the cursor (TOF data only), with the current bin marked. While
   TOF is collapsed (Sum, Mean or Max) it is still shown, as context: "TOF bins at this LOR (the image
@@ -244,7 +287,7 @@ theme, the recent files and the display, profile and animation settings for the 
 Keys: Space plays or pauses the axis played last (TOF at first for TOF data, otherwise the fixed axis;
 the toolbar says which), Left/Right step the fixed axis, PgUp/PgDn change segment, L lock/unlock the colour
 levels, F freezes or releases the profiles (at the cursor, or the centre of the image), Esc closes the
-open flyout or else releases frozen profiles (*Settings* lists these keys). When a slider, spin box or
+open flyout, or else releases frozen profiles, or else puts the popped-out plots away (*Settings* lists these keys). When a slider, spin box or
 text field has the keyboard focus, these keys go to it instead (e.g. Right on the segment slider moves
 the segment, L typed in the path box is just a letter). Space also presses a button or check box reached with
 Tab, and Left/Right choose another option of a switch such as *Sinogram | Viewgram* reached with Tab.
@@ -290,8 +333,13 @@ Qt-free layers never load PySide6, pyqtgraph, matplotlib or `stir`.
 
 ## Look and feel
 
-The UI uses one colour scheme (`view/theme.py`): a dark default and a light variant, chosen with
-`--theme dark|light`, View > Light theme or the *Display* flyout (the viewer starts with the theme used last). Every colour comes from a `Palette` (text/background pairs are
+The UI has two themes (`view/theme.py`), dark (the default) and light. Switch with the sun and moon at the
+right of the top bar, View > Light theme or `--theme dark|light`; the viewer starts with the theme used last.
+
+Depth comes from stacked surfaces: the window, with the top bar and the icon rail on it; one *sheet* with the
+image; and, raised above the sheet, the profile cards and the slice toolbar. In both themes each surface is
+lighter than the one behind it. `view/elevation.py` paints a soft shadow under the raised ones from a picture
+that is blurred only once, so moving the mouse over the image never redraws a blur. Every colour comes from a `Palette` (text/background pairs are
 tested for WCAG AA contrast, and a test fails if a widget file hard-codes a colour); `build_stylesheet`
 turns the palette into the application stylesheet and the plots read the same palette.
 
