@@ -17,7 +17,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..model.header import HeaderGuess, HeaderMismatchError, HeaderReport
+from ..model.header import CompressedDataError, HeaderGuess, HeaderMismatchError, HeaderReport
 
 SIZE_TOLERANCE = 0.05  # a data file this much shorter than expected still opens, with a warning
 _MAX_HEADER_BYTES = 4 << 20  # real headers are a few kB
@@ -26,6 +26,7 @@ _DATA_FILE = "name of data file"
 _NUMBER_FORMAT = "number format"
 _BYTES_PER_VALUE = "number of bytes per pixel"
 _OFFSET = "data offset in bytes"
+_COMPRESSION = "%compression"  # Siemens headers only
 _COUNTS = ("number of time frames", "number of scan data types", "number of energy windows")  # of data sets
 _BYTE_ORDERS = ("littleendian", "bigendian")
 # what STIR uses when the line is missing (``MinimalInterfileHeader`` and ``InterfileHeader`` constructors)
@@ -129,6 +130,16 @@ class InterfileHeader:
         shows the first."""
         return self._offset(2) is not None or any((_int(self.values.get(count)) or 1) > 1 for count in _COUNTS)
 
+    def refuse_compressed(self) -> None:
+        """Raises ``CompressedDataError`` for compressed data: STIR opens it with only a warning on the console,
+        and then reads the compressed bytes as if they were the values."""
+        if _standard(self.values.get(_COMPRESSION, "")) == "on":
+            raise CompressedDataError(
+                f"the header {_shown(self.path.name)} says that the data file {_shown(self._data_path.name)} is "
+                "compressed, which STIR cannot read. Uncompress it first with the scanner's software. If it is "
+                f"uncompressed already, change '{_COMPRESSION}' to 'off' in the header"
+            )
+
     def why_not_opened(self) -> str | None:
         """What STIR refused the file for, where it says no more than "unsupported file format"."""
         header = _shown(self.path.name)
@@ -141,13 +152,8 @@ class InterfileHeader:
 
     def check(self, total_bins: int) -> HeaderReport:
         """Compare with the data file, for data of ``total_bins`` values. Raises ``HeaderMismatchError`` when
-        the file is compressed, or shorter by more than ``SIZE_TOLERANCE``. A smaller difference and a longer file are only reported: a
+        the file is shorter by more than ``SIZE_TOLERANCE``. A smaller difference and a longer file are only reported: a
         header may describe the first part of a file on purpose (as in STIR's own SPECT test data)."""
-        if self.values.get("%compression", "").lower() == "on":
-            raise HeaderMismatchError(
-                f"the data file {_shown(self._data_path.name)} is compressed, which STIR cannot read. Uncompress "
-                "it first with the scanner's software"
-            )
         return HeaderReport(
             self._guesses(),
             self._size_difference(total_bins),

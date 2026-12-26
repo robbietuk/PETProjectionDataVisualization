@@ -156,10 +156,12 @@ These came out of two independent code reviews, before the split from STIR:
   `as_array()` (6.4.0 and 6.5.0) are never freed. The viewer now frees them.
 - The viewer warns when it can't check the axis order of STIR data, instead of skipping the check in silence.
 - A STIR header that does not match its data file no longer opens without a word. A data file more than 5% shorter
-  than its header describes, or compressed by a Siemens scanner, is refused. With any other
+  than its header describes is refused. With any other
   size difference, when STIR had to guess the number format or the byte order, or when the values are impossible for
   projection data, noisy or not, it opens with a warning. A pop-up names the file, and its *Open log* button opens the
   new log file (`viewer.log` in the config folder), which explains what is wrong.
+- Data compressed by a Siemens scanner is refused with a message that says so, and no longer shows as noise. STIR
+  cannot uncompress it. The log says what to do.
 
 ### Changed
 

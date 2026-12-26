@@ -8,7 +8,7 @@ import pytest
 
 from fakes import FakeGateway
 from helpers import need
-from pet_projection_data_visualization.model import HeaderGuess, HeaderMismatchError, HeaderReport
+from pet_projection_data_visualization.model import CompressedDataError, HeaderGuess, HeaderMismatchError, HeaderReport
 from pet_projection_data_visualization.stir_interface import open_stir_source
 from pet_projection_data_visualization.stir_interface.interfile_header import InterfileHeader
 
@@ -96,11 +96,21 @@ def test_the_first_data_set_ends_where_the_second_starts(tmp_path: Path, bins: i
         header(path).check(2 * BINS)  # the file is long enough, the first data set is not
 
 
-def test_a_compressed_file_is_named_as_such(tmp_path: Path):
-    compressed = {"%compression": "on"}
-    with pytest.raises(HeaderMismatchError, match="is compressed"):
-        header(write(tmp_path, size=10, **compressed)).check(BINS)
-    assert header(write(tmp_path, **{"%compression": "off"})).check(BINS) == HeaderReport()
+@pytest.mark.parametrize("value", ["on", "ON", " _On! "])  # all of them are "on" for STIR
+def test_a_compressed_file_is_refused_before_stir_opens_it(tmp_path: Path, value: str):
+    gateway = FakeGateway()
+    size = 4 * gateway.source.info.total_bins  # nothing else is wrong
+    with pytest.raises(CompressedDataError, match=r"data file scan\.s is compressed"):
+        open_stir_source(write(tmp_path, size=size, **{"%compression": value}), gateway=gateway)
+    assert gateway.opened == []
+
+
+@pytest.mark.parametrize("value", ["off", "", None])
+def test_a_file_that_is_not_compressed_opens(tmp_path: Path, value: str | None):
+    gateway = FakeGateway()
+    path = write(tmp_path, size=4 * gateway.source.info.total_bins, **{"%compression": value})
+    assert open_stir_source(path, gateway=gateway).info.header == HeaderReport()
+    assert gateway.opened == [path]
 
 
 @pytest.mark.parametrize("value", ["4 ; float32", "+4", "4 bytes"])
