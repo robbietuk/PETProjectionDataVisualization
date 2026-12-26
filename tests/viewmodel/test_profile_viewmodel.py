@@ -521,3 +521,17 @@ def test_the_log_display_is_named_on_screen_with_and_without_locked_levels():
     pane.set_level_mode(LevelMode.ADAPTIVE)
     pane.set_log_display(False)
     assert not any("log" in chip for chip in pane.context)
+
+
+@pytest.mark.parametrize("change", [
+    lambda pane: pane.set_log_display(True), lambda pane: pane.toggle_level_lock(),
+    lambda pane: pane.set_manual_levels(0.0, 1.0), lambda pane: pane.lock_global_range()])
+def test_changing_only_the_display_keeps_the_profiles(change):
+    """The mouse has left the image to reach the control."""
+    pane, _ = _pane()
+    im = pane.image
+    pane.hover_at(im.x0 + 2.5, im.y0 + 3.5)
+    pane.hover_leave()
+    before = pane.tof_profile, pane.line_profile
+    change(pane)
+    assert None not in before and (pane.tof_profile, pane.line_profile) == before

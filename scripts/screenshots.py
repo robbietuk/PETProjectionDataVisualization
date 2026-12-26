@@ -4,7 +4,7 @@
     QT_QPA_PLATFORM=offscreen python scripts/screenshots.py --out-dir shots [--prefix after]
 
 Writes ``<prefix>-<theme>-<width>.png`` for the dark and light themes at a normal (1320 px) and a
-narrow (760 px) width. Used for the before/after evidence of visual changes in pull requests.
+narrow (1064 px, about the least) width. Used for the before/after evidence of visual changes in pull requests.
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-WIDTHS = (1320, 760)
+WIDTHS = (1320, 1064)
 HEIGHT = 840
 
 

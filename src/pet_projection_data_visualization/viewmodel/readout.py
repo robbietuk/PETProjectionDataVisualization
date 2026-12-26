@@ -10,6 +10,7 @@ from __future__ import annotations
 from enum import Enum
 
 NEAR = 0.4      # "close to a corner": within this fraction of the image width and height of it
+NEARBY = (NEAR, NEAR)   # the same as (width, height); a readout that covers more of a small image needs more
 
 
 class Corner(Enum):
@@ -32,20 +33,28 @@ DEFAULT_CORNER = Corner.TOP_RIGHT
 _PREFERENCE = (Corner.TOP_RIGHT, Corner.TOP_LEFT, Corner.BOTTOM_RIGHT, Corner.BOTTOM_LEFT)
 
 
-def near_corner(corner: Corner, fx: float, fy: float, near: float = NEAR) -> bool:
+def near_corner(corner: Corner, fx: float, fy: float, near: tuple[float, float] = NEARBY) -> bool:
     """Is the cursor at ``(fx, fy)`` close to ``corner``? ``fx`` runs 0 (left) .. 1 (right) and ``fy``
     0 (top) .. 1 (bottom) over the image; outside that range the cursor is off the image."""
     if not (0.0 <= fx <= 1.0 and 0.0 <= fy <= 1.0):
         return False
-    close_x = fx >= 1.0 - near if corner.right else fx <= near
-    close_y = fy >= 1.0 - near if corner.bottom else fy <= near
+    close_x = fx >= 1.0 - near[0] if corner.right else fx <= near[0]
+    close_y = fy >= 1.0 - near[1] if corner.bottom else fy <= near[1]
     return close_x and close_y
 
 
-def readout_corner(current: Corner, fx: float | None, fy: float | None, near: float = NEAR) -> Corner:
+def near_for(share: tuple[float, float]) -> tuple[float, float]:
+    """What counts as close for a readout covering ``share`` (width, height) of the image."""
+    return max(NEAR, share[0]), max(NEAR, share[1])
+
+
+def readout_corner(current: Corner, fx: float | None, fy: float | None,
+                   near: tuple[float, float] = NEARBY) -> Corner:
     """The corner for the readout with the cursor at ``(fx, fy)`` (None: no cursor). Stays in
     ``current`` unless the cursor is close to it; then the first corner, in the order top right, top
-    left, bottom right, bottom left, that the cursor is not close to."""
+    left, bottom right, bottom left, that the cursor is not close to. If it is close to all of them (the
+    readout covers more than half of a tiny image) the one farthest from it."""
     if fx is None or fy is None or not near_corner(current, fx, fy, near):
         return current
-    return next(c for c in _PREFERENCE if not near_corner(c, fx, fy, near))
+    farthest = next(c for c in _PREFERENCE if c.right is (fx < 0.5) and c.bottom is (fy < 0.5))
+    return next((c for c in _PREFERENCE if not near_corner(c, fx, fy, near)), farthest)

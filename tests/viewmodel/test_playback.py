@@ -213,3 +213,24 @@ def test_pausing_on_a_short_segment_does_not_lose_the_axial_position():
     while pane.selection.segment != 0:
         pane.tick()
     assert pane.selection.axial == last
+
+
+def test_playing_again_does_not_bring_back_an_axial_position_the_user_replaced():
+    """Both positions clamp to the same one on a short segment, which hid the change."""
+    vm = make_vm()
+    pane = vm.pane
+    pane.set_value("segment", 0)
+    last = pane.dimension("axial").hi
+    pane.set_value("axial", last)
+    pane.toggle_play_axis("segment")
+    ticks(vm, 1, "segment")
+    pane.set_playing(False)
+    pane.set_value("segment", 0)
+    pane.set_value("axial", last - 1)
+    pane.set_value("segment", 1)
+    clamped = pane.selection.axial
+    assert clamped < last
+    pane.toggle_play_axis("segment")
+    while pane.selection.segment != 0:
+        pane.tick()
+    assert pane.selection.axial == clamped
