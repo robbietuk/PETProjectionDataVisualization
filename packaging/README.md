@@ -20,10 +20,11 @@ projection data opens without any STIR install.
   `radionuclide_info.json`) and `scripts/ci_smoke.py` for the self-test.
 - `entry.py`: the frozen entry point. If `STIR_CONFIG_DIR` is unset, it points it at the bundled
   config tables, then calls `pet_projection_data_visualization.cli:main`.
-- `build_app.py`: freezes the viewer, ad-hoc signs it on macOS, self-tests it, and with
+- `macos_signing.py`: signs the macOS app and installer (see [docs/SIGNING.md](../docs/SIGNING.md)).
+- `build_app.py`: freezes the viewer, signs it on macOS, self-tests it, and with
   `--installer` or `--archive` packs it.
 - `make_installer.py`, `windows/installer.nsi`, `linux/install.sh`: the installers.
-- `macos/`: `info_plist.py` (bundle id `io.github.robbietuk.petprojectiondatavisualization` and the
+- `macos/`: `entitlements.plist`, `info_plist.py` (bundle id `io.github.robbietuk.petprojectiondatavisualization` and the
   `.hs`/`.npy`/`.npz` document types) and `build_app.sh` (local build without conda).
 - `make_env.py`: creates the environment with py-rattler (used by `macos/build_app.sh`).
 
@@ -68,7 +69,8 @@ It stops if the app is already installed there.
 
 ## First launch
 
-The builds are unsigned: no Developer ID and no notarisation. The installers trigger the same warnings: Windows
+The builds are unsigned: no Developer ID and no notarisation, until the signing secrets are set up
+([docs/SIGNING.md](../docs/SIGNING.md)). The installers trigger the same warnings: Windows
 *More info > Run anyway*, macOS **Open Anyway** in *System Settings > Privacy & Security*. For the app itself:
 
 - **macOS:** right-click (or Control-click) the app, choose **Open**, then **Open** again. On

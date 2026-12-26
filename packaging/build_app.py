@@ -6,12 +6,14 @@ Run with the python of an environment made from packaging/environment-app.yml:
     python packaging/build_app.py [--sample FILE.hs] [--installer] [--archive]
 
 Results, in dist/:
-    macOS    PETProjectionDataVisualization.app   (ad-hoc signed)     archive: .zip (ditto)
+    macOS    PETProjectionDataVisualization.app   (signed, see below)  archive: .zip (ditto)
     Windows  PETProjectionDataVisualization/      (one folder, .exe)  archive: .zip
     Linux    PETProjectionDataVisualization/      (one folder)        archive: .tar.gz
 
 ``--installer`` also makes the one-file installer for this system (see make_installer.py), installs it, runs the
 self-test on the installed app and uninstalls it.
+
+On macOS the app is ad-hoc signed, or signed and notarized when the secrets in macos_signing.py are set.
 
 The self-test runs the frozen executable headless (QT_QPA_PLATFORM=offscreen) on the demo data, and on
 ``--sample`` (or $STIR_TEST_PROJDATA) when given. It fails unless STIR's extension module and every
@@ -26,15 +28,15 @@ import platform
 import shutil
 import subprocess
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 
+import macos_signing
 import make_installer
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 NAME = "PETProjectionDataVisualization"
-# Apple's tool, not the conda-forge sigtool `codesign` that an activated env puts first on PATH
-CODESIGN = "/usr/bin/codesign"
 
 
 def run(*cmd: str | os.PathLike[str], env: dict[str, str] | None = None) -> None:
@@ -73,9 +75,6 @@ def freeze(dist: Path, work: Path) -> Path:
         shutil.rmtree(dist / NAME, ignore_errors=True)  # intermediate folder; the .app has the same files
         app = dist / f"{NAME}.app"
         add_root_etc(app / "Contents" / "Frameworks")
-        # ad-hoc signature: needed for arm64 binaries to run at all (not a Developer ID signature)
-        run(CODESIGN, "--force", "--deep", "-s", "-", app)
-        run(CODESIGN, "--verify", "--deep", "--strict", app)
         return app
     add_root_etc(dist / NAME / "_internal")
     return dist / NAME
@@ -193,7 +192,15 @@ def main() -> None:
         f"== {platform.system()} {platform.machine()}, python {sys.version.split()[0]}, stir from {stir.__file__}",
         flush=True,
     )
+    secrets = macos_signing.take_secrets(os.environ) if sys.platform == "darwin" else None
+    with macos_signing.developer_id(secrets) if secrets else nullcontext() as signer:
+        build(args, signer)
+
+
+def build(args: argparse.Namespace, signer: macos_signing.Signer | None) -> None:
     bundle = freeze(args.dist, args.work)
+    if sys.platform == "darwin":  # arm64 binaries do not run at all without a signature
+        macos_signing.sign_app(bundle, signer)
     out_dir = args.work.parent
     self_test(bundle, ["--demo"], "demo", out_dir)
     if args.sample:
@@ -203,9 +210,11 @@ def main() -> None:
         out = archive(bundle, args.dist)
         print(f"== archive {out} ({out.stat().st_size / 1e6:.0f} MB)", flush=True)
     if args.installer:
-        out = make_installer.build(bundle, app_version(), args.dist)
+        out = make_installer.build(bundle, app_version(), args.dist, signer)
         with make_installer.installed(out) as app:
             self_test(app, ["--demo"], "installed", out_dir)
+        if signer:
+            macos_signing.notarize(out, signer)
         print(f"== installer {out} ({out.stat().st_size / 1e6:.0f} MB)", flush=True)
 
 

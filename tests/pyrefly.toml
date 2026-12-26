@@ -4,7 +4,7 @@
 # Paths are relative to this file.
 project-includes = ["."]
 # the same folders pytest puts on the path, plus the pyqtgraph stubs
-search-path = ["../src", "../typings", ".", "stir_interface", "../scripts"]
+search-path = ["../src", "../typings", ".", "stir_interface", "../scripts", "../packaging"]
 python-version = "3.11"
 # not installed where the check runs: the SWIG module
 ignore-missing-imports = ["stir"]
