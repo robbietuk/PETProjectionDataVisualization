@@ -133,7 +133,14 @@ def review(work: Path, name: str, run: dict[str, str]) -> None:
         report = subprocess.run([sys.executable, str(HERE / "finish.py"), str(work / "solutions" / name), str(folder)],
                                 check=True, capture_output=True, encoding="utf-8").stdout
         (work / "logs" / f"report-{name}.txt").write_text(report, encoding="utf-8")
+    clean(folder)
     agent(folder, text("review.md", run["task"]), log, 5)
+
+
+def clean(folder: Path) -> None:
+    """Undoes what a reviewer tried out in a copy, also one that was stopped."""
+    subprocess.run(["git", "-C", str(folder), "reset", "-q", "--hard"], check=True)
+    subprocess.run(["git", "-C", str(folder), "clean", "-fdq"], check=True)
 
 
 def check(work: Path, task: str) -> None:
@@ -142,10 +149,9 @@ def check(work: Path, task: str) -> None:
     if log.exists():
         return
     folder = work / "reviews" / task
-    names = sorted(path.name for path in folder.iterdir() if path.is_dir())
-    for name in names:  # undo what reviewers tried out
-        subprocess.run(["git", "-C", str(folder / name), "reset", "-q", "--hard"], check=True)
-        subprocess.run(["git", "-C", str(folder / name), "clean", "-fdq"], check=True)
+    names = sorted(path.name for path in folder.iterdir() if (path / ".git").exists())  # a reviewer may leave other folders
+    for name in names:
+        clean(folder / name)
     found = [f"# {name}\n\n{result(work / 'logs' / f'review-{name}.jsonl')['result']}\n" for name in names]
     (folder / "problems.md").write_text("\n".join(found), encoding="utf-8")
     agent(folder, text("check_list.md", task), log, 8)
