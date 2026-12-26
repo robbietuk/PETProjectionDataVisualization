@@ -2,11 +2,12 @@
 """``SwigStirGateway`` against a fake ``stir`` module (adapter logic only: real bindings are
 exercised by test_real_stir_integration.py where STIR is installed)."""
 import sys
+import warnings
 
 import numpy as np
 import pytest
 
-from fakes import FakeProjData, make_fake_stir
+from fakes import FakeProjData, FakeSegment, make_fake_stir
 from pet_projection_data_visualization.stir_interface import StirNotFoundError
 from pet_projection_data_visualization.stir_interface.swig_gateway import ENV_VAR, SwigStirGateway, import_stir
 
@@ -51,12 +52,28 @@ def test_wrong_axis_order_is_detected_by_shape():
         gw.wrap(pd).read_segment(1, 0)             # 4 views vs 3 axial: shapes differ
 
 
+def test_axis_check_that_cannot_run_warns_once(monkeypatch):
+    def broken(self, axial):
+        raise RuntimeError("no sinogram")
+
+    monkeypatch.setattr(FakeSegment, "get_sinogram", broken)
+    gw, pd = gateway()
+    handle = gw.wrap(pd)
+    with pytest.warns(RuntimeWarning, match=r"axis order.*no sinogram"):
+        handle.read_segment(0, 0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        handle.read_segment(1, 0)
+
+
 def test_wrong_axis_order_with_equal_dimensions_is_detected_by_sinogram_check():
     pd = FakeProjData(transpose=True)
     gw, _ = gateway(pd)
     assert pd.data[(0, 0)].shape[:2] == (4, 4)     # views == axial: shape alone can't tell
-    with pytest.raises(RuntimeError, match="get_sinogram"):
-        gw.wrap(pd).read_segment(0, 0)
+    handle = gw.wrap(pd)
+    for _ in range(2):                             # wrong data is refused every time, not only at first
+        with pytest.raises(RuntimeError, match="get_sinogram"):
+            handle.read_segment(0, 0)
 
 
 def test_layout_check_is_done_once_not_per_read(monkeypatch):

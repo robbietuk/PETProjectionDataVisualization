@@ -118,7 +118,7 @@ def main() -> int:
     if os.environ.get("PETPDV_SELF_TEST") == "1":
         return _self_test(sys.argv[1:])
     if sys.stdout is None:  # windowed Windows executable: give stray writes somewhere to go
-        sys.stdout = sys.stderr = Path(os.devnull).open("w")  # noqa: SIM115 - open until exit
+        sys.stdout = sys.stderr = Path(os.devnull).open("w", encoding="utf-8")  # noqa: SIM115 - open until exit
     from pet_projection_data_visualization.cli import main as cli_main
 
     return cli_main()

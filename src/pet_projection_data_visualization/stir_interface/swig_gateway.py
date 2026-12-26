@@ -172,7 +172,7 @@ def _try(fn: Callable[[], _T]) -> _T | None:
     """Best-effort call for optional metadata; STIR API details vary between versions."""
     try:
         return fn()
-    # guardlint: ignore[exceptions/no-silent-fallback] the line is then missing from the details shown; the data is not affected
+    # guardlint: ignore[exceptions/no-silent-fallback] only metadata() uses it: the line is left out of the details
     except Exception:  # noqa: BLE001 - metadata only, never fatal
         return None
 
@@ -258,8 +258,13 @@ class SwigProjData:
     def _check_axis_order(self, seg: StirObject, arr: npt.NDArray[np.float32], first_axial: int) -> None:
         """Compare against STIR's own sinogram accessor once, to catch axis-order surprises
         that the shape check cannot see (e.g. when views == axial positions)."""
-        ref = _try(lambda: np.asarray(seg.get_sinogram(first_axial).as_array(), dtype=np.float32))
-        if ref is not None and ref.shape == arr[:, 0, :].shape and not np.array_equal(ref, arr[:, 0, :], equal_nan=True):
+        try:
+            ref = np.asarray(seg.get_sinogram(first_axial).as_array(), dtype=np.float32)
+        except Exception as exc:  # noqa: BLE001 - the data may still be right, so it is shown, with a warning
+            warnings.warn(f"could not check the axis order of the STIR data: {exc}", RuntimeWarning, stacklevel=3)
+            self._layout_checked = True      # warn once
+            return
+        if ref.shape == arr[:, 0, :].shape and not np.array_equal(ref, arr[:, 0, :], equal_nan=True):
             raise RuntimeError(
                 "segment.as_array() does not match segment.get_sinogram(); "
                 "assumed axis order (view, axial, tangential) is wrong for this STIR version.")
