@@ -91,6 +91,8 @@ def window_module(monkeypatch):
     monkeypatch.setattr(pane_module, "set_elided_title", lambda plot, title: plot.setTitle(title))  # likewise
     # iterates real ROI handles; the real-Qt tests cover it
     monkeypatch.setattr(pane_module, "style_line_roi", lambda roi, palette: None)
+    # folds the plot column by width; test_narrow_window_real_qt covers it
+    monkeypatch.setattr(pane_module.ProjectionDataPane, "_fit_body", lambda pane: None)
     yield module
     for name in _view_modules():
         sys.modules.pop(name, None)  # never leave stub-bound modules behind for later tests

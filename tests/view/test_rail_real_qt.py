@@ -97,7 +97,7 @@ def test_each_peek_summarises_its_flyout(win: ViewerWindow):
         texts[key] = win.rail.peek.text()
         _hover(button, inside=False)
     assert "Scanner:" in texts["info"] and "TOF: yes, 5 bins" in texts["info"]
-    assert "Colour map: viridis" in texts["display"] and "Theme: Dark" in texts["display"]
+    assert "Colour map: viridis" in texts["display"]
     assert "TOF profile: shown" in texts["settings"] and "fps" in texts["settings"]
 
 
@@ -231,17 +231,17 @@ def test_data_flyout_shows_the_stir_status_and_checks_it_again_when_opened(win: 
     assert win.stir_state.text() == "Available" and win.stir_label.text() == "STIR found in /opt/stir"
 
 
-def test_display_flyout_has_colour_map_log_display_and_theme(win: ViewerWindow):
+def test_display_flyout_has_colour_map_and_log_display(win: ViewerWindow):
     page = win.rail.pages["display"]
-    for widget in (win.cmap_control, win.log_switch, win.theme_control):
+    for widget in (win.cmap_control, win.log_switch):
         assert page.isAncestorOf(widget)
 
 
-def test_the_theme_control_and_the_view_menu_stay_in_step(win: ViewerWindow):
-    win.theme_control._buttons[win.theme_control.options.index_of("light")].click()
+def test_the_theme_switch_and_the_view_menu_stay_in_step(win: ViewerWindow):
+    win.theme_switch.click()
     assert win.palette_tokens is LIGHT and win.act_light.isChecked()
     win.act_light.setChecked(False)
-    assert win.palette_tokens is DARK and win.theme_control.choice() == "dark"
+    assert win.palette_tokens is DARK and win.theme_switch.isChecked()
 
 
 def test_settings_flyout_hides_and_shows_the_profile_plots(win: ViewerWindow):
@@ -341,6 +341,6 @@ def test_long_file_names_stay_recognisable_in_the_data_flyout_and_its_peek(win: 
 
 def test_the_theme_can_be_changed_before_any_data_is_loaded(app: QtWidgets.QApplication):
     window = ViewerWindow(ViewerViewModel(_factory))
-    assert window.theme_control.isEnabled()
+    assert window.theme_switch.isEnabled()
     assert not window.cmap_control.isEnabled() and not window.log_switch.isEnabled()
     window.close()

@@ -138,6 +138,7 @@ class LineSegmentROI(GraphicsObject):
     ) -> None: ...
 
 class GradientEditorItem(GraphicsObject):
+    def showTicks(self, show: bool = ...) -> None: ...
     def setColorMap(self, cm: ColorMap) -> None: ...
 
 class PlotItem(QtWidgets.QGraphicsWidget):
@@ -166,10 +167,16 @@ class PlotItem(QtWidgets.QGraphicsWidget):
         padding: float | None = ...,
     ) -> None: ...
 
+class LinearRegionItem(GraphicsObject):
+    lines: list[InfiniteLine]
+    def setBrush(self, br: QtGui.QColor) -> None: ...
+    def setHoverBrush(self, br: QtGui.QColor) -> None: ...
+
 class HistogramLUTItem(QtWidgets.QGraphicsWidget):
     vb: ViewBox
     axis: AxisItem
     gradient: GradientEditorItem
+    region: LinearRegionItem  # the level range
     sigLevelChangeFinished: QtCore.SignalInstance
     def setImageItem(self, img: ImageItem) -> None: ...
     def getLevels(self) -> tuple[float, float]: ...  # the viewer uses the default 'mono' level mode

@@ -90,7 +90,6 @@
     },
     "tests/stir_interface/test_real_stir_integration.py": {
       "typing/no-unexplained-ignore": {
-        "from helpers import load_script # noqa: E402": 1,
         "from pet_projection_data_visualization.model import ProjDataset, Selection, SliceMode, TofMode # noqa: E402": 1,
         "from pet_projection_data_visualization.stir_interface import open_stir_source # noqa: E402": 1,
         "from pet_projection_data_visualization.stir_interface.swig_gateway import SwigStirGateway # noqa: E402": 1,
