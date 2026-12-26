@@ -223,6 +223,58 @@ class Card(QtWidgets.QFrame):
         self.title_label.setVisible(bool(title))
 
 
+class Switch(QtWidgets.QCheckBox):
+    """A check box drawn as a switch: the stylesheet draws the track, and this the knob, whose side shows the
+    state without relying on the colour."""
+
+    @override
+    def paintEvent(self, event: QtGui.QPaintEvent) -> None:
+        super().paintEvent(event)
+        option = QtWidgets.QStyleOptionButton()
+        self.initStyleOption(option)
+        track = QtCore.QRectF(
+            self.style().subElementRect(QtWidgets.QStyle.SubElement.SE_CheckBoxIndicator, option, self)
+        )
+        radius = track.height() / 2
+        x = track.right() - radius if self.isChecked() else track.left() + radius
+        role = QtGui.QPalette.ColorRole
+        colour = self.palette().color(role.HighlightedText if self.isChecked() else role.PlaceholderText)
+        colour.setAlphaF(1.0 if self.isEnabled() else 0.4)
+        painter = QtGui.QPainter(self)
+        try:
+            painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+            painter.setPen(QtCore.Qt.PenStyle.NoPen)
+            painter.setBrush(colour)
+            painter.drawEllipse(QtCore.QPointF(x, track.center().y()), radius - 3, radius - 3)
+        finally:
+            painter.end()
+
+
+class SpinBox(QtWidgets.QSpinBox):
+    """A spin box with small chevrons for its buttons (Fusion draws broken lines once a stylesheet gives the
+    box a border, and a stylesheet can only draw arrows from image files)."""
+
+    @override
+    def paintEvent(self, event: QtGui.QPaintEvent) -> None:
+        super().paintEvent(event)
+        option = QtWidgets.QStyleOptionSpinBox()
+        self.initStyleOption(option)
+        style, part = self.style(), QtWidgets.QStyle.SubControl
+        painter = QtGui.QPainter(self)
+        try:
+            painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+            painter.setPen(QtGui.QPen(self.palette().color(QtGui.QPalette.ColorRole.Text), 1.4))
+            for button, tip in ((part.SC_SpinBoxUp, -1.5), (part.SC_SpinBoxDown, 1.5)):
+                at = QtCore.QRectF(
+                    style.subControlRect(QtWidgets.QStyle.ComplexControl.CC_SpinBox, option, button, self)
+                ).center()
+                painter.drawPolyline(
+                    [at + QtCore.QPointF(-3, -tip), at + QtCore.QPointF(0, tip), at + QtCore.QPointF(3, -tip)]
+                )
+        finally:
+            painter.end()
+
+
 class LabeledRow(QtWidgets.QWidget):
     """Caption on the left, any control on the right (used for display options)."""
 
@@ -368,7 +420,7 @@ class MetricTile(QtWidgets.QFrame):
         super().__init__(parent)
         self.setObjectName("Tile")
         lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(12, 8, 12, 9)
+        lay.setContentsMargins(10, 4, 4, 4)  # no box, only a line on its left
         lay.setSpacing(2)
         self.name = QtWidgets.QLabel("")
         self.name.setObjectName("TileLabel")
@@ -548,6 +600,7 @@ class AxisRowControl(QtWidgets.QWidget):
         self._next = self._small_button("›")
         self._spin = QtWidgets.QSpinBox()
         self._spin.setProperty("compact", "true")  # less padding: three rows must not eat the image
+        self._spin.setButtonSymbols(QtWidgets.QAbstractSpinBox.ButtonSymbols.NoButtons)  # ‹ and › are beside it
         self._spin.setMinimumWidth(64)
         self._slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
         self._slider.setMinimumWidth(80)
@@ -616,6 +669,61 @@ class AxisRowControl(QtWidgets.QWidget):
         self._play.setEnabled(can_play or playing)
         self._play.setToolTip(play_tip)
         self._play.setAccessibleName(f"{label}: {'pause' if playing else 'play'}")
+
+
+class StackingRow(QtWidgets.QWidget):
+    """Two groups of controls side by side, or, where there is no room for that, the first above the second.
+    ``first`` is a layout whose own items turn from a column into a row when it is on top, to save height."""
+
+    def __init__(
+        self,
+        first: QtWidgets.QBoxLayout,
+        second: QtWidgets.QLayout,
+        spacing: int,
+        parent: QtWidgets.QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._first = first
+        self._side_by_side, self._stacked_spacing = spacing, 6
+        self._row = QtWidgets.QHBoxLayout(self)
+        self._row.setContentsMargins(0, 0, 0, 0)
+        self._row.setSpacing(spacing)
+        self._row.addLayout(first)
+        self._row.addLayout(second, 1)
+        self._second = second
+
+    @property
+    def stacked(self) -> bool:
+        return self._row.direction() == QtWidgets.QBoxLayout.Direction.TopToBottom
+
+    def _needed(self) -> int:
+        """The least width for the two groups side by side."""
+        return self._first_width() + self._side_by_side + self._second.minimumSize().width()
+
+    def _first_width(self) -> int:
+        """The least width of the first group as a column."""
+        items = (self._first.itemAt(i) for i in range(self._first.count()))
+        return max((item.minimumSize().width() for item in items if item is not None), default=0)
+
+    def _fit(self) -> None:
+        stack = self.width() < self._needed()
+        if stack == self.stacked:
+            return
+        way = QtWidgets.QBoxLayout.Direction
+        self._row.setDirection(way.TopToBottom if stack else way.LeftToRight)
+        self._row.setSpacing(self._stacked_spacing if stack else self._side_by_side)
+        self._first.setDirection(way.LeftToRight if stack else way.TopToBottom)
+        self.updateGeometry()
+
+    @override
+    def minimumSizeHint(self) -> QtCore.QSize:
+        hint = super().minimumSizeHint()  # the height as it is now; the width it can shrink to by stacking
+        return QtCore.QSize(max(self._first_width(), self._second.minimumSize().width()), hint.height())
+
+    @override
+    def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self._fit()
 
 
 class SidePanel(QtWidgets.QScrollArea):

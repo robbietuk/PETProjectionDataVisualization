@@ -5,8 +5,12 @@
 from __future__ import annotations
 
 import gc
+import logging
 import os
 import sys
+import warnings
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
 from typing import cast
 
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -26,6 +30,8 @@ from .viewmodel import ViewerViewModel
 
 SETTINGS_ORGANISATION = "PETProjectionDataVisualization"
 SETTINGS_APPLICATION = "viewer"
+LOG_FILE_NAME = "viewer.log"  # what a short message on screen leaves out
+_MAX_LOG_BYTES = 1_000_000
 
 
 def open_settings() -> QtCore.QSettings:
@@ -45,6 +51,7 @@ def build(
     settings: QtCore.QSettings | None = None,
     restart_on_save: bool = False,
     cache_bytes: int | None = DEFAULT_CACHE_BYTES,
+    log_path: str = "",
 ) -> tuple[ViewerViewModel, ViewerWindow]:
     """Create the view model (with the real loader, demo data and STIR setup window) and its window. With
     ``settings`` the window restores the last session's settings and saves its own when it closes.
@@ -66,8 +73,32 @@ def build(
         stir_probe=lambda: probe_stir(stir_setup.stir_path),
         stir_setup=None if is_frozen() else stir_setup,  # the packaged app has its own STIR
         cache_bytes=cache_bytes,
+        log_path=log_path,
     )
     return vm, ViewerWindow(vm, PALETTES[theme], settings)
+
+
+def start_log(folder: Path) -> Path | None:
+    """Write the package's log messages to a file in ``folder`` from now on, and return its path. None, with
+    a warning, if the file cannot be written: the viewer works without it."""
+    logger = logging.getLogger(__package__)
+    path = folder / LOG_FILE_NAME
+    for handler in logger.handlers[:]:
+        if isinstance(handler, RotatingFileHandler):  # an earlier ``launch`` of this Python session
+            logger.removeHandler(handler)
+            handler.close()
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        handler = RotatingFileHandler(
+            path, maxBytes=_MAX_LOG_BYTES, backupCount=1, encoding="utf-8", errors="backslashreplace"
+        )
+    except OSError as exc:
+        warnings.warn(f"cannot write the log file {path}: {exc}", RuntimeWarning, stacklevel=2)
+        return None
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    logger.addHandler(handler)
+    logger.setLevel(logging.INFO)
+    return path
 
 
 class FileOpenHandler(QtCore.QObject):
@@ -188,8 +219,15 @@ def launch(
     if theme not in PALETTES:
         raise ValueError(f"unknown theme {theme!r}; choose from {sorted(PALETTES)}")
     apply_theme(app, PALETTES[theme])
+    log_path = start_log(config_dir())
     try:
-        return _show_viewer(app, *build(stir_path, theme, settings, restart_on_save, cache_bytes), projdata, demo)
+        # passed on without a name here: it would keep them alive until after the collection below
+        return _show_viewer(
+            app,
+            *build(stir_path, theme, settings, restart_on_save, cache_bytes, str(log_path or "")),
+            projdata,
+            demo,
+        )
     finally:
         gc.collect()  # the view model and the window refer to each other; do not keep the cache until some later run
 

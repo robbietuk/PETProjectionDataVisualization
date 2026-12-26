@@ -4,8 +4,12 @@ Real PySide6, offscreen."""
 
 import gc
 import os
+import subprocess
+import sys
 import weakref
+from pathlib import Path
 
+import numpy as np
 import pytest
 
 pytest.importorskip("PySide6")
@@ -84,6 +88,49 @@ def test_launch_frees_the_window_the_view_model_and_the_data(opened):
         assert _all_freed(opened)
     finally:
         gc.enable()
+
+
+SCRIPT = """
+import sys, tracemalloc, weakref
+import numpy as np
+from PySide6 import QtCore, QtWidgets
+from pet_projection_data_visualization.app import launch
+from pet_projection_data_visualization.view.window import ViewerWindow
+
+path, size = sys.argv[1], np.load(sys.argv[1]).nbytes
+app = QtWidgets.QApplication([])
+opened = []
+
+
+def read_and_close():
+    (window,) = (w for w in app.topLevelWidgets() if isinstance(w, ViewerWindow))
+    pane = window.vm.pane
+    assert window.vm.loaded and pane.image.data.max() > 0, window.vm.error
+    opened.append([weakref.ref(o) for o in (window, window.vm, pane.dataset)])
+    window.close()
+
+
+tracemalloc.start()
+for turn in range(1, 5):
+    QtCore.QTimer.singleShot(50, read_and_close)
+    assert launch(path) == 0
+    assert len(opened) == turn, "the window was not opened again"
+    assert all(ref() is None for ref in opened[-1]), f"launch {turn} kept its window or data"
+    kept = tracemalloc.get_traced_memory()[0]
+    assert kept < size / 2, f"after launch {turn}, {kept} bytes are kept of a file with {size}"
+print("freed", len(opened))
+"""
+
+
+def test_a_plain_python_script_opens_reads_closes_and_reopens_a_file(tmp_path: Path):
+    """As a user does it: one Python process, no notebook, the same file opened again and again."""
+    data, script = tmp_path / "scan.npy", tmp_path / "script.py"
+    np.save(data, np.arange(60 * 400 * 400, dtype=np.float32).reshape(60, 400, 400))  # 38 MB
+    script.write_text(SCRIPT, encoding="utf-8")
+    done = subprocess.run(
+        [sys.executable, str(script), str(data)], capture_output=True, text=True, timeout=120, check=False
+    )
+    assert done.returncode == 0 and "freed 4" in done.stdout, done.stderr
 
 
 def test_launch_frees_everything_after_playback(opened):

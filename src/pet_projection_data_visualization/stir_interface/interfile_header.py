@@ -1,0 +1,188 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Robert Twyman Skelly. Originally developed in STIR (https://github.com/UCL/STIR).
+"""Check an Interfile header against its data file, without STIR.
+
+STIR opens a file whose data file has another size than the header describes, and silently guesses a
+missing number format or byte order. Its Python module tells nothing about either, so the few header
+lines that matter are read here, by the rules of STIR's ``KeyParser``. A file that is not an Interfile
+header, or that this reader does not understand, is left to STIR.
+"""
+
+from __future__ import annotations
+
+import locale
+import os
+import re
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+from ..model.header import HeaderGuess, HeaderMismatchError, HeaderReport
+
+SIZE_TOLERANCE = 0.05  # a data file this much shorter than expected still opens, with a warning
+_MAX_HEADER_BYTES = 4 << 20  # real headers are a few kB
+
+_DATA_FILE = "name of data file"
+_NUMBER_FORMAT = "number format"
+_BYTES_PER_VALUE = "number of bytes per pixel"
+_OFFSET = "data offset in bytes"
+_COUNTS = ("number of time frames", "number of scan data types", "number of energy windows")  # of data sets
+_BYTE_ORDERS = ("littleendian", "bigendian")
+# what STIR uses when the line is missing (``MinimalInterfileHeader`` and ``InterfileHeader`` constructors)
+_DEFAULT_NUMBER_FORMAT = "unsigned integer"
+_DEFAULT_BYTE_ORDER = "BIGENDIAN"
+
+
+def _standard(keyword: str) -> str:
+    """As STIR's ``standardise_interfile_keyword``: case, ``!``, ``_`` and repeated blanks do not matter."""
+    return re.sub(r"[\s_!]+", " ", keyword).strip().lower()
+
+
+def _text(data: bytes) -> str:
+    """Decoded so that a file name in it opens the file that the same bytes open in STIR."""
+    encoding = locale.getencoding() if sys.platform == "win32" else sys.getfilesystemencoding()
+    return data.decode(encoding, "surrogateescape")
+
+
+def _shown(name: object) -> str:
+    """A file name for a message: bytes that are no text cannot be shown."""
+    return str(name).encode("utf-8", "replace").decode("utf-8")
+
+
+def _lines(text: str) -> list[str]:
+    """As STIR's ``read_line``: only a newline ends a line (``str.splitlines`` knows others), a backslash
+    continues it, and ``${NAME}`` is an environment variable (empty when not set)."""
+    lines: list[str] = []
+    continued = ""
+    for part in text.split("\n"):
+        line = continued + part.removesuffix("\r")
+        if line.endswith("\\"):
+            continued = line[:-1]
+            continue
+        continued = ""
+        lines.append(re.sub(r"\$\{([^}]*)\}", lambda match: os.environ.get(match[1], ""), line))
+    return lines
+
+
+def _parse(text: str) -> dict[str, str] | None:
+    """The header's ``keyword := value`` lines, or None if it is not Interfile. The last line of a keyword
+    counts, and a line without a value does not."""
+    lines = _lines(text)
+    if _standard(lines[0].partition(":")[0]) != "interfile":
+        return None
+    values: dict[str, str] = {}
+    for line in lines[1:]:
+        keyword, _, value = line.partition(":=")
+        keyword = re.sub(r"\s*\[\s*", "[", _standard(keyword)).replace(" ]", "]")
+        if keyword == "end of interfile":
+            break
+        if value.strip() and not keyword.startswith(";"):
+            values[keyword] = value.strip()
+    return values
+
+
+def _int(text: str | None) -> int | None:
+    """The number that ``text`` starts with, as C++ reads it: whatever follows is ignored."""
+    match = re.match(r"[+-]?\d+", text or "")
+    return int(match[0]) if match else None
+
+
+@dataclass(frozen=True)
+class InterfileHeader:
+    path: Path
+    values: dict[str, str]
+
+    @classmethod
+    def read(cls, filename: str) -> InterfileHeader | None:
+        """The header in ``filename``, or None if there is no such file or it is of another kind."""
+        path = Path(filename)
+        if not path.is_file():
+            return None  # STIR reports it
+        with path.open("rb") as file:
+            values = _parse(_text(file.read(_MAX_HEADER_BYTES)))
+        return None if values is None else cls(path, values)
+
+    @property
+    def _data_path(self) -> Path:
+        return self.path.parent / self.values.get(_DATA_FILE, "")
+
+    @property
+    def _bytes_per_value(self) -> int | None:
+        return _int(self.values.get(_BYTES_PER_VALUE))
+
+    @property
+    def _number_format(self) -> str:
+        return _standard(self.values.get(_NUMBER_FORMAT, _DEFAULT_NUMBER_FORMAT))
+
+    @property
+    def _byte_order_keyword(self) -> str:
+        siemens = any(keyword.startswith("%sms-mi") for keyword in self.values)
+        return "image data byte order" if siemens else "imagedata byte order"
+
+    def _offset(self, data_set: int) -> int | None:
+        """Where a data set (counted from 1) starts in the data file, or None if the header does not say."""
+        return _int(self.values.get(f"{_OFFSET}[{data_set}]"))
+
+    @property
+    def _has_more_data_sets(self) -> bool:
+        """Several data sets in one file (Siemens prompts and randoms, time frames, energy windows): STIR
+        shows the first."""
+        return self._offset(2) is not None or any((_int(self.values.get(count)) or 1) > 1 for count in _COUNTS)
+
+    def why_not_opened(self) -> str | None:
+        """What STIR refused the file for, where it says no more than "unsupported file format"."""
+        header = _shown(self.path.name)
+        for keyword in (_DATA_FILE, _BYTES_PER_VALUE):
+            if keyword not in self.values:
+                return f"the header {header} has no '{keyword}' line"
+        if not self._data_path.is_file():
+            return f"the header {header} names the data file '{_shown(self._data_path)}', which does not exist"
+        return None
+
+    def check(self, total_bins: int) -> HeaderReport:
+        """Compare with the data file, for data of ``total_bins`` values. Raises ``HeaderMismatchError`` when
+        the file is compressed, or shorter by more than ``SIZE_TOLERANCE``. A smaller difference and a longer file are only reported: a
+        header may describe the first part of a file on purpose (as in STIR's own SPECT test data)."""
+        if self.values.get("%compression", "").lower() == "on":
+            raise HeaderMismatchError(
+                f"the data file {_shown(self._data_path.name)} is compressed, which STIR cannot read. Uncompress "
+                "it first with the scanner's software"
+            )
+        return HeaderReport(
+            self._guesses(),
+            self._size_difference(total_bins),
+            integer_bytes=self._bytes_per_value if self._number_format.endswith("integer") else None,
+        )
+
+    def _guesses(self) -> tuple[HeaderGuess, ...]:
+        guesses: list[HeaderGuess] = []
+        if _NUMBER_FORMAT not in self.values:
+            guesses.append(HeaderGuess(_NUMBER_FORMAT, _DEFAULT_NUMBER_FORMAT))
+        byte_order = self.values.get(self._byte_order_keyword, "")
+        if _standard(byte_order) not in _BYTE_ORDERS and self._bytes_per_value != 1:  # one byte has no order
+            guesses.append(HeaderGuess(self._byte_order_keyword, _DEFAULT_BYTE_ORDER, _shown(byte_order)))
+        return tuple(guesses)
+
+    def _size_difference(self, total_bins: int) -> float | None:
+        """See ``HeaderReport.size_difference``."""
+        data, bytes_per_value = self._data_path, self._bytes_per_value
+        start = self._offset(1)
+        if start is None:
+            start = _int(self.values.get(_OFFSET, "0"))
+        if not data.is_file() or not bytes_per_value or bytes_per_value < 0 or start is None or total_bins <= 0:
+            return None
+        expected = total_bins * bytes_per_value
+        actual = max(0, data.stat().st_size - start)
+        following = self._offset(2)
+        if following is not None and following > start:  # the first data set ends where the second starts
+            actual = min(actual, following - start)
+        elif actual > expected and self._has_more_data_sets:
+            return None
+        difference = (actual - expected) / expected
+        if difference < -SIZE_TOLERANCE:
+            raise HeaderMismatchError(
+                f"the data file {_shown(data.name)} is too short for its header {_shown(self.path.name)}: the header "
+                f"describes {expected:,} bytes and the file has {actual:,} for them. Check the matrix sizes, "
+                f"'{_BYTES_PER_VALUE}' and '{_OFFSET}' in the header, and that the data file is complete"
+            )
+        return difference

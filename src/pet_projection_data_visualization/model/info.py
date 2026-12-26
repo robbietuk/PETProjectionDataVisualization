@@ -13,6 +13,8 @@ from typing import Protocol, runtime_checkable
 import numpy as np
 import numpy.typing as npt
 
+from .header import HeaderReport
+
 
 @dataclass(frozen=True)
 class ProjDataInfo:
@@ -35,6 +37,7 @@ class ProjDataInfo:
     max_tof: int = 0
     # free-form (label, value) pairs shown in the info panel, e.g. scanner name
     extra: dict[str, str] = field(default_factory=dict)
+    header: HeaderReport | None = None  # for data described by a text header that was checked
 
     @property
     def segments(self) -> range:

@@ -18,6 +18,9 @@ a time-of-flight (TOF) dimension you can step through, play back, or collapse.
 PySide6 + pyqtgraph (no matplotlib), Python >= 3.11. A development tool: run it as a script,
 no compiled executable.
 
+![The viewer in the dark theme, showing the demo data](https://raw.githubusercontent.com/robbietuk/PETProjectionDataVisualization/main/docs/screenshots/dark.png)
+![The viewer in the light theme, showing the demo data](https://raw.githubusercontent.com/robbietuk/PETProjectionDataVisualization/main/docs/screenshots/light.png)
+
 This started as a rewrite of STIR's `examples/python/projdata_visualisation` (PyQt5 + matplotlib), which is
 still part of STIR and unchanged. See [docs/PLAN.md](https://github.com/robbietuk/PETProjectionDataVisualization/blob/main/docs/PLAN.md) for design decisions and the roadmap.
 
@@ -147,7 +150,7 @@ After saving, the file opens. Some source builds also need `<prefix>/lib` on the
 out whether yours does. If so, a viewer started from the command line restarts itself with that path, after saving and at
 every later start. A viewer opened with `launch()` tells you what to set instead. On Windows, STIR's `bin` and `lib`
 folders are registered with `os.add_dll_directory`. `PET_PDV_CONFIG_DIR` overrides the
-config folder, which also holds the settings remembered between sessions (`viewer.ini`).
+config folder, which also holds the settings remembered between sessions (`viewer.ini`) and the log (`viewer.log`).
 
 If `STIR_CONFIG_DIR` does not point at STIR's own tables, the viewer sets it to `share/STIR-<version>/config` of the
 STIR it uses. conda-forge's STIR needs this to read `.hs` files.
@@ -210,8 +213,8 @@ How each slice is laid out on screen (which axis is up and which way it runs) is
 The image takes most of the window. Hovering an icon of the rail on the left (or tabbing to it) shows a
 short summary; clicking it (or Enter/Space) opens its flyout, which stays open until you click it again,
 click elsewhere or press Esc: *Data* (path box, Browse, Load, demo data, the files opened recently,
-and whether STIR was found), *Info* (the data set's metadata), *Display* (colour map, log display and
-theme) and *Settings* (show or hide the TOF profile and the line profile, animation speed, loop or
+and whether STIR was found), *Info* (the data set's metadata), *Display* (colour map and log display)
+and *Settings* (show or hide the TOF profile and the line profile, animation speed, loop or
 bounce at the end of an axis, the keyboard shortcuts). The slice toolbar under the image has the image
 type tabs (Sinogram | Viewgram | Tangential) on the left and, on the right, one row for each axis the
 image does not show: the segment, the fixed axis (axial position for a sinogram, view for a viewgram,
@@ -224,7 +227,10 @@ Beside the colour bar are the colour levels: Max at the top, Min at the bottom, 
 *Global range* (see below). Hovering shows a readout in a corner of the image (segment, view, axial and
 tangential position, TOF bin and value); when the cursor comes close to it, it moves to another corner.
 The plot column on the right has a fixed width, so what it shows never resizes the image (drag the edge
-between the plots to share its height). It shows:
+between the plots to share its height). In a narrow window, such as
+half a screen, the column folds into a *Profiles* tab at the right edge, and the slice toolbar puts the image
+type tabs above the sliders. Click the tab to pop the plots out over the window; they stay open and keep
+following the cursor until you click the tab again or press Esc. The plots are:
 
 * the **TOF profile** of the LOR under the cursor (TOF data only), with the current bin marked. While
   TOF is collapsed (Sum, Mean or Max) it is still shown, as context: "TOF bins at this LOR (the image
@@ -244,7 +250,7 @@ theme, the recent files and the display, profile and animation settings for the 
 Keys: Space plays or pauses the axis played last (TOF at first for TOF data, otherwise the fixed axis;
 the toolbar says which), Left/Right step the fixed axis, PgUp/PgDn change segment, L lock/unlock the colour
 levels, F freezes or releases the profiles (at the cursor, or the centre of the image), Esc closes the
-open flyout or else releases frozen profiles (*Settings* lists these keys). When a slider, spin box or
+open flyout, or else releases frozen profiles, or else puts the popped-out plots away (*Settings* lists these keys). When a slider, spin box or
 text field has the keyboard focus, these keys go to it instead (e.g. Right on the segment slider moves
 the segment, L typed in the path box is just a letter). Space also presses a button or check box reached with
 Tab, and Left/Right choose another option of a switch such as *Sinogram | Viewgram* reached with Tab.
@@ -290,8 +296,13 @@ Qt-free layers never load PySide6, pyqtgraph, matplotlib or `stir`.
 
 ## Look and feel
 
-The UI uses one colour scheme (`view/theme.py`): a dark default and a light variant, chosen with
-`--theme dark|light`, View > Light theme or the *Display* flyout (the viewer starts with the theme used last). Every colour comes from a `Palette` (text/background pairs are
+The UI has two themes (`view/theme.py`), dark (the default) and light. Switch with the sun and moon at the
+right of the top bar, View > Light theme or `--theme dark|light`; the viewer starts with the theme used last.
+
+Depth comes from stacked surfaces: the window, with the top bar and the icon rail on it; one *sheet* with the
+image; and, raised above the sheet, the profile cards and the slice toolbar. In both themes each surface is
+lighter than the one behind it. `view/elevation.py` paints a soft shadow under the raised ones from a picture
+that is blurred only once, so moving the mouse over the image never redraws a blur. Every colour comes from a `Palette` (text/background pairs are
 tested for WCAG AA contrast, and a test fails if a widget file hard-codes a colour); `build_stylesheet`
 turns the palette into the application stylesheet and the plots read the same palette.
 
