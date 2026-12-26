@@ -104,7 +104,7 @@ def test_a_pull_request_has_exactly_one_mac_test():
 @pytest.mark.parametrize("name", ["stir.yml", "test.yml"])
 def test_the_whole_suite_runs_in_parallel_and_a_dead_worker_is_not_replaced(name):
     assert "python -m pytest -n auto --dist loadfile --max-worker-restart=0 " in _read(name)
-    assert 'if grep "^INTERNALERROR" pytest.log; then' in _read(name)
+    assert 'if grep -E "^INTERNALERROR|xdist: .*crashed" pytest.log; then' in _read(name)
 
 
 @needs_workflows

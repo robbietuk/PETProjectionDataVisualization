@@ -103,8 +103,8 @@ jobs:
         # is not replaced: a hung test would run again and again until the job's time limit, which loses the log.
         python -m pytest -n auto --dist loadfile --max-worker-restart=0 -ra --junitxml=pytest-results.xml \
           ${{ matrix.coverage && '--cov --cov-report=' || '' }} 2>&1 | tee pytest.log
-        # pytest-xdist can end with success after an internal error, without the tests it lost
-        if grep "^INTERNALERROR" pytest.log; then echo "::error::pytest had an internal error"; exit 1; fi
+        # pytest-xdist can end with success after an internal error or a crash while it collects the tests
+        if grep -E "^INTERNALERROR|xdist: .*crashed" pytest.log; then echo "::error::pytest lost tests"; exit 1; fi
 
     # Report only: low coverage fails nothing. `coverage` itself fails when there is no data to report.
     - name: Coverage of the package

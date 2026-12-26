@@ -121,8 +121,6 @@ first release, everything under Unreleased below is the work since the viewer wa
 
 ### Fixed
 
-- Closing a viewer window right after loading or resizing no longer lets a delayed layout update run on the
-  deleted window, which could raise an error or crash when the window was opened from Python.
 These came out of two independent code reviews, before the split from STIR:
 
 - A failed load or slice read leaves the previous data, selection and widgets exactly as they were.
@@ -162,6 +160,9 @@ These came out of two independent code reviews, before the split from STIR:
   size difference, when STIR had to guess the number format or the byte order, or when the values are impossible for
   projection data, noisy or not, it opens with a warning. A pop-up names the file, and its *Open log* button opens the
   new log file (`viewer.log` in the config folder), which explains what is wrong.
+- Closing a viewer window right after loading or resizing no longer lets a delayed layout update run on the
+  deleted window, which could raise an error or crash when the window was opened from Python.
+- PySide6 6.6.0 is no longer accepted: the window does not open with it. 6.6.1 and later work.
 
 ### Changed
 

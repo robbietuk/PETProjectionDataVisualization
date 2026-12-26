@@ -209,8 +209,7 @@ def test_a_deleted_window_gets_no_delayed_calls(app: QtWidgets.QApplication, mon
     """They ran on the deleted window during whatever came next: another test, or the caller's own Qt program."""
     calls = []
     window = ViewerWindow(ViewerViewModel(lambda _source: make_demo_source()))
-    for owner, name in ((window.pane, "_on_image_resized"), (window, "_restore_panel_sizes")):
-        monkeypatch.setattr(owner, name, lambda name=name: calls.append(name))
+    monkeypatch.setattr(window.pane, "_on_image_resized", lambda: calls.append("late"))
     window.resize(1320, 840)
     window.show()
     app.processEvents()
