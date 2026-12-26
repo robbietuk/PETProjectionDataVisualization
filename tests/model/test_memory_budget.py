@@ -159,7 +159,7 @@ def test_spare_entries_are_added_only_if_there_is_room_and_dropped_first():
     c.put("a", np.zeros(100, np.uint8))
     assert c.keep_spare("s1", np.zeros(100, np.uint8)) and c.keep_spare("s2", np.zeros(100, np.uint8))
     assert not c.keep_spare("s3", np.zeros(100, np.uint8)) and "a" in c
-    c.get("s1")                                     # asked for: no longer spare
+    c.get("s1")                                     # asked for: not spare now
     c.put("b", np.zeros(100, np.uint8))
     assert "s2" not in c and "a" in c and "s1" in c and c.nbytes == 300
 

@@ -44,7 +44,7 @@ class ByteBudget:
     larger than the whole budget. ``max_bytes=None`` means no byte limit.
 
     The caches are held weakly: they refer to their budget, and a cycle would keep the arrays of a data
-    set that is no longer used alive until Python's cyclic garbage collector happens to run.
+    set that nothing uses alive until Python's cyclic garbage collector happens to run.
     """
 
     def __init__(self, max_bytes: int | None) -> None:
@@ -128,7 +128,7 @@ class LRUCache(Generic[V]):
         return self._bytes
 
     def get(self, key: Hashable) -> V | None:
-        """The value for ``key`` (and mark it as just used, no longer spare), or None."""
+        """The value for ``key`` (and mark it as just used, not spare), or None."""
         entry = self._d.get(key)
         if entry is None:
             return None

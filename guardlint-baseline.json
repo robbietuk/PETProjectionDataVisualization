@@ -22,11 +22,6 @@
         "_nbytes: return int(getattr(value, \"nbytes\", 0))": 1
       }
     },
-    "src/pet_projection_data_visualization/model/dataset.py": {
-      "attributes/no-dynamic-access": {
-        "ProjDataset._sinogram: reader = getattr(self.source, \"get_sinogram\", None)": 1
-      }
-    },
     "src/pet_projection_data_visualization/model/selection.py": {
       "attributes/no-dynamic-access": {
         "Selection.get: return cast(int, getattr(self, dim))": 1

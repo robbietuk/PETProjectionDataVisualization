@@ -114,7 +114,7 @@ class ProjDataset:
         if cache.pinned != key:
             self._raw.pinned = self._reduced.pinned = self._sinograms.pinned = None
             cache.pinned = key
-        self.budget.enforce()      # what was in use before may no longer fit
+        self.budget.enforce()      # what was in use before may not fit now
 
     def _reduce(self, segment: int, tof_mode: TofMode, before: int | None = None) -> npt.NDArray[np.float32]:
         """Sum, mean or max over the TOF bins of one segment, not cached.
@@ -222,6 +222,7 @@ class ProjDataset:
         return stack
 
     def _sinogram_reader(self) -> Callable[[int, int, int], npt.ArrayLike] | None:
+        # guardlint: ignore[attributes/no-dynamic-access] optional for a source, see ProjDataSource.get_segment
         return getattr(self.source, "get_sinogram", None)
 
     def _sinogram(self, segment: int, axial: int, tof_bin: int, before: int | None) -> npt.NDArray[np.float32]:
