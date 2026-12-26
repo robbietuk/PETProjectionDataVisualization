@@ -1,4 +1,5 @@
-# Weekly pull request that moves the GitHub Actions pinned in .github/workflows/ to their latest release.
+# Weekly pull requests that move the GitHub Actions pinned in .github/workflows/ and the linting tools pinned in
+# .pre-commit-config.yaml to their latest release (see CONTRIBUTING.md, "Updating the tools").
 version: 2
 updates:
 - package-ecosystem: github-actions
@@ -10,3 +11,14 @@ updates:
   groups:
     github-actions:
       patterns: ["*"]
+- package-ecosystem: pre-commit
+  directory: /
+  schedule:
+    interval: weekly
+  cooldown:
+    default-days: 7
+  # no groups: a new Ruff or Pyrefly often has new findings, which should not hold back the other updates
+  ignore:
+  # updated by hand, because it stays at 2.4 while Python 3.11 is supported. The whole package is ignored: Dependabot
+  # does not apply a version range (">=2.5") to additional_dependencies.
+  - dependency-name: numpy

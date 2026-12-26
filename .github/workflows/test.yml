@@ -37,6 +37,10 @@ jobs:
         pyside6: [""]           # "": whatever pip resolves from pyproject.toml
         experimental: [false]   # true only in an include below, for a Python that may still fail
         include:
+          # adds `coverage` to this one job, which is in both matrices; the other jobs don't measure
+          - os: ubuntu-24.04
+            python-version: "3.13"
+            coverage: true
           # the pull request's Windows and macOS jobs; in the full matrix they are already there
           - os: windows-latest
             python-version: "3.12"
@@ -89,7 +93,24 @@ jobs:
       shell: bash
       run: |
         set -o pipefail
-        python -m pytest -ra --junitxml=pytest-results.xml 2>&1 | tee pytest.log
+        python -m pytest -ra --junitxml=pytest-results.xml ${{ matrix.coverage && '--cov --cov-report=' || '' }} 2>&1 | tee pytest.log
+
+    # Report only: low coverage fails nothing. `coverage` itself fails when there is no data to report.
+    - name: Coverage of the package
+      if: matrix.coverage
+      shell: bash
+      run: |
+        python -m coverage xml
+        { echo "## Test coverage"; echo; python -m coverage report --format=markdown; } >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Changed lines that no test runs
+      if: matrix.coverage && github.event_name == 'pull_request'
+      shell: bash
+      run: |
+        python -m pip install diff-cover==12.0.0
+        # HEAD is the pull request merged into its base branch, so HEAD^1 is the base
+        diff-cover coverage.xml --compare-branch=HEAD^1 --format markdown:diff-cover.md,github-annotations:notice
+        cat diff-cover.md >> "$GITHUB_STEP_SUMMARY"
 
     - name: Report pytest failures as annotations
       if: failure()
