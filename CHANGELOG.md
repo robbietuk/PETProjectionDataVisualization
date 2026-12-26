@@ -155,6 +155,10 @@ These came out of two independent code reviews, before the split from STIR:
 - Memory grew with every segment or sinogram read from a STIR file, because the arrays from STIR's
   `as_array()` (6.4.0 and 6.5.0) are never freed. The viewer now frees them.
 - The viewer warns when it can't check the axis order of STIR data, instead of skipping the check in silence.
+- Every `launch()` from Python kept its window, its data cache (up to 1 GiB) and the open file until Python
+  ended. They are now freed when the window is closed (#103).
+- `launch()` now blocks until its window is closed also when a Qt event loop is already running, where it
+  returned -1 at once, and no longer waits for other windows of the calling program to close (#103).
 - A STIR header that does not match its data file no longer opens without a word. A data file more than 5% shorter
   than its header describes is refused. With any other
   size difference, when STIR had to guess the number format or the byte order, or when the values are impossible for
