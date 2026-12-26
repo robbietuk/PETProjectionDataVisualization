@@ -5,7 +5,7 @@ no view-model code (enforced by tests/test_architecture.py)."""
 
 from .dataset import ProjDataset
 from .geometry import CYLINDRICAL_ONLY, NO_GEOMETRY, UNREADABLE_GEOMETRY, ScannerGeometry
-from .header import HeaderGuess, HeaderMismatchError, HeaderReport, values_look_misread
+from .header import CompressedDataError, HeaderGuess, HeaderMismatchError, HeaderReport, values_look_misread
 from .info import ProjDataInfo, ProjDataSource
 from .profiles import axis_profile, line_profile, sample_bilinear
 from .selection import DIMENSIONS, Selection, SliceMode, TofMode
@@ -17,6 +17,7 @@ __all__ = [
     "DIMENSIONS",
     "NO_GEOMETRY",
     "UNREADABLE_GEOMETRY",
+    "CompressedDataError",
     "HeaderGuess",
     "HeaderMismatchError",
     "HeaderReport",

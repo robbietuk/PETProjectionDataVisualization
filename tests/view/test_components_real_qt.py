@@ -305,3 +305,21 @@ def test_side_panel_widens_past_its_maximum_rather_than_cut_off_wider_content(ap
         app.processEvents()
     assert panel.width() == 500
     holder.close()
+
+
+@pytest.mark.parametrize("buttons", [True, False])
+def test_the_number_in_a_spin_box_has_room(app: QtWidgets.QApplication, buttons):
+    """Qt 6.11.3 and 6.12.0 give the text of a box without buttons one pixel."""
+    apply_theme(app, DARK)
+    box = ui.SpinBox()
+    box.setProperty("compact", "true")
+    if not buttons:
+        box.setButtonSymbols(QtWidgets.QAbstractSpinBox.ButtonSymbols.NoButtons)
+    box.setRange(0, 9999)
+    box.setValue(9999)
+    box.resize(64, 27)
+    box.show()
+    app.processEvents()
+    text = box.lineEdit()
+    assert text.width() >= text.fontMetrics().horizontalAdvance("9999") and box.rect().contains(text.geometry())
+    box.close()
