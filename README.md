@@ -154,7 +154,7 @@ STIR it uses. conda-forge's STIR needs this to read `.hs` files.
 
 ### 3. From Python
 
-`launch` blocks until the window is closed. It takes a filename, a `stir.ProjData` object you already have
+`launch` blocks until the window is closed, then frees the memory and the file it used. It takes a filename, a `stir.ProjData` object you already have
 (for example one you just forward projected into), or nothing:
 
 ```python

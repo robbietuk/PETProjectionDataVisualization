@@ -86,6 +86,7 @@ def _section(title: str) -> QtWidgets.QLabel:
 
 class ViewerWindow(QtWidgets.QMainWindow):
     PAGE_EMPTY, PAGE_VIEWER = 0, 1
+    closed = QtCore.Signal()
 
     def __init__(self, vm: ViewerViewModel, palette: Palette = DARK, settings: QtCore.QSettings | None = None) -> None:
         super().__init__()
@@ -484,6 +485,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
 
     @override
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
+        self.closed.emit()  # first: whoever waits for it must not hang if the settings cannot be saved
         self.save_settings()
         super().closeEvent(event)
 
@@ -551,7 +553,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         # opened from the event loop, not from inside the load command that asked for it
         if self.vm.stir_setup_file is not None and not self._stir_setup_pending:
             self._stir_setup_pending = True
-            QtCore.QTimer.singleShot(0, self._show_stir_setup)
+            ui.soon(self, self._show_stir_setup)
 
     def _show_stir_setup(self) -> None:
         try:
@@ -621,7 +623,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         if leaving:  # not to the new page's first button: Space plays
             self.pages.setFocus()
         if self.vm.loaded and self._pending_plot_sizes is not None:
-            QtCore.QTimer.singleShot(0, self._restore_panel_sizes)  # once the pane shows its plots
+            ui.soon(self, self._restore_panel_sizes)  # once the pane shows its plots
 
     def _enable_controls(self) -> None:
         for widget in (self.toolbar, self.cmap_row, self.log_switch):  # the theme needs no data

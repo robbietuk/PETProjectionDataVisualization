@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import gc
 import os
 import sys
 from typing import cast
@@ -17,6 +18,7 @@ from .sources.loader import make_source
 from .stir_interface import probe_stir
 from .stir_interface.stir_config import CONFIG_DIR_ENV_VAR, StirSetupActions, config_dir, is_frozen
 from .view._compat import override
+from .view.components import soon
 from .view.styling import apply_theme
 from .view.theme import DEFAULT_PALETTE, PALETTES
 from .view.window import ViewerWindow, saved_theme
@@ -92,7 +94,7 @@ class FileOpenHandler(QtCore.QObject):
         path = file_event.file() or (url.toLocalFile() if url.isLocalFile() else "")
         if path:
             if self._pending is None:
-                QtCore.QTimer.singleShot(0, self._load_pending)
+                soon(self, self._load_pending)
             self._pending = path
         else:
             self._vm.report_error(
@@ -122,6 +124,46 @@ def install_file_open_handler(
     return handler
 
 
+def _destroy(obj: QtCore.QObject) -> None:
+    """Delete a Qt object and its children now, and no other object that waits for its deletion."""
+    obj.deleteLater()
+    QtCore.QCoreApplication.sendPostedEvents(obj, QtCore.QEvent.Type.DeferredDelete)
+
+
+def _run_until_closed(app: QtWidgets.QApplication, window: ViewerWindow) -> int:
+    """Handle events until ``window`` is closed, whatever other windows the caller has open; the exit code."""
+    if QtCore.QThread.currentThread().loopLevel() > 0:
+        # called from the caller's running event loop (e.g. a button of their program), where app.exec()
+        # would return at once
+        loop = QtCore.QEventLoop()
+        window.closed.connect(loop.quit)
+        return loop.exec()
+    window.closed.connect(lambda: app.exit(0))
+    return app.exec()
+
+
+def _show_viewer(
+    app: QtWidgets.QApplication, vm: ViewerViewModel, window: ViewerWindow, projdata: object, demo: bool
+) -> int:
+    """Load, show the window until it is closed, then destroy it. Closing only hides a window, and its signal
+    connections hold references that Python's garbage collector cannot see, so without this the window, the
+    data cache and the open file would stay until Python ends."""
+    # only macOS sends QFileOpenEvent
+    handler = install_file_open_handler(app, vm, window) if sys.platform == "darwin" else None
+    try:
+        if demo:
+            vm.load_demo()
+        elif projdata is not None:
+            vm.load(projdata)
+        window.show()
+        return _run_until_closed(app, window)
+    finally:
+        if handler is not None:
+            app.removeEventFilter(handler)
+            _destroy(handler)
+        _destroy(window)
+
+
 def launch(
     projdata: object = None,
     stir_path: str | None = None,
@@ -134,7 +176,8 @@ def launch(
     None uses the theme of the last session (dark the first time). ``cache_bytes`` bounds the memory used
     to cache segments (None: unlimited).
 
-    Blocks until the window is closed; returns the Qt exit code. A load failure is shown in the window.
+    Blocks until the window is closed, also when the caller's Qt event loop is already running; returns the Qt
+    exit code. The window, its cache and the open file are then freed. A load failure is shown in the window.
     ``restart_on_save`` is for the command line, see ``build``.
     """
     protect_singletons()  # Python 3.11 + PySide6 6.12 would otherwise abort mid-session (see the module)
@@ -145,15 +188,10 @@ def launch(
     if theme not in PALETTES:
         raise ValueError(f"unknown theme {theme!r}; choose from {sorted(PALETTES)}")
     apply_theme(app, PALETTES[theme])
-    vm, window = build(stir_path, theme, settings, restart_on_save, cache_bytes)
-    if sys.platform == "darwin":  # only macOS sends QFileOpenEvent
-        install_file_open_handler(app, vm, window)
-    if demo:
-        vm.load_demo()
-    elif projdata is not None:
-        vm.load(projdata)
-    window.show()
-    return app.exec()
+    try:
+        return _show_viewer(app, *build(stir_path, theme, settings, restart_on_save, cache_bytes), projdata, demo)
+    finally:
+        gc.collect()  # the view model and the window refer to each other; do not keep the cache until some later run
 
 
 launch_GUI = launch  # name of the entry point of the old PyQt5 tool (stir.projdata_visualisation.launch_GUI)

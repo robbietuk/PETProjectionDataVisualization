@@ -6,6 +6,7 @@ Shared behaviour is written once:
 * ``ChoiceControl`` is the common interface of every control that picks one value from a
   ``ChoiceOptions`` (``SegmentedControl``, ``ChoiceCombo``): ``choiceChanged(value)`` fires for user
   input only, ``set_choice(value)`` updates silently.
+* ``soon`` runs a function a moment later, for work that has to wait until the layout has settled.
 * ``silently`` runs a widget update with its signals blocked (used by every programmatic update).
 """
 
@@ -35,6 +36,16 @@ def wait_cursor() -> Generator[None, None, None]:
         yield
     finally:
         QtWidgets.QApplication.restoreOverrideCursor()
+
+
+def soon(owner: QtCore.QObject, fn: Callable[[], object]) -> None:
+    """Run ``fn`` once the events now waiting are handled, unless ``owner`` is deleted first. The timer belongs to
+    ``owner``: ``QTimer.singleShot`` keeps ``fn``, and so the whole window, after ``owner`` is deleted."""
+    timer = QtCore.QTimer(owner)
+    timer.setSingleShot(True)
+    timer.timeout.connect(fn)
+    timer.timeout.connect(timer.deleteLater)
+    timer.start(0)
 
 
 def silently(widget: QtWidgets.QWidget, fn: Callable[[], object]) -> None:
@@ -403,7 +414,7 @@ class MetricGrid(QtWidgets.QWidget):
         for tile in self._tiles[len(pairs) :]:
             tile.setVisible(False)
         # new values may need wider tiles: reflow once the tiles have taken the new text
-        QtCore.QTimer.singleShot(0, self, self._reflow_to_width)
+        soon(self, self._reflow_to_width)
 
     def _reflow_to_width(self) -> None:
         self._reflow(self.width())
