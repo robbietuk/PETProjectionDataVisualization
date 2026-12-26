@@ -160,6 +160,9 @@ These came out of two independent code reviews, before the split from STIR:
   size difference, when STIR had to guess the number format or the byte order, or when the values are impossible for
   projection data, noisy or not, it opens with a warning. A pop-up names the file, and its *Open log* button opens the
   new log file (`viewer.log` in the config folder), which explains what is wrong.
+- Whole-number counts up to 16,777,216 (2^24) are shown with every digit in the cursor readout, the slice
+  information and the profile titles; they used to be rounded to 6 digits, so neighbouring pixels could show
+  the same number. The tiles under the image stay short.
 
 ### Changed
 

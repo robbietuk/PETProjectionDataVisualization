@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 import numpy as np
+import pytest
 
 from fakes import non_tof_source, small_demo
-from pet_projection_data_visualization.model import ProjDataset, Selection, compute_stats
+from pet_projection_data_visualization.model import ProjDataset, Selection, SliceStats, compute_stats
 from pet_projection_data_visualization.viewmodel import formatting
 
 
@@ -64,3 +65,30 @@ def test_level_lock_chip_is_short_and_hides_negligible_limits():
     assert format_level_lock(6.9e-32, 52.04) == "Levels locked 0 – 52.04"
     assert format_level_lock(1e-9, 2.5e-8) == "Levels locked 1e-09 – 2.5e-08"
     assert format_level_lock(-2.0, 5.0, True).endswith("(log)")
+
+
+@pytest.mark.parametrize(
+    ("value", "text"),
+    [
+        (0.0, "0"),
+        (-1234573.0, "-1234573"),
+        (2.0**24, "16777216"),
+        (2.0**24 + 2, "1.67772e+07"),  # float32 skips whole numbers up here
+        (0.1234567, "0.123457"),
+        (2.5e-8, "2.5e-08"),
+        (1234573.5, "1.23457e+06"),
+        (float("nan"), "nan"),
+        (float("inf"), "inf"),
+    ],
+)
+def test_whole_counts_are_exact_and_other_numbers_have_six_digits(value: float, text: str):
+    assert formatting.format_count(value) == text
+
+
+def test_the_sum_of_a_slice_is_exact_only_while_every_pixel_is():
+    ds = ProjDataset(small_demo())
+    img = ds.slice(Selection.initial(ds.info))
+    exact = formatting.describe_slice(img, SliceStats(0.0, 2.0**24, 1.5, 1.0, 123456789.0, 1.0))
+    assert "sum:         123456789\n" in exact
+    rounded = formatting.describe_slice(img, SliceStats(0.0, 2.0**24 + 2, 1.5, 1.0, 123456789.0, 1.0))
+    assert "sum:         1.23457e+08\n" in rounded

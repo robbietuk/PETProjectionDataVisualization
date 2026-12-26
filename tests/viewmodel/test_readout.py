@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 """The cursor readout of #36 (phase 4): its lines and the corner it floats in, without Qt."""
 
+import numpy as np
 import pytest
 
 from fakes import non_tof_source, small_demo
 from helpers import need
 from pet_projection_data_visualization.model import ProjDataset, SliceMode, TofMode
+from pet_projection_data_visualization.sources import ArraySource
 from pet_projection_data_visualization.viewmodel import Corner, ProjectionPaneViewModel, readout_corner
 from pet_projection_data_visualization.viewmodel.readout import DEFAULT_CORNER, near_corner, near_for
 
@@ -105,3 +107,24 @@ def test_a_large_readout_moves_away_earlier_and_never_fails_on_a_tiny_image():
     assert readout_corner(Corner.TOP_RIGHT, 0.35, 0.1, near) is Corner.BOTTOM_RIGHT  # both top corners are close
     near = near_for((0.9, 0.9))
     assert readout_corner(Corner.TOP_RIGHT, 0.6, 0.3, near) is Corner.BOTTOM_LEFT  # the farthest one
+
+
+def test_neighbouring_pixels_with_large_counts_show_their_own_numbers():
+    pane = _pane(ArraySource({0: np.array([[[1234573, 1234574]]], dtype=np.float32)}))  # one view, one axial position
+    shown = []
+    for tangential in (-1, 0):
+        pane.hover_at(tangential, 0.0)
+        shown.append(dict(pane.readout)["Value"])
+        assert pane.pixel_text.endswith(f":  {shown[-1]}")
+    assert shown == ["1234573", "1234574"]
+    assert "min / max:   1234573 / 1234574\n" in pane.info_text and "sum:         2469147\n" in pane.info_text
+
+
+def test_the_tof_profile_gives_the_same_large_count_as_the_image():
+    bins = np.array([1234573, 1000001], dtype=np.float32).reshape(2, 1, 1, 1)
+    pane = _pane(ArraySource({0: bins}))
+    pane.set_tof_mode(TofMode.SUM)
+    pane.hover_at(0.0, 0.0)
+    assert dict(pane.readout)["Value"] == "2234574"
+    profile = need(pane.tof_profile)
+    assert profile.title.endswith("(sum 2234574)") and "Sum: 2234574)" in profile.context
