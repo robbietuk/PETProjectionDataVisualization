@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Robert Twyman Skelly. Originally developed in STIR (https://github.com/UCL/STIR).
 """What the user has selected, as an immutable value. All index clamping rules live here."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
@@ -14,8 +13,8 @@ DIMENSIONS: Final = ("segment", "axial", "view", "tangential", "tof")
 
 
 class SliceMode(Enum):
-    SINOGRAM = "Sinogram"  # fixed axial position  -> image (view x tangential)
-    VIEWGRAM = "Viewgram"  # fixed view            -> image (axial x tangential)
+    SINOGRAM = "Sinogram"            # fixed axial position  -> image (view x tangential)
+    VIEWGRAM = "Viewgram"            # fixed view            -> image (axial x tangential)
     TANGENTIAL = "Tangential slice"  # fixed tangential pos. -> image (view x axial)
 
     @property
@@ -51,18 +50,16 @@ class Selection:
         segment = 0 if info.min_segment <= 0 <= info.max_segment else info.min_segment
         a_lo, a_hi = info.axial_range(segment)
         tangential = 0 if info.min_tangential <= 0 <= info.max_tangential else info.min_tangential
-        return cls(
-            segment=segment,
-            axial=(a_lo + a_hi) // 2,
-            view=(info.min_view + info.max_view) // 2,
-            tangential=tangential,
-            tof=(info.min_tof + info.max_tof) // 2,
-        )
+        return cls(segment=segment,
+                   axial=(a_lo + a_hi) // 2,
+                   view=(info.min_view + info.max_view) // 2,
+                   tangential=tangential,
+                   tof=(info.min_tof + info.max_tof) // 2)
 
     def get(self, dim: str) -> int:
         if dim not in DIMENSIONS:
             raise KeyError(dim)
-        return cast(int, getattr(self, dim))  # every name in DIMENSIONS is an ``int`` field
+        return cast(int, getattr(self, dim))     # every name in DIMENSIONS is an ``int`` field
 
     @property
     def active_dimension(self) -> str:

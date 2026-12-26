@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Robert Twyman Skelly. Originally developed in STIR (https://github.com/UCL/STIR).
 """Apply a ``Palette`` to the whole application (Qt palette + stylesheet) and to pyqtgraph plots."""
-
 from __future__ import annotations
 
 import math
@@ -14,23 +13,14 @@ from .theme import DEFAULT_PALETTE, FONT_SIZE, Palette, build_stylesheet
 
 
 def apply_theme(app: QtWidgets.QApplication, palette: Palette = DEFAULT_PALETTE) -> None:
-    app.setStyle("Fusion")  # consistent base on every OS; the stylesheet does the rest
+    app.setStyle("Fusion")                    # consistent base on every OS; the stylesheet does the rest
     qp = QtGui.QPalette()
     role = QtGui.QPalette.ColorRole
-    for r, colour in (
-        (role.Window, palette.canvas),
-        (role.Base, palette.raised),
-        (role.AlternateBase, palette.surface),
-        (role.Button, palette.raised),
-        (role.Text, palette.text),
-        (role.WindowText, palette.text),
-        (role.ButtonText, palette.text),
-        (role.ToolTipBase, palette.raised),
-        (role.ToolTipText, palette.text),
-        (role.Highlight, palette.accent),
-        (role.HighlightedText, palette.on_accent),
-        (role.PlaceholderText, palette.text_muted),
-    ):
+    for r, colour in ((role.Window, palette.canvas), (role.Base, palette.raised), (role.AlternateBase, palette.surface),
+                      (role.Button, palette.raised), (role.Text, palette.text), (role.WindowText, palette.text),
+                      (role.ButtonText, palette.text), (role.ToolTipBase, palette.raised),
+                      (role.ToolTipText, palette.text), (role.Highlight, palette.accent),
+                      (role.HighlightedText, palette.on_accent), (role.PlaceholderText, palette.text_muted)):
         qp.setColor(r, QtGui.QColor(colour))
     disabled = QtGui.QPalette.ColorGroup.Disabled
     for r in (role.WindowText, role.Text, role.ButtonText):
@@ -46,7 +36,7 @@ def style_plot(plot_item: pg.PlotItem, palette: Palette) -> None:
         axis.setPen(pg.mkPen(palette.plot_axis))
         axis.setTextPen(pg.mkPen(palette.plot_axis))
     title = plot_item.titleLabel.text
-    size = f"{FONT_SIZE}px"  # the body size of the type scale
+    size = f"{FONT_SIZE}px"                                 # the body size of the type scale
     if title:
         plot_item.setTitle(title, color=palette.text, size=size)  # re-render: setAttr leaves existing text as is
     else:
@@ -99,5 +89,5 @@ class _SceneWidthFollower(QtCore.QObject):
     @override
     def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
         if event.type() == QtCore.QEvent.Type.LayoutRequest:
-            _apply_scene_minimum(self._widget)  # no invalidate here: that would post another request
+            _apply_scene_minimum(self._widget)     # no invalidate here: that would post another request
         return False

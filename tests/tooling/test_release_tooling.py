@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
 """scripts/release_notes.py: semantic version tags, tag == built version, changelog section."""
-
 import pathlib
 
 import pytest
@@ -27,19 +26,8 @@ LOG = """# Changelog
 """
 
 
-@pytest.mark.parametrize(
-    ("tag", "ok"),
-    [
-        ("v1.0.0", True),
-        ("v2.10.3", True),
-        ("v2.0.0rc1", True),
-        ("1.0.0", False),
-        ("v1.0", False),
-        ("v01.0.0", False),
-        ("vX", False),
-        ("v1.0.0-beta", False),
-    ],
-)
+@pytest.mark.parametrize(("tag", "ok"), [("v1.0.0", True), ("v2.10.3", True), ("v2.0.0rc1", True), ("1.0.0", False),
+                                     ("v1.0", False), ("v01.0.0", False), ("vX", False), ("v1.0.0-beta", False)])
 def test_only_semantic_version_tags_are_accepted(tag, ok):
     assert bool(rn.TAG.match(tag)) is ok
 
@@ -82,29 +70,12 @@ def test_the_real_changelog_has_an_unreleased_section():
 def _pyproject_tag_regex():
     import re
     import tomllib
-
     data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     return re.compile(data["tool"]["hatch"]["version"]["raw-options"]["tag_regex"])
 
 
-@pytest.mark.parametrize(
-    "tag",
-    [
-        "v1.0.0",
-        "v2.10.3",
-        "v2.0.0rc1",
-        "v1.2.3a0",
-        "v1.0.0b12",
-        "1.0.0",
-        "v1.0",
-        "v01.0.0",
-        "v1.0.0-rc1",
-        "v1.0.0.rc1",
-        "v1.0.0-beta",
-        "vX",
-        "test-junk",
-    ],
-)
+@pytest.mark.parametrize("tag", ["v1.0.0", "v2.10.3", "v2.0.0rc1", "v1.2.3a0", "v1.0.0b12", "1.0.0", "v1.0",
+                                 "v01.0.0", "v1.0.0-rc1", "v1.0.0.rc1", "v1.0.0-beta", "vX", "test-junk"])
 def test_hatch_vcs_and_release_check_accept_exactly_the_same_tags(tag):
     """The git tag is the source of truth: a tag hatch-vcs builds from must also pass the release check."""
     hatch = _pyproject_tag_regex().match(tag)
@@ -116,21 +87,18 @@ def test_hatch_vcs_and_release_check_accept_exactly_the_same_tags(tag):
 
 def test_a_release_candidate_uses_its_own_section_or_unreleased(tmp_path):
     log = tmp_path / "CHANGELOG.md"
-    log.write_text(
-        "# Changelog\n\n## [Unreleased]\n\n- coming soon\n\n## [1.0.0] - 2026-11-10\n\n- first\n", encoding="utf-8"
-    )
+    log.write_text("# Changelog\n\n## [Unreleased]\n\n- coming soon\n\n## [1.0.0] - 2026-11-10\n\n- first\n", encoding="utf-8")
     out = tmp_path / "notes.md"
     assert rn.main(["v1.1.0rc1", "--changelog", str(log), "--out", str(out)]) == 0
     assert out.read_text(encoding="utf-8") == "- coming soon\n"
     log.write_text("# Changelog\n\n## [Unreleased]\n\n## [1.1.0rc1] - 2026-11-12\n\n- rc notes\n", encoding="utf-8")
     assert rn.main(["v1.1.0rc1", "--changelog", str(log), "--out", str(out)]) == 0
     assert out.read_text(encoding="utf-8") == "- rc notes\n"
-    assert rn.main(["v1.1.0", "--changelog", str(log)]) == 1  # a final release needs its own section
+    assert rn.main(["v1.1.0", "--changelog", str(log)]) == 1          # a final release needs its own section
 
 
 def test_changelog_headings_are_well_formed():
     import re
-
     text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     heads = re.findall(r"^## (.*)$", text, re.MULTILINE)
     assert heads and heads[0] == "[Unreleased]"

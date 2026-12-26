@@ -61,7 +61,7 @@ def test_clear_error_notifies_once_and_is_harmless_without_error():
     seen = []
     vm.subscribe(seen.append)
     vm.clear_error()
-    assert seen == []  # nothing changed, nothing notified
+    assert seen == []                       # nothing changed, nothing notified
 
 
 def test_format_metrics_handles_nan_stats():

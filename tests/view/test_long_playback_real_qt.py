@@ -5,7 +5,6 @@ On Linux with Python 3.11 and PySide6 6.12.0 (forced in one CI job) each repaint
 None/True/False that PySide6 never took; without the start-up guard (_refcount_guard.py) this test aborted
 the interpreter. It also checks that locked levels hold over a long session.
 """
-
 import os
 import sys
 

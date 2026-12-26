@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """``SwigStirGateway`` against a fake ``stir`` module (adapter logic only: real bindings are
 exercised by test_real_stir_integration.py where STIR is installed)."""
-
 import sys
 import warnings
 
@@ -47,10 +46,10 @@ def test_open_error_becomes_oserror_with_filename():
 
 
 def test_wrong_axis_order_is_detected_by_shape():
-    pd = FakeProjData(transpose=True)  # as_array returns (axial, view, tangential)
+    pd = FakeProjData(transpose=True)              # as_array returns (axial, view, tangential)
     gw, _ = gateway(pd)
     with pytest.raises(RuntimeError, match="unexpected array shape"):
-        gw.wrap(pd).read_segment(1, 0)  # 4 views vs 3 axial: shapes differ
+        gw.wrap(pd).read_segment(1, 0)             # 4 views vs 3 axial: shapes differ
 
 
 def test_axis_check_that_cannot_run_warns_once(monkeypatch):
@@ -70,9 +69,9 @@ def test_axis_check_that_cannot_run_warns_once(monkeypatch):
 def test_wrong_axis_order_with_equal_dimensions_is_detected_by_sinogram_check():
     pd = FakeProjData(transpose=True)
     gw, _ = gateway(pd)
-    assert pd.data[(0, 0)].shape[:2] == (4, 4)  # views == axial: shape alone can't tell
+    assert pd.data[(0, 0)].shape[:2] == (4, 4)     # views == axial: shape alone can't tell
     handle = gw.wrap(pd)
-    for _ in range(2):  # wrong data is refused every time, not only at first
+    for _ in range(2):                             # wrong data is refused every time, not only at first
         with pytest.raises(RuntimeError, match="get_sinogram"):
             handle.read_segment(0, 0)
 
@@ -90,10 +89,8 @@ def test_layout_check_is_done_once_not_per_read(monkeypatch):
         def counted(a):
             calls["n"] += 1
             return real(a)
-
         monkeypatch.setattr(seg, "get_sinogram", counted)
         return seg
-
     monkeypatch.setattr(pd, "get_segment_by_view", spy)
     h.read_segment(0, 0)
     h.read_segment(0, 1)
@@ -103,9 +100,8 @@ def test_layout_check_is_done_once_not_per_read(monkeypatch):
 
 def test_metadata_failures_are_ignored(monkeypatch):
     pd = FakeProjData()
-    monkeypatch.setattr(
-        pd, "get_proj_data_info", lambda: (_ for _ in ()).throw(RuntimeError("not in this version")), raising=False
-    )
+    monkeypatch.setattr(pd, "get_proj_data_info", lambda: (_ for _ in ()).throw(RuntimeError("not in this version")),
+                        raising=False)
     gw, _ = gateway(pd)
     assert gw.wrap(pd).metadata() == {}
 
@@ -114,28 +110,25 @@ def test_metadata_is_collected_when_available(monkeypatch):
     pd = FakeProjData()
 
     class Scanner:
-        get_name = lambda self: "FakeScanner"  # noqa: E731
-        get_timing_resolution = lambda self: 250  # noqa: E731
+        get_name = lambda self: "FakeScanner"            # noqa: E731
+        get_timing_resolution = lambda self: 250         # noqa: E731
 
     class PDI:
-        get_scanner = lambda self: Scanner()  # noqa: E731
-        get_tof_mash_factor = lambda self: 2  # noqa: E731
+        get_scanner = lambda self: Scanner()             # noqa: E731
+        get_tof_mash_factor = lambda self: 2             # noqa: E731
 
     monkeypatch.setattr(pd, "get_proj_data_info", PDI, raising=False)
     gw, _ = gateway(pd)
-    assert gw.wrap(pd).metadata() == {
-        "scanner": "FakeScanner",
-        "timing resolution (ps)": "250",
-        "TOF mashing factor": "2",
-    }
+    assert gw.wrap(pd).metadata() == {"scanner": "FakeScanner", "timing resolution (ps)": "250",
+                                      "TOF mashing factor": "2"}
 
 
 def test_zero_timing_resolution_is_not_reported(monkeypatch):
     pd = FakeProjData()
 
     class Scanner:
-        get_name = lambda self: "S"  # noqa: E731
-        get_timing_resolution = lambda self: 0.0  # noqa: E731
+        get_name = lambda self: "S"                      # noqa: E731
+        get_timing_resolution = lambda self: 0.0         # noqa: E731
 
     monkeypatch.setattr(pd, "get_proj_data_info", type("P", (), {"get_scanner": lambda s: Scanner()}), raising=False)
     gw, _ = gateway(pd)
@@ -145,7 +138,7 @@ def test_zero_timing_resolution_is_not_reported(monkeypatch):
 # ---- locating the stir module --------------------------------------------------------------
 def test_missing_stir_gives_actionable_error(monkeypatch):
     monkeypatch.delenv(ENV_VAR, raising=False)
-    monkeypatch.setitem(sys.modules, "stir", None)  # makes `import stir` fail
+    monkeypatch.setitem(sys.modules, "stir", None)   # makes `import stir` fail
     with pytest.raises(StirNotFoundError, match="conda install"):
         import_stir()
 

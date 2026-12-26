@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Robert Twyman Skelly. Originally developed in STIR (https://github.com/UCL/STIR).
 """Turn whatever the user hands us (path, STIR object, source) into a ``ProjDataSource``."""
-
 from __future__ import annotations
 
 import os
@@ -28,5 +27,4 @@ def make_source(obj: object, stir_path: str | None = None) -> ProjDataSource:
         # checked here so a typo is reported as such, not as a missing STIR installation
         raise FileNotFoundError(f"No such file: {os.fspath(obj)}")
     from ..stir_interface import open_stir_source  # lazy: keeps non-STIR use free of that layer
-
     return open_stir_source(obj, stir_path=stir_path)

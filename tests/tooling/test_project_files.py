@@ -1,18 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 """Licence and header hygiene for the standalone project."""
-
 import json
 import pathlib
 
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-PY_FILES = [
-    p
-    for d in ("src", "tests", "scripts", "packaging", "lint")
-    for p in (ROOT / d).rglob("*.py")
-    if p.name != "_version.py"
-]
+PY_FILES = [p for d in ("src", "tests", "scripts", "packaging", "lint") for p in (ROOT / d).rglob("*.py") if p.name != "_version.py"]
 
 
 def test_every_python_file_has_an_spdx_line_and_no_stir_header():
@@ -39,7 +33,6 @@ def test_version_stub_is_not_shipped_in_the_wheel():
     """``_version.pyi`` is for checkouts without the generated ``_version.py``. In the wheel it would shadow the
     real, fully typed ``_version.py`` for type checkers (``py.typed``), hiding ``version_tuple``, ``commit_id``..."""
     import tomllib
-
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     wheel = pyproject["tool"]["hatch"]["build"]["targets"]["wheel"]
     assert "/src/pet_projection_data_visualization/_version.pyi" in wheel.get("exclude", [])

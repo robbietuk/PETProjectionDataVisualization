@@ -6,7 +6,6 @@ diagnosed from the run's annotations alone. Usage (in a step with ``if: failure(
 
     python scripts/ci_annotate.py pytest.log
 """
-
 from __future__ import annotations
 
 import sys

@@ -4,7 +4,6 @@
 The x-axis (TOF bin) is fixed to every bin of the data set; the mouse wheel, drag, double-click and
 pyqtgraph's "A" (auto-range) button act on the y-axis (counts) only.
 """
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -14,8 +13,8 @@ from PySide6 import QtCore
 
 from ._compat import override
 
-X_MARGIN_BINS = 0.5  # margin on each side of the first and last TOF bin, in bins
-X_MARGIN_FRACTION = 0.05  # ... or this fraction of the bin span, if larger
+X_MARGIN_BINS = 0.5          # margin on each side of the first and last TOF bin, in bins
+X_MARGIN_FRACTION = 0.05     # ... or this fraction of the bin span, if larger
 
 
 def tof_x_limits(first: int, last: int) -> tuple[float, float]:
@@ -34,16 +33,11 @@ class TofViewBox(pg.ViewBox):
         self._auto_range(pg.ViewBox.YAxis, True)
 
     def _auto_range(self, axis: int, enable: bool | float) -> None:
-        pg.ViewBox.enableAutoRange(self, axis, enable)  # pyqtgraph's own, bypassing the y-only override
+        pg.ViewBox.enableAutoRange(self, axis, enable)      # pyqtgraph's own, bypassing the y-only override
 
     @override
-    def enableAutoRange(
-        self,
-        axis: int | str | None = None,
-        enable: bool | float = True,
-        x: bool | float | None = None,
-        y: bool | float | None = None,
-    ) -> None:
+    def enableAutoRange(self, axis: int | str | None = None, enable: bool | float = True,
+                        x: bool | float | None = None, y: bool | float | None = None) -> None:
         """Auto-range applies to y only: the "A" button and ``enableAutoRange()`` refit the counts and
         never move the TOF bins."""
         if x is not None or y is not None:
@@ -58,7 +52,7 @@ class TofViewBox(pg.ViewBox):
     def mouseClickEvent(self, ev: pg.MouseClickEvent) -> None:
         if ev.double() and ev.button() == QtCore.Qt.MouseButton.LeftButton:
             ev.accept()
-            self.enableAutoRange(y=True)  # double-click: fit the y-axis to the profile again
+            self.enableAutoRange(y=True)          # double-click: fit the y-axis to the profile again
             return
         super().mouseClickEvent(ev)
 

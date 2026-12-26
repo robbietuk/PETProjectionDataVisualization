@@ -17,7 +17,6 @@ reference count of the three objects by 2**40 once, which is what immortality do
 a million lost references a second that lasts for more than a week; the objects are never freed
 anyway. Used by ``app.launch`` and by the test suite (``tests/conftest.py``).
 """
-
 from __future__ import annotations
 
 import ctypes
@@ -28,9 +27,8 @@ EXTRA_REFERENCES: Final = 1 << 40
 SINGLETONS: Final = (None, True, False)
 
 
-def needs_guard(
-    version_info: tuple[int | str, ...] = tuple(sys.version_info), implementation: str = sys.implementation.name
-) -> bool:
+def needs_guard(version_info: tuple[int | str, ...] = tuple(sys.version_info),
+                implementation: str = sys.implementation.name) -> bool:
     """True for CPython before 3.12, where ``None``, ``True`` and ``False`` are not immortal."""
     return implementation == "cpython" and tuple(version_info[:2]) < (3, 12)
 
@@ -38,7 +36,7 @@ def needs_guard(
 def protect_singletons() -> bool:
     """Make ``None``, ``True`` and ``False`` effectively immortal on CPython < 3.12. Idempotent; a
     no-op (returning False) where it is not needed or not safe (debug builds that trace references)."""
-    if not needs_guard() or hasattr(sys, "getobjects"):  # Py_TRACE_REFS: ob_refcnt is not first
+    if not needs_guard() or hasattr(sys, "getobjects"):   # Py_TRACE_REFS: ob_refcnt is not first
         return False
     for obj in SINGLETONS:
         if sys.getrefcount(obj) < EXTRA_REFERENCES:

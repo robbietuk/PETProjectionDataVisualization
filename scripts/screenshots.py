@@ -6,7 +6,6 @@
 Writes ``<prefix>-<theme>-<width>.png`` for the dark and light themes at a normal (1320 px) and a
 narrow (760 px) width. Used for the before/after evidence of visual changes in pull requests.
 """
-
 from __future__ import annotations
 
 import argparse

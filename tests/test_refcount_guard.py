@@ -4,7 +4,6 @@
 Two defences, both checked here: pip never installs PySide6 6.12 with Python < 3.12, and the application
 (and this test suite) make the three objects effectively immortal at start-up on CPython < 3.12.
 """
-
 import pathlib
 import sys
 
@@ -25,18 +24,15 @@ def _pyside_requirements():
     return [Requirement(d) for d in deps if Requirement(d).name.lower() == "pyside6"]
 
 
-@pytest.mark.parametrize(
-    ("python", "ok", "bad"),
-    [
-        ("3.11", ["6.6.0", "6.11.3", "6.13.0"], ["6.12.0", "6.12.1", "6.5.3"]),
-        ("3.12", ["6.6.0", "6.12.0", "6.13.0"], ["6.5.3"]),
-        ("3.13", ["6.12.0"], ["6.5.3"]),
-    ],
-)
+@pytest.mark.parametrize(("python", "ok", "bad"), [
+    ("3.11", ["6.6.0", "6.11.3", "6.13.0"], ["6.12.0", "6.12.1", "6.5.3"]),
+    ("3.12", ["6.6.0", "6.12.0", "6.13.0"], ["6.5.3"]),
+    ("3.13", ["6.12.0"], ["6.5.3"]),
+])
 def test_pip_never_pairs_pyside6_6_12_with_python_before_3_12(python, ok, bad):
     env = {"python_version": python, "python_full_version": f"{python}.0"}
     active = [r for r in _pyside_requirements() if r.marker is None or r.marker.evaluate(env)]
-    assert len(active) == 1, active  # exactly one PySide6 requirement applies per Python
+    assert len(active) == 1, active                 # exactly one PySide6 requirement applies per Python
     spec = active[0].specifier
     assert all(spec.contains(v) for v in ok), (python, spec)
     assert not any(spec.contains(v) for v in bad), (python, spec)
@@ -51,7 +47,7 @@ def test_guard_is_needed_only_on_cpython_before_3_12():
 
 @pytest.mark.skipif(not guard.needs_guard(), reason="None/True/False are immortal from Python 3.12")
 def test_guard_makes_none_true_false_effectively_immortal_and_is_idempotent():
-    assert guard.protect_singletons()  # conftest already applied it once: no double count
+    assert guard.protect_singletons()               # conftest already applied it once: no double count
     counts = [sys.getrefcount(o) for o in guard.SINGLETONS]
     assert all(guard.EXTRA_REFERENCES <= c < 2 * guard.EXTRA_REFERENCES for c in counts), counts
     assert guard.protect_singletons()
@@ -88,7 +84,7 @@ def test_launch_and_build_apply_the_guard_before_any_painting(monkeypatch):
     real_build = app_module.build
     monkeypatch.setattr(app_module, "build", lambda *a, **k: windows.append(real_build(*a, **k)) or windows[-1])
     assert app_module.launch() == 0
-    assert calls[:2] == ["guard", "qapplication"] and calls.count("guard") == 2  # launch, then build
+    assert calls[:2] == ["guard", "qapplication"] and calls.count("guard") == 2     # launch, then build
     for _, window in windows:
         window._timer.stop()
         window.close()

@@ -34,7 +34,7 @@ def test_same_value_does_not_notify():
 def test_type_change_counts_as_change():
     t = Thing()
     seen = record(t)
-    t.a = False  # 0 == False in Python, but this is a different value to a view
+    t.a = False                   # 0 == False in Python, but this is a different value to a view
     t.a = 0.0
     assert len(seen) == 2
 
@@ -87,7 +87,7 @@ def test_transaction_flushes_even_if_the_body_raises():
     except RuntimeError:
         pass
     assert seen == [frozenset({"a"})]
-    t.b = "q"  # and the object still works afterwards
+    t.b = "q"                      # and the object still works afterwards
     assert len(seen) == 2
 
 
@@ -106,7 +106,7 @@ def test_unsubscribe_and_multiple_subscribers():
     t.subscribe(b.append)
     t.a = 1
     unsub_a()
-    unsub_a()  # idempotent
+    unsub_a()                      # idempotent
     t.a = 2
     assert len(a) == 1 and len(b) == 2
 
@@ -118,7 +118,6 @@ def test_subscriber_can_unsubscribe_during_delivery():
     def once(names):
         calls.append(names)
         unsub()
-
     unsub = t.subscribe(once)
     t.a = 1
     t.a = 2

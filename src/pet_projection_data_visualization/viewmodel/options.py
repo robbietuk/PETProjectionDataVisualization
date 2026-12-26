@@ -6,7 +6,6 @@ One ``ChoiceOptions`` describes a closed set of choices: what the user sees, wha
 stores, and how to convert between them. The view's segmented controls and combo boxes are built
 from it, so labels and ordering exist in exactly one place.
 """
-
 from __future__ import annotations
 
 from collections.abc import Hashable, Mapping, Sequence
@@ -27,7 +26,6 @@ class LevelMode(Enum):
 
     ADAPTIVE: recomputed from every slice shown. LOCKED: frozen at one (Min, Max) pair until the user
     edits them or unlocks; "global range" is an action that locks at the whole data set's range."""
-
     ADAPTIVE = "Adaptive (per slice)"
     LOCKED = "Locked (constant)"
 
@@ -76,10 +74,9 @@ class ChoiceOptions(Generic[T]):
 
 
 SLICE_MODE_OPTIONS = ChoiceOptions.from_enum(
-    SliceMode, {SliceMode.SINOGRAM: "Sinogram", SliceMode.VIEWGRAM: "Viewgram", SliceMode.TANGENTIAL: "Tangential"}
-)
+    SliceMode, {SliceMode.SINOGRAM: "Sinogram", SliceMode.VIEWGRAM: "Viewgram", SliceMode.TANGENTIAL: "Tangential"})
 TOF_MODE_OPTIONS = ChoiceOptions.from_enum(
-    TofMode, {TofMode.BIN: "Bin", TofMode.SUM: "Sum", TofMode.MEAN: "Mean", TofMode.MAX: "Max"}
-)
-LEVEL_MODE_OPTIONS = ChoiceOptions.from_enum(LevelMode, {LevelMode.ADAPTIVE: "Adaptive", LevelMode.LOCKED: "Locked"})
+    TofMode, {TofMode.BIN: "Bin", TofMode.SUM: "Sum", TofMode.MEAN: "Mean", TofMode.MAX: "Max"})
+LEVEL_MODE_OPTIONS = ChoiceOptions.from_enum(
+    LevelMode, {LevelMode.ADAPTIVE: "Adaptive", LevelMode.LOCKED: "Locked"})
 COLORMAP_OPTIONS = ChoiceOptions.from_values(COLORMAPS)

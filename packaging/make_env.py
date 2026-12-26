@@ -7,7 +7,6 @@ Uses py-rattler (the conda solver/installer library behind pixi, installed from 
 so that no conda/mamba installation and no shell-profile changes are needed.  Nothing is
 written outside the given prefix and its sibling package cache.
 """
-
 from __future__ import annotations
 
 import argparse

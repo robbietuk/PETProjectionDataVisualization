@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
 """``StirProjDataSource`` / ``open_stir_source``: handle -> model source, using fake gateways only."""
-
 import numpy as np
 import pytest
 
@@ -14,17 +13,8 @@ def test_info_maps_layout_and_metadata():
     src = StirProjDataSource(FakeHandle(base, name="a.hs", meta={"scanner": "X"}))
     i, j = src.info, base.info
     assert i.name == "a.hs" and i.extra == {"scanner": "X"}
-    for field in (
-        "min_segment",
-        "max_segment",
-        "min_view",
-        "max_view",
-        "min_tangential",
-        "max_tangential",
-        "min_tof",
-        "max_tof",
-        "axial_ranges",
-    ):
+    for field in ("min_segment", "max_segment", "min_view", "max_view", "min_tangential", "max_tangential",
+                  "min_tof", "max_tof", "axial_ranges"):
         assert getattr(i, field) == getattr(j, field)
 
 

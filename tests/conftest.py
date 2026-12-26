@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
 """Session-wide test hooks."""
-
 import os
 import sys
 from pathlib import Path

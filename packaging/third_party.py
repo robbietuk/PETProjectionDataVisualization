@@ -8,7 +8,6 @@ in ``info/licenses`` (found through ``extracted_package_dir``, the package cache
 home page and the exact conda-forge archive it came from. The source code of every package is
 available from conda-forge (github.com/conda-forge/<feedstock>) and the upstream home page.
 """
-
 from __future__ import annotations
 
 import contextlib
@@ -20,7 +19,6 @@ from typing import TypedDict
 
 class _CondaRecord(TypedDict, total=False):
     """The fields used from a ``conda-meta/<package>.json`` file."""
-
     name: str
     version: str
     license: str
@@ -32,7 +30,6 @@ class _CondaRecord(TypedDict, total=False):
 
 class _About(TypedDict, total=False):
     """The fields used from a package's ``info/about.json``."""
-
     license: str
     home: str
     dev_url: str
@@ -57,22 +54,16 @@ def _owners(prefix: Path) -> tuple[dict[str, _CondaRecord], dict[str, str]]:
 
 def _relative(path: str, prefixes: list[str]) -> str | None:
     # both the path as given and with links followed, so Path.resolve() can't replace abspath
-    for candidate in {
-        os.path.normcase(os.path.abspath(path)),  # noqa: PTH100 - see above
-        os.path.normcase(os.path.realpath(path)),
-    }:
+    for candidate in {os.path.normcase(os.path.abspath(path)),  # noqa: PTH100 - see above
+                      os.path.normcase(os.path.realpath(path))}:
         for prefix in prefixes:
             if candidate.startswith(prefix + os.sep):
-                return candidate[len(prefix) + 1 :]
+                return candidate[len(prefix) + 1:]
     return None
 
 
-def license_datas(
-    prefix: str | os.PathLike[str],
-    sources: list[str],
-    work_dir: str | os.PathLike[str],
-    extra: tuple[str, ...] = ("python",),
-) -> list[tuple[str, str, str]]:
+def license_datas(prefix: str | os.PathLike[str], sources: list[str], work_dir: str | os.PathLike[str],
+                  extra: tuple[str, ...] = ("python",)) -> list[tuple[str, str, str]]:
     """TOC entries ``(dest, src, "DATA")`` with the licences of the conda packages that own ``sources``
     (plus ``extra`` packages, e.g. the interpreter), and a generated THIRD_PARTY.txt."""
     prefix = Path(prefix)

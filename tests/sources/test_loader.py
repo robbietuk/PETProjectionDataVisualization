@@ -26,7 +26,7 @@ def test_existing_source_passes_through():
 
 
 def test_hs_without_stir_gives_helpful_error(monkeypatch, tmp_path):
-    monkeypatch.setitem(sys.modules, "stir", None)  # makes `import stir` fail
+    monkeypatch.setitem(sys.modules, "stir", None)           # makes `import stir` fail
     monkeypatch.delenv("STIR_PYTHON_PATH", raising=False)
     hs = tmp_path / "some.hs"
     hs.write_text("!INTERFILE :=\n", encoding="utf-8")

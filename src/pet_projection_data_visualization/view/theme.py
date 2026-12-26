@@ -5,7 +5,6 @@
 Every colour in the UI comes from a ``Palette``; no widget hard-codes a colour. ``build_stylesheet``
 turns a palette into one Qt stylesheet, and the plots read the same palette.
 """
-
 from __future__ import annotations
 
 from dataclasses import dataclass, fields
@@ -15,10 +14,10 @@ from dataclasses import dataclass, fields
 class Palette:
     name: str
     # surfaces, darkest/lowest to highest
-    canvas: str  # window background
-    surface: str  # cards / panels, and the plot backgrounds inside them
-    raised: str  # inputs, buttons, tiles
-    border: str  # control outlines (inputs, buttons, tracks)
+    canvas: str        # window background
+    surface: str       # cards / panels, and the plot backgrounds inside them
+    raised: str        # inputs, buttons, tiles
+    border: str        # control outlines (inputs, buttons, tracks)
     border_subtle: str  # card and tile outlines, dividers
     # text
     text: str
@@ -26,7 +25,7 @@ class Palette:
     # accent and states
     accent: str
     accent_hover: str
-    on_accent: str  # text on accent fills
+    on_accent: str     # text on accent fills
     accent_subtle: str  # tinted fill behind ``text`` (chips, hovered menu items)
     danger: str
     on_danger: str
@@ -39,84 +38,41 @@ class Palette:
 
 
 DARK = Palette(
-    name="dark",
-    canvas="#0d1117",
-    surface="#161b22",
-    raised="#1f252e",
-    border="#363e4a",
-    border_subtle="#262d37",
-    text="#e8edf3",
-    text_muted="#9ca7b4",
-    accent="#58a6ff",
-    accent_hover="#82bcff",
-    on_accent="#04172d",
-    accent_subtle="#1a2b42",
-    danger="#ff7b72",
-    on_danger="#2a0a08",
-    success="#56d364",
-    plot_axis="#9ca7b4",
-    plot_grid="#262d37",
-    curve="#58a6ff",
-    marker="#ffb454",
-)
+    name="dark", canvas="#0d1117", surface="#161b22", raised="#1f252e", border="#363e4a",
+    border_subtle="#262d37", text="#e8edf3", text_muted="#9ca7b4", accent="#58a6ff", accent_hover="#82bcff",
+    on_accent="#04172d", accent_subtle="#1a2b42", danger="#ff7b72", on_danger="#2a0a08", success="#56d364",
+    plot_axis="#9ca7b4", plot_grid="#262d37", curve="#58a6ff", marker="#ffb454")
 
 LIGHT = Palette(
-    name="light",
-    canvas="#f4f6f9",
-    surface="#ffffff",
-    raised="#eff2f6",
-    border="#cbd2db",
-    border_subtle="#e1e6ec",
-    text="#161b22",
-    text_muted="#55606d",
-    accent="#0a63c9",
-    accent_hover="#0954aa",
-    on_accent="#ffffff",
-    accent_subtle="#e5effb",
-    danger="#b3261e",
-    on_danger="#ffffff",
-    success="#1a7f37",
-    plot_axis="#55606d",
-    plot_grid="#e1e6ec",
-    curve="#0a63c9",
-    marker="#b45309",
-)
+    name="light", canvas="#f4f6f9", surface="#ffffff", raised="#eff2f6", border="#cbd2db",
+    border_subtle="#e1e6ec", text="#161b22", text_muted="#55606d", accent="#0a63c9", accent_hover="#0954aa",
+    on_accent="#ffffff", accent_subtle="#e5effb", danger="#b3261e", on_danger="#ffffff", success="#1a7f37",
+    plot_axis="#55606d", plot_grid="#e1e6ec", curve="#0a63c9", marker="#b45309")
 
 PALETTES = {p.name: p for p in (DARK, LIGHT)}
 DEFAULT_PALETTE = DARK
 
 # spacing / shape tokens (px)
-RADIUS = 10  # cards
-RADIUS_SMALL = 6  # controls, tiles
-GAP = 12  # between cards
-PAD = 16  # inside cards
-CHIP_HEIGHT = 24  # header chips are pills: radius CHIP_HEIGHT / 2
+RADIUS = 10            # cards
+RADIUS_SMALL = 6       # controls, tiles
+GAP = 12               # between cards
+PAD = 16               # inside cards
+CHIP_HEIGHT = 24       # header chips are pills: radius CHIP_HEIGHT / 2
 FONT_FAMILY = '"Inter", "Segoe UI Variable Text", "Segoe UI", "SF Pro Text", "Helvetica Neue", Arial, sans-serif'
 MONO_FAMILY = '"JetBrains Mono", "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace'
 # type scale (px)
-FONT_SIZE_SMALL = 11  # captions: card titles, tile labels
-FONT_SIZE = 13  # body
-FONT_SIZE_LARGE = 15  # tile values
-FONT_SIZE_TITLE = 17  # the data set title
+FONT_SIZE_SMALL = 11   # captions: card titles, tile labels
+FONT_SIZE = 13         # body
+FONT_SIZE_LARGE = 15   # tile values
+FONT_SIZE_TITLE = 17   # the data set title
 FONT_SIZE_DISPLAY = 22  # empty-state heading
 TYPE_SCALE = (FONT_SIZE_SMALL, FONT_SIZE, FONT_SIZE_LARGE, FONT_SIZE_TITLE, FONT_SIZE_DISPLAY)
 
 # (foreground, background) pairs that must stay readable; checked by the tests
-TEXT_PAIRS = (
-    ("text", "canvas"),
-    ("text", "surface"),
-    ("text", "raised"),
-    ("text_muted", "canvas"),
-    ("text_muted", "surface"),
-    ("text_muted", "raised"),
-    ("on_accent", "accent"),
-    ("on_accent", "accent_hover"),
-    ("text", "accent_subtle"),
-    ("on_danger", "danger"),
-    ("accent", "surface"),
-    ("danger", "surface"),
-    ("plot_axis", "surface"),
-)
+TEXT_PAIRS = (("text", "canvas"), ("text", "surface"), ("text", "raised"), ("text_muted", "canvas"),
+              ("text_muted", "surface"), ("text_muted", "raised"), ("on_accent", "accent"),
+              ("on_accent", "accent_hover"), ("text", "accent_subtle"), ("on_danger", "danger"),
+              ("accent", "surface"), ("danger", "surface"), ("plot_axis", "surface"))
 
 
 def _srgb_to_linear(c: float) -> float:
@@ -127,7 +83,7 @@ def luminance(hex_colour: str) -> float:
     h = hex_colour.lstrip("#")
     if len(h) != 6:
         raise ValueError(f"expected #rrggbb, got {hex_colour!r}")
-    r, g, b = (int(h[i : i + 2], 16) / 255 for i in (0, 2, 4))
+    r, g, b = (int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
     return 0.2126 * _srgb_to_linear(r) + 0.7152 * _srgb_to_linear(g) + 0.0722 * _srgb_to_linear(b)
 
 

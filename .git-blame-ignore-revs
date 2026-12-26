@@ -1,5 +1,0 @@
-# Commits that only reformatted the code. GitHub's blame view skips them; for git blame see CONTRIBUTING.md, "Linting".
-# Merge with a merge commit, not a squash: a squash gives them another hash.
-
-# Ruff's formatter on everything (#72)
-29c96bf28b51d16c3e57be3e3576872c79c1825d

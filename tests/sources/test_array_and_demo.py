@@ -10,7 +10,7 @@ def test_demo_info():
     i = small_demo(num_tangential=21, axial_base=10).info
     assert (i.min_segment, i.max_segment) == (-1, 1)
     assert i.num_views == 12 and i.num_tangential == 21 and i.num_tof_bins == 5 and i.is_tof
-    assert (i.min_tangential, i.max_tangential) == (-10, 10)  # centred like STIR
+    assert (i.min_tangential, i.max_tangential) == (-10, 10)          # centred like STIR
     assert i.num_axial(0) == 10 and i.num_axial(1) == 6
 
 
@@ -49,17 +49,14 @@ def test_array_source_accepts_3d_and_4d():
     assert ArraySource({0: a4}).info.num_tof_bins == 2
 
 
-@pytest.mark.parametrize(
-    ("segments", "message"),
-    [
-        ({}, "at least one segment"),
-        ({0: np.zeros((4, 4))}, "got 2D"),
-        ({0: np.zeros((4, 3, 5)), 1: np.zeros((4, 3, 6))}, "inconsistent with segment 0"),  # tangential mismatch
-        ({0: np.zeros((4, 3, 5)), 1: np.zeros((5, 3, 5))}, "inconsistent with segment 0"),  # view mismatch
-        ({0: np.zeros((4, 3, 5)), 1: np.zeros((2, 4, 3, 5))}, "inconsistent with segment 0"),  # TOF bin mismatch
-        ({0: np.zeros((4, 3, 5)), 2: np.zeros((4, 3, 5))}, "must be contiguous"),  # gap in segment numbers
-    ],
-)
+@pytest.mark.parametrize(("segments", "message"), [
+    ({}, "at least one segment"),
+    ({0: np.zeros((4, 4))}, "got 2D"),
+    ({0: np.zeros((4, 3, 5)), 1: np.zeros((4, 3, 6))}, "inconsistent with segment 0"),       # tangential mismatch
+    ({0: np.zeros((4, 3, 5)), 1: np.zeros((5, 3, 5))}, "inconsistent with segment 0"),       # view mismatch
+    ({0: np.zeros((4, 3, 5)), 1: np.zeros((2, 4, 3, 5))}, "inconsistent with segment 0"),    # TOF bin mismatch
+    ({0: np.zeros((4, 3, 5)), 2: np.zeros((4, 3, 5))}, "must be contiguous"),                # gap in segment numbers
+])
 def test_array_source_validation(segments, message):
     with pytest.raises(ValueError, match=message):
         ArraySource(segments)
