@@ -22,6 +22,7 @@ import numpy as np
 import numpy.typing as npt
 
 from .gateway import ProjDataLayout, StirNotFoundError
+from .leaked_arrays import ArrayReader
 
 ENV_VAR: Final = "STIR_PYTHON_PATH"
 
@@ -112,6 +113,7 @@ class SwigProjData:
         self.name = name
         self._layout = self._read_layout()
         self._layout_checked = False
+        self._arrays = ArrayReader()       # frees what as_array() returns; STIR itself never does
 
     def _read_layout(self) -> ProjDataLayout:
         pd = self._pd
@@ -157,7 +159,7 @@ class SwigProjData:
     def read_sinogram(self, segment: int, axial: int, tof_bin: int) -> npt.NDArray[np.float32]:
         """One sinogram (views, tangential), via ``ProjData.get_sinogram(ax_pos, segment, False, timing_pos)``."""
         sino = self._pd.get_sinogram(axial, segment, False, tof_bin)
-        arr = np.asarray(sino.as_array(), dtype=np.float32)
+        arr = self._arrays.read(sino.as_array)
         lay = self._layout
         expected = (lay.max_view - lay.min_view + 1, lay.max_tangential - lay.min_tangential + 1)
         if arr.shape != expected:
@@ -167,9 +169,11 @@ class SwigProjData:
 
     def read_segment(self, segment: int, tof_bin: int) -> npt.NDArray[np.float32]:
         seg = self._segment_by_view(segment, tof_bin)
-        arr = np.asarray(seg.as_array(), dtype=np.float32)
         lay = self._layout
         a_lo, a_hi = lay.axial_ranges[segment]
+        # STIR's own sinogram accessor, for the checks at the first read
+        sino = None if self._layout_checked else _try(lambda: seg.get_sinogram(a_lo))
+        arr = self._arrays.read(seg.as_array, trial=None if sino is None else sino.as_array)
         expected = (lay.max_view - lay.min_view + 1, a_hi - a_lo + 1,
                     lay.max_tangential - lay.min_tangential + 1)
         if arr.shape != expected:
@@ -177,13 +181,13 @@ class SwigProjData:
                 f"unexpected array shape {arr.shape} for segment {segment}, expected {expected} "
                 "(views, axial, tangential). The STIR array layout may have changed.")
         if not self._layout_checked:
-            self._check_axis_order(seg, arr, a_lo)
+            self._check_axis_order(sino, arr)
         return arr
 
-    def _check_axis_order(self, seg: StirObject, arr: npt.NDArray[np.float32], first_axial: int) -> None:
-        """Compare against STIR's own sinogram accessor once, to catch axis-order surprises
+    def _check_axis_order(self, sino: StirObject, arr: npt.NDArray[np.float32]) -> None:
+        """Compare the first axial position with STIR's own sinogram accessor (``sino``) once, to catch axis-order surprises
         that the shape check cannot see (e.g. when views == axial positions)."""
-        ref = _try(lambda: np.asarray(seg.get_sinogram(first_axial).as_array(), dtype=np.float32))
+        ref = None if sino is None else _try(lambda: self._arrays.read(sino.as_array))
         if ref is not None and ref.shape == arr[:, 0, :].shape and not np.array_equal(ref, arr[:, 0, :], equal_nan=True):
             raise RuntimeError(
                 "segment.as_array() does not match segment.get_sinogram(); "
