@@ -161,7 +161,7 @@ These came out of two independent code reviews, before the split from STIR:
   projection data, noisy or not, it opens with a warning. A pop-up names the file, and its *Open log* button opens the
   new log file (`viewer.log` in the config folder), which explains what is wrong.
 - A level typed with thousands separators, such as `1,000`, is read as 1000 instead of 1. A decimal comma still
-  works: `1,5` is 1.5 and `0,125` is 0.125.
+  works, `1,5` is 1.5 and `0,125` is 0.125, except before exactly three digits: type `2.125`, because `2,125` is 2125.
 
 ### Changed
 

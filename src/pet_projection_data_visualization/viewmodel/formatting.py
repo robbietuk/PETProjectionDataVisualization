@@ -204,8 +204,8 @@ _WITH_THOUSANDS_SEPARATORS = re.compile(r"[+-]?[1-9]\d{0,2}(,\d{3})+(\.\d*)?")
 def parse_number(text: str) -> float | None:
     """The finite float in ``text`` (``1e-8``, ``-3``, `` 2.5 ``), or None if it is not one.
 
-    Commas that separate groups of three digits are thousands separators (``1,000`` is 1000); any other comma
-    is a decimal comma (``1,5`` and ``0,125``)."""
+    Commas that separate groups of three digits are thousands separators (``1,000`` is 1000). Any other single
+    comma is a decimal comma (``1,5`` and ``0,125``), also in scientific notation (``1,234e-5``)."""
     try:
         text = text.strip()
         value = float(text.replace(",", "" if _WITH_THOUSANDS_SEPARATORS.fullmatch(text) else "."))
