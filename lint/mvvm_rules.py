@@ -22,9 +22,12 @@ _HAND_OVER = frozenset({"ascontiguousarray", "asarray"})
 
 _READS_FILES = [
     "builtins.open",
+    "glob",
     "os.environ",
     "os.getenv",
     "os.listdir",
+    "os.makedirs",
+    "os.remove",
     "os.path.exists",
     "os.path.getmtime",
     "os.path.getsize",
@@ -62,7 +65,7 @@ _READS_FILES = [
     "urllib",
 ]
 _DATA_FORMATS = ["configparser", "csv", "json", "pickle", "sqlite3", "tomllib"]
-_QT_FILES = ["QDir", "QFile", "QFileInfo", "QProcess", "QSaveFile", "QSettings"]
+_QT_FILES = ["QDir", "QFile", "QFileInfo", "QProcess", "QSaveFile", "QSettings", "QStandardPaths"]
 
 
 # ---- names read from the package, so that the rules follow the code --------------------------------------------------
@@ -321,6 +324,8 @@ def _is_reached_from_view_model(node: ast.expr, names: set[str], attributes: set
         if isinstance(node, ast.Attribute):
             if node.attr in attributes and isinstance(node.value, ast.Name) and node.value.id == "self":
                 return True
+            if node.attr == "vm":  # of another widget: self.pane.vm
+                return True
             node = node.value
         elif isinstance(node, ast.Subscript):
             node = node.value
@@ -353,6 +358,8 @@ def _writes_through_a_local(tree: ast.Module, names: set[str], attributes: set[s
         while len(known) > before:  # data = im.data, after im = vm.image
             before = len(known)
             known |= {name for name, value in given if _is_reached_from_view_model(value, known, attributes)}
+        # but not one that is also given a value of its own, as in data = data.copy()
+        known -= {name for name, value in given if not _is_reached_from_view_model(value, known, attributes)}
         for node in body:
             is_write = isinstance(node, (ast.Attribute, ast.Subscript)) and isinstance(node.ctx, (ast.Store, ast.Del))
             if is_write and _is_reached_from_view_model(node.value, known - names, set()):
@@ -399,6 +406,7 @@ def no_model_member_in_view(use: Use) -> Iterator[str]:
         _VM + "def f(vm: ViewerViewModel):\n    vm.set_fps(8)\n    x = vm.fps",
         "def f(widget):\n    widget.value = 8",
         "def f(vm: 'ViewerViewModel'):\n    rows = {r.name: r for r in vm.rows}\n    rows['x'] = 1",
+        "def f(vm: 'ViewerViewModel'):\n    data = vm.image.data\n    data = data.copy()\n    data[0] = 1",
         "def f(vm: 'ViewerViewModel'):\n    row = vm.rows\ndef g(row):\n    row[0] = 1",
     ],
 )
@@ -454,6 +462,7 @@ def view_is_given_its_view_model(file: File) -> Iterator[tuple[ast.AST, str]]:
         "from .viewmodel.observable import _same",
         "class W:\n    vm: 'ViewerViewModel'\n    def _show(self):\n        self.vm._show()",
         "def f(vm: 'ViewerViewModel'):\n    vm._show()\ndef _show(): ...",
+        "class W:\n    def _show(self):\n        self.pane.vm._show()",
     ],
     good=[
         (
@@ -648,6 +657,8 @@ def no_look_in_viewmodel(file: File) -> Iterator[tuple[ast.AST, str]]:
         f"from {_PKG}.model import SliceImage\nclass V:\n    image: Observed[SliceImage | None] = Observed(None)",
         f"from {_PKG}.model import SliceMode\nclass V:\n    mode: Observed[SliceMode] = Observed(SliceMode.SINOGRAM)",
         f"from {_PKG}.model import SliceImage\nclass V:\n    image = Observed[SliceImage | None](None)",
+        f"from {_PKG}.model import SliceMode\nMODES = ChoiceOptions.from_enum(SliceMode)",
+        f"from {_PKG}.model import SliceMode\nclass V:\n    mode = Observed(SliceMode.SINOGRAM)",
         f"from {_PKG}.model import ProjDataset\nclass V:\n    def show(self, data: ProjDataset):\n        self.data = data",
         (
             "from .model.dataset import ProjDataset as D\n"
@@ -675,6 +686,13 @@ def no_model_through_viewmodel(file: File) -> Iterator[tuple[ast.AST, str]]:
         words = set(re.findall(r"\w+", ast.unparse(annotation))) if annotation is not None else set[str]()
         return sorted(model[word] for word in words & model.keys())
 
+    for scope in (file.tree, *(node for node in file.tree.body if isinstance(node, ast.ClassDef))):
+        for node in scope.body:  # OPTIONS = ChoiceOptions.from_enum(Mode), or mode = Observed(Mode.A)
+            if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
+                kinds = {n.id for n in ast.walk(node.value) if isinstance(n, ast.Name)} & model.keys()
+                for target in node.targets:
+                    if kinds and isinstance(target, ast.Name) and not target.id.startswith("_"):
+                        yield node, f"`{target.id}` gives the view a `{model[min(kinds)]}` of the model"
     for owner in ast.walk(file.tree):
         if not isinstance(owner, ast.ClassDef) or owner.name.startswith("_"):
             continue
@@ -684,8 +702,6 @@ def no_model_through_viewmodel(file: File) -> Iterator[tuple[ast.AST, str]]:
             public: list[tuple[ast.AST, str, ast.AST | None]]
             if isinstance(member, ast.AnnAssign) and isinstance(member.target, ast.Name):
                 public = [(member, member.target.id, member.annotation)]
-            elif isinstance(member, ast.Assign) and isinstance(member.value, ast.Call):  # Observed[X](None)
-                public = [(member, t.id, member.value.func) for t in member.targets if isinstance(t, ast.Name)]
             elif isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 public = [(member, member.name, member.returns)]
                 public += [
@@ -712,7 +728,8 @@ def _in_error(file: File, node: ast.AST) -> bool:
     """Whether a text is for an error, a warning, the log or debugging, not for the window."""
     around: Iterable[ast.AST] = file.parents(node)
     return any(
-        (isinstance(p, ast.Call) and re.match(r"(warnings|_?log|_?logger|logging)\.", ast.unparse(p.func)))
+        (isinstance(p, ast.Assign) and ast.unparse(p.targets[0]) in {"msg", "message"})
+        or (isinstance(p, ast.Call) and re.match(r"((warnings|_?log|_?logger|logging)\.|\w*Error\()", ast.unparse(p)))
         or isinstance(p, (ast.Raise, ast.Assert))
         or (isinstance(p, ast.FunctionDef) and p.name in {"__repr__", "__str__"})
         for p in around
@@ -733,6 +750,8 @@ def _in_error(file: File, node: ast.AST) -> bool:
         "class A:\n    def __repr__(self) -> str:\n        return f'A({1})'",
         "from enum import Enum\nclass Mode(Enum):\n    A = 'sinogram'\n    B = 2",
         "k = at(table, 3, 'TOF bin')",
+        "def f(x):\n    msg = f'segment {x} is missing'\n    raise ValueError(msg)",
+        "def f(x):\n    return ValueError(f'segment {x} is missing')",
         "import warnings\nwarnings.warn(f'segment {1} is missing', stacklevel=2)",
         '__all__ = ["ProjDataset"]\nAXES = ("segment", "axial")\nclass A:\n    """Holds a segment."""\n    x: "A"',
     ],

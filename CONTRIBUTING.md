@@ -118,7 +118,7 @@ numpy of the active environment, whose stubs can differ slightly. CI runs the ho
 What strict means here, for the package:
 
 - Every function and method annotates all parameters and its return type; generic classes get their type
-  arguments (`frozenset[str]`, `npt.NDArray[np.float32]`, `ChoiceOptions[SliceMode]`), and overriding methods
+  arguments (`frozenset[str]`, `npt.NDArray[np.float32]`, `ChoiceOptions[ImageType]`), and overriding methods
   carry `@override` (from `view/_compat.py`, since `typing.override` needs Python 3.12).
 - No `Any`, written or inferred. The one exception is the `StirObject` alias in
   `stir_interface/swig_gateway.py`: the SWIG `stir` module has no type information, and that file converts
@@ -157,7 +157,7 @@ guardlint baseline                                  # take fixed findings out of
   with `guardlint baseline --allow-more <plugin/rule>`.
 - `guardlint.toml` says which folder each MVVM rule is for. guardlint stops with an error if one of those folders is
   renamed, so update the settings with it. The rules read the names of the model and view-model members from the code.
-  Run guardlint in the environment where the viewer is installed: without PySide6 it does not know what `self.vm` is.
+  Run guardlint in the environment where the viewer is installed: without PySide6 and pyqtgraph it does not know what `self.vm` is.
 - A review comment that keeps coming back can become a rule in `lint/rules.py`, with a bad and a good example.
 
 ## Pull requests

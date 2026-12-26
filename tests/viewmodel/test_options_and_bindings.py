@@ -26,8 +26,10 @@ T = TypeVar("T", bound=Hashable)
 
 # ---- ChoiceOptions ------------------------------------------------------------------
 def test_option_sets_cover_their_enums_in_order():
-    assert SLICE_MODE_OPTIONS.values == tuple(ImageType) and len(SLICE_MODE_OPTIONS.labels) == 3
+    assert SLICE_MODE_OPTIONS.values == tuple(ImageType)
+    assert SLICE_MODE_OPTIONS.labels == ("Sinogram", "Viewgram", "Tangential")
     assert TOF_MODE_OPTIONS.values == tuple(TofDisplay)
+    assert TOF_MODE_OPTIONS.labels == ("Bin", "Sum", "Mean", "Max")
     assert LEVEL_MODE_OPTIONS.values == tuple(LevelMode)
     assert COLORMAP_OPTIONS.values == COLORMAPS
 
