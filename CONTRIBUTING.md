@@ -22,6 +22,29 @@ changes before they reach a conda-forge release. A failure comments on the one o
 [.github/workflows/stir-master.yml](.github/workflows/stir-master.yml); run it by hand from the Actions tab
 (**STIR master** › **Run workflow**), optionally on another STIR branch, tag or commit.
 
+### VS Code
+
+`.vscode/launch.json` adds three configurations to the **Run and Debug** panel (Ctrl+Shift+D / Cmd+Shift+D).
+Pick one from the drop-down and press F5:
+
+- **Viewer: demo data** starts the viewer on the built-in synthetic data set (`--demo`, needs no STIR).
+- **Viewer: pick a file** asks for a `.hs`, `.npy` or `.npz` file, then opens the viewer on it. Type the full
+  path without quotes; `~` is not expanded. `.hs` files need STIR.
+- **Pytest: current file** runs pytest on the test file open in the editor. Only this configuration sets
+  `QT_QPA_PLATFORM=offscreen`; the viewer configurations open real windows.
+
+VS Code recommends the extensions in `.vscode/extensions.json` (Python and Python Debugger) when you open the
+folder. The configurations run the interpreter chosen with **Python: Select Interpreter**: pick the `.venv` from
+the setup above, or a conda environment if you need STIR. The viewer must be installed in that environment. For
+conda, run this once from the repository root:
+
+```sh
+conda env create -f environment.yml && conda activate stir-viewer
+pip install -e .
+```
+
+Only these two files in `.vscode/` are tracked; others, such as `settings.json`, are git-ignored.
+
 ## Type checking
 
 `src/`, `scripts/` and `packaging/` are type-checked with [Pyrefly](https://pyrefly.org) in strict mode, as a
