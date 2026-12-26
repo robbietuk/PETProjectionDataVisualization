@@ -48,12 +48,13 @@ def corner_size(level: Elevation, ratio: float) -> int:
 
 
 class Shadows:
-    """The shadows of some surfaces inside ``host``, which calls ``paint`` from its paint event.
+    """The shadows of some surfaces inside a host widget, which calls ``paint(self)`` from its paint event.
 
-    Not an event filter on the surfaces: Python filters still run while Qt tears a window down at exit."""
+    Not an event filter on the surfaces: Python filters still run while Qt tears a window down at exit.
+    It holds no reference to the host: that would be a cycle, which leaves an unused host to Python's garbage
+    collector, and that may delete it while Qt is going through all widgets to restyle them (a crash)."""
 
-    def __init__(self, host: QtWidgets.QWidget) -> None:
-        self._host = host
+    def __init__(self) -> None:
         self._surfaces: list[tuple[QtWidgets.QWidget, Elevation]] = []
         self._painted: list[QtCore.QRect] = []  # where the surfaces were at the last paint
         self._tiles: dict[tuple[Elevation, int, float], QtGui.QImage] = {}
@@ -61,36 +62,39 @@ class Shadows:
     def add(self, surface: QtWidgets.QWidget, level: Elevation = CARD) -> None:
         self._surfaces.append((surface, level))
 
-    def _place_of(self, surface: QtWidgets.QWidget) -> QtCore.QRect:
+    @staticmethod
+    def _place_of(host: QtWidgets.QWidget, surface: QtWidgets.QWidget) -> QtCore.QRect:
         if not surface.isVisible():
             return QtCore.QRect()
-        return QtCore.QRect(self._host.mapFromGlobal(surface.mapToGlobal(QtCore.QPoint(0, 0))), surface.size())
+        return QtCore.QRect(host.mapFromGlobal(surface.mapToGlobal(QtCore.QPoint(0, 0))), surface.size())
 
-    def paint(self) -> None:
-        places = [self._place_of(surface) for surface, _ in self._surfaces]
+    def paint(self, host: QtWidgets.QWidget) -> None:
+        places = [self._place_of(host, surface) for surface, _ in self._surfaces]
         if places != self._painted:
             # Qt repaints only the area that a moved, resized or hidden surface covers or uncovers, not the
             # shadow around it: paint all of the host once more
             self._painted = places
-            self._host.update()
-        painter = QtGui.QPainter(self._host)
+            host.update()
+        painter = QtGui.QPainter(host)
         try:
             for place, (_, level) in zip(places, self._surfaces, strict=True):
                 if not place.isEmpty():
-                    self._paint_one(painter, place, level)
+                    self._paint_one(painter, place, level, self._tile(host, level), host.devicePixelRatioF())
         finally:
             painter.end()
 
-    def _tile(self, level: Elevation) -> QtGui.QImage:
-        colour = self._host.palette().color(QtGui.QPalette.ColorRole.Shadow)
-        key = (level, colour.rgba(), self._host.devicePixelRatioF())
+    def _tile(self, host: QtWidgets.QWidget, level: Elevation) -> QtGui.QImage:
+        colour = host.palette().color(QtGui.QPalette.ColorRole.Shadow)
+        key = (level, colour.rgba(), host.devicePixelRatioF())
         if key not in self._tiles:
             self._tiles = {k: tile for k, tile in self._tiles.items() if k[1:] == key[1:]}  # drop the other theme's
             self._tiles[key] = shadow_tile(level, colour, key[2])
         return self._tiles[key]
 
-    def _paint_one(self, painter: QtGui.QPainter, surface: QtCore.QRect, level: Elevation) -> None:
-        tile, ratio = self._tile(level), self._host.devicePixelRatioF()
+    @staticmethod
+    def _paint_one(
+        painter: QtGui.QPainter, surface: QtCore.QRect, level: Elevation, tile: QtGui.QImage, ratio: float
+    ) -> None:
         area = QtCore.QRectF(surface).adjusted(-level.blur, -level.blur, level.blur, level.blur)
         area.translate(0, level.offset)
         inner = tile.width() // 2  # device pixels from the tile's edge to its middle pixel
@@ -118,11 +122,11 @@ class ShadowedWidget(QtWidgets.QWidget):
 
     def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
         super().__init__(parent)
-        self.shadows = Shadows(self)
+        self.shadows = Shadows()
 
     @override
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:
-        self.shadows.paint()
+        self.shadows.paint(self)
 
 
 class ShadowedSplitter(QtWidgets.QSplitter):
@@ -130,11 +134,11 @@ class ShadowedSplitter(QtWidgets.QSplitter):
 
     def __init__(self, orientation: QtCore.Qt.Orientation, parent: QtWidgets.QWidget | None = None) -> None:
         super().__init__(orientation, parent)
-        self.shadows = Shadows(self)
+        self.shadows = Shadows()
 
     @override
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:
-        self.shadows.paint()
+        self.shadows.paint(self)
 
 
 class FloatingShadow(QtWidgets.QWidget):
@@ -146,7 +150,7 @@ class FloatingShadow(QtWidgets.QWidget):
         self._panel, self._level = panel, level
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.setVisible(False)
-        self._shadows = Shadows(self)
+        self._shadows = Shadows()
         self._shadows.add(panel, level)
 
     def follow(self, shown: bool | None = None) -> None:
@@ -166,4 +170,4 @@ class FloatingShadow(QtWidgets.QWidget):
 
     @override
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:
-        self._shadows.paint()
+        self._shadows.paint(self)
