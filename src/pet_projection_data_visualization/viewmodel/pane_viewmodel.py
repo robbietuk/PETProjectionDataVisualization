@@ -275,6 +275,7 @@ class ProjectionPaneViewModel(ObservableObject):
         self.level_mode = LevelMode.ADAPTIVE
         self._set_play_axis(None)
         self._last_play_axis = None
+        self._play_axial = None
         self.title = dataset.info.name
         self.summary = formatting.dataset_summary(dataset.info)
         self.tof_available = dataset.info.is_tof
@@ -439,7 +440,7 @@ class ProjectionPaneViewModel(ObservableObject):
             # segments differ in length: a short one clamps the axial position, a longer one gives it back
             wanted = self._play_axial
             if wanted is None or sel.with_value(info, "axial", wanted).axial != sel.axial:
-                wanted = sel.axial            # playback starts, or the user moved it meanwhile
+                wanted = sel.axial            # the first time, or the user moved it meanwhile
             self._play_axial = wanted
             new = new.with_value(info, "axial", wanted)
         if self._show(new):
@@ -653,7 +654,6 @@ class ProjectionPaneViewModel(ObservableObject):
         if current is None or play_blocker(current[0].info, current[1], dim) is not None:
             return
         self._last_play_axis = dim
-        self._play_axial = None
         self._play_direction = 1
         self._set_play_axis(dim)
 
@@ -734,7 +734,7 @@ class ProjectionPaneViewModel(ObservableObject):
     def _update_free_line(self) -> None:
         """A free line exists in FREE mode only; it starts across the image, and again when the image
         axes change (a line drawn on a sinogram means nothing on a viewgram). On a smaller image (a segment
-        with fewer axial positions) its ends move inside, within reach; a larger one gives them back."""
+        with fewer axial positions) it is cut to the part inside, within reach; a larger one gives it back."""
         image = self._slice
         if self.line_mode is not LineMode.FREE or image is None:
             self.free_line = None

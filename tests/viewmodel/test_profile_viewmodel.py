@@ -10,7 +10,7 @@ import pytest
 from fakes import SinogramCountingSource, non_tof_source, small_demo
 from pet_projection_data_visualization.model import ProjDataset, SliceMode, TofMode
 from pet_projection_data_visualization.viewmodel import LineMode, ProjectionPaneViewModel
-from pet_projection_data_visualization.viewmodel.profiles import default_free_line, line_axis_names
+from pet_projection_data_visualization.viewmodel.profiles import default_free_line, fit_free_line, line_axis_names
 
 MODES = list(SliceMode)
 TOF_MODES = list(TofMode)
@@ -364,6 +364,20 @@ def test_the_context_does_not_claim_the_image_shows_a_frozen_lor_of_another_slic
     assert "the image shows their Sum" in pane.tof_profile.context
 
 
+def test_a_free_line_is_cut_along_its_own_direction():
+    pane, _ = _pane()
+    image = pane.dataset.slice(pane.selection)                    # 12 views x 15 tangential positions, from -7
+    left, top = image.col_origin - 0.5, image.row_origin - 0.5
+    rows, _cols = image.shape
+    inside = (left + 1, top + 1, left + 4, top + 5)
+    assert fit_free_line(inside, image) == inside
+    assert fit_free_line((left + 2, top + 2, left + 2 + 2 * rows, top + 2 + 2 * rows), image) == pytest.approx(
+        (left + 2, top + 2, left + 2 + rows - 2, top + rows))     # at 45 degrees, still at 45 degrees
+    for outside in ((left + 1, top + rows + 2, left + 1, top + rows + 9), (left - 9, top + 1, left - 3, top + 4),
+                    (left + 1, top + rows - 0.1, left + 1, top + rows + 9)):       # beside it, or all but
+        assert fit_free_line(outside, image) == default_free_line(image)
+
+
 def test_the_free_line_stays_within_a_shorter_segment_and_comes_back():
     pane, _ = _pane()
     pane.set_slice_mode(SliceMode.VIEWGRAM)                       # y is axial: segments differ in length
@@ -374,7 +388,7 @@ def test_the_free_line_stays_within_a_shorter_segment_and_comes_back():
     pane.set_value("segment", 1)
     im = pane.image
     _, y0, _, y1 = pane.free_line
-    assert im.y0 <= y0 <= im.y0 + im.height and y1 == im.y0 + im.height < drawn[3]
+    assert im.y0 <= y0 <= im.y0 + im.height and y1 == pytest.approx(im.y0 + im.height) and y1 < drawn[3]
     assert np.isfinite(pane.line_profile.y).all()
     pane.set_value("view", pane.selection.view + 1)               # the same size: the line does not move
     assert pane.free_line[3] == y1

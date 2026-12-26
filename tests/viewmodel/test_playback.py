@@ -197,3 +197,19 @@ def test_playing_the_segments_gives_the_axial_position_back():
     pane.set_value("axial", 1)                                     # the user moves it while the segments play
     ticks(vm, count, "segment")
     assert pane.selection.axial == 1
+
+
+def test_pausing_on_a_short_segment_does_not_lose_the_axial_position():
+    vm = make_vm()
+    pane = vm.pane
+    pane.set_value("segment", 0)
+    last = pane.dimension("axial").hi
+    pane.set_value("axial", last)
+    pane.toggle_play_axis("segment")
+    ticks(vm, 1, "segment")
+    assert pane.selection.axial < last
+    pane.toggle_play()
+    pane.toggle_play()
+    while pane.selection.segment != 0:
+        pane.tick()
+    assert pane.selection.axial == last

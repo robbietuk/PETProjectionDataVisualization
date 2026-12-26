@@ -320,3 +320,48 @@ def test_space_plays_after_loading_from_the_empty_page(app):
         w.close()
         w.deleteLater()
         QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+
+
+def _click_on(widget, app):
+    from PySide6 import QtTest
+    QtTest.QTest.mouseClick(widget, QtCore.Qt.MouseButton.LeftButton)
+    app.processEvents()
+
+
+def _space(win, app):
+    from PySide6 import QtTest
+    QtTest.QTest.keyClick(win.focusWidget(), QtCore.Qt.Key.Key_Space)
+    app.processEvents()
+
+
+def test_clicking_a_button_commits_what_was_typed_and_frees_the_keyboard(win, app):
+    from PySide6 import QtTest
+    edit = win.pane.level_edits["high"]
+    edit.setFocus()
+    edit.selectAll()
+    QtTest.QTest.keyClicks(edit, "50")
+    _click_on(win.pane.level_control._buttons[1], app)          # Locked
+    assert win.vm.pane.levels[1] == 50.0
+    win.dim_controls["axial"]._spin.setFocus()
+    _click_on(win.dim_controls["tof"].play_button, app)
+    assert win.vm.pane.playing
+    _space(win, app)                                            # pauses: it does not go to the value box
+    assert not win.vm.pane.playing
+
+
+def test_switching_flyouts_with_the_mouse_leaves_space_to_play(win, app):
+    win.rail.open("data")
+    win.path_edit.setFocus()
+    _click_on(win.rail.buttons["settings"], app)
+    assert win.rail.open_flyout == "settings"
+    _space(win, app)
+    assert win.vm.pane.playing and win.vm.pane.show_tof_profile
+
+
+def test_space_on_a_step_button_does_nothing_at_the_end_of_the_axis(win, app):
+    row, vm = win.dim_controls["segment"], win.vm.pane
+    last = vm.dimension("segment").hi
+    row._next.setFocus(QtCore.Qt.FocusReason.TabFocusReason)
+    for _ in range(last - vm.selection.segment + 2):
+        _space(win, app)
+    assert vm.selection.segment == last and not vm.playing and win.focusWidget() is row._next

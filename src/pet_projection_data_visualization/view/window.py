@@ -138,13 +138,23 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self._buttons_focus_by_tab_only(root)
         self.pages.setFocus()              # not the first rail button: Space plays from the start, and no peek opens
 
-    @staticmethod
-    def _buttons_focus_by_tab_only(parent: QtWidgets.QWidget) -> None:
+    def _buttons_focus_by_tab_only(self, parent: QtWidgets.QWidget) -> None:
         """Space presses the focused button, so a mouse click must not focus one: after a click on
-        Sinogram or ›, Space still plays."""
+        Sinogram or ›, Space still plays. The click still takes the focus from a text or value box
+        (``eventFilter``), which commits what was typed there."""
         for button in parent.findChildren(QtWidgets.QAbstractButton):
-            if button.focusPolicy() != QtCore.Qt.FocusPolicy.NoFocus:
-                button.setFocusPolicy(QtCore.Qt.FocusPolicy.TabFocus)
+            self._focus_by_tab_only(button)
+
+    def _focus_by_tab_only(self, button: QtWidgets.QAbstractButton) -> None:
+        if button.focusPolicy() != QtCore.Qt.FocusPolicy.NoFocus:
+            button.setFocusPolicy(QtCore.Qt.FocusPolicy.TabFocus)
+            button.installEventFilter(self)
+
+    @override
+    def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:  # noqa: N802 - Qt override
+        if event.type() == QtCore.QEvent.Type.MouseButtonPress and isinstance(watched, QtWidgets.QAbstractButton):
+            self.pages.setFocus()
+        return False
 
     def _build_rail(self) -> IconRail:
         self.rail = IconRail()
@@ -567,7 +577,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
             button.setProperty("align", "left")
             button.setToolTip(path)
             button.setAccessibleName(f"Open recent file {path}")
-            button.setFocusPolicy(QtCore.Qt.FocusPolicy.TabFocus)
+            self._focus_by_tab_only(button)
             button.clicked.connect(lambda _checked=False, p=path: self._run(self.vm.load, p))
             self.recent_list.addWidget(button)
             self.recent_buttons.append(button)

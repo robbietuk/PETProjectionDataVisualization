@@ -550,8 +550,10 @@ class AxisRowControl(QtWidgets.QWidget):
         self._next.setToolTip(f"{label}: next")
         self._prev.setAccessibleName(f"{label}: previous")
         self._next.setAccessibleName(f"{label}: next")
-        self._prev.setEnabled(enabled and value > lo)
-        self._next.setEnabled(enabled and value < hi)
+        # at the end of the axis a focused button stays enabled: disabling it would move the focus on, and the
+        # next Space would do something else
+        self._prev.setEnabled(enabled and (value > lo or self._prev.hasFocus()))
+        self._next.setEnabled(enabled and (value < hi or self._next.hasFocus()))
         silently(self._play, lambda: self._play.setChecked(playing))
         self._play.setText(PAUSE_TEXT if playing else PLAY_TEXT)
         self._play.setEnabled(can_play or playing)

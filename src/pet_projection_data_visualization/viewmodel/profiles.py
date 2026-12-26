@@ -14,6 +14,7 @@ An LOR is a dict with the ``segment``, ``view``, ``axial`` and ``tangential`` bi
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from enum import Enum
 
@@ -88,12 +89,23 @@ def default_free_line(image: SliceImage) -> FreeLine:
 
 
 def fit_free_line(line: FreeLine, image: SliceImage) -> FreeLine:
-    """``line`` with each end moved to the nearest point of ``image``."""
+    """The part of ``line`` inside ``image`` (the same direction), or the default line if there is next to none."""
     rows, cols = image.shape
-    left, top = image.col_origin - 0.5, image.row_origin - 0.5
     x0, y0, x1, y1 = line
-    return (min(max(x0, left), left + cols), min(max(y0, top), top + rows),
-            min(max(x1, left), left + cols), min(max(y1, top), top + rows))
+    dx, dy = x1 - x0, y1 - y0
+    start, end = 0.0, 1.0                    # the part inside, as fractions of the line
+    for origin, delta, lo, size in ((x0, dx, image.col_origin - 0.5, cols), (y0, dy, image.row_origin - 0.5, rows)):
+        if delta == 0:
+            if not lo <= origin <= lo + size:
+                return default_free_line(image)
+            continue
+        a, b = sorted(((lo - origin) / delta, (lo + size - origin) / delta))
+        start, end = max(start, a), min(end, b)
+    if start <= 0 and end >= 1:
+        return line
+    if (end - start) * math.hypot(dx, dy) < 1:          # under one bin: the two handles would lie on each other
+        return default_free_line(image)
+    return x0 + start * dx, y0 + start * dy, x0 + end * dx, y0 + end * dy
 
 
 def row_or_column_path(image: SliceImage, mode: LineMode, lor: Lor) -> FreeLine:
