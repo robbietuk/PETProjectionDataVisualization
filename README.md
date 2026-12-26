@@ -18,6 +18,9 @@ a time-of-flight (TOF) dimension you can step through, play back, or collapse.
 PySide6 + pyqtgraph (no matplotlib), Python >= 3.11. A development tool: run it as a script,
 no compiled executable.
 
+![The viewer in the dark theme, showing the demo data](https://raw.githubusercontent.com/robbietuk/PETProjectionDataVisualization/main/docs/screenshots/dark.png)
+![The viewer in the light theme, showing the demo data](https://raw.githubusercontent.com/robbietuk/PETProjectionDataVisualization/main/docs/screenshots/light.png)
+
 This started as a rewrite of STIR's `examples/python/projdata_visualisation` (PyQt5 + matplotlib), which is
 still part of STIR and unchanged. See [docs/PLAN.md](https://github.com/robbietuk/PETProjectionDataVisualization/blob/main/docs/PLAN.md) for design decisions and the roadmap.
 
