@@ -46,8 +46,9 @@ class LRUCache(Generic[V]):
         self._d[key] = value
         self._bytes += _nbytes(value)
         self._d.move_to_end(key)
-        while len(self._d) > 1 and (len(self._d) > self.maxsize
-                                    or (self.max_bytes is not None and self._bytes > self.max_bytes)):
+        while len(self._d) > 1 and (
+            len(self._d) > self.maxsize or (self.max_bytes is not None and self._bytes > self.max_bytes)
+        ):
             _, old = self._d.popitem(last=False)
             self._bytes -= _nbytes(old)
 

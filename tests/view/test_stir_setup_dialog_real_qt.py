@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """The STIR setup window with real PySide6, offscreen, and stubbed Test/Save/restart."""
+
 import os
 import sys
 from pathlib import Path
@@ -70,7 +71,7 @@ def test_the_window_explains_and_shows_the_how_to(dialog: DialogAndService):
 def test_typing_and_test_show_the_result(dialog: DialogAndService):
     d, _ = dialog
     d.path_edit.setText("/bad")
-    d.path_edit.textEdited.emit("/bad")                       # what typing emits
+    d.path_edit.textEdited.emit("/bad")  # what typing emits
     assert d.setup.path == "/bad"
     d.test_button.click()
     assert "built for Python 3.9" in d.result_label.text()
@@ -100,12 +101,14 @@ def test_save_with_a_good_path_closes_the_window(dialog: DialogAndService):
 
 def test_browse_puts_the_chosen_folder_in_the_box(dialog: DialogAndService, monkeypatch):
     d, _ = dialog
-    monkeypatch.setattr(stir_setup_dialog.QtWidgets.QFileDialog, "getExistingDirectory",
-                        staticmethod(lambda *a, **k: "/chosen"))
+    monkeypatch.setattr(
+        stir_setup_dialog.QtWidgets.QFileDialog, "getExistingDirectory", staticmethod(lambda *a, **k: "/chosen")
+    )
     d.browse_button.click()
     assert d.path_edit.text() == "/chosen" and d.setup.path == "/chosen"
-    monkeypatch.setattr(stir_setup_dialog.QtWidgets.QFileDialog, "getExistingDirectory",
-                        staticmethod(lambda *a, **k: ""))           # cancelled
+    monkeypatch.setattr(
+        stir_setup_dialog.QtWidgets.QFileDialog, "getExistingDirectory", staticmethod(lambda *a, **k: "")
+    )  # cancelled
     d.browse_button.click()
     assert d.setup.path == "/chosen"
 
@@ -124,6 +127,7 @@ def test_no_text_is_cut_off(dialog: DialogAndService):
 # ---- the main window opens it ---------------------------------------------------------------
 class RecordingDialog:
     """Stands in for the modal dialog: records what it was given and 'saves' a path."""
+
     shown: ClassVar[list[str]] = []
     save_path = None
 
@@ -132,7 +136,7 @@ class RecordingDialog:
         RecordingDialog.shown.append(setup.file)
 
     def exec(self):
-        if RecordingDialog.save_path:              # saves once, then behaves like Cancel
+        if RecordingDialog.save_path:  # saves once, then behaves like Cancel
             self.setup.set_path(RecordingDialog.save_path)
             RecordingDialog.save_path = None
             self.setup.save()
@@ -144,7 +148,7 @@ Harness = tuple[window_module.ViewerWindow, ViewerViewModel, FakeService, Path]
 
 @pytest.fixture
 def harness(app: QtWidgets.QApplication, monkeypatch, tmp_path):
-    monkeypatch.setitem(sys.modules, "stir", None)            # makes `import stir` fail
+    monkeypatch.setitem(sys.modules, "stir", None)  # makes `import stir` fail
     monkeypatch.delenv("STIR_PYTHON_PATH", raising=False)
     monkeypatch.setattr(window_module, "StirSetupDialog", RecordingDialog)
     RecordingDialog.shown, RecordingDialog.save_path = [], None
@@ -152,7 +156,7 @@ def harness(app: QtWidgets.QApplication, monkeypatch, tmp_path):
     vm = ViewerViewModel(lambda obj: make_source(obj), stir_setup=svc)
     win = window_module.ViewerWindow(vm)
     yield win, vm, svc, tmp_path
-    QtWidgets.QApplication.processEvents()                    # nothing scheduled may leak into the next test
+    QtWidgets.QApplication.processEvents()  # nothing scheduled may leak into the next test
     win.close()
 
 
@@ -160,10 +164,10 @@ def test_the_window_opens_the_setup_for_a_hs_file_without_stir(harness: Harness)
     _win, vm, svc, tmp = harness
     (tmp / "scan.hs").write_text("", encoding="utf-8")
     vm.load(str(tmp / "scan.hs"))
-    assert RecordingDialog.shown == []                          # not from inside the load command
+    assert RecordingDialog.shown == []  # not from inside the load command
     QtWidgets.QApplication.processEvents()
     assert RecordingDialog.shown == [str(tmp / "scan.hs")]
-    assert vm.stir_setup_file is None and svc.applied == []     # cancelled: nothing applied
+    assert vm.stir_setup_file is None and svc.applied == []  # cancelled: nothing applied
 
 
 def test_the_window_never_opens_the_setup_for_numpy_files(harness: Harness):
@@ -185,7 +189,7 @@ def test_save_in_the_setup_applies_the_path_and_retries(harness: Harness):
     QtWidgets.QApplication.processEvents()
     assert RecordingDialog.shown == [str(tmp / "scan.hs")] * 2
     QtWidgets.QApplication.processEvents()
-    assert len(RecordingDialog.shown) == 2 and vm.stir_setup_file is None    # cancelled the second time
+    assert len(RecordingDialog.shown) == 2 and vm.stir_setup_file is None  # cancelled the second time
 
 
 def test_two_failures_before_the_event_loop_open_one_window(harness: Harness):

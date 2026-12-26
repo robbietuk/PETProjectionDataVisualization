@@ -4,6 +4,7 @@
 
 Holds no UI state; the same dataset can answer any number of different selections.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -14,16 +15,20 @@ from .info import ProjDataInfo, ProjDataSource
 from .selection import Selection, SliceMode, TofMode
 from .slices import SliceImage, SliceStats, compute_stats, finite_range
 
-DEFAULT_CACHE_BYTES = 1 << 30          # 1 GiB for raw segments, the same again at most for reductions
+DEFAULT_CACHE_BYTES = 1 << 30  # 1 GiB for raw segments, the same again at most for reductions
 
 
 class ProjDataset:
-    def __init__(self, source: ProjDataSource, cache_segments: int = 8, cache_bytes: int | None = DEFAULT_CACHE_BYTES) -> None:
+    def __init__(
+        self, source: ProjDataSource, cache_segments: int = 8, cache_bytes: int | None = DEFAULT_CACHE_BYTES
+    ) -> None:
         self.source = source
         self.info: ProjDataInfo = source.info
         # (segment, tof_bin) -> array. Room for all bins of one segment (so TOF playback does not reload)
         # unless that exceeds ``cache_bytes``; then the least recently used bins are dropped and re-read.
-        self._raw: LRUCache[npt.NDArray[np.float32]] = LRUCache(max(cache_segments, self.info.num_tof_bins + 1), cache_bytes)
+        self._raw: LRUCache[npt.NDArray[np.float32]] = LRUCache(
+            max(cache_segments, self.info.num_tof_bins + 1), cache_bytes
+        )
         self._reduced: LRUCache[npt.NDArray[np.float32]] = LRUCache(cache_segments, cache_bytes)
         # (segment, axial, tof_bin) -> sinogram (views, tangential), for cheap per-LOR TOF profiles
         self._sinograms: LRUCache[npt.NDArray[np.float32]] = LRUCache(max(64, 4 * self.info.num_tof_bins))
@@ -41,7 +46,9 @@ class ProjDataset:
             self._raw.put(key, arr)
         return arr
 
-    def segment_array(self, segment: int, tof_mode: TofMode = TofMode.BIN, tof_bin: int | None = None) -> npt.NDArray[np.float32]:
+    def segment_array(
+        self, segment: int, tof_mode: TofMode = TofMode.BIN, tof_bin: int | None = None
+    ) -> npt.NDArray[np.float32]:
         """One segment, shape (views, axial, tangential), after TOF selection or reduction."""
         if tof_mode is TofMode.BIN:
             return self._raw_segment(segment, self.info.min_tof if tof_bin is None else tof_bin)
@@ -75,16 +82,31 @@ class ProjDataset:
         a_lo, _ = i.axial_range(sel.segment)
         tof_txt = self._tof_title(sel)
         if sel.slice_mode is SliceMode.SINOGRAM:
-            return SliceImage(arr[:, sel.axial - a_lo, :],
-                              f"Sinogram  segment {sel.segment}, axial {sel.axial}{tof_txt}",
-                              "view", "tangential", i.min_view, i.min_tangential)
+            return SliceImage(
+                arr[:, sel.axial - a_lo, :],
+                f"Sinogram  segment {sel.segment}, axial {sel.axial}{tof_txt}",
+                "view",
+                "tangential",
+                i.min_view,
+                i.min_tangential,
+            )
         if sel.slice_mode is SliceMode.VIEWGRAM:
-            return SliceImage(arr[sel.view - i.min_view, :, :],
-                              f"Viewgram  segment {sel.segment}, view {sel.view}{tof_txt}",
-                              "axial", "tangential", a_lo, i.min_tangential)
-        return SliceImage(arr[:, :, sel.tangential - i.min_tangential],
-                          f"Tangential slice  segment {sel.segment}, tangential {sel.tangential}{tof_txt}",
-                          "view", "axial", i.min_view, a_lo)
+            return SliceImage(
+                arr[sel.view - i.min_view, :, :],
+                f"Viewgram  segment {sel.segment}, view {sel.view}{tof_txt}",
+                "axial",
+                "tangential",
+                a_lo,
+                i.min_tangential,
+            )
+        return SliceImage(
+            arr[:, :, sel.tangential - i.min_tangential],
+            f"Tangential slice  segment {sel.segment}, tangential {sel.tangential}{tof_txt}",
+            "view",
+            "axial",
+            i.min_view,
+            a_lo,
+        )
 
     def _tof_title(self, sel: Selection) -> str:
         if not self.info.is_tof:
@@ -105,8 +127,11 @@ class ProjDataset:
         if key not in self._global:
             lo, hi = np.inf, -np.inf
             for s in self.info.segments:
-                parts = ([self.segment_array(s, TofMode.BIN, k) for k in self.info.tof_bins]
-                         if sel.tof_mode is TofMode.BIN else [self.segment_array(s, sel.tof_mode)])
+                parts = (
+                    [self.segment_array(s, TofMode.BIN, k) for k in self.info.tof_bins]
+                    if sel.tof_mode is TofMode.BIN
+                    else [self.segment_array(s, sel.tof_mode)]
+                )
                 for part in parts:
                     r = finite_range(part)
                     if r is not None:
@@ -130,8 +155,10 @@ class ProjDataset:
             sino = np.asarray(reader(segment, axial, tof_bin), dtype=np.float32)
             expected = (self.info.num_views, self.info.num_tangential)
             if sino.shape != expected:
-                raise ValueError(f"source returned sinogram shape {sino.shape} for segment {segment}, "
-                                 f"axial {axial}, expected {expected}")
+                raise ValueError(
+                    f"source returned sinogram shape {sino.shape} for segment {segment}, "
+                    f"axial {axial}, expected {expected}"
+                )
             self._sinograms.put(key, sino)
         return sino
 
@@ -142,11 +169,14 @@ class ProjDataset:
             raise ValueError(f"segment {segment} is outside {i.min_segment}..{i.max_segment}")
         a_lo, a_hi = i.axial_range(segment)
         # explicit checks: numpy would silently wrap negative indices around
-        for name, value, lo, hi in (("view", view, i.min_view, i.max_view), ("axial", axial, a_lo, a_hi),
-                                    ("tangential", tangential, i.min_tangential, i.max_tangential)):
+        for name, value, lo, hi in (
+            ("view", view, i.min_view, i.max_view),
+            ("axial", axial, a_lo, a_hi),
+            ("tangential", tangential, i.min_tangential, i.max_tangential),
+        ):
             if not lo <= value <= hi:
                 raise ValueError(f"{name} {value} is outside {lo}..{hi}")
-        return np.array([
-            self._sinogram(segment, axial, k)[view - i.min_view, tangential - i.min_tangential]
-            for k in i.tof_bins
-        ], dtype=np.float64)
+        return np.array(
+            [self._sinogram(segment, axial, k)[view - i.min_view, tangential - i.min_tangential] for k in i.tof_bins],
+            dtype=np.float64,
+        )

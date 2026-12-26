@@ -10,6 +10,7 @@ Fails (exit 1) unless:
   For a pre-release tag (``vX.Y.ZrcN`` etc.) a ``## [X.Y.ZrcN]`` section is used if present, otherwise
   ``## [Unreleased]`` (a release candidate is cut before the changelog is renamed).
 """
+
 from __future__ import annotations
 
 import argparse
@@ -22,7 +23,9 @@ TAG = re.compile(r"^v(?P<version>(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)((a|b|r
 
 def changelog_section(text: str, version: str) -> str | None:
     """Body of the ``## [version]`` section (up to the next ``## `` heading), or None."""
-    m = re.search(rf"^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## |^\[[^\]]+\]: |\Z)", text, re.MULTILINE | re.DOTALL)
+    m = re.search(
+        rf"^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## |^\[[^\]]+\]: |\Z)", text, re.MULTILINE | re.DOTALL
+    )
     return m.group(1).strip() if m else None
 
 
@@ -61,7 +64,7 @@ def main(argv: list[str] | None = None) -> int:
                 ok = False
     text = a.changelog.read_text(encoding="utf-8")
     notes = changelog_section(text, version)
-    if not notes and m.group(5):                     # pre-release: fall back to the Unreleased section
+    if not notes and m.group(5):  # pre-release: fall back to the Unreleased section
         notes = changelog_section(text, "Unreleased")
     if not notes:
         print(f"::error::{a.changelog} has no '## [{version}]' section (rename [Unreleased] before tagging)")

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Robert Twyman Skelly. Originally developed in STIR (https://github.com/UCL/STIR).
 """VIEWMODEL layer: presentation state and commands. No Qt, no pyqtgraph, no STIR."""
+
 from .bindings import BindingRegistry, observed_names
 from .observable import ObservableObject, Observed
 from .options import (

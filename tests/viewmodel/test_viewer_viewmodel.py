@@ -57,6 +57,7 @@ def test_load_failure_reports_and_keeps_previous_data():
         if obj == "bad":
             raise OSError("no such file")
         return obj
+
     vm = ViewerViewModel(factory)
     notes = []
     vm.load(small_demo())
@@ -68,7 +69,7 @@ def test_load_failure_reports_and_keeps_previous_data():
     assert any("error" in n for n in notes)
     notes.clear()
     assert vm.load("bad") is False
-    assert any("error" in n for n in notes)            # the same message is announced again
+    assert any("error" in n for n in notes)  # the same message is announced again
 
 
 def test_load_resets_selection_playback_and_profile():
@@ -91,11 +92,14 @@ def test_loading_non_tof_data_disables_tof_controls():
 
 
 # ---- dimensions ------------------------------------------------------------------------------------
-@pytest.mark.parametrize(("mode", "enabled"), [
-    (SliceMode.SINOGRAM, {"segment", "axial", "tof"}),
-    (SliceMode.VIEWGRAM, {"segment", "view", "tof"}),
-    (SliceMode.TANGENTIAL, {"segment", "tangential", "tof"}),
-])
+@pytest.mark.parametrize(
+    ("mode", "enabled"),
+    [
+        (SliceMode.SINOGRAM, {"segment", "axial", "tof"}),
+        (SliceMode.VIEWGRAM, {"segment", "view", "tof"}),
+        (SliceMode.TANGENTIAL, {"segment", "tangential", "tof"}),
+    ],
+)
 def test_only_relevant_dimensions_are_enabled(mode, enabled):
     vm, _ = make_vm()
     vm.set_slice_mode(mode)
@@ -133,11 +137,11 @@ def test_step_and_step_active():
 
 def test_dimensions_with_a_single_value_are_disabled():
     vm, _ = make_vm(non_tof_source())
-    assert not vm.dimension("tof").enabled          # lo == hi
+    assert not vm.dimension("tof").enabled  # lo == hi
     assert vm.dimension("segment").enabled
     one_segment, _ = make_vm(small_demo(num_segments=1))
     assert one_segment.dimension("segment").lo == one_segment.dimension("segment").hi
-    assert not one_segment.dimension("segment").enabled     # always "wanted", but nothing to scroll
+    assert not one_segment.dimension("segment").enabled  # always "wanted", but nothing to scroll
 
 
 # ---- slice and TOF modes ------------------------------------------------------------------------------
@@ -177,7 +181,7 @@ def test_play_toggle_and_tick_advance_with_wraparound():
     for _ in range(need(vm.dataset).info.num_tof_bins):
         vm.tick()
         seen.append(need(vm.selection).tof)
-    assert seen == [3, 4, 0, 1, 2]                 # started at the centre bin 2
+    assert seen == [3, 4, 0, 1, 2]  # started at the centre bin 2
     vm.toggle_play()
     assert not vm.playing
 
@@ -194,7 +198,7 @@ def test_tick_changes_the_image_and_marker():
 def test_tick_when_play_became_impossible_stops_playback():
     vm, _ = make_vm()
     vm.set_playing(True)
-    vm._selection = need(vm._selection).with_tof_mode(TofMode.MAX)   # simulate a stale timer firing
+    vm._selection = need(vm._selection).with_tof_mode(TofMode.MAX)  # simulate a stale timer firing
     vm.tick()
     assert not vm.playing
 
@@ -253,6 +257,7 @@ def test_log_display_handles_negative_values():
     arr = np.full((4, 2, 5), -3.0, dtype=np.float32)
     arr[1, 1, 1] = 7.0
     from pet_projection_data_visualization.sources import ArraySource
+
     vm, _ = make_vm(ArraySource({0: arr}))
     vm.set_log_display(True)
     assert np.isfinite(need(vm.image).data).all() and need(vm.image).data.min() == 0.0
@@ -286,7 +291,7 @@ def test_toggling_log_keeps_locked_levels_mapped_to_the_same_data_values():
     assert vm.level_mode is LevelMode.LOCKED
     assert vm.levels == pytest.approx((np.log1p(1.0), np.log1p(2.0)))
     vm.set_log_display(False)
-    assert vm.levels == (1.0, 2.0)                    # exactly: no drift from converting back and forth
+    assert vm.levels == (1.0, 2.0)  # exactly: no drift from converting back and forth
 
 
 def test_unlocking_after_a_scale_change_recomputes_from_the_slice():
@@ -299,6 +304,7 @@ def test_unlocking_after_a_scale_change_recomputes_from_the_slice():
 
 def test_constant_slice_still_gets_a_valid_level_range():
     from pet_projection_data_visualization.sources import ArraySource
+
     vm, _ = make_vm(ArraySource({0: np.full((4, 2, 5), 3.0)}))
     lo, hi = need(vm.levels)
     assert hi > lo
@@ -307,7 +313,7 @@ def test_constant_slice_still_gets_a_valid_level_range():
 # ---- hover --------------------------------------------------------------------------------------------------
 def test_hover_reports_value_and_real_indices():
     vm, _ = make_vm()
-    vm.hover_at(-7, 0)                                  # first column, first row
+    vm.hover_at(-7, 0)  # first column, first row
     assert vm.pixel_text.startswith("view 0, tangential -7:")
     value = float(need(vm.dataset).slice(need(vm.selection)).data[0, 0])
     assert f"{value:.6g}" in vm.pixel_text
@@ -341,20 +347,20 @@ def test_hover_builds_tof_profile_once_per_pixel(monkeypatch):
     vm.hover_at(0, 3)
     p1 = need(vm.tof_profile)
     assert p1.x == (0, 1, 2, 3, 4) and len(p1.y) == 5 and "view 3" in p1.title
-    vm.hover_at(0.2, 3.1)                               # same pixel
+    vm.hover_at(0.2, 3.1)  # same pixel
     assert len(calls) == 1 and vm.tof_profile is p1
     vm.hover_at(1, 3)
     assert len(calls) == 2
-    assert calls[0] == (0, 3, need(vm.selection).axial, 0)    # segment, view, axial, tangential
+    assert calls[0] == (0, 3, need(vm.selection).axial, 0)  # segment, view, axial, tangential
 
 
 def test_hover_profile_uses_the_correct_lor_in_each_slice_mode():
     vm, _ = make_vm()
-    vm.set_slice_mode(SliceMode.VIEWGRAM)               # rows: axial, cols: tangential; fixed: view
+    vm.set_slice_mode(SliceMode.VIEWGRAM)  # rows: axial, cols: tangential; fixed: view
     vm.set_value("view", 4)
     vm.hover_at(2, 5)
     assert "view 4, axial 5, tangential 2" in need(vm.tof_profile).title
-    vm.set_slice_mode(SliceMode.TANGENTIAL)             # rows: view, cols: axial; fixed: tangential
+    vm.set_slice_mode(SliceMode.TANGENTIAL)  # rows: view, cols: axial; fixed: tangential
     vm.set_value("tangential", -2)
     vm.hover_at(6, 3)
     assert "view 3, axial 6, tangential -2" in need(vm.tof_profile).title
@@ -400,10 +406,17 @@ def test_profile_failure_is_reported_not_raised():
 # ---- notification contract -------------------------------------------------------------------------------------
 def test_every_command_notifies_at_most_once():
     vm, notes = make_vm()
-    commands = [lambda: vm.set_value("view", 5), lambda: vm.set_slice_mode(SliceMode.VIEWGRAM),
-                lambda: vm.set_tof_mode(TofMode.MEAN), lambda: vm.set_tof_mode(TofMode.BIN),
-                lambda: vm.tick(), lambda: vm.set_log_display(True), lambda: vm.hover_at(0, 0),
-                lambda: vm.set_manual_levels(0, 1), lambda: vm.lock_global_range()]
+    commands = [
+        lambda: vm.set_value("view", 5),
+        lambda: vm.set_slice_mode(SliceMode.VIEWGRAM),
+        lambda: vm.set_tof_mode(TofMode.MEAN),
+        lambda: vm.set_tof_mode(TofMode.BIN),
+        lambda: vm.tick(),
+        lambda: vm.set_log_display(True),
+        lambda: vm.hover_at(0, 0),
+        lambda: vm.set_manual_levels(0, 1),
+        lambda: vm.lock_global_range(),
+    ]
     for cmd in commands:
         notes.clear()
         cmd()
@@ -425,6 +438,7 @@ def test_levels_of_a_constant_zero_slice_are_python_floats():
     """``levels`` is ``(float, float)``. For an all-zero slice the minimum level width (float32 ``tiny``)
     used to turn the maximum into a numpy float32."""
     from pet_projection_data_visualization.sources.array_source import ArraySource
+
     vm, _ = make_vm(ArraySource({0: np.zeros((4, 3, 5), dtype=np.float32)}))
     lo, hi = need(vm.levels)
     assert lo == 0.0 < hi and type(lo) is float and type(hi) is float
@@ -445,7 +459,7 @@ def test_tof_range_with_negative_bins_and_hover():
     assert vm.tof_range == (-3, 3)
     assert vm.tof_profile is not None and vm.tof_profile.x == tuple(range(-3, 4))
     assert any("tof_profile" in n for n in notes)
-    assert not any("tof_range" in n for n in notes)     # hovering never changes the range
+    assert not any("tof_range" in n for n in notes)  # hovering never changes the range
 
 
 def test_tof_range_is_none_for_non_tof_data():

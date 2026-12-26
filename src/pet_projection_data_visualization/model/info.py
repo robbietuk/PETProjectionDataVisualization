@@ -4,6 +4,7 @@
 
 The model never talks to STIR directly: it only needs a ``ProjDataSource``.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -76,10 +77,7 @@ class ProjDataInfo:
 
     @property
     def total_bins(self) -> int:
-        return sum(
-            self.num_views * self.num_axial(s) * self.num_tangential * self.num_tof_bins
-            for s in self.segments
-        )
+        return sum(self.num_views * self.num_axial(s) * self.num_tangential * self.num_tof_bins for s in self.segments)
 
 
 @runtime_checkable

@@ -33,5 +33,5 @@ def text_needs_encoding(use: Use) -> Iterator[str]:
     position = 0 if use.name.endswith("read_text") else 1
     positional = [a.text for a in use.arguments if a.keyword is None]
     named = [a.text for a in use.arguments if a.keyword == "encoding"]
-    if (positional[position:position + 1] or named or ["None"])[0] == "None":
+    if (positional[position : position + 1] or named or ["None"])[0] == "None":
         yield "no encoding is given, so the result depends on the platform"
