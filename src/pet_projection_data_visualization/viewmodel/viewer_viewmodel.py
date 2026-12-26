@@ -101,6 +101,14 @@ class _LevelLock:
         return float(np.expm1(self.lo)), float(np.expm1(self.hi))
 
 
+def _why_stir_failed(exc: Exception) -> str | None:
+    """The reason in one sentence, or None when there simply is no ``stir`` module (nothing to add then)."""
+    cause = exc.__cause__ or exc
+    if isinstance(cause, ModuleNotFoundError) and cause.name == "stir":
+        return None
+    return str(cause)
+
+
 def _min_span(value: float) -> float:
     """Smallest usable width of a level range starting at ``value`` (for constant data)."""
     return max(abs(value) * 1e-6, float(np.finfo(np.float32).tiny))
@@ -152,6 +160,7 @@ class ViewerViewModel(ObservableObject):
         self._demo_factory = demo_factory
         self._stir_service = stir_setup
         self._stir_setup: StirSetupViewModel | None = None
+        self._stir_problem: str | None = None
         self._dataset: ProjDataset | None = None
         self._selection: Selection | None = None
         self._slice: SliceImage | None = None
@@ -183,11 +192,12 @@ class ViewerViewModel(ObservableObject):
         except Exception as exc:  # noqa: BLE001 - any loader failure is reported, not raised
             ask_for_stir = (isinstance(exc, StirNotFoundError) and isinstance(obj, (str, os.PathLike))
                             and self._stir_service is not None)
-            # lock and levels stay as they were. The setup window shows why STIR did not load
+            # lock and levels stay as they were. The setup window says why STIR did not load
             self._report_error(f"Couldn't open {os.path.basename(os.fspath(obj))} because STIR isn't set up yet. Open "
                                "the file again to choose where STIR is installed."
                                if ask_for_stir else f"Could not load projection data: {exc}")
             if ask_for_stir:
+                self._stir_problem = _why_stir_failed(exc)
                 self.stir_setup_file = os.fspath(obj)
                 self._mark_changed("stir_setup_file")      # ask again after every such failure
             return False
@@ -234,7 +244,7 @@ class ViewerViewModel(ObservableObject):
         if file is None or self._stir_service is None:
             return None
         if self._stir_setup is None or self._stir_setup.file != file:
-            self._stir_setup = StirSetupViewModel(self._stir_service, file)
+            self._stir_setup = StirSetupViewModel(self._stir_service, file, self._stir_problem)
         return self._stir_setup
 
     @_command

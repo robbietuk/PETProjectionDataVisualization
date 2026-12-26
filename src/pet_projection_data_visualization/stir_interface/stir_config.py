@@ -402,19 +402,26 @@ def restart_viewer(location: StirLocation, args: Sequence[str], environ: Mapping
 def restart_for_saved_path(args: Sequence[str], cli_path: str | None = None,
                            environ: Mapping[str, str] | None = None, platform: str | None = None,
                            config_file: Path | None = None, exec_fn: ExecFn = os.execve) -> bool:
-    """At start-up: restart once if the saved STIR is the one to use and needs its library folder."""
-    if (cli_path and cli_path.strip()) or is_frozen() or not saved_path_needs_library_path(config_file):
-        return False
+    """At start-up: restart once if the saved STIR needs its library folder, unless ``$STIR_PYTHON_PATH`` names
+    another STIR that works. If that one needs its own library folder, the restart is for that one."""
     env = os.environ if environ is None else environ
+    if (cli_path and cli_path.strip()) or is_frozen() or env.get(RESTART_MARKER) \
+            or not saved_path_needs_library_path(config_file):
+        return False
     candidates = stir_candidates(None, env, load_saved_path(config_file))
     if not candidates or candidates[-1].source is not StirPathSource.CONFIG:
         return False
-    location = candidates[-1].location
-    if has_library_path(location, env, platform) or not can_restart(location, env, platform):
+    location, first = candidates[-1].location, candidates[0].location
+    if not can_restart(location, env, platform):
         return False
-    first = candidates[0]
-    if first.location != location and check_stir(first.location.python_dir, env, platform).ok:
-        return False                      # $STIR_PYTHON_PATH names another STIR, and it works
+    if first != location:
+        check = check_stir(first.python_dir, env, platform)
+        if check.ok and not check.needs_library_path:
+            return False
+        if check.ok:
+            location = first
+    if has_library_path(location, env, platform):
+        return False
     return restart_viewer(location, args, env, platform, exec_fn=exec_fn)
 
 

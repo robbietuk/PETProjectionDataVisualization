@@ -582,6 +582,16 @@ def test_a_later_start_restarts_although_the_env_var_is_set(tmp_path):
         assert run.calls[0][2]["LD_LIBRARY_PATH"].split(os.pathsep)[0] == str(inst / "lib")
 
 
+@pytest.mark.skipif(sys.platform.startswith("win"), reason="Windows does not use a library path")
+def test_a_later_start_restarts_for_the_env_vars_stir_if_that_needs_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(stir_config, "VIEWER_MODULES", ())
+    saved, env, file = fake_install(tmp_path / "saved"), fake_install(tmp_path / "env", NEEDS_LIB), tmp_path / "c.json"
+    save_path(str(saved), file, needs_library_path=True)
+    run = Exec()
+    assert restart_for_saved_path([], None, {**os.environ, ENV_VAR: str(env)}, None, file, run)
+    assert run.calls[0][2][RESTART_MARKER] == str(env / "lib")
+
+
 def test_a_restart_for_another_stir_drops_the_folders_of_the_first(tmp_path):
     a, b = (fake_install(tmp_path / n) for n in "ab")
     run = Exec()

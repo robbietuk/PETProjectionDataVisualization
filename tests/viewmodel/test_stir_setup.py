@@ -189,3 +189,17 @@ def test_a_path_that_cannot_take_effect_now_is_explained_instead_of_asking_again
     setup.set_path("/good")
     assert setup.save() and not vm.finish_stir_setup()
     assert vm.error == svc.todo and vm.stir_setup_file is None and loads == ["a.hs"]
+
+
+def test_the_setup_says_why_a_stir_that_was_found_did_not_load():
+    def failing(cause):
+        def factory(obj):
+            raise StirNotFoundError("long help text") from cause
+        vm = ViewerViewModel(factory, stir_setup=FakeService())
+        vm.load("a.hs")
+        return vm.open_stir_setup()
+    setup = failing(ImportError("libstir.so: cannot open shared object file"))
+    assert not setup.result.ok and "libstir.so" in setup.result.message
+    setup.set_path("/other")
+    assert setup.result is None
+    assert failing(ModuleNotFoundError("No module named 'stir'", name="stir")).result is None     # nothing to add

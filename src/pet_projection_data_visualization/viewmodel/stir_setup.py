@@ -59,13 +59,16 @@ class StirSetupViewModel(ObservableObject):
     result: Observed[StirCheck | None] = Observed(None)     # the last Test (or failed Save) result
     saved_path: Observed[str | None] = Observed(None)       # set by a successful Save
 
-    def __init__(self, service: StirSetupService, file: str) -> None:
+    def __init__(self, service: StirSetupService, file: str, problem: str | None = None) -> None:
+        """``problem``: why a STIR that was found did not load, shown until the user tests or edits the path."""
         super().__init__()
         self._service = service
         self.file = file
         self.explanation = EXPLANATION.format(name=os.path.basename(file) or file)
         self.how_to = HOW_TO
         self.path = service.initial_path()
+        if problem is not None:
+            self.result = StirCheck(False, f"STIR didn't load. Details: {problem}")
 
     def set_path(self, text: str) -> None:
         """The user typed or browsed; an old Test result no longer applies."""
