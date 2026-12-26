@@ -14,6 +14,7 @@ import numpy as np
 import numpy.typing as npt
 
 from .cache import ByteBudget, LRUCache
+from .header import values_look_misread
 from .info import ProjDataInfo, ProjDataSource
 from .selection import Selection, SliceMode, TofMode
 from .slices import SliceImage, SliceStats, compute_stats, finite_range
@@ -86,6 +87,13 @@ class ProjDataset:
         for k in self.info.tof_bins:
             self._raw.touch((segment, k))
         return start
+
+    def looks_misread(self, selection: Selection) -> bool:
+        """Does the header give a wrong number format or byte order, judging by the values of the selected
+        segment? Always False for data without a header."""
+        if self.info.header is None:
+            return False
+        return values_look_misread(self.segment_array(selection.segment, selection.tof_mode, selection.tof))
 
     def segment_array(
         self, segment: int, tof_mode: TofMode = TofMode.BIN, tof_bin: int | None = None

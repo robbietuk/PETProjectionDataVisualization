@@ -8,7 +8,7 @@ import math
 import os
 from pathlib import Path
 
-from ..model import ProjDataInfo, Selection, SliceImage, SliceMode, SliceStats, TofMode
+from ..model import HeaderReport, ProjDataInfo, Selection, SliceImage, SliceMode, SliceStats, TofMode
 
 
 def describe_dataset(info: ProjDataInfo) -> str:
@@ -23,7 +23,44 @@ def describe_dataset(info: ProjDataInfo) -> str:
         + (f"  ({info.min_tof} .. {info.max_tof})" if info.is_tof else "  (non-TOF)"),
         f"Total bins:  {info.total_bins:,}  (~{info.total_bins * 4 / 1e6:.1f} MB as float32)",
     ]
+    if size := describe_size_difference(info.header):
+        lines.append(f"Data file:   {size}")
     return "\n".join(lines)
+
+
+def describe_size_difference(header: HeaderReport | None) -> str:
+    """How the data file's size differs from what the header says; empty when it does not."""
+    if header is None or header.size_difference == 0:
+        return ""
+    if header.size_difference >= 1:
+        return f"{1 + header.size_difference:.1f} times as long as the header says"
+    percent = 100 * abs(header.size_difference)
+    amount = f"{percent:.1f}%" if percent >= 0.1 else "less than 0.1%"
+    return f"{amount} {'shorter' if header.size_difference < 0 else 'longer'} than the header says"
+
+
+def describe_load_warning(header: HeaderReport | None, misread: bool) -> str:
+    """What the user should know about how the data was read; empty when there is nothing."""
+    parts: list[str] = []
+    if header is not None and header.guesses:
+        lines = ["The header does not say how the numbers are stored, so STIR guessed:"]
+        for guess in header.guesses:
+            why = f"'{guess.found}' is not recognised" if guess.found else "missing"
+            lines.append(f"\N{BULLET} {guess.keyword}: {why}, read as {guess.assumed}")
+        parts.append("\n".join(lines))
+    if header is not None and header.too_long:
+        parts.append(
+            f"The data file is {describe_size_difference(header)}. The matrix sizes or the number of bytes "
+            "per pixel may be wrong."
+        )
+    if misread:
+        parts.append(
+            "The values are far too large or too small for projection data. The number format or the byte "
+            "order in the header is probably wrong."
+        )
+    if parts:
+        parts.append("If the image looks wrong, correct the header and open the file again.")
+    return "\n\n".join(parts)
 
 
 _FORMAT_BY_SUFFIX = {".hs": "Interfile (read with STIR)", ".npy": "numpy .npy", ".npz": "numpy .npz"}

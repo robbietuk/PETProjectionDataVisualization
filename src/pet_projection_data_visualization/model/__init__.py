@@ -4,6 +4,7 @@
 no view-model code (enforced by tests/test_architecture.py)."""
 
 from .dataset import ProjDataset
+from .header import HeaderGuess, HeaderReport, values_look_misread
 from .info import ProjDataInfo, ProjDataSource
 from .profiles import axis_profile, line_profile, sample_bilinear
 from .selection import DIMENSIONS, Selection, SliceMode, TofMode
@@ -12,6 +13,8 @@ from .stir_setup import StirCheck, StirNotFoundError
 
 __all__ = [
     "DIMENSIONS",
+    "HeaderGuess",
+    "HeaderReport",
     "ProjDataInfo",
     "ProjDataSource",
     "ProjDataset",
@@ -27,4 +30,5 @@ __all__ = [
     "finite_range",
     "line_profile",
     "sample_bilinear",
+    "values_look_misread",
 ]

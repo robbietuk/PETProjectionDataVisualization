@@ -75,6 +75,8 @@ class ViewerViewModel(ObservableObject):
     stir_status: Observed[str] = Observed(NO_STIR_PROBE)
     # a STIR file that could not be opened because ``stir`` is missing: the view opens the setup window
     stir_setup_file: Observed[str | None] = Observed(None)
+    # the loaded file may be shown wrongly, and why: the view shows it in a pop-up. "" for nothing to say
+    load_warning: Observed[str] = Observed("")
 
     def __init__(
         self,
@@ -152,6 +154,12 @@ class ViewerViewModel(ObservableObject):
         if self.source_path:
             self._remember(self.source_path)
         self.status = f"Loaded {dataset.info.name}" + ("  (colour levels unlocked)" if was_locked else "")
+        if size := formatting.describe_size_difference(dataset.info.header):
+            self.status += f"  (the data file is {size})"
+        selection = self.pane.selection
+        misread = selection is not None and dataset.looks_misread(selection)
+        self.load_warning = formatting.describe_load_warning(dataset.info.header, misread)
+        self._mark_changed("load_warning")  # warn again when the file is opened again
         return True
 
     @_command
@@ -205,6 +213,11 @@ class ViewerViewModel(ObservableObject):
             self._report_error(todo)
             return False
         return self.load(setup.file)
+
+    @_command
+    def dismiss_load_warning(self) -> None:
+        """The user closed the pop-up."""
+        self.load_warning = ""
 
     @_command
     def clear_error(self) -> None:
