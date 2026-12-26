@@ -1,0 +1,295 @@
+# SPDX-License-Identifier: Apache-2.0
+"""``launch`` from Python: it blocks until its own window is closed, then frees everything it opened (#103).
+Real PySide6, offscreen."""
+
+import gc
+import os
+import subprocess
+import sys
+import weakref
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+pytest.importorskip("PySide6")
+pytest.importorskip("pyqtgraph")
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6 import QtCore, QtWidgets
+
+from fakes import small_demo
+from pet_projection_data_visualization import app as app_module
+from pet_projection_data_visualization.view.window import ViewerWindow
+from pet_projection_data_visualization.viewmodel import LoadMessage
+
+GIVE_UP_MS = 30_000  # a launch that does not return by itself is ended, so that the test fails instead of hanging
+
+
+@pytest.fixture(scope="module")
+def app():
+    return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+
+
+@pytest.fixture
+def opened(app: QtWidgets.QApplication, monkeypatch):
+    """Weak references to the (view model, window, data set) of every launch. Each window closes itself soon
+    after it is shown."""
+    refs: list[tuple[weakref.ref, weakref.ref, weakref.ref]] = []
+    real_build = app_module.build
+
+    def build(*args, **kwargs):
+        vm, window = real_build(*args, **kwargs)
+
+        # weak references only: Qt may keep a timer's callback, and what it refers to, for longer than the launch
+        vm_ref, window_ref = weakref.ref(vm), weakref.ref(window)
+
+        def close():
+            open_vm, open_window = vm_ref(), window_ref()
+            if open_vm is None or open_window is None:  # the test closed it earlier
+                return
+            refs.append((vm_ref, window_ref, weakref.ref(open_vm.pane.dataset)))
+            open_window.close()
+
+        QtCore.QTimer.singleShot(50, close)
+        return vm, window
+
+    monkeypatch.setattr(app_module, "build", build)
+    return refs
+
+
+@pytest.fixture(autouse=True)
+def gave_up(app: QtWidgets.QApplication):
+    """Ends a launch that hangs, and records that it had to."""
+    calls: list[bool] = []
+    timer = QtCore.QTimer()
+    timer.setSingleShot(True)
+    timer.timeout.connect(lambda: (calls.append(True), app.exit(99)))
+    timer.start(GIVE_UP_MS)
+    yield calls
+    timer.stop()
+
+
+def _all_freed(opened) -> bool:
+    assert opened  # at least one window was open and has been closed
+    return all(ref() is None for refs in opened for ref in refs)
+
+
+def _shown_window() -> ViewerWindow:
+    (window,) = (w for w in QtWidgets.QApplication.topLevelWidgets() if isinstance(w, ViewerWindow) and w.isVisible())
+    return window
+
+
+def test_launch_frees_the_window_the_view_model_and_the_data(opened):
+    gc.disable()  # launch itself frees them, not a later garbage collection
+    try:
+        for _ in range(3):
+            assert app_module.launch(small_demo()) == 0
+        assert len(opened) == 3
+        assert _all_freed(opened)
+    finally:
+        gc.enable()
+
+
+SCRIPT = """
+import os, sys, tracemalloc, weakref
+import numpy as np
+from PySide6 import QtCore, QtWidgets
+from pet_projection_data_visualization.app import launch
+from pet_projection_data_visualization.view.window import ViewerWindow
+
+path, size = sys.argv[1], np.load(sys.argv[1]).nbytes
+app = QtWidgets.QApplication([])
+opened = []
+
+
+def read_and_close():
+    (window,) = (w for w in app.topLevelWidgets() if isinstance(w, ViewerWindow))
+    pane = window.vm.pane
+    assert window.vm.loaded and pane.image.data.max() > 0, window.vm.error
+    opened.append([weakref.ref(o) for o in (window, window.vm, pane.dataset)])
+    window.close()
+
+
+tracemalloc.start()
+for turn in range(1, 5):
+    QtCore.QTimer.singleShot(50, read_and_close)
+    assert launch(path) == 0
+    assert len(opened) == turn, "the window was not opened again"
+    assert all(ref() is None for ref in opened[-1]), f"launch {turn} kept its window or data"
+    kept = tracemalloc.get_traced_memory()[0]
+    assert kept < size / 2, f"after launch {turn}, {kept} bytes are kept of a file with {size}"
+print("freed", len(opened), flush=True)
+os._exit(0)  # PySide6 can crash while Python shuts down (see conftest.py), which is not what is tested
+"""
+
+
+def test_a_plain_python_script_opens_reads_closes_and_reopens_a_file(tmp_path: Path):
+    """As a user does it: one Python process, no notebook, the same file opened again and again."""
+    data, script = tmp_path / "scan.npy", tmp_path / "script.py"
+    np.save(data, np.arange(60 * 400 * 400, dtype=np.float32).reshape(60, 400, 400))  # 38 MB
+    script.write_text(SCRIPT, encoding="utf-8")
+    done = subprocess.run(
+        [sys.executable, str(script), str(data)], capture_output=True, text=True, timeout=120, check=False
+    )
+    assert done.returncode == 0 and "freed 4" in done.stdout, done.stderr
+
+
+def test_launch_frees_everything_after_playback(opened):
+    """The play timer must not go on reading slices for a window that is gone."""
+    ticks = []
+
+    def play():
+        window = _shown_window()
+        window.vm.pane.set_playing(True)
+        window._timer.timeout.connect(lambda: ticks.append(1))
+
+    QtCore.QTimer.singleShot(0, play)
+    app_module.launch(small_demo())
+    assert _all_freed(opened)
+    ticks.clear()
+    loop = QtCore.QEventLoop()
+    QtCore.QTimer.singleShot(150, loop.quit)
+    loop.exec()
+    assert ticks == []
+
+
+def test_work_put_off_until_later_is_dropped_with_the_window(app: QtWidgets.QApplication, opened, monkeypatch):
+    """Closed before its layout had settled, the window placed the cursor readout on a plot that was gone."""
+    errors = []
+    monkeypatch.setattr(app_module.sys, "excepthook", lambda _type, error, _traceback: errors.append(str(error)))
+
+    def close():
+        window = _shown_window()
+        QtWidgets.QApplication.sendEvent(window.pane.plot.vb, QtWidgets.QGraphicsSceneResizeEvent())
+        opened.append(tuple(weakref.ref(o) for o in (window.vm, window, window.vm.pane.dataset)))
+        window.close()
+
+    QtCore.QTimer.singleShot(20, close)
+    app_module.launch(small_demo())
+    app.processEvents()
+    assert errors == []
+    assert _all_freed(opened)
+
+
+def test_launch_frees_the_handler_for_documents_from_macos(opened, monkeypatch):
+    handlers = []
+    real_install = app_module.install_file_open_handler
+
+    def install(*args):
+        handler = real_install(*args)
+        handlers.append(weakref.ref(handler))
+        return handler
+
+    monkeypatch.setattr(app_module, "install_file_open_handler", install)
+    monkeypatch.setattr(app_module.sys, "platform", "darwin")
+    app_module.launch(small_demo())
+    assert len(handlers) == 1 and handlers[0]() is None
+    assert _all_freed(opened)
+
+
+def test_launch_inside_a_running_event_loop_blocks_until_the_window_is_closed(opened, gave_up):
+    """Called from a slot of the caller's own Qt program, or in a session whose Qt loop is running."""
+    outer, results = QtCore.QEventLoop(), []
+
+    def slot():
+        try:
+            results.append(app_module.launch(small_demo()))
+            results.append(len(opened))  # 1: the window was open and has been closed
+        finally:
+            outer.quit()
+
+    QtCore.QTimer.singleShot(0, slot)
+    outer.exec()
+    assert results == [0, 1] and not gave_up
+    assert _all_freed(opened)
+
+
+def test_launch_returns_when_its_window_closes_though_the_caller_has_another_open(opened, gave_up):
+    other = QtWidgets.QWidget()
+    other.show()
+    try:
+        assert app_module.launch(small_demo()) == 0
+        assert not gave_up
+        assert other.isVisible()
+    finally:
+        other.close()
+        other.deleteLater()
+
+
+def test_launch_returns_where_closing_the_last_window_does_not_quit(app: QtWidgets.QApplication, opened, gave_up):
+    """Programs and Python shells with their own Qt loop often switch that off."""
+    app.setQuitOnLastWindowClosed(False)
+    try:
+        assert app_module.launch(small_demo()) == 0
+        assert not gave_up
+    finally:
+        app.setQuitOnLastWindowClosed(True)
+
+
+def test_a_message_still_to_appear_does_not_keep_the_window(opened):
+    """The pop-up about a data file is put off a moment; the window may be gone by then."""
+    refs = []
+
+    def close():
+        window = _shown_window()
+        refs.append([weakref.ref(o) for o in (window, window.vm)])
+        window.vm.load_message = LoadMessage("text", "scan.hs", "")
+        window.close()
+
+    QtCore.QTimer.singleShot(20, close)
+    app_module.launch(small_demo())
+    assert _all_freed(refs)
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_launch_returns_when_the_caller_deletes_the_window(opened, gave_up, nested):
+    outer, results = QtCore.QEventLoop(), []
+
+    def delete():
+        _shown_window().deleteLater()
+
+    def slot():
+        QtCore.QTimer.singleShot(20, delete)
+        try:
+            results.append(app_module.launch(small_demo()))
+        finally:
+            outer.quit()
+
+    if nested:
+        QtCore.QTimer.singleShot(0, slot)
+        outer.exec()
+    else:
+        slot()
+    assert results == [0] and not gave_up
+
+
+@pytest.mark.parametrize("deleted_too", [False, True])
+def test_an_event_loop_of_the_caller_works_after_launch(opened, deleted_too):
+    """Qt runs a deletion asked for in the last moment after its loop has ended; that must not end the next loop."""
+
+    def close():
+        window = _shown_window()
+        if deleted_too:
+            window.deleteLater()
+        window.close()
+
+    QtCore.QTimer.singleShot(20, close)
+    app_module.launch(small_demo())
+    loop = QtCore.QEventLoop()
+    QtCore.QTimer.singleShot(0, lambda: loop.exit(7))
+    assert loop.exec() == 7
+
+
+def test_an_error_in_the_callers_own_code_does_not_keep_the_viewer(opened, monkeypatch):
+    """Python remembers the last unhandled error with the frames it passed through, and what they refer to."""
+    last = []
+    monkeypatch.setattr(app_module.sys, "excepthook", lambda *error: last.append(error))
+
+    def fail():
+        raise RuntimeError("not about the viewer")
+
+    QtCore.QTimer.singleShot(20, fail)
+    app_module.launch(small_demo())
+    assert len(last) == 1
+    assert _all_freed(opened)
