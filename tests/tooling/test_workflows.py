@@ -60,6 +60,44 @@ def test_a_release_waits_for_every_check():
         assert "contents: write" not in _read(name), name
 
 
+@needs_workflows
+def test_only_a_job_without_the_agent_records_the_fix_rounds():
+    """Labels and comments on a pull request need `pull-requests: write`, which the fix agent must not have."""
+    fix, record = re.split(r"^  record:$", _read("agent-pr.yml").split("\n  fix:\n")[1], flags=re.MULTILINE)
+    assert (
+        "claude-code-action" in fix
+        and "\n      pull-requests: read\n" in fix
+        and "\n      pull-requests: write" not in fix
+    )
+    assert (
+        "claude-code-action" not in record
+        and "actions/checkout" not in record
+        and "\n      pull-requests: write\n" in record
+    )
+    for call in ("addLabels", "removeLabel", "createComment"):
+        assert call not in fix and call in record, call
+
+
+@needs_workflows
+def test_the_release_pull_request_brings_new_readme_pictures():
+    text = _read("release.yml")
+    assert "python scripts/screenshots.py --readme" in text
+    assert "git add CHANGELOG.md docs/screenshots\n" in text
+    # the job that installs packages from PyPI has no write permission
+    pictures = text[text.index("\n  pictures:\n") : text.index("\n  release-pr:\n")]
+    assert "permissions:" not in pictures and "persist-credentials: false" in pictures
+
+
+@needs_workflows
+def test_the_readme_agent_runs_after_releases_only():
+    text = _read("agent-readme.yml")
+    assert "    workflows: [release]\n    types: [completed]\n    branches: [main]\n" in text
+    assert "    if: needs.released.outputs.tag != ''\n" in text
+    assert "contents: write" not in text
+    allowed = re.findall(r"^ +--allowedTools (.+)$", text, re.MULTILINE)
+    assert len(allowed) == 1 and "python" not in allowed[0] and "Edit(./**)" not in allowed[0]
+
+
 # A stand-in for `curl`: fails the first $FAKE_FAILURES calls (as a crash would), then writes the URL it was given.
 FAKE_CURL = """#!/usr/bin/env bash
 echo x >> "$FAKE_LOG"
@@ -70,7 +108,7 @@ printf '%s' "$1" > "$out"
 """
 
 
-def _fetch(tmp_path, failures):
+def _fetch(tmp_path, failures, git_url="file:///nowhere"):
     curl = tmp_path / "bin" / "curl"
     curl.parent.mkdir()
     curl.write_text(FAKE_CURL, encoding="utf-8")
@@ -84,6 +122,8 @@ def _fetch(tmp_path, failures):
         "RETRY_WAIT": "0",
         "STIR_DATA_TAG": "rel_1",
         "STIR_DATA_URL": "https://x",
+        "STIR_GIT_URL": git_url,
+        "GIT_ALLOW_PROTOCOL": "file",  # git refuses to fetch a single file from a local repository otherwise
     }
     r = subprocess.run(
         ["bash", str(ROOT / "scripts" / "ci_fetch_stir_data.sh"), str(dest), "a/b.hs", "c/d.s"],
@@ -94,7 +134,7 @@ def _fetch(tmp_path, failures):
     )
     return (
         r.returncode,
-        {p.name: p.read_text(encoding="utf-8") for p in dest.iterdir()},
+        {p.name: p.read_text(encoding="utf-8", errors="replace") for p in dest.iterdir()},
         len(log.read_text(encoding="utf-8").splitlines()),
     )
 
@@ -120,3 +160,36 @@ def test_fetch_keeps_files_from_the_cache(tmp_path):
 def test_fetch_gives_up_without_leaving_a_partial_file(tmp_path):
     code, files, calls = _fetch(tmp_path, failures=99)
     assert code == 1 and files == {} and calls == 5
+
+
+@needs_bash
+def test_fetch_takes_the_files_from_git_when_the_download_server_is_down(tmp_path):
+    repo = tmp_path / "stir"
+    contents = {"a/b.hs": b"header\r\n", "c/d.s": bytes(range(256))}
+    for name, data in contents.items():
+        (repo / name).parent.mkdir(parents=True)
+        (repo / name).write_bytes(data)
+    author = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
+    for command in (
+        ["init", "-q"],
+        ["config", "uploadpack.allowFilter", "true"],  # as GitHub does, and the next one
+        ["config", "uploadpack.allowAnySHA1InWant", "true"],
+        ["config", "core.autocrlf", "false"],
+        ["add", "."],
+        [*author, "commit", "-q", "--no-gpg-sign", "-m", "data"],
+        ["tag", "rel_1"],
+    ):
+        subprocess.run(["git", "-C", str(repo), *command], check=True)
+    code, _, calls = _fetch(tmp_path, failures=99, git_url=repo.as_uri())
+    assert code == 0 and calls == 2  # one failed download for each file, and no waiting
+    assert (tmp_path / "data" / "b.hs").read_bytes() == contents["a/b.hs"]
+    assert (tmp_path / "data" / "d.s").read_bytes() == contents["c/d.s"]
+
+
+@needs_workflows
+@pytest.mark.parametrize("name", ["app.yml", "stir.yml"])
+def test_the_conda_set_up_gets_a_second_try_with_the_same_settings(name):
+    text = _read(name)
+    assert text.count("uses: mamba-org/setup-micromamba@") == 2
+    assert text.count("with: &conda\n") == 1 and text.count("with: *conda\n") == 1
+    assert "      id: conda\n      continue-on-error: true" in text

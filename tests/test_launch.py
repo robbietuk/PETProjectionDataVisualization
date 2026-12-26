@@ -92,7 +92,7 @@ def test_launch_frees_the_window_the_view_model_and_the_data(opened):
 
 
 SCRIPT = """
-import sys, tracemalloc, weakref
+import os, sys, tracemalloc, weakref
 import numpy as np
 from PySide6 import QtCore, QtWidgets
 from pet_projection_data_visualization.app import launch
@@ -119,7 +119,8 @@ for turn in range(1, 5):
     assert all(ref() is None for ref in opened[-1]), f"launch {turn} kept its window or data"
     kept = tracemalloc.get_traced_memory()[0]
     assert kept < size / 2, f"after launch {turn}, {kept} bytes are kept of a file with {size}"
-print("freed", len(opened))
+print("freed", len(opened), flush=True)
+os._exit(0)  # PySide6 can crash while Python shuts down (see conftest.py), which is not what is tested
 """
 
 

@@ -57,7 +57,10 @@ def _skip_interpreter_shutdown(config) -> bool:
     exit code 134), seen on Linux CI with Python 3.11 after every test had passed. That was most likely the
     PySide6 6.12.0 reference-count bug that ``protect_singletons`` above now guards against; this stays as a
     second line of defence for interpreter shutdown. Locally, in IDE runners,
-    under ``coverage``, or when pytest is called in-process (``pytest.main``), normal shutdown is kept.
+    or when pytest is called in-process (``pytest.main``), normal shutdown is kept.
+
+    ``pytest --cov`` has saved its data by then. ``coverage run -m pytest`` saves only at a normal shutdown, so
+    with ``CI`` set it loses everything: measure with ``pytest --cov``.
     """
     return (
         bool(os.environ.get("CI"))
