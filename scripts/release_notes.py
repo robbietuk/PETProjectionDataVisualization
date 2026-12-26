@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Release checks and notes, used by build.yml when a version tag is pushed.
+"""Release checks and notes, used by release.yml and build.yml.
 
-    python scripts/release_notes.py v1.2.3 [--dist dist] [--out notes.md]
+    python scripts/release_notes.py v2026.12.0 [--dist dist] [--out notes.md]
 
 Fails (exit 1) unless:
-* the tag is ``vMAJOR.MINOR.PATCH`` (optionally with ``aN``/``bN``/``rcN``), i.e. semantic versioning;
-* every built file in ``--dist`` carries exactly that version (the git tag is the source of truth);
-* CHANGELOG.md has a ``## [X.Y.Z]`` section, whose body is written to ``--out`` as the release notes.
-  For a pre-release tag (``vX.Y.ZrcN`` etc.) a ``## [X.Y.ZrcN]`` section is used if present, otherwise
+* the tag is ``vYEAR.MONTH.N`` (optionally with ``aN``/``bN``/``rcN``), with no leading zeros;
+* every built file in ``--dist`` carries exactly that version;
+* CHANGELOG.md has a ``## [YEAR.MONTH.N]`` section, whose body is written to ``--out`` as the release notes.
+  For a pre-release tag (``v2026.12.0rc1``) a ``## [2026.12.0rc1]`` section is used if present, otherwise
   ``## [Unreleased]`` (a release candidate is cut before the changelog is renamed).
 """
 
@@ -18,7 +18,7 @@ import pathlib
 import re
 import sys
 
-TAG = re.compile(r"^v(?P<version>(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)((a|b|rc)(0|[1-9]\d*))?)$")
+TAG = re.compile(r"^v(?P<version>20[0-9][0-9]\.([1-9]|1[0-2])\.(0|[1-9][0-9]*)(?P<pre>(a|b|rc)(0|[1-9][0-9]*))?)$")
 
 
 def changelog_section(text: str, version: str) -> str | None:
@@ -49,7 +49,7 @@ def main(argv: list[str] | None = None) -> int:
 
     m = TAG.match(a.tag)
     if not m:
-        print(f"::error::tag {a.tag!r} is not a semantic version tag like v1.2.3")
+        print(f"::error::tag {a.tag!r} is not a version tag like v2026.12.0")
         return 1
     version = m.group("version")
     ok = True
@@ -64,7 +64,7 @@ def main(argv: list[str] | None = None) -> int:
                 ok = False
     text = a.changelog.read_text(encoding="utf-8")
     notes = changelog_section(text, version)
-    if not notes and m.group(5):  # pre-release: fall back to the Unreleased section
+    if not notes and m.group("pre"):  # pre-release: fall back to the Unreleased section
         notes = changelog_section(text, "Unreleased")
     if not notes:
         print(f"::error::{a.changelog} has no '## [{version}]' section (rename [Unreleased] before tagging)")

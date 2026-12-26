@@ -9,37 +9,39 @@ instead.
 
 | Route | Needs | STIR (`.hs` files) | Use it if |
 | --- | --- | --- | --- |
-| **Desktop app** | nothing | included | you just want to look at data, without Python |
+| **Installer** | nothing | included | you just want to look at data, without Python |
 | **conda** (recommended) | Miniforge | included | you want the viewer and STIR's Python bindings in one place |
 | **pip** | Python 3.11 or newer | **not** included | you only open numpy files or the demo, or you already have STIR built from source |
 
 STIR's Python module is a compiled extension and is not on PyPI, so `pip` cannot install it. The conda
 route gets it from conda-forge.
 
-### Desktop app (no Python needed)
+### Installer (no Python needed)
 
-The desktop apps are self-contained: Python, Qt and STIR are inside. Download the archive for your
-operating system from
-[GitHub Releases](https://github.com/robbietuk/PETProjectionDataVisualization/releases), unpack it and
-double-click the app. The builds are unsigned, so the first launch needs one extra click (macOS: right-click,
-**Open**; Windows: *More info > Run anyway*). Details, and the libraries Linux needs, are in
-[packaging/README.md](https://github.com/robbietuk/PETProjectionDataVisualization/blob/main/packaging/README.md#first-launch).
+Python, Qt and STIR are inside. Download the file for your system from
+[GitHub Releases](https://github.com/robbietuk/PETProjectionDataVisualization/releases):
 
-Until a release carries the apps, the latest builds are the `PETProjectionDataVisualization-<OS>` artifacts of
+| System | File | Install |
+| --- | --- | --- |
+| Windows 10 or 11 | `...-windows-x86_64-setup.exe` | Double-click it. If SmartScreen warns: *More info > Run anyway*. |
+| macOS, Apple silicon | `...-macos-arm64.pkg` | Double-click it. If macOS blocks it, click **Open Anyway** in *System Settings > Privacy & Security*, then try again. |
+| macOS, Intel | `...-macos-x86_64.pkg` | As above. |
+| Linux (x86_64) | `...-linux-x86_64.run` | Run `sh` followed by the file name. It names any system library that is missing. |
+
+The warnings appear because the installers are not signed. To remove the app: on Windows, *Settings > Apps*; on
+macOS, drag it from Applications to the Bin; on Linux, run the installer again with `--uninstall`. Details are in
+[packaging/README.md](https://github.com/robbietuk/PETProjectionDataVisualization/blob/main/packaging/README.md#installers).
+
+Until the first release, the latest installers are the `PETProjectionDataVisualization-<system>` artifacts of
 the [app workflow](https://github.com/robbietuk/PETProjectionDataVisualization/actions/workflows/app.yml)
 (you need to be signed in to GitHub to download them).
 
-### Not published yet?
+### Conda package not published yet?
 
-The viewer is on its way to PyPI and conda-forge. Until the packages exist:
-
-* the conda route uses the repository's
-  [environment.yml](https://github.com/robbietuk/PETProjectionDataVisualization/blob/main/environment.yml)
-  to get STIR, then installs the viewer from GitHub;
-* the pip route installs from GitHub:
-  `pip install https://github.com/robbietuk/PETProjectionDataVisualization/archive/refs/heads/main.zip`.
-
-Both are shown in the steps below as "until the package is published".
+The viewer is on its way to conda-forge. Until the package exists, the conda route uses the repository's
+[environment.yml](https://github.com/robbietuk/PETProjectionDataVisualization/blob/main/environment.yml)
+to get STIR, then installs the viewer from GitHub, as shown in the steps below. The pip route always installs from
+GitHub.
 
 ## Step by step
 
@@ -111,17 +113,11 @@ In PowerShell, in a folder of your choice:
 ```powershell
 py -m venv .venv
 .venv\Scripts\Activate.ps1
-python -m pip install PETProjectionDataVisualization
+python -m pip install https://github.com/robbietuk/PETProjectionDataVisualization/archive/refs/heads/main.zip
 ```
 
 In Command Prompt (`cmd`) the activate line is `.venv\Scripts\activate.bat` instead. If PowerShell refuses to
 run `Activate.ps1`, see [Common problems](#powershell-will-not-run-activateps1).
-
-Until the package is published on PyPI, replace the last line with:
-
-```powershell
-python -m pip install https://github.com/robbietuk/PETProjectionDataVisualization/archive/refs/heads/main.zip
-```
 
 This route has no STIR: numpy files and the demo work, `.hs` files do not, unless you point the viewer at
 a STIR build of your own with `--stir-path <STIR install>\python`.
@@ -221,16 +217,10 @@ Create the virtual environment with the Python from step 1, by its versioned nam
 ```bash
 python3.13 -m venv .venv
 source .venv/bin/activate
-python -m pip install PETProjectionDataVisualization
+python -m pip install https://github.com/robbietuk/PETProjectionDataVisualization/archive/refs/heads/main.zip
 ```
 
 With uv, `uv venv --python 3.13 .venv` replaces the first line.
-
-Until the package is published on PyPI, replace the last line with:
-
-```bash
-python -m pip install https://github.com/robbietuk/PETProjectionDataVisualization/archive/refs/heads/main.zip
-```
 
 This route has no STIR: numpy files and the demo work, `.hs` files do not, unless you point the viewer at
 a STIR build of your own (see the
@@ -311,16 +301,10 @@ Run `conda activate petpdv` in every new terminal before you start the viewer.
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install PETProjectionDataVisualization
+python -m pip install https://github.com/robbietuk/PETProjectionDataVisualization/archive/refs/heads/main.zip
 ```
 
 With uv, `uv venv --python 3.13 .venv` replaces the first line; with deadsnakes, use `python3.13 -m venv .venv`.
-
-Until the package is published on PyPI, replace the last line with:
-
-```bash
-python -m pip install https://github.com/robbietuk/PETProjectionDataVisualization/archive/refs/heads/main.zip
-```
 
 This route has no STIR: numpy files and the demo work, `.hs` files do not, unless you point the viewer at
 a STIR build of your own (see the
