@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Rules for the CI workflows in .github/workflows/, and scripts/ci_fetch_stir_data.sh."""
 
+import json
 import os
 import pathlib
 import re
@@ -13,6 +14,7 @@ import pytest
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
 CI = ["app.yml", "build.yml", "pre-commit.yml", "stir.yml", "test.yml"]
+PYTHONS = ["3.11", "3.12", "3.13", "3.14", "3.15"]
 
 needs_workflows = pytest.mark.skipif(not WORKFLOWS.is_dir(), reason="the sdist does not ship .github/")
 needs_bash = pytest.mark.skipif(
@@ -60,28 +62,87 @@ def test_a_release_waits_for_every_check():
         assert "contents: write" not in _read(name), name
 
 
+# operating systems and Pythons of each matrix: (a pull request or a push to main, a release or a manual run)
+LINUX, MAC, WINDOWS = "ubuntu-24.04", "macos-latest", "windows-latest"
+MATRICES = {
+    "build.yml": {"os": ([LINUX, WINDOWS], [LINUX, MAC, WINDOWS])},
+    "stir.yml": {"os": ([LINUX], [LINUX, MAC, WINDOWS]), "python-version": (["3.11", "3.14"], PYTHONS[:4])},
+    "test.yml": {"os": ([LINUX], [LINUX, MAC, WINDOWS]), "python-version": (["3.11", "3.13", "3.14", "3.15"], PYTHONS)},
+}
+
+
 @needs_workflows
-@pytest.mark.parametrize("name", ["build.yml", "stir.yml", "test.yml"])
+@pytest.mark.parametrize("name", MATRICES)
 def test_a_release_gets_the_full_matrix_and_a_push_does_not(name):
     """In a workflow that release.yml calls, github.event_name is `push` too: only an input tells them apart."""
     text = _read(name)
     condition = "inputs.version" if name == "build.yml" else "inputs.full"
-    matrices = re.findall(r"\$\{\{ fromJSON\((.+?) && '", text)
-    assert matrices and set(matrices) == {f"(github.event_name == 'workflow_dispatch' || {condition})"}
+    for key, (small, full) in MATRICES[name].items():
+        choice = re.findall(
+            rf"^        {key}: \$\{{\{{ fromJSON\((.+?) && '(.+?)' \|\| '(.+?)'\) \}}\}}$", text, re.MULTILINE
+        )
+        assert len(choice) == 1, key
+        assert choice[0][0] == f"(github.event_name == 'workflow_dispatch' || {condition})"
+        assert (json.loads(choice[0][2]), json.loads(choice[0][1])) == (small, full)
     if name != "build.yml":
         assert re.search(r"  workflow_call:\n    inputs:\n      full:\n(?:        .+\n)*        default: true\n", text)
+    assert "full:" not in _read("release.yml")
 
 
 @needs_workflows
 def test_a_pull_request_has_exactly_one_mac_test():
     """Mac runners are few, so a second one makes every pull request wait; without any, only a release sees a Mac."""
-    small = {
-        name: re.findall(r"' \|\| '(.+?)'\) \}\}", _read(name))
-        + re.findall(r"^ +- os: (.+)", _read(name), re.MULTILINE)
-        for name in ("build.yml", "stir.yml", "test.yml")
-    }
-    macs = [name for name, parts in small.items() for part in parts if "macos" in part]
-    assert macs == ["stir.yml"], macs
+    macs = {}
+    for name in MATRICES:
+        code = [line.split(" #")[0] for line in _read(name).splitlines() if not line.lstrip().startswith("#")]
+        # the full matrices hold a Mac too: the test above fixes what they and the small ones contain
+        macs[name] = [line.strip() for line in code if "macos" in line and "fromJSON(" not in line]
+    assert macs == {"build.yml": [], "stir.yml": ["- os: macos-latest"], "test.yml": []}
+
+
+@needs_workflows
+@pytest.mark.parametrize("name", ["stir.yml", "test.yml"])
+def test_the_whole_suite_runs_in_parallel_and_a_dead_worker_is_not_replaced(name):
+    assert "python -m pytest -n auto --dist loadfile --max-worker-restart=0 " in _read(name)
+    assert 'if grep "^INTERNALERROR" pytest.log; then' in _read(name)
+
+
+@needs_workflows
+def test_only_a_job_without_the_agent_records_the_fix_rounds():
+    """Labels and comments on a pull request need `pull-requests: write`, which the fix agent must not have."""
+    fix, record = re.split(r"^  record:$", _read("agent-pr.yml").split("\n  fix:\n")[1], flags=re.MULTILINE)
+    assert (
+        "claude-code-action" in fix
+        and "\n      pull-requests: read\n" in fix
+        and "\n      pull-requests: write" not in fix
+    )
+    assert (
+        "claude-code-action" not in record
+        and "actions/checkout" not in record
+        and "\n      pull-requests: write\n" in record
+    )
+    for call in ("addLabels", "removeLabel", "createComment"):
+        assert call not in fix and call in record, call
+
+
+@needs_workflows
+def test_the_release_pull_request_brings_new_readme_pictures():
+    text = _read("release.yml")
+    assert "python scripts/screenshots.py --readme" in text
+    assert "git add CHANGELOG.md docs/screenshots\n" in text
+    # the job that installs packages from PyPI has no write permission
+    pictures = text[text.index("\n  pictures:\n") : text.index("\n  release-pr:\n")]
+    assert "permissions:" not in pictures and "persist-credentials: false" in pictures
+
+
+@needs_workflows
+def test_the_readme_agent_runs_after_releases_only():
+    text = _read("agent-readme.yml")
+    assert "    workflows: [release]\n    types: [completed]\n    branches: [main]\n" in text
+    assert "    if: needs.released.outputs.tag != ''\n" in text
+    assert "contents: write" not in text
+    allowed = re.findall(r"^ +--allowedTools (.+)$", text, re.MULTILINE)
+    assert len(allowed) == 1 and "python" not in allowed[0] and "Edit(./**)" not in allowed[0]
 
 
 # A stand-in for `curl`: fails the first $FAKE_FAILURES calls (as a crash would), then writes the URL it was given.
@@ -94,7 +155,7 @@ printf '%s' "$1" > "$out"
 """
 
 
-def _fetch(tmp_path, failures):
+def _fetch(tmp_path, failures, git_url="file:///nowhere"):
     curl = tmp_path / "bin" / "curl"
     curl.parent.mkdir()
     curl.write_text(FAKE_CURL, encoding="utf-8")
@@ -108,6 +169,8 @@ def _fetch(tmp_path, failures):
         "RETRY_WAIT": "0",
         "STIR_DATA_TAG": "rel_1",
         "STIR_DATA_URL": "https://x",
+        "STIR_GIT_URL": git_url,
+        "GIT_ALLOW_PROTOCOL": "file",  # git refuses to fetch a single file from a local repository otherwise
     }
     r = subprocess.run(
         ["bash", str(ROOT / "scripts" / "ci_fetch_stir_data.sh"), str(dest), "a/b.hs", "c/d.s"],
@@ -118,7 +181,7 @@ def _fetch(tmp_path, failures):
     )
     return (
         r.returncode,
-        {p.name: p.read_text(encoding="utf-8") for p in dest.iterdir()},
+        {p.name: p.read_text(encoding="utf-8", errors="replace") for p in dest.iterdir()},
         len(log.read_text(encoding="utf-8").splitlines()),
     )
 
@@ -144,3 +207,36 @@ def test_fetch_keeps_files_from_the_cache(tmp_path):
 def test_fetch_gives_up_without_leaving_a_partial_file(tmp_path):
     code, files, calls = _fetch(tmp_path, failures=99)
     assert code == 1 and files == {} and calls == 5
+
+
+@needs_bash
+def test_fetch_takes_the_files_from_git_when_the_download_server_is_down(tmp_path):
+    repo = tmp_path / "stir"
+    contents = {"a/b.hs": b"header\r\n", "c/d.s": bytes(range(256))}
+    for name, data in contents.items():
+        (repo / name).parent.mkdir(parents=True)
+        (repo / name).write_bytes(data)
+    author = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
+    for command in (
+        ["init", "-q"],
+        ["config", "uploadpack.allowFilter", "true"],  # as GitHub does, and the next one
+        ["config", "uploadpack.allowAnySHA1InWant", "true"],
+        ["config", "core.autocrlf", "false"],
+        ["add", "."],
+        [*author, "commit", "-q", "--no-gpg-sign", "-m", "data"],
+        ["tag", "rel_1"],
+    ):
+        subprocess.run(["git", "-C", str(repo), *command], check=True)
+    code, _, calls = _fetch(tmp_path, failures=99, git_url=repo.as_uri())
+    assert code == 0 and calls == 2  # one failed download for each file, and no waiting
+    assert (tmp_path / "data" / "b.hs").read_bytes() == contents["a/b.hs"]
+    assert (tmp_path / "data" / "d.s").read_bytes() == contents["c/d.s"]
+
+
+@needs_workflows
+@pytest.mark.parametrize("name", ["app.yml", "stir.yml"])
+def test_the_conda_set_up_gets_a_second_try_with_the_same_settings(name):
+    text = _read(name)
+    assert text.count("uses: mamba-org/setup-micromamba@") == 2
+    assert text.count("with: &conda\n") == 1 and text.count("with: *conda\n") == 1
+    assert "      id: conda\n      continue-on-error: true" in text

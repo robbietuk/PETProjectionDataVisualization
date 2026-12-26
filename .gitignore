@@ -1,6 +1,10 @@
 __pycache__/
 *.egg-info/
 .pytest_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
 .venv/
 dist/
 build/

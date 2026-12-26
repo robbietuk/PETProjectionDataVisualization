@@ -569,7 +569,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         # opened from the event loop, not from inside the load command that asked for it
         if self.vm.stir_setup_file is not None and not self._stir_setup_pending:
             self._stir_setup_pending = True
-            QtCore.QTimer.singleShot(0, self._show_stir_setup)
+            QtCore.QTimer.singleShot(0, self, self._show_stir_setup)
 
     def _show_stir_setup(self) -> None:
         try:
@@ -587,7 +587,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         if dialog is not None:  # it was about the previous file
             dialog.close()
         if self.vm.load_message is not None:  # from the event loop: a file may be loaded before the window shows
-            QtCore.QTimer.singleShot(0, self._show_load_message)
+            QtCore.QTimer.singleShot(0, self, self._show_load_message)
 
     def _show_load_message(self) -> None:
         message = self.vm.load_message
@@ -661,7 +661,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         if leaving:  # not to the new page's first button: Space plays
             self.pages.setFocus()
         if self.vm.loaded and self._pending_plot_sizes is not None:
-            QtCore.QTimer.singleShot(0, self._restore_panel_sizes)  # once the pane shows its plots
+            QtCore.QTimer.singleShot(0, self, self._restore_panel_sizes)  # once the pane shows its plots
 
     def _enable_controls(self) -> None:
         for widget in (self.toolbar, self.cmap_row, self.log_switch):  # the theme needs no data

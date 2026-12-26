@@ -121,6 +121,8 @@ first release, everything under Unreleased below is the work since the viewer wa
 
 ### Fixed
 
+- Closing a viewer window right after loading or resizing no longer lets a delayed layout update run on the
+  deleted window, which could raise an error or crash when the window was opened from Python.
 These came out of two independent code reviews, before the split from STIR:
 
 - A failed load or slice read leaves the previous data, selection and widgets exactly as they were.

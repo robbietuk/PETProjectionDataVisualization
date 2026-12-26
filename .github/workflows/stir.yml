@@ -68,8 +68,10 @@ jobs:
         fetch-depth: 0          # tags, for the version (hatch-vcs)
 
     - name: Setup conda environment
+      id: conda
+      continue-on-error: true   # a failed download gets a second try below
       uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3.2.1
-      with:
+      with: &conda
         environment-name: stir-viewer
         create-args: >-
           python=${{ matrix.python-version }}
@@ -82,6 +84,16 @@ jobs:
           pip
         cache-environment: true
         cache-downloads: true
+
+    - name: Wait before trying the conda set-up again
+      if: steps.conda.outcome == 'failure'
+      shell: bash               # the login shell needs the environment that is missing
+      run: sleep 10
+
+    - name: Setup conda environment (second try)
+      if: steps.conda.outcome == 'failure'
+      uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3.2.1
+      with: *conda
 
     - name: Qt system libraries (Linux)
       if: runner.os == 'Linux'
@@ -121,10 +133,12 @@ jobs:
       run: |
         source scripts/ci_stir_env.sh
         # the whole suite once, in parallel as in test.yml, then the tests that read the file again on a second one
-        STIR_TEST_PROJDATA=stir_data/smalllong.hs python -m pytest -n auto --dist loadfile \
+        STIR_TEST_PROJDATA=stir_data/smalllong.hs python -m pytest -n auto --dist loadfile --max-worker-restart=0 \
           -ra --junitxml=pytest-smalllong.xml 2>&1 | tee pytest.log
         STIR_TEST_PROJDATA=stir_data/Utahscat600k_ca_seg4.hs python -m pytest -ra --junitxml=pytest-Utahscat600k_ca_seg4.xml \
           tests/stir_interface 2>&1 | tee -a pytest.log
+        # pytest-xdist can end with success after an internal error, without the tests it lost
+        if grep "^INTERNALERROR" pytest.log; then echo "::error::pytest had an internal error"; exit 1; fi
         # -ra lists the skipped tests; the real-STIR tests must have run
         if ! grep -q "[1-9][0-9]* passed" pytest.log; then echo "::error::no test ran"; exit 1; fi
         if grep -E "SKIPPED.*test_real_stir_integration" pytest.log; then echo "::error::real-STIR tests were skipped"; exit 1; fi

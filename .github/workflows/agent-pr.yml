@@ -394,8 +394,8 @@ jobs:
     concurrency:
       group: agent-fix-${{ needs.context.outputs.pr }}
       cancel-in-progress: false
-    # this job's GITHUB_TOKEN is in the agent's environment too, so it can only comment and label;
-    # the agent pushes with the Claude GitHub App's token
+    # this job's GITHUB_TOKEN is in the agent's environment too, so it cannot write to pull requests: the
+    # record job does that. The agent pushes and comments with the Claude GitHub App's token
     permissions:
       contents: read
       issues: write
@@ -403,6 +403,10 @@ jobs:
       checks: read
       actions: read
       id-token: write        # the Claude GitHub App token is obtained through OIDC
+    outputs:                 # set before the agent starts, so it cannot change them
+      go: ${{ steps.round.outputs.go }}
+      rounds: ${{ steps.round.outputs.rounds }}
+      before: ${{ steps.before.outputs.sha }}
     env:
       PR: ${{ needs.context.outputs.pr }}
       HEAD_REF: ${{ needs.context.outputs.head_ref }}
@@ -423,15 +427,8 @@ jobs:
             const rounds = comments.filter(c => c.user?.login === 'github-actions[bot]' && c.body?.startsWith('<!-- agent-fix-round -->')).length;
             const max = Number(process.env.MAX_ROUNDS);
             // a maintainer's explicit /fix is always allowed; automatic rounds stop at the limit
-            if (process.env.MODE !== 'fix' && rounds >= max) {
-              await github.rest.issues.addLabels({ owner, repo, issue_number, labels: ['agent:needs-human'] });
-              await github.rest.issues.createComment({ owner, repo, issue_number,
-                body: `The fix agent stopped after ${rounds} automatic rounds. Comment \`/fix\` to run it again, or fix it by hand.` });
-              core.setOutput('go', 'false');
-              return;
-            }
-            core.setOutput('go', 'true');
-            core.setOutput('round', String(rounds + 1));
+            core.setOutput('rounds', String(rounds));
+            core.setOutput('go', String(process.env.MODE === 'fix' || rounds < max));
 
       - uses: actions/checkout@v4
         if: steps.round.outputs.go == 'true'
@@ -439,6 +436,11 @@ jobs:
           ref: ${{ env.HEAD_REF }}       # the branch, so that the agent can push to it
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Note the commit before the fix
+        id: before
+        if: steps.round.outputs.go == 'true'
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Prepare the review for the agent
         if: steps.round.outputs.go == 'true'
@@ -476,7 +478,6 @@ jobs:
           python -m pip install -U pip
           python -m pip install -e ".[test]" pre-commit
           pre-commit install-hooks
-          echo "BEFORE=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
 
       - name: Fix with Claude
         id: claude
@@ -517,25 +518,48 @@ jobs:
             --allowedTools "Read,Edit(./**),Glob,Grep,LS,TodoWrite,Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git add:*),Bash(git rm:*),Bash(git mv:*),Bash(git commit:*),Bash(git restore:*),Bash(git fetch:*),Bash(git merge:*),Bash(git push origin HEAD:${{ env.HEAD_REF }}),Bash(python:*),Bash(python3:*),Bash(pip:*),Bash(pytest:*),Bash(pre-commit:*),Bash(ruff:*),Bash(ls:*),Bash(cat:*),Bash(mkdir:*),Bash(gh pr diff:*),Bash(gh pr checks:*),Bash(gh pr comment:*),Bash(gh run view:*)"
             --disallowedTools "Bash(gh pr merge:*),Bash(gh api:*)"
 
+  # A job of its own, because labels and comments on a pull request need `pull-requests: write`, which the
+  # agent must not have. It runs none of the pull request's code.
+  record:
+    name: "agent: record"
+    needs: [context, fix]
+    # always(): a fix that times out is cancelled, and a round that pushed must still be counted
+    if: always() && needs.fix.outputs.go != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write          # with the next one, what the review job uses to label and comment
+      pull-requests: write
+    steps:
       - name: Record the round
-        # always(): a job that times out is cancelled, and a round that pushed must still be counted
-        if: always() && steps.round.outputs.go == 'true'
         uses: actions/github-script@v7
         env:
-          ROUND: ${{ steps.round.outputs.round }}
+          PR: ${{ needs.context.outputs.pr }}
+          HEAD_REF: ${{ needs.context.outputs.head_ref }}
+          GO: ${{ needs.fix.outputs.go }}
+          ROUNDS: ${{ needs.fix.outputs.rounds }}
+          BEFORE: ${{ needs.fix.outputs.before }}
         with:
           script: |
             const { owner, repo } = context.repo;
             const issue_number = Number(process.env.PR);
+            const rounds = Number(process.env.ROUNDS);
+            const needsHuman = () => github.rest.issues.addLabels({ owner, repo, issue_number, labels: ['agent:needs-human'] });
+            const comment = (body) => github.rest.issues.createComment({ owner, repo, issue_number, body });
+            if (process.env.GO !== 'true') {
+              await needsHuman();
+              await comment(`The fix agent stopped after ${rounds} automatic rounds. Comment \`/fix\` to run it again, or fix it by hand.`);
+              return;
+            }
             const { data: branch } = await github.rest.repos.getBranch({ owner, repo, branch: process.env.HEAD_REF });
             const after = branch.commit.sha;
-            const run = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
-            if (after === process.env.BEFORE) {
-              await github.rest.issues.addLabels({ owner, repo, issue_number, labels: ['agent:needs-human'] });
-              await github.rest.issues.createComment({ owner, repo, issue_number,
-                body: `<!-- agent-fix-round -->\nFix round ${process.env.ROUND}: the fix agent pushed no changes. [Run log](${run})` });
+            const log = `[Run log](${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId})`;
+            // no BEFORE: the checkout failed, so nothing can have been pushed
+            if (!process.env.BEFORE || after === process.env.BEFORE) {
+              await needsHuman();
+              await comment(`<!-- agent-fix-round -->\nFix round ${rounds + 1}: the fix agent pushed no changes. ${log}`);
               return;
             }
             await github.rest.issues.removeLabel({ owner, repo, issue_number, name: 'agent:changes-requested' }).catch(() => {});
-            await github.rest.issues.createComment({ owner, repo, issue_number,
-              body: `<!-- agent-fix-round -->\nFix round ${process.env.ROUND}: pushed ${after.slice(0, 7)}. CI and the review agent run again. [Run log](${run})` });
+            await comment(`<!-- agent-fix-round -->\nFix round ${rounds + 1}: pushed ${after.slice(0, 7)}. CI and the review agent run again. ${log}`);

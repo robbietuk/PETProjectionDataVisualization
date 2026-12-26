@@ -123,7 +123,7 @@ class FileOpenHandler(QtCore.QObject):
         path = file_event.file() or (url.toLocalFile() if url.isLocalFile() else "")
         if path:
             if self._pending is None:
-                QtCore.QTimer.singleShot(0, self._load_pending)
+                QtCore.QTimer.singleShot(0, self, self._load_pending)
             self._pending = path
         else:
             self._vm.report_error(
