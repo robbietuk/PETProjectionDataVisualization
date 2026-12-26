@@ -3,6 +3,7 @@
 """Composition root: the one place that wires model, sources, STIR interface, view model and view."""
 from __future__ import annotations
 
+import os
 import sys
 from typing import cast
 
@@ -12,7 +13,7 @@ from ._refcount_guard import protect_singletons
 from .sources import make_demo_source
 from .sources.loader import make_source
 from .stir_interface import probe_stir
-from .stir_interface.stir_config import StirSetupActions, is_frozen
+from .stir_interface.stir_config import CONFIG_DIR_ENV_VAR, StirSetupActions, config_dir, is_frozen
 from .view._compat import override
 from .view.styling import apply_theme
 from .view.theme import DEFAULT_PALETTE, PALETTES
@@ -26,7 +27,10 @@ SETTINGS_APPLICATION = "viewer"
 
 def open_settings() -> QtCore.QSettings:
     """Where the viewer remembers its settings between sessions: an INI file in the user's configuration
-    folder (e.g. ``~/.config/PETProjectionDataVisualization/viewer.ini`` on Linux)."""
+    folder (e.g. ``~/.config/PETProjectionDataVisualization/viewer.ini`` on Linux), or in
+    ``$PET_PDV_CONFIG_DIR``, next to the saved STIR path."""
+    if os.environ.get(CONFIG_DIR_ENV_VAR):
+        return QtCore.QSettings(str(config_dir() / f"{SETTINGS_APPLICATION}.ini"), QtCore.QSettings.Format.IniFormat)
     return QtCore.QSettings(QtCore.QSettings.Format.IniFormat, QtCore.QSettings.Scope.UserScope,
                             SETTINGS_ORGANISATION, SETTINGS_APPLICATION)
 
