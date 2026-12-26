@@ -567,7 +567,8 @@ def test_a_later_start_restarts_for_a_saved_path_that_needs_the_library_path(tmp
     assert not restart_for_saved_path([], None, {"LD_LIBRARY_PATH": str(inst / "lib")}, "linux", file, run)
     assert not restart_for_saved_path([], None, {}, "win32", file, run)
     assert not restart_for_saved_path([], str(other), {}, "linux", file, run)
-    assert not restart_for_saved_path([], None, {ENV_VAR: str(other)}, "linux", file, run)
+    # (the whole environment: this one is tried in a child, and Python needs more than that on Windows)
+    assert not restart_for_saved_path([], None, {**os.environ, ENV_VAR: str(other)}, "linux", file, run)
     assert len(run.calls) == 1
 
 
