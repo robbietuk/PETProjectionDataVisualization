@@ -14,6 +14,7 @@ from pet_projection_data_visualization.viewmodel import (
     BindingRegistry,
     ChoiceOptions,
     LevelMode,
+    ProjectionPaneViewModel,
     ViewerViewModel,
     observed_names,
 )
@@ -78,8 +79,8 @@ def test_observed_names_in_definition_order_and_inherited():
 
 
 def test_view_model_exposes_the_new_properties():
-    names = observed_names(ViewerViewModel)
-    assert {"metrics", "context", "error", "image"} <= set(names)
+    assert {"error", "status", "loaded", "window_title"} <= set(observed_names(ViewerViewModel))
+    assert {"metrics", "context", "image", "levels", "title"} <= set(observed_names(ProjectionPaneViewModel))
 
 
 def test_binding_runs_only_when_one_of_its_names_changed():

@@ -9,6 +9,7 @@
 
 from .gateway import ProjDataLayout, StirGateway, StirNotFoundError, StirProjDataHandle
 from .source import StirProjDataSource, open_stir_source
+from .swig_gateway import probe_stir
 
 __all__ = [
     "ProjDataLayout",
@@ -17,4 +18,5 @@ __all__ = [
     "StirProjDataHandle",
     "StirProjDataSource",
     "open_stir_source",
+    "probe_stir",
 ]
