@@ -100,7 +100,8 @@ src = ["src", "tests", "tests/*"]  # first-party imports, also the test helpers 
 
 [tool.ruff.lint]
 # Named here so that Ruff's defaults, which change between releases (0.17 leaves out E402, for one), do not
-# matter. An update can still add or drop rules inside a group such as B or UP. Run by pre-commit (see CONTRIBUTING.md, "Linting").
+# matter. An update can still add or drop rules inside a group such as B or UP.
+# Run by pre-commit (see CONTRIBUTING.md, "Linting").
 select = [
     "E4", "E7", "E9", "F",  # pycodestyle and Pyflakes, the rules that were on before this list
     "I",                    # import order
