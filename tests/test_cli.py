@@ -1,4 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
+import os
+import signal
+import subprocess
+import sys
+
 import pytest
 
 from pet_projection_data_visualization.cli import build_parser
@@ -109,8 +114,6 @@ def test_build_wires_the_stir_setup_into_the_view_model(monkeypatch):
 
 @pytest.mark.parametrize("broken", ["app", "stir_interface.stir_config"])  # Qt, or already numpy
 def test_main_undoes_a_restart_whose_library_path_breaks_the_viewer(monkeypatch, broken):
-    import sys
-
     from pet_projection_data_visualization import cli
     from pet_projection_data_visualization.cli import main
 
@@ -125,8 +128,6 @@ def test_main_undoes_a_restart_whose_library_path_breaks_the_viewer(monkeypatch,
 def test_the_packaged_app_has_no_setup_window(monkeypatch):
     pytest.importorskip("PySide6")
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
-    import sys
-
     from PySide6 import QtWidgets
 
     from pet_projection_data_visualization.app import build
@@ -142,10 +143,56 @@ def test_the_packaged_app_has_no_setup_window(monkeypatch):
 
 def test_the_restart_helpers_need_only_the_standard_library():
     """They must work when the library path of a restart breaks numpy or Qt."""
-    import subprocess
-    import sys
-
     code = (
         "import sys\nsys.modules['numpy'] = sys.modules['PySide6'] = None\nimport pet_projection_data_visualization.cli"
     )
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows cannot send Ctrl-C to one child process only")
+def test_ctrl_c_ends_the_viewer(tmp_path):
+    pytest.importorskip("PySide6")
+    code = """
+import signal
+signal.signal(signal.SIGINT, signal.default_int_handler)  # as in a terminal, also if the test run ignores Ctrl-C
+from PySide6 import QtCore
+from pet_projection_data_visualization import cli
+from pet_projection_data_visualization.view.window import ViewerWindow
+
+def show(self, show=ViewerWindow.show):
+    show(self)
+    QtCore.QTimer.singleShot(0, lambda: print("running", flush=True))
+
+ViewerWindow.show = show
+cli.main(["--demo"])
+"""
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PET_PDV_CONFIG_DIR=str(tmp_path))
+    with subprocess.Popen([sys.executable, "-c", code], env=env, stdout=subprocess.PIPE, text=True) as viewer:
+        try:
+            assert viewer.stdout is not None and viewer.stdout.readline() == "running\n"
+            viewer.send_signal(signal.SIGINT)
+            assert viewer.wait(timeout=20) == -signal.SIGINT
+        finally:
+            viewer.kill()
+
+
+@pytest.mark.parametrize(
+    ("before", "during"),
+    [
+        (signal.default_int_handler, signal.SIG_DFL),
+        (signal.SIG_IGN, signal.SIG_IGN),  # started in the background by a script
+    ],
+)
+def test_main_changes_only_pythons_own_ctrl_c_handler_and_puts_it_back(monkeypatch, before, during):
+    pytest.importorskip("PySide6")
+    import pet_projection_data_visualization.app as app
+    from pet_projection_data_visualization.cli import main
+
+    seen = []
+    monkeypatch.setattr(app, "launch", lambda *a, **k: seen.append(signal.getsignal(signal.SIGINT)) or 0)
+    original = signal.signal(signal.SIGINT, before)
+    try:
+        assert main([]) == 0
+        assert seen == [during] and signal.getsignal(signal.SIGINT) == before
+    finally:
+        signal.signal(signal.SIGINT, original)
