@@ -67,14 +67,15 @@ def test_build_wires_the_stir_setup_into_the_view_model(monkeypatch):
         win.close()
 
 
-def test_main_undoes_a_restart_whose_library_path_breaks_the_viewer(monkeypatch):
+@pytest.mark.parametrize("broken", ["app", "stir_interface.stir_config"])       # Qt, or already numpy
+def test_main_undoes_a_restart_whose_library_path_breaks_the_viewer(monkeypatch, broken):
     import sys
 
+    from pet_projection_data_visualization import cli
     from pet_projection_data_visualization.cli import main
-    from pet_projection_data_visualization.stir_interface import stir_config
     undone = []
-    monkeypatch.setattr(stir_config, "restart_without_library_path", undone.append)
-    monkeypatch.setitem(sys.modules, "pet_projection_data_visualization.app", None)     # its import fails
+    monkeypatch.setattr(cli, "restart_without_library_path", undone.append)
+    monkeypatch.setitem(sys.modules, f"pet_projection_data_visualization.{broken}", None)     # its import fails
     with pytest.raises(ImportError):
         main(["a.hs"])
     assert undone == [["a.hs"]]
@@ -95,3 +96,12 @@ def test_the_packaged_app_has_no_setup_window(monkeypatch):
         assert vm._stir_service is None
     finally:
         win.close()
+
+
+def test_the_restart_helpers_need_only_the_standard_library():
+    """They must work when the library path of a restart breaks numpy or Qt."""
+    import subprocess
+    import sys
+    code = ("import sys\nsys.modules['numpy'] = sys.modules['PySide6'] = None\n"
+            "import pet_projection_data_visualization.cli")
+    subprocess.run([sys.executable, "-c", code], check=True)

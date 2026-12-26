@@ -36,14 +36,14 @@ StirObject: TypeAlias = Any  # pyrefly: ignore[explicit-any]
 _T = TypeVar("_T")
 
 
-def _add_windows_dll_dirs(location: StirLocation) -> None:
+def _add_windows_dll_dirs(location: StirLocation) -> list[Callable[[], object]]:
     """Python >= 3.8 on Windows ignores PATH for extension-module dependencies, so register the
-    install prefix's bin/lib directories explicitly (see ``stir_config.windows_dll_dirs``)."""
+    install prefix's bin/lib directories explicitly (see ``stir_config.windows_dll_dirs``). Returns what
+    unregisters them again."""
     add = getattr(os, "add_dll_directory", None)
     if add is None:
-        return
-    for d in windows_dll_dirs(location):
-        add(d)
+        return []
+    return [add(d).close for d in windows_dll_dirs(location)]
 
 
 def _module_dir(module: ModuleType) -> str | None:
@@ -64,12 +64,13 @@ def _import_from(location: StirLocation | None) -> ModuleType:
     after a failure, so the next attempt starts clean."""
     before_path, before_modules = list(sys.path), set(sys.modules)
     path = None if location is None else location.python_dir
+    unregister: list[Callable[[], object]] = []
     if location is not None:
         mismatch = python_mismatch(location)
         if mismatch is not None:
             raise ImportError(mismatch)
         sys.path.insert(0, location.python_dir)
-        _add_windows_dll_dirs(location)
+        unregister = _add_windows_dll_dirs(location)
     try:
         module = importlib.import_module("stir")
         if not hasattr(module, "ProjData"):
@@ -79,6 +80,8 @@ def _import_from(location: StirLocation | None) -> ModuleType:
             if name.split(".")[0] in ("stir", "_stir"):
                 del sys.modules[name]
         sys.path[:] = before_path
+        for close in unregister:     # a DLL of this STIR must not end up in the next one
+            close()
         raise
     # last, not first: a conda environment's site-packages must not replace the viewer's own packages
     sys.path[:] = before_path if path is None or path in before_path else [*before_path, path]

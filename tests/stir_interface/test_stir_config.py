@@ -10,13 +10,15 @@ from pathlib import Path
 
 import pytest
 
+from pet_projection_data_visualization._library_path import (
+    RESTART_MARKER, restart_command, restart_without_library_path)
 from pet_projection_data_visualization.model import StirCheck, StirNotFoundError
 from pet_projection_data_visualization.stir_interface import stir_config, swig_gateway
 from pet_projection_data_visualization.stir_interface.stir_config import (
-    CONFIG_DIR_ENV_VAR, ENV_VAR, RESTART_MARKER, STIR_CONFIG_ENV_VAR, StirLocation, StirPathSource, StirSetupActions,
+    CONFIG_DIR_ENV_VAR, ENV_VAR, STIR_CONFIG_ENV_VAR, StirLocation, StirPathSource, StirSetupActions,
     build_library_env, can_restart, check_stir, config_dir, config_file_path, current_python,
-    extension_python_versions, find_stir_tables, load_saved_path, locate_stir, restart_command,
-    restart_for_saved_path, restart_viewer, restart_without_library_path, save_path,
+    extension_python_versions, find_stir_tables, load_saved_path, locate_stir,
+    restart_for_saved_path, restart_viewer, save_path,
     saved_path_needs_library_path, stir_candidates, windows_dll_dirs)
 
 
@@ -188,12 +190,31 @@ def test_import_failure_names_where_it_looked(tmp_path, clean_stir):
     assert "libSTIR.so" in str(e.value)
 
 
+class DllHandle:
+    """What os.add_dll_directory returns."""
+    def __init__(self, folder, closed):
+        self.close = lambda: closed.append(folder)
+
+
+def test_windows_dll_folders_of_a_failed_stir_are_unregistered(tmp_path, clean_stir, monkeypatch):
+    bad = fake_install(tmp_path / "bad", "raise ImportError('bad')\n")
+    good = fake_install(tmp_path / "good")
+    closed = []
+    monkeypatch.setattr(swig_gateway.os, "add_dll_directory", lambda d: DllHandle(d, closed), raising=False)
+    monkeypatch.setenv(ENV_VAR, str(bad))
+    save_path(str(good))
+    with pytest.warns(RuntimeWarning, match="bad"):
+        swig_gateway.import_stir()
+    assert closed == [str(bad / "lib")]
+
+
 @pytest.mark.parametrize("source", ["cli", "env", "saved"])
 def test_windows_dll_folders_are_registered_for_every_source(tmp_path, clean_stir, monkeypatch, source):
     inst = fake_install(tmp_path / "inst")
     (inst / "bin").mkdir()
     added = []
-    monkeypatch.setattr(swig_gateway.os, "add_dll_directory", added.append, raising=False)
+    monkeypatch.setattr(swig_gateway.os, "add_dll_directory",
+                        lambda d: added.append(d) or DllHandle(d, []), raising=False)
     cli = None
     if source == "cli":
         cli = str(inst / "python")
@@ -300,11 +321,13 @@ def test_find_stir_tables_takes_the_newest_version(tmp_path):
 
 
 def test_import_stir_points_stir_at_its_tables(tmp_path, clean_stir, monkeypatch):
-    monkeypatch.setenv(STIR_CONFIG_ENV_VAR, str(tmp_path / "stale"))
     inst = fake_install(tmp_path / "inst")
     folder = tables(inst, "6.5")
-    swig_gateway.import_stir(str(inst))
-    assert os.environ[STIR_CONFIG_ENV_VAR] == str(folder)
+    monkeypatch.chdir(folder)                                # unset, and a table in the current folder
+    for value in ("", str(tmp_path / "stale")):
+        monkeypatch.setenv(STIR_CONFIG_ENV_VAR, value)
+        swig_gateway.import_stir(str(inst))
+        assert os.environ[STIR_CONFIG_ENV_VAR] == str(folder)
 
 
 def test_tables_are_found_for_a_stir_that_is_a_single_module(tmp_path, clean_stir):
@@ -449,16 +472,18 @@ def test_check_says_when_the_library_path_is_needed(tmp_path, monkeypatch):
 
 
 @pytest.mark.skipif(sys.platform.startswith("win"), reason="Windows does not use a library path")
-def test_check_refuses_a_library_path_that_breaks_the_viewer(tmp_path, monkeypatch):
+@pytest.mark.parametrize("failure, shown", [("raise ImportError('undefined symbol: qt')", "undefined symbol: qt"),
+                                            ("os._exit(134)", "exit status 134")])       # Qt aborts like this
+def test_check_refuses_a_library_path_that_breaks_the_viewer(tmp_path, monkeypatch, failure, shown):
     inst = fake_install(tmp_path / "inst", NEEDS_LIB)
     (tmp_path / "mods").mkdir()
     # a module of the viewer that does not load with STIR's library folder, like Qt with another Qt's libraries
     (tmp_path / "mods" / "viewer_part.py").write_text(
         "import os\nif 'inst' in os.environ.get('LD_LIBRARY_PATH', '') + os.environ.get('DYLD_LIBRARY_PATH', ''):\n"
-        "    raise ImportError('undefined symbol: qt')\n")
+        f"    {failure}\n")
     monkeypatch.setattr(stir_config, "VIEWER_MODULES", ("viewer_part",))
     r = check_stir(str(inst), {**os.environ, "PYTHONPATH": str(tmp_path / "mods")})
-    assert not r.ok and "viewer itself cannot run" in r.message and "undefined symbol: qt" in r.message
+    assert not r.ok and "viewer itself cannot run" in r.message and shown in r.message
 
 
 # ---- restart ---------------------------------------------------------------------------------
@@ -537,6 +562,25 @@ def test_a_later_start_restarts_for_a_saved_path_that_needs_the_library_path(tmp
     assert len(run.calls) == 1
 
 
+def test_a_later_start_restarts_although_the_env_var_is_set(tmp_path):
+    inst, file = fake_install(tmp_path / "inst"), tmp_path / "c.json"
+    save_path(str(inst), file, needs_library_path=True)
+    broken = fake_install(tmp_path / "broken", BROKEN)
+    for value in (inst / "python", broken):                  # the same STIR, and one that does not work
+        run = Exec()
+        assert restart_for_saved_path([], None, {**os.environ, ENV_VAR: str(value)}, "linux", file, run)
+        assert run.calls[0][2]["LD_LIBRARY_PATH"].split(os.pathsep)[0] == str(inst / "lib")
+
+
+def test_a_restart_for_another_stir_drops_the_folders_of_the_first(tmp_path):
+    a, b = (fake_install(tmp_path / n) for n in "ab")
+    run = Exec()
+    environ = {"LD_LIBRARY_PATH": os.pathsep.join([str(a / "lib"), "/own"]), RESTART_MARKER: str(a / "lib")}
+    assert restart_viewer(locate_stir(str(b)), [], environ, "linux", exec_fn=run)
+    assert run.calls[0][2] == {"LD_LIBRARY_PATH": os.pathsep.join([str(b / "lib"), "/own"]),
+                               RESTART_MARKER: str(b / "lib")}
+
+
 def test_a_restart_that_breaks_the_viewer_is_undone_once(tmp_path):
     lib = str(tmp_path / "lib")
     run = Exec()
@@ -601,6 +645,18 @@ def test_actions_apply_loads_directly_when_the_library_path_is_already_set(tmp_p
     actions = StirSetupActions(None, restartable=True, restart=lambda *a: pytest.fail("no restart needed"))
     actions.test(str(inst))
     assert actions.apply(str(inst), "a.hs") is None
+
+
+@pytest.mark.skipif(sys.platform.startswith("win"), reason="Windows does not use a library path")
+def test_actions_apply_restarts_without_the_folders_of_the_stir_used_before(tmp_path, monkeypatch):
+    inst, undone = fake_install(tmp_path / "inst"), []
+    actions = StirSetupActions(None, restartable=True, restart_without=lambda args: undone.append(args) or True)
+    actions.apply(str(inst), "a.hs")
+    assert undone == []                                      # not a restarted viewer
+    monkeypatch.setenv(stir_config.library_path_var(), "/a/lib")
+    monkeypatch.setenv(RESTART_MARKER, "/a/lib")
+    actions.apply(str(inst), "a.hs")
+    assert undone == [["--stir-path", str(inst), "--", "a.hs"]]
 
 
 def test_actions_apply_says_what_to_do_where_a_restart_is_not_possible(tmp_path, monkeypatch):

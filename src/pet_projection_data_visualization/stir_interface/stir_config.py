@@ -32,25 +32,23 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Final, Mapping, Sequence, cast
 
+from .._library_path import (RESTART_MARKER, ExecFn, has_restart_library_path, library_path_var, restart, split_path,
+                             restart_without_library_path, without_restart_library_path)
 from ..model.stir_setup import StirCheck
 
 ENV_VAR: Final = "STIR_PYTHON_PATH"
 CONFIG_DIR_ENV_VAR: Final = "PET_PDV_CONFIG_DIR"         # overrides the config folder (tests, portable setups)
-RESTART_MARKER: Final = "PET_PDV_STIR_RESTARTED"         # the library folders a restarted viewer was given
 STIR_CONFIG_ENV_VAR: Final = "STIR_CONFIG_DIR"           # read by STIR itself: the folder with its tables
 _STIR_CONFIG_TABLE: Final = "radionuclide_info.json"     # STIR cannot open a .hs file without it
 APP_DIR_NAME: Final = "PETProjectionDataVisualization"
 CONFIG_FILE_NAME: Final = "config.json"
 _STIR_PATH_KEY: Final = "stir_path"
 _NEEDS_LIBRARY_PATH_KEY: Final = "stir_needs_library_path"
-_PACKAGE: Final = __name__.split(".")[0]
 _PYTHON_FOLDER = re.compile(r"python(3\.\d+)")
 _PYTHON_TAG = re.compile(r"(?:cpython-|cp)3(\d+)")
 # what the dynamic loader or Python say when an extension was built for another Python version
 _MISMATCH_HINTS = re.compile(r"compiled for|version mismatch|conflicts with this version of Python|"
                              r"undefined symbol: _?Py|PyInit__stir|python3\d+\.dll", re.IGNORECASE)
-
-ExecFn = Callable[[str, list[str], dict[str, str]], object]
 
 
 class StirPathSource(enum.Enum):
@@ -210,7 +208,8 @@ def find_stir_tables(prefix: str) -> str | None:
 def set_stir_tables(location: StirLocation) -> None:
     """Point ``$STIR_CONFIG_DIR`` at the tables of the STIR in ``location``, unless it already names a folder
     that has them."""
-    if os.path.isfile(os.path.join(os.environ.get(STIR_CONFIG_ENV_VAR, ""), _STIR_CONFIG_TABLE)):
+    current = os.environ.get(STIR_CONFIG_ENV_VAR)
+    if current and os.path.isfile(os.path.join(current, _STIR_CONFIG_TABLE)):
         return
     tables = find_stir_tables(location.prefix)
     if tables is not None:
@@ -234,11 +233,6 @@ def _prepend(env: dict[str, str], var: str, dirs: Sequence[str]) -> None:
     env[var] = os.pathsep.join([*dirs, *(p for p in old if p not in dirs)])
 
 
-def library_path_var(platform: str | None = None) -> str:
-    """The variable the dynamic loader of Linux or macOS reads at process start-up."""
-    return "DYLD_LIBRARY_PATH" if (sys.platform if platform is None else platform) == "darwin" else "LD_LIBRARY_PATH"
-
-
 def build_library_env(location: StirLocation, environ: Mapping[str, str] | None = None,
                       platform: str | None = None) -> dict[str, str]:
     """A copy of ``environ`` in which a new process on Linux or macOS finds STIR's shared libraries.
@@ -256,20 +250,8 @@ def has_library_path(location: StirLocation, environ: Mapping[str, str] | None =
                      platform: str | None = None) -> bool:
     """Whether the process with ``environ`` was started with all of STIR's library folders on its path."""
     env = os.environ if environ is None else environ
-    present = env.get(library_path_var(platform), "").split(os.pathsep)
+    present = split_path(env.get(library_path_var(platform), ""))
     return all(d in present for d in library_dirs(location))
-
-
-def without_restart_library_path(environ: Mapping[str, str], platform: str | None = None) -> dict[str, str]:
-    """A copy of ``environ`` without the library folders that a restart of the viewer added to it."""
-    env, var = dict(environ), library_path_var(platform)
-    given = env.get(RESTART_MARKER, "").split(os.pathsep)
-    kept = [d for d in env.get(var, "").split(os.pathsep) if d and d not in given]
-    if kept:
-        env[var] = os.pathsep.join(kept)
-    else:
-        env.pop(var, None)
-    return env
 
 
 # ---- the Test button -------------------------------------------------------------------------
@@ -300,7 +282,7 @@ def python_mismatch(location: StirLocation) -> str | None:
 # What the viewer has loaded before it imports stir. The child does the same, so STIR is tested next to the
 # viewer's own numpy and Qt, and a library path that breaks those is noticed before the viewer restarts.
 VIEWER_MODULES: Final = ("numpy", "PySide6.QtWidgets", "pyqtgraph")
-_VIEWER_BROKEN: Final = 3        # exit status of the script below
+_VIEWER_RUNS: Final = "viewer modules loaded"         # printed by the script below
 
 # run in the child process: argv = [python_dir, "strict" or "", viewer modules (comma separated), dll dirs...]
 _IMPORT_SCRIPT: Final = """\
@@ -312,8 +294,11 @@ for name in filter(None, sys.argv[3].split(",")):
         importlib.import_module(name)
     except ImportError as exc:
         if sys.argv[2]:
-            print(exc, file=sys.stderr)
-            sys.exit(3)
+            sys.exit(str(exc))
+    if sys.argv[2] and name == "PySide6.QtWidgets":
+        # an unsuitable library may only show now: Qt then ends the process
+        app = sys.modules[name].QApplication([])
+print("viewer modules loaded", flush=True)
 sys.path.insert(0, sys.argv[1])
 for d in sys.argv[4:]:
     os.add_dll_directory(d)
@@ -360,9 +345,9 @@ def check_stir(path: str, environ: Mapping[str, str] | None = None, platform: st
         result = _run_import(python, location, windows_dll_dirs(location) if windows else [], env, False, timeout)
         if result.returncode != 0 and not windows and library_dirs(location):
             retry = _run_import(python, location, [], build_library_env(location, env, plat), True, timeout)
-            if retry.returncode == _VIEWER_BROKEN:
+            if _VIEWER_RUNS not in retry.stdout.splitlines():
                 return StirCheck(False, "This STIR needs its library folder on the library path, but the viewer "
-                                        f"itself cannot run with that folder: {_last_line(retry.stderr)}")
+                                        f"itself cannot run with that folder: {_reason(retry)}")
             needs_library_path = retry.returncode == 0
             result = retry
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -370,11 +355,15 @@ def check_stir(path: str, environ: Mapping[str, str] | None = None, platform: st
     if result.returncode == 0:
         where = _last_line(result.stdout) or location.python_dir
         return StirCheck(True, f"STIR imports correctly ({where}).", needs_library_path=needs_library_path)
-    reason = _last_line(result.stderr) or f"exit status {result.returncode}"
+    reason = _reason(result)
     if _MISMATCH_HINTS.search(result.stderr):
         return StirCheck(False, f"STIR does not match this Python ({current_python()}): {reason}",
                          version_mismatch=True)
     return StirCheck(False, f"Importing STIR failed: {reason}")
+
+
+def _reason(result: subprocess.CompletedProcess[str]) -> str:
+    return _last_line(result.stderr) or f"exit status {result.returncode}"
 
 
 def _last_line(text: str) -> str:
@@ -395,34 +384,18 @@ def can_restart(location: StirLocation, environ: Mapping[str, str] | None = None
         and env.get(RESTART_MARKER) != os.pathsep.join(libs)
 
 
-def restart_command(args: Sequence[str], python: str = sys.executable) -> list[str]:
-    """The command line that starts the viewer again with ``args``. ``-P`` keeps the current folder, which may
-    hold any downloaded files, off ``sys.path``; only a viewer run from its own source folder needs it."""
-    from_source_folder = Path(__file__).resolve().parents[2] == Path.cwd()
-    return [python, *([] if from_source_folder else ["-P"]), "-m", _PACKAGE, *args]
-
-
-def _exec(args: Sequence[str], env: dict[str, str], python: str, exec_fn: ExecFn) -> None:
-    for stream in (sys.stdout, sys.stderr):
-        try:
-            stream.flush()
-        except (AttributeError, OSError, ValueError):   # no console (GUI launch) or already closed
-            pass
-    command = restart_command(args, python)
-    exec_fn(command[0], command, env)
-
-
 def restart_viewer(location: StirLocation, args: Sequence[str], environ: Mapping[str, str] | None = None,
                    platform: str | None = None, python: str = sys.executable,
                    exec_fn: ExecFn = os.execve) -> bool:
-    """Replace this process with a new viewer that has STIR's library path set. Returns False, without
-    doing anything, where that is not possible (see ``can_restart``); with the real ``os.execve`` it does
-    not return otherwise."""
+    """Replace this process with a new viewer that has STIR's library path set, instead of what an earlier
+    restart added. Returns False, without doing anything, where that is not possible (see ``can_restart``);
+    with the real ``os.execve`` it does not return otherwise."""
     if not can_restart(location, environ, platform):
         return False
-    env = build_library_env(location, environ, platform)
+    before = without_restart_library_path(os.environ if environ is None else environ, platform)
+    env = build_library_env(location, before, platform)
     env[RESTART_MARKER] = os.pathsep.join(library_dirs(location))
-    _exec(args, env, python, exec_fn)
+    restart(args, env, python, exec_fn)
     return True
 
 
@@ -434,25 +407,15 @@ def restart_for_saved_path(args: Sequence[str], cli_path: str | None = None,
         return False
     env = os.environ if environ is None else environ
     candidates = stir_candidates(None, env, load_saved_path(config_file))
-    if not candidates or candidates[0].source is not StirPathSource.CONFIG:
+    if not candidates or candidates[-1].source is not StirPathSource.CONFIG:
         return False
-    location = candidates[0].location
-    if has_library_path(location, env, platform):
+    location = candidates[-1].location
+    if has_library_path(location, env, platform) or not can_restart(location, env, platform):
         return False
+    first = candidates[0]
+    if first.location != location and check_stir(first.location.python_dir, env, platform).ok:
+        return False                      # $STIR_PYTHON_PATH names another STIR, and it works
     return restart_viewer(location, args, env, platform, exec_fn=exec_fn)
-
-
-def restart_without_library_path(args: Sequence[str], environ: Mapping[str, str] | None = None,
-                                 platform: str | None = None, exec_fn: ExecFn = os.execve) -> bool:
-    """The viewer's own modules do not load: if this process was restarted with STIR's library folders, start
-    again without them. The marker stays, so the same folders are not tried again."""
-    before = os.environ if environ is None else environ
-    env = without_restart_library_path(before, platform)
-    var = library_path_var(platform)
-    if env.get(var, "") == before.get(var, ""):
-        return False
-    _exec(args, env, sys.executable, exec_fn)
-    return True
 
 
 class StirSetupActions:
@@ -462,11 +425,13 @@ class StirSetupActions:
 
     def __init__(self, cli_path: str | None = None, theme: str | None = None, restartable: bool = False,
                  restart: Callable[[StirLocation, Sequence[str]], bool] = restart_viewer,
-                 config_file: Path | None = None) -> None:
+                 config_file: Path | None = None,
+                 restart_without: Callable[[Sequence[str]], bool] = restart_without_library_path) -> None:
         self.stir_path = cli_path
         self._theme = theme
         self._restartable = restartable
         self._restart = restart
+        self._restart_without = restart_without
         self._config_file = config_file
         self._needs_library_path: str | None = None      # the last tested path that does
 
@@ -482,18 +447,19 @@ class StirSetupActions:
         return str(save_path(path, self._config_file, needs_library_path=path == self._needs_library_path))
 
     def apply(self, path: str, file: str) -> str | None:
-        """Use ``path`` from now on. If it needs the library path, restart with it (this does not return), or
-        return what the user has to do where that is not possible. Otherwise the caller loads ``file`` again."""
+        """Use ``path`` from now on. Where the library path of this process does not fit it, restart (this does
+        not return), or return what the user has to do if that is not possible. Otherwise the caller loads
+        ``file`` again."""
         self.stir_path = path          # beats a wrong --stir-path or $STIR_PYTHON_PATH in this session
-        if path != self._needs_library_path:
-            return None
         location = locate_stir(path)
-        if has_library_path(location):
+        args = ["--stir-path", path, *(["--theme", self._theme] if self._theme else []), "--", file]
+        if path != self._needs_library_path:
+            # the folders of the STIR used before could give this one the wrong libraries
+            if self._restartable and has_restart_library_path(os.environ):
+                self._restart_without(args)
             return None
-        if self._restartable:
-            args = ["--stir-path", path, *(["--theme", self._theme] if self._theme else []), "--", file]
-            if self._restart(location, args):
-                return None
+        if has_library_path(location) or (self._restartable and self._restart(location, args)):
+            return None
         return (f"The STIR path is saved, but this STIR also needs {library_path_var()} to be set before Python "
                 f"starts. Set it to {os.pathsep.join(library_dirs(location))}, start Python again and open the "
                 "file.")
