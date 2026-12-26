@@ -7,6 +7,7 @@ import os
 import numpy as np
 import numpy.typing as npt
 
+from ..model.geometry import NO_GEOMETRY, ScannerGeometry
 from ..model.info import ProjDataInfo
 from .gateway import StirGateway, StirProjDataHandle
 
@@ -15,6 +16,7 @@ class StirProjDataSource:
     def __init__(self, handle: StirProjDataHandle) -> None:
         self._handle = handle
         lay = handle.layout()
+        geometry = handle.geometry()
         self.info = ProjDataInfo(
             name=handle.name,
             min_segment=lay.min_segment, max_segment=lay.max_segment,
@@ -23,6 +25,8 @@ class StirProjDataSource:
             axial_ranges=dict(lay.axial_ranges),
             min_tof=lay.min_tof, max_tof=lay.max_tof,
             extra=dict(handle.metadata()),
+            geometry=geometry if isinstance(geometry, ScannerGeometry) else None,
+            geometry_note=geometry if isinstance(geometry, str) else NO_GEOMETRY,
         )
 
     def get_segment(self, segment: int, tof_bin: int) -> npt.NDArray[np.float32]:

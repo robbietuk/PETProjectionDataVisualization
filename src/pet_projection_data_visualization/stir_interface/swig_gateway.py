@@ -12,6 +12,7 @@ see ``import_stir``:
 from __future__ import annotations
 
 import importlib
+import math
 import os
 import sys
 import warnings
@@ -21,6 +22,7 @@ from typing import Any, Callable, Final, TypeAlias, TypeVar
 import numpy as np
 import numpy.typing as npt
 
+from ..model.geometry import CYLINDRICAL_ONLY, NO_GEOMETRY, ScannerGeometry
 from .gateway import ProjDataLayout, StirNotFoundError
 
 ENV_VAR: Final = "STIR_PYTHON_PATH"
@@ -144,6 +146,58 @@ class SwigProjData:
         if mash is not None:
             extra["TOF mashing factor"] = str(mash)
         return extra
+
+    def geometry(self) -> ScannerGeometry | str:
+        try:
+            return self._read_geometry()
+        except Exception:  # noqa: BLE001 - an extra: whatever goes wrong, the data can still be viewed
+            return NO_GEOMETRY
+
+    def _read_geometry(self) -> ScannerGeometry | str:
+        """Read the position of every bin. On a cylindrical scanner phi, s, m and h each depend only on the
+        bin numbers they are read for here, which is not so for the other scanner types.
+
+        ``get_proj_data_info`` returns STIR's base class in Python, so the methods for detector and ring pairs
+        do not exist on it. Do not ask the scanner for ``get_num_transaxial_blocks``: for an unknown scanner
+        it divides by zero, which ends the process and cannot be caught."""
+        info = self._pd.get_proj_data_info()
+        scanner = info.get_scanner()
+        kind = getattr(scanner, "get_scanner_geometry", None)    # an old STIR has cylindrical scanners only
+        if kind is not None and str(kind()) != "Cylindrical":
+            return CYLINDRICAL_ONLY
+        radius, spacing = float(scanner.get_effective_ring_radius()), float(scanner.get_ring_spacing())
+        rings, detectors = int(scanner.get_num_rings()), int(scanner.get_num_detectors_per_ring())
+        if min(radius, spacing, rings, detectors) <= 0:
+            return NO_GEOMETRY
+
+        lay, new_bin = self._layout, self._stir.Bin
+        segments = range(lay.min_segment, lay.max_segment + 1)
+        view, segment = lay.min_view, 0 if 0 in segments else lay.min_segment
+        axial = lay.axial_ranges[segment][0]
+        tangentials = range(lay.min_tangential, lay.max_tangential + 1)
+        centre = min(tangentials, key=abs)
+        s = tuple(float(info.get_s(new_bin(segment, view, axial, t))) for t in tangentials)
+        half_chord = math.sqrt(radius ** 2 - s[centre - lay.min_tangential] ** 2)
+        k = None
+        if lay.max_tof > lay.min_tof:
+            k = tuple(float(info.get_k(new_bin(segment, view, axial, centre, tof)))
+                      for tof in range(lay.min_tof, lay.max_tof + 1))
+        crystals = [_try(lambda g=getter: int(getattr(scanner, g)())) or 0
+                    for getter in ("get_num_transaxial_crystals_per_block", "get_num_axial_crystals_per_block")]
+        return ScannerGeometry(
+            radius=radius, ring_spacing=spacing, num_rings=rings, detectors_per_ring=detectors,
+            tilt=float(_try(lambda: scanner.get_intrinsic_azimuthal_tilt()) or 0.0),
+            crystals_per_block=(crystals[0], crystals[1]),
+            min_view=lay.min_view,
+            phi=tuple(float(info.get_phi(new_bin(segment, v, axial, centre)))
+                      for v in range(lay.min_view, lay.max_view + 1)),
+            min_tangential=lay.min_tangential, s=s,
+            min_axial={seg: lay.axial_ranges[seg][0] for seg in segments},
+            m={seg: tuple(float(info.get_m(new_bin(seg, view, a, centre)))
+                          for a in range(lay.axial_ranges[seg][0], lay.axial_ranges[seg][1] + 1)) for seg in segments},
+            h={seg: float(info.get_tantheta(new_bin(seg, view, lay.axial_ranges[seg][0], centre))) * half_chord
+               for seg in segments},
+            min_tof=lay.min_tof, k=k)
 
     def _segment_by_view(self, segment: int, tof_bin: int) -> StirObject:
         # The (segment, timing_pos) overload is declared on ProjData *and* overridden by every subclass

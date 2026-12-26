@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from fakes import FakeGateway, FakeHandle, small_demo
+from fakes import FakeGateway, FakeHandle, non_tof_source, small_demo
 from pet_projection_data_visualization.model import ProjDataset, Selection, TofMode
 from pet_projection_data_visualization.stir_interface import StirProjDataSource, open_stir_source
 
@@ -56,3 +56,15 @@ def test_adapter_feeds_the_model_end_to_end():
     ds = ProjDataset(src)
     img = ds.slice(Selection.initial(ds.info).with_tof_mode(TofMode.SUM))
     assert img.shape == (12, 15) and img.data.sum() > 0
+
+
+def test_geometry_is_passed_on():
+    base = small_demo()
+    assert StirProjDataSource(FakeHandle(base)).info.geometry == base.info.geometry
+
+
+def test_the_note_is_passed_on_when_there_is_no_geometry():
+    h = FakeHandle(non_tof_source())
+    h.geometry = lambda: "some reason"
+    info = StirProjDataSource(h).info
+    assert info.geometry is None and info.geometry_note == "some reason"

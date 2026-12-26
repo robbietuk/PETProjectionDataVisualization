@@ -13,6 +13,8 @@ from typing import Protocol, runtime_checkable
 import numpy as np
 import numpy.typing as npt
 
+from ..model.geometry import ScannerGeometry
+
 
 class StirNotFoundError(ImportError):
     """The STIR Python module could not be imported."""
@@ -43,6 +45,11 @@ class StirProjDataHandle(Protocol):
 
     def metadata(self) -> dict[str, str]:
         """Best-effort descriptive (label, value) pairs; may be empty."""
+        ...
+
+    def geometry(self) -> ScannerGeometry | str:
+        """Where the bins lie in the scanner, or a short note for the user saying why that is not known.
+        Never raises: a file without usable geometry can still be viewed."""
         ...
 
     def read_segment(self, segment: int, tof_bin: int) -> npt.NDArray[np.float32]:

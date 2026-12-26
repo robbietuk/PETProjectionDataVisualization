@@ -1,0 +1,79 @@
+# SPDX-License-Identifier: Apache-2.0
+"""``SwigProjData.geometry`` against a fake ``stir``. test_real_stir_geometry.py checks the real numbers."""
+import numpy as np
+import pytest
+
+from fakes import FakeProjData, FakeProjDataInfo, FakeScanner, make_fake_stir
+from pet_projection_data_visualization.model import CYLINDRICAL_ONLY, NO_GEOMETRY, ScannerGeometry
+from pet_projection_data_visualization.stir_interface import open_stir_source
+from pet_projection_data_visualization.stir_interface.swig_gateway import SwigStirGateway
+
+
+def source(pd):
+    return open_stir_source(pd, gateway=SwigStirGateway(stir_module=make_fake_stir(pd)))
+
+
+def geometry(**scanner) -> ScannerGeometry:
+    g = source(FakeProjData(scanner=FakeScanner(**scanner))).info.geometry
+    assert g is not None
+    return g
+
+
+def test_the_scanner_is_read():
+    g = geometry()
+    assert (g.radius, g.ring_spacing, g.num_rings, g.detectors_per_ring) == (100, 5, 4, 32)
+    assert g.tilt == 0.1 and g.crystals_per_block == (4, 2) and not g.invented
+
+
+def test_tables_have_one_entry_per_bin_and_the_right_values():
+    g = geometry()
+    np.testing.assert_allclose(g.phi, 0.1 + np.arange(4) * np.pi / 4)
+    assert (g.min_view, g.min_tangential, g.min_tof) == (0, -2, -1)
+    assert g.s == (-37, -17, 3, 23, 43)
+    assert g.min_axial == {-1: 0, 0: 0, 1: 0}
+    assert g.m == {-1: (-5, 0, 5), 0: (-7.5, -2.5, 2.5, 7.5), 1: (-5, 0, 5)}
+    assert g.k == (-40, 0, 40)
+
+
+def test_h_is_half_the_axial_distance_between_the_detectors():
+    assert geometry().h == pytest.approx({-1: -10, 0: 0, 1: 10})       # read at s = 3, not at s = 0
+
+
+def test_non_tof_data_has_no_tof_positions():
+    pd = FakeProjData(scanner=FakeScanner())
+    pd.get_min_tof_pos_num = pd.get_max_tof_pos_num = lambda: 0
+    assert source(pd).info.geometry.k is None
+
+
+@pytest.mark.parametrize("scanner, note", [
+    (None, NO_GEOMETRY),                                       # no get_proj_data_info at all
+    (dict(detectors=0), NO_GEOMETRY),
+    (dict(rings=0), NO_GEOMETRY),
+    (dict(radius=0.0), NO_GEOMETRY),
+    (dict(spacing=0.0), NO_GEOMETRY),
+    (dict(radius=float("nan")), NO_GEOMETRY),
+    (dict(radius=30.0), NO_GEOMETRY),                          # tangential positions outside the ring
+    (dict(kind="BlocksOnCylindrical"), CYLINDRICAL_ONLY),
+    (dict(kind="Generic"), CYLINDRICAL_ONLY),
+])
+def test_a_file_without_usable_geometry_still_opens(scanner, note):
+    src = source(FakeProjData(scanner=None if scanner is None else FakeScanner(**scanner)))
+    assert src.info.geometry is None and src.info.geometry_note == note
+    assert src.get_segment(0, 0).shape == (4, 4, 5)
+
+
+@pytest.mark.parametrize("method", ["get_phi", "get_s", "get_m", "get_tantheta", "get_k"])
+def test_a_failing_stir_call_only_costs_the_geometry(method, monkeypatch):
+    def fail(self, b):
+        raise RuntimeError("not in this version")
+    monkeypatch.setattr(FakeProjDataInfo, method, fail)
+    info = source(FakeProjData(scanner=FakeScanner())).info
+    assert info.geometry is None and info.geometry_note == NO_GEOMETRY
+
+
+def test_an_old_stir_without_get_scanner_geometry_counts_as_cylindrical():
+    assert geometry(kind=None).radius == 100
+
+
+def test_missing_crystal_counts_become_zero():
+    assert geometry(crystals=None).crystals_per_block == (0, 0)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import math
 import types
 
 import numpy as np
@@ -87,6 +88,9 @@ class FakeHandle:
         self.sinogram_reads = getattr(self, "sinogram_reads", 0) + 1
         return self._src.get_sinogram(segment, axial, tof_bin)
 
+    def geometry(self):
+        return self._src.info.geometry or self._src.info.geometry_note
+
 
 class FakeGateway:
     def __init__(self, source: ArraySource | None = None):
@@ -125,10 +129,57 @@ class FakeSegment(FakeArray):
         return FakeArray(self._truth[:, axial, :])
 
 
-class FakeProjData:
-    """Segments -1..1, 4 views, 5 tangential (-2..2), TOF bins -1..1; axial 3 + (1 - |s|)."""
+class FakeScanner:
+    """What the gateway asks a ``stir.Scanner``. ``kind=None``: a STIR without ``get_scanner_geometry``."""
 
-    def __init__(self, transpose: bool = False):
+    def __init__(self, radius=100.0, rings=4, detectors=32, spacing=5.0, kind="Cylindrical", crystals=(4, 2)):
+        values = {"get_effective_ring_radius": radius, "get_num_rings": rings, "get_ring_spacing": spacing,
+                  "get_num_detectors_per_ring": detectors, "get_intrinsic_azimuthal_tilt": 0.1, "get_name": "Fake"}
+        if kind is not None:
+            values["get_scanner_geometry"] = kind
+        if crystals is not None:
+            values["get_num_transaxial_crystals_per_block"], values["get_num_axial_crystals_per_block"] = crystals
+        for name, value in values.items():
+            setattr(self, name, lambda value=value: value)
+
+    def get_num_transaxial_blocks(self):
+        raise AssertionError("crashes the whole process on an unknown scanner: must not be called")
+
+
+class FakeProjDataInfo:
+    """Where the bins of ``FakeProjData`` lie. s0 is not 0, as with an even number of tangential positions."""
+
+    PHI0, S0, HALF_DISTANCE = 0.1, 3.0, 10.0
+
+    def __init__(self, scanner: FakeScanner):
+        self.scanner = scanner
+
+    def get_scanner(self):
+        return self.scanner
+
+    def get_phi(self, b):
+        return self.PHI0 + b.view * math.pi / 4
+
+    def get_s(self, b):
+        return self.S0 + 20.0 * b.tangential
+
+    def get_m(self, b):
+        return 5.0 * b.axial - 7.5 + 2.5 * abs(b.segment)
+
+    def get_tantheta(self, b):
+        return self.HALF_DISTANCE * b.segment / math.sqrt(100.0 ** 2 - self.get_s(b) ** 2)
+
+    def get_k(self, b):
+        return 40.0 * b.tof
+
+
+class FakeProjData:
+    """Segments -1..1, 4 views, 5 tangential (-2..2), TOF bins -1..1; axial 3 + (1 - |s|).
+    With a ``scanner`` it also knows where its bins lie."""
+
+    def __init__(self, transpose: bool = False, scanner: FakeScanner | None = None):
+        if scanner is not None:
+            self.get_proj_data_info = lambda: FakeProjDataInfo(scanner)
         rng = np.random.default_rng(0)
         self.data = {(s, t): rng.random((4, 3 + (1 - abs(s)), 5)).astype(np.float32)
                      for s in (-1, 0, 1) for t in (-1, 0, 1)}
@@ -169,6 +220,10 @@ def make_fake_stir(pd: FakeProjData):
         def __init__(self, seg, tof):
             self.seg, self.tof = seg, tof
 
+    class Bin:
+        def __init__(self, segment, view, axial, tangential, tof=0):
+            self.segment, self.view, self.axial, self.tangential, self.tof = segment, view, axial, tangential, tof
+
     class ProjData:
         @staticmethod
         def read_from_file(name):
@@ -176,4 +231,4 @@ def make_fake_stir(pd: FakeProjData):
                 raise RuntimeError("no such file")
             return pd
 
-    return types.SimpleNamespace(SegmentIndices=SegmentIndices, ProjData=ProjData)
+    return types.SimpleNamespace(SegmentIndices=SegmentIndices, ProjData=ProjData, Bin=Bin)
