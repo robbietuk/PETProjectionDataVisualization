@@ -92,6 +92,17 @@ def test_the_review_starts_after_every_workflow_that_runs_on_pull_requests():
 
 
 @needs_workflows
+def test_the_end_of_ci_starts_reviews_with_secrets_on_this_repository_only():
+    context = _read("agent-pr.yml").split("\n  context:\n")[1].split("\n    steps:\n")[0]
+    trigger = context[context.index("github.event_name == 'workflow_run'") :].split(") ||")[0]
+    assert "github.event.workflow_run.event == 'pull_request'" in trigger
+    assert "github.event.workflow_run.head_repository.full_name == github.repository" in trigger
+    # failed CI is reviewed too
+    assert re.findall(r"conclusion (.+?)$", trigger, re.MULTILINE) == ["!= 'action_required'"]
+    assert "\n      actions: read\n" in context and "\n      statuses: write" in context
+
+
+@needs_workflows
 def test_the_release_pull_request_brings_new_readme_pictures():
     text = _read("release.yml")
     assert "python scripts/screenshots.py --readme" in text

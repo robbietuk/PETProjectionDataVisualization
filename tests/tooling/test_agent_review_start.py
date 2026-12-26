@@ -55,6 +55,7 @@ new Async('github', 'context', 'core', 'process', 'setTimeout', script)(
 
 EARLY, ENDED, LATER = "2026-01-01T10:00:00Z", "2026-01-01T10:05:00Z", "2026-01-01T10:06:00Z"
 WAITING = "Waiting for CI, then the review agent"
+REQUESTED = "Review requested, waiting for CI"
 
 
 def _run(step: str, **scene):
@@ -168,25 +169,34 @@ def _status(description, created_at, state="pending", url: str | None = "https:/
 @pytest.mark.parametrize(
     ("status", "mode"),
     [
-        (_status(WAITING, EARLY), None),  # `/review` waits for CI in its own job
+        (_status(REQUESTED, EARLY), None),  # `/review` waits for CI in its own job
         (_status("Reviewing", LATER), None),  # it, or a workflow that ended together with this one, went ahead
         (_status("Reviewing", EARLY), "review"),  # CI ran again during the review
         (_status(WAITING, EARLY, url=None), "review"),  # set by the push
-        (_status("Approved", LATER, "success"), "review"),
+        (_status(WAITING, LATER), "review"),  # a job of the workflow before this one, which the merge has stopped
     ],
 )
 def test_the_end_of_ci_does_not_cancel_a_review_that_covers_it(status, mode):
     assert _mode(_start("workflow_run", [DONE], statuses=[status])) == mode
 
 
+@pytest.mark.parametrize(
+    ("state", "began", "mode"), [("success", LATER, None), ("failure", EARLY, "review"), ("error", LATER, "review")]
+)
+def test_a_finished_review_covers_the_runs_that_ended_before_it_began(state, began, mode):
+    """With busy runners this job can start after the review that another workflow's end started is over."""
+    statuses = [_status("Verdict", LATER, state), _status("Reviewing", began)]
+    assert _mode(_start("workflow_run", [DONE], statuses=statuses)) == mode
+
+
 def test_a_late_push_event_keeps_the_link_of_a_waiting_review():
-    assert _start("pull_request", [RUNNING], statuses=[_status(WAITING, EARLY)])["statuses"] == []
+    assert _start("pull_request", [RUNNING], statuses=[_status(REQUESTED, EARLY)])["statuses"] == []
 
 
 def test_commands_go_ahead_at_once():
     review = _start("issue_comment", [RUNNING], body="/review look at the cache")
     assert (_mode(review), review["outputs"]["notes"]) == ("review", "look at the cache")
-    assert review["statuses"] == [["pending", WAITING, True]]
+    assert review["statuses"] == [["pending", REQUESTED, True]]
     fix = _start("issue_comment", [RUNNING], body="/fix")
     assert _mode(fix) == "fix" and fix["statuses"] == []
     assert _mode(_start("workflow_dispatch", [RUNNING])) == "review"
@@ -213,10 +223,17 @@ def test_a_replaced_ci_run_does_not_count_as_failed():
     assert log["outputs"]["ok"] == "false" and "1 of 1 checks failed" in log["outputs"]["summary"]
 
 
+def test_a_run_that_failed_without_a_job_counts_as_failed():
+    broken = _ci(conclusion="startup_failure", check_suite_id=1, html_url="u")
+    step = "Wait for the other workflows on this commit"
+    log = _run(step, event="workflow_run", runs=[[broken]], checks=[], env={"HEAD_SHA": "HEAD"})
+    assert log["outputs"]["ok"] == "false" and "tests (startup_failure)" in log["outputs"]["summary"]
+
+
 def test_a_review_on_request_says_when_it_stops_waiting():
     step = "Wait for the other workflows on this commit"
     log = _run(step, event="issue_comment", runs=[[RUNNING], [DONE]], env={"HEAD_SHA": "HEAD"})
-    assert [s[1] for s in log["statuses"]] == [WAITING, "Reviewing"]
+    assert [s[1] for s in log["statuses"]] == [REQUESTED, "Reviewing"]
 
 
 def _publish(sha="HEAD", refusal=422):

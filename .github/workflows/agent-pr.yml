@@ -93,6 +93,7 @@ jobs:
           INPUT_MODE: ${{ inputs.mode }}
           INPUT_NOTES: ${{ inputs.notes }}
         with:
+          retries: 3             # after the last CI run nothing else would start the review
           script: |
             const { owner, repo } = context.repo;
             const ev = context.eventName;
@@ -113,12 +114,10 @@ jobs:
             // `/review`, `/fix` and manual runs go ahead at once; the automatic review starts when CI has finished
             if (ev === 'pull_request' || ev === 'workflow_run') {
               const ended = context.payload.workflow_run;    // the CI run that started this one
-              // a job that is reviewing this commit, or waits for CI to do so, has a link in its pending status
-              const reviewing = async () => {
-                const statuses = await github.paginate(github.rest.repos.listCommitStatusesForRef, { owner, repo, ref: pr.head.sha, per_page: 100 });
-                const last = statuses.find(s => s.context === 'agent/review');    // newest first
-                return last?.state === 'pending' && last.target_url ? last : null;
-              };
+              // newest first; a job that reviews this commit, or waits for CI to do so, has a link in its pending status
+              const reviews = async () => (await github.paginate(github.rest.repos.listCommitStatusesForRef,
+                { owner, repo, ref: pr.head.sha, per_page: 100 })).filter(s => s.context === 'agent/review');
+              const running = (s) => s?.state === 'pending' && Boolean(s.target_url);
               // only runs that start this workflow again when they end: nothing would come after any other
               const ci = ['app', 'build', 'pre-commit', 'real STIR', 'tests'];
               const look = async () => {
@@ -136,7 +135,7 @@ jobs:
                 // a draft made ready is reviewed now, unless CI still runs
                 if (pending.length || (!started && !ready)) {
                   core.info(`Waiting for ${pending.join(', ') || 'CI to start'}`);
-                  if (!await reviewing()) await setPending('Waiting for CI, then the review agent');
+                  if (!running((await reviews())[0])) await setPending('Waiting for CI, then the review agent');
                   return;                                  // no mode: the jobs below are skipped
                 }
                 if (!ready) { core.info('CI has finished already, and its end starts the review'); return; }
@@ -147,10 +146,14 @@ jobs:
                   ({ pending } = await look());
                 }
                 if (pending.length) { core.info(`Not yet: ${pending.join(', ')}`); return; }
-                // starting another review would cancel that one, and lose the notes of a `/review`
-                const other = await reviewing();
-                if (other && (other.description.startsWith('Waiting for CI') || Date.parse(ended.updated_at) <= Date.parse(other.created_at))) {
-                  core.info(`This commit is being reviewed already: ${other.target_url}`);
+                // a review that began after this run ended covers it, even if it is over by now; starting another
+                // would cancel it, and lose the notes of a `/review`
+                const all = await reviews();
+                const began = all.find(s => running(s) && s.description === 'Reviewing');
+                const waits = running(all[0]) && all[0].description.startsWith('Review requested');
+                if (waits || (began && all[0].target_url && all[0].state !== 'error' &&
+                              Date.parse(ended.updated_at) <= Date.parse(began.created_at))) {
+                  core.info(`This commit has its review: ${all[0].target_url}`);
                   return;
                 }
               }
@@ -169,7 +172,7 @@ jobs:
             // at once, so that the end of CI does not start a second review while this one waits for a runner
             if (mode === 'review' && pr.state === 'open') {
               const byHand = ['issue_comment', 'workflow_dispatch'].includes(ev);
-              await setPending(byHand ? 'Waiting for CI, then the review agent' : 'Reviewing',
+              await setPending(byHand ? 'Review requested, waiting for CI' : 'Reviewing',
                 `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`);
             }
             core.setOutput('pr', String(number));
@@ -219,14 +222,14 @@ jobs:
             const limit = 75 * 60 * 1000;
             // the agent workflows themselves (this one, triage, implement, claude) are not CI
             const notCi = (name) => /^(agent|claude)\b/.test(name || '');
-            let checks = [];
-            // the first word tells the context job of a later run whether this one still waits for CI
+            let checks = [], runs = [];
+            // the description tells the context job of a later run whether this one still waits for CI
             const status = (description) => github.rest.repos.createCommitStatus({ ...context.repo, sha, state: 'pending',
               context: 'agent/review', description,
               target_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}` });
             // the automatic review starts after CI; `/review` and manual runs can come before it has queued
             const byHand = ['issue_comment', 'workflow_dispatch'].includes(context.eventName);
-            await status(byHand ? 'Waiting for CI, then the review agent' : 'Reviewing');
+            await status(byHand ? 'Review requested, waiting for CI' : 'Reviewing');
             if (byHand) await sleep(60 * 1000);
             for (;;) {
               // workflow runs as well as check runs: a job that waits for another job has no check run yet
@@ -235,7 +238,7 @@ jobs:
                           .filter(r => !notCi(r.name));
               // a newer run replaces the older ones, which may have been cancelled halfway
               const newer = (r) => all.some(o => o.name === r.name && o.event === r.event && o.id > r.id);
-              const runs = all.filter(r => !newer(r));
+              runs = all.filter(r => !newer(r));
               const replaced = new Set(all.filter(newer).map(r => r.check_suite_id));
               checks = (await github.paginate(github.rest.checks.listForRef,
                           { ...context.repo, ref: sha, per_page: 100 }))
@@ -253,13 +256,17 @@ jobs:
             const optional = (c) => /\(allowed to fail\)\s*$/.test(c.name || '');
             const failedAll = checks.filter(c => c.status === 'completed' && !ok.includes(c.conclusion));
             const failed = failedAll.filter(c => !optional(c));
+            // a run can fail without a failed job, for example when its workflow file is broken
+            const explained = new Set(failedAll.map(c => c.check_suite?.id));
+            failed.push(...runs.filter(r => ['failure', 'startup_failure', 'timed_out', 'cancelled'].includes(r.conclusion) &&
+              !explained.has(r.check_suite_id)));
             const unfinished = checks.filter(c => c.status !== 'completed' && !optional(c));
             const lines = [
               ...failed.map(c => `- FAILED: ${c.name} (${c.conclusion}) ${c.html_url}`),
               ...unfinished.map(c => `- NOT FINISHED: ${c.name} ${c.html_url}`),
               ...failedAll.filter(optional).map(c => `- allowed to fail, not blocking: ${c.name} (${c.conclusion}) ${c.html_url}`),
             ];
-            const summary = checks.length === 0 ? 'No other checks ran on this commit.'
+            const summary = checks.length === 0 && !failed.length ? 'No other checks ran on this commit.'
               : failed.length || unfinished.length ? `${failed.length} of ${checks.length} checks failed:\n${lines.join('\n')}`
               : lines.length ? `All required checks passed.\n${lines.join('\n')}`
               : `All ${checks.length} checks passed.`;
@@ -622,6 +629,8 @@ jobs:
             4. Commit (stage files by name, no `git add -A` or `git commit -a`) and push with
                `git push origin HEAD:${{ env.HEAD_REF }}`. Never force-push and never push to another branch.
                If the push is rejected because the branch moved, `git fetch origin` and merge, then push again.
+               `CLAUDE.md`, `.claude` and the like may show as changed: they are the base branch's copies. Never
+               commit them, and `git restore` them before a merge.
             5. Post one comment with `gh pr comment ${{ env.PR }} --body-file <file>` that lists each finding and what
                you did about it.
             Do not change files under .github/workflows/.
