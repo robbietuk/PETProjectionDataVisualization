@@ -65,8 +65,9 @@ def build_parser() -> argparse.ArgumentParser:
 @contextmanager
 def _ctrl_c_ends_the_process() -> Generator[None, None, None]:
     """Python turns Ctrl-C into a ``KeyboardInterrupt`` in whichever Qt slot runs next, where PySide prints it and
-    goes on. Let the system end the process instead, also during a long read. A handler that is not Python's own
-    stays: a script that starts the viewer with ``&`` has Ctrl-C ignored, for example."""
+    goes on; the imports before that can lose it too. Let the system end the process instead, also during a long
+    read. A handler that is not Python's own stays: a script that starts the viewer with ``&`` has Ctrl-C ignored,
+    for example."""
     before = signal.getsignal(signal.SIGINT)
     if before is not signal.default_int_handler:
         yield
@@ -81,15 +82,15 @@ def _ctrl_c_ends_the_process() -> Generator[None, None, None]:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     given = sys.argv[1:] if argv is None else argv
-    try:
-        from .stir_interface.stir_config import restart_for_saved_path
-
-        restart_for_saved_path(given, args.stir_path)  # does not return if the saved STIR needs a library path
-        from .app import launch  # imported here so --help works without Qt
-    except ImportError:
-        restart_without_library_path(given)  # does not return if that library path is the cause
-        raise
     with _ctrl_c_ends_the_process():
+        try:
+            from .stir_interface.stir_config import restart_for_saved_path
+
+            restart_for_saved_path(given, args.stir_path)  # does not return if the saved STIR needs a library path
+            from .app import launch  # imported here so --help works without Qt
+        except ImportError:
+            restart_without_library_path(given)  # does not return if that library path is the cause
+            raise
         return launch(
             args.filename or args.path,
             stir_path=args.stir_path,

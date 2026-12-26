@@ -186,13 +186,21 @@ cli.main(["--demo"])
 def test_main_changes_only_pythons_own_ctrl_c_handler_and_puts_it_back(monkeypatch, before, during):
     pytest.importorskip("PySide6")
     import pet_projection_data_visualization.app as app
+    import pet_projection_data_visualization.stir_interface.stir_config as stir_config
     from pet_projection_data_visualization.cli import main
 
     seen = []
-    monkeypatch.setattr(app, "launch", lambda *a, **k: seen.append(signal.getsignal(signal.SIGINT)) or 0)
+
+    def note_handler(*args, **kwargs):
+        seen.append(signal.getsignal(signal.SIGINT))
+        return 0
+
+    # the first step of the start-up, before Qt is imported: an import can swallow a KeyboardInterrupt too
+    monkeypatch.setattr(stir_config, "restart_for_saved_path", note_handler)
+    monkeypatch.setattr(app, "launch", note_handler)
     original = signal.signal(signal.SIGINT, before)
     try:
         assert main([]) == 0
-        assert seen == [during] and signal.getsignal(signal.SIGINT) == before
+        assert seen == [during, during] and signal.getsignal(signal.SIGINT) == before
     finally:
         signal.signal(signal.SIGINT, original)
