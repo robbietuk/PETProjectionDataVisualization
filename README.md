@@ -1,5 +1,15 @@
 # PETProjectionDataVisualization
 
+**Look inside your PET projection data.** An interactive desktop viewer for
+[STIR](https://github.com/UCL/STIR) sinograms, viewgrams and tangential slices, with a time-of-flight (TOF)
+dimension you can step through, play back or collapse.
+
+<!-- The pictures are retaken for every release: scripts/screenshots.py --readme -->
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/light.png">
+  <img src="docs/screenshots/dark.png" alt="The viewer with a sinogram of the demo data. The TOF profile and the line profile of a bright spot are plotted beside it.">
+</picture>
+
 [![tests](https://github.com/robbietuk/PETProjectionDataVisualization/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/robbietuk/PETProjectionDataVisualization/actions/workflows/test.yml?query=branch%3Amain)
 [![pre-commit](https://github.com/robbietuk/PETProjectionDataVisualization/actions/workflows/pre-commit.yml/badge.svg?branch=main)](https://github.com/robbietuk/PETProjectionDataVisualization/actions/workflows/pre-commit.yml?query=branch%3Amain)
 [![real STIR](https://github.com/robbietuk/PETProjectionDataVisualization/actions/workflows/stir.yml/badge.svg?branch=main)](https://github.com/robbietuk/PETProjectionDataVisualization/actions/workflows/stir.yml?query=branch%3Amain)
@@ -13,16 +23,43 @@
 [![commits since latest release](https://img.shields.io/github/commits-since/robbietuk/PETProjectionDataVisualization/latest/main)](https://github.com/robbietuk/PETProjectionDataVisualization/commits/main)
 [![license](https://img.shields.io/github/license/robbietuk/PETProjectionDataVisualization)](https://github.com/robbietuk/PETProjectionDataVisualization/blob/main/LICENSE)
 
-Interactive viewer for STIR projection data: sinograms, viewgrams and tangential slices, with
-a time-of-flight (TOF) dimension you can step through, play back, or collapse.
-PySide6 + pyqtgraph (no matplotlib), Python >= 3.11. A development tool: run it as a script,
-no compiled executable.
+## See it move
 
-![The viewer in the dark theme, showing the demo data](https://raw.githubusercontent.com/robbietuk/PETProjectionDataVisualization/main/docs/screenshots/dark.png)
-![The viewer in the light theme, showing the demo data](https://raw.githubusercontent.com/robbietuk/PETProjectionDataVisualization/main/docs/screenshots/light.png)
+Press Space to play through the TOF bins. Here the colour levels are locked to the range of the whole data set, and
+the profiles are frozen on one line of response:
 
-This started as a rewrite of STIR's `examples/python/projdata_visualisation` (PyQt5 + matplotlib), which is
-still part of STIR and unchanged. See [docs/PLAN.md](https://github.com/robbietuk/PETProjectionDataVisualization/blob/main/docs/PLAN.md) for design decisions and the roadmap.
+![Playing through the TOF bins of the demo data](docs/screenshots/tof.gif)
+
+| Viewgram, summed over TOF | Half a screen, with the profiles popped out |
+| --- | --- |
+| ![A viewgram in the inferno colour map, with one line profile per TOF bin](docs/screenshots/viewgram.png) | ![The light theme in a narrow window, with the profile plots in front of the image](docs/screenshots/narrow.png) |
+
+## What you can do
+
+* **Slice three ways:** sinogram, viewgram or tangential, through every segment.
+* **Explore TOF:** step or play through the bins, or show their Sum, Mean or Max.
+* **Read values:** hover for the value and the TOF profile of a line of response; click to freeze it.
+* **Plot profiles** along a row, a column or any line you draw, also one curve per TOF bin.
+* **Compare slices fairly:** lock the colour levels, or set them to the range of the whole data set.
+* **Work in light or dark,** full screen or in half of one.
+* **Open** STIR `.hs` files, numpy `.npy`/`.npz` arrays, or a `stir.ProjData` straight from
+  [Python](#3-from-python).
+
+## Try it in a minute
+
+No data and no STIR needed, only Python 3.11 or newer. In a virtual environment:
+
+```sh
+pip install https://github.com/robbietuk/PETProjectionDataVisualization/archive/refs/heads/main.zip
+pet-projection-data-visualization --demo
+```
+
+For your own `.hs` files you also need STIR, which the installers and the conda route bring along:
+see [Getting set up](#getting-set-up).
+
+The viewer is built with PySide6 and pyqtgraph. It started as a rewrite of STIR's
+`examples/python/projdata_visualisation` (PyQt5 + matplotlib), which is still part of STIR and unchanged. See
+[docs/PLAN.md](https://github.com/robbietuk/PETProjectionDataVisualization/blob/main/docs/PLAN.md) for design decisions and the roadmap.
 
 ## Getting set up
 
@@ -38,8 +75,8 @@ and common problems (such as macOS's built-in `/usr/bin/python3`, which is 3.9 a
   `pip install https://github.com/robbietuk/PETProjectionDataVisualization/archive/refs/heads/main.zip`. Numpy
   files and the demo work; `.hs` files need STIR from elsewhere.
 
-Then run `pet-projection-data-visualization --demo`. Until the conda-forge package is published,
-the guide shows how to install from GitHub instead. Developer set-up (editable install, pre-commit, tests) is in
+Then run `pet-projection-data-visualization --demo`. Until the first release and the conda-forge package are
+published, the guide shows where to get an installer and how to install from GitHub. Developer set-up (editable install, pre-commit, tests) is in
 [CONTRIBUTING.md](https://github.com/robbietuk/PETProjectionDataVisualization/blob/main/CONTRIBUTING.md).
 
 ## Versions and changes
@@ -85,7 +122,7 @@ Run these from an environment where the viewer is installed (see [Install](#inst
 
 ```sh
 pet-projection-data-visualization my_sinogram.hs                    # STIR projection data
-pet-projection-data-visualization -f my_sinogram.hs                 # same, old-tool spelling
+pet-projection-data-visualization -f my_sinogram.hs                 # same, old-tool spelling (or --filename)
 python -m pet_projection_data_visualization my_sinogram.hs          # same, without the console script
 pet-projection-data-visualization data.npz                          # numpy arrays
 pet-projection-data-visualization --demo                            # synthetic TOF demo
@@ -150,7 +187,7 @@ After saving, the file opens. Some source builds also need `<prefix>/lib` on the
 out whether yours does. If so, a viewer started from the command line restarts itself with that path, after saving and at
 every later start. A viewer opened with `launch()` tells you what to set instead. On Windows, STIR's `bin` and `lib`
 folders are registered with `os.add_dll_directory`. `PET_PDV_CONFIG_DIR` overrides the
-config folder, which also holds the settings remembered between sessions (`viewer.ini`).
+config folder, which also holds the settings remembered between sessions (`viewer.ini`) and the log (`viewer.log`).
 
 If `STIR_CONFIG_DIR` does not point at STIR's own tables, the viewer sets it to `share/STIR-<version>/config` of the
 STIR it uses. conda-forge's STIR needs this to read `.hs` files.

@@ -24,7 +24,7 @@ from .readout import Corner, readout_corner
 from .scanner_boxes import DetectorBoxes, build_boxes
 from .scanner_scene import ImagePanel, Role, ScannerScene, SceneLine, build_scene
 from .stir_setup import StirSetupService, StirSetupViewModel
-from .viewer_viewmodel import ViewerViewModel
+from .viewer_viewmodel import LoadMessage, ViewerViewModel
 
 __all__ = [
     "ALONG_AXIS",
@@ -48,6 +48,7 @@ __all__ = [
     "LevelMode",
     "LineMode",
     "LineProfile",
+    "LoadMessage",
     "ObservableObject",
     "Observed",
     "PlayMode",

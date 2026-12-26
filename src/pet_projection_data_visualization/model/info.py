@@ -14,6 +14,7 @@ import numpy as np
 import numpy.typing as npt
 
 from .geometry import NO_GEOMETRY, ScannerGeometry
+from .header import HeaderReport
 
 
 @dataclass(frozen=True)
@@ -40,6 +41,7 @@ class ProjDataInfo:
     # where the bins lie in the scanner, if known; otherwise ``geometry_note`` says why not
     geometry: ScannerGeometry | None = None
     geometry_note: str = NO_GEOMETRY
+    header: HeaderReport | None = None  # for data described by a text header that was checked
 
     @property
     def segments(self) -> range:

@@ -116,7 +116,7 @@ def test_launch_uses_the_saved_theme_unless_one_is_given(app: QtWidgets.QApplica
     themes = []
     real_build = app_module.build
 
-    def build(stir_path, theme, settings, restart_on_save, cache_bytes):
+    def build(stir_path, theme, settings, restart_on_save, cache_bytes, log_path):
         themes.append(theme)
         return real_build(stir_path, theme)  # no settings: the test leaves nothing behind
 
