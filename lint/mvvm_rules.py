@@ -16,12 +16,9 @@ from guardlint import File, Use, file_rule, rule
 _PKG = "pet_projection_data_visualization"
 _VM = f"from {_PKG}.viewmodel import ViewerViewModel\n"
 
-# What the view may import from the model. Empty: the view model hands it everything, enums included.
-# To allow the shared enums instead: {"SliceMode", "TofMode"}.
-_VIEW_MAY_IMPORT: frozenset[str] = frozenset()
-
-# Model types that a view model may show to the view: plain values without behaviour. All others are reported.
-_PLAIN_VALUES = frozenset({"SliceMode", "TofMode", "StirCheck", "DIMENSIONS"})
+# Choices that a view model may pass through the view, from ``ChoiceOptions`` to a control and back. The view may
+# neither name them nor use their members. All other model types are reported.
+_OPAQUE_CHOICES = frozenset({"SliceMode", "TofMode"})
 
 # numpy calls with which a view only hands an array on to Qt
 _HAND_OVER = frozenset({"ascontiguousarray", "asarray"})
@@ -73,7 +70,7 @@ def _public_names(layer: str, *, members: bool) -> list[str]:
             scopes = [
                 (f"{module}.{node.name}", node.body)
                 for node in tree.body
-                if isinstance(node, ast.ClassDef) and node.name not in _PLAIN_VALUES and not _is_private(node.name)
+                if isinstance(node, ast.ClassDef) and not _is_private(node.name)
             ]
         for scope, body in scopes:
             made = [node for part in body if isinstance(part, ast.FunctionDef) for node in ast.walk(part)]
@@ -165,12 +162,11 @@ def no_model_in_view(file: File) -> Iterator[tuple[Use, str]]:
     imports = [use for use in file.uses if use.name == f"{_PKG}.model"]
     for use in imports:
         names = _imported(file.node(use))
-        if not names or not set(names) <= _VIEW_MAY_IMPORT:
-            yield use, f"the view imports `{', '.join(names) or use.text}` from the model"
+        yield use, f"the view imports `{', '.join(names) or use.text}` from the model"
     if imports:
         return  # reported once, not again at each use
     for use in file.uses:
-        if use.name.rpartition(".")[2] not in _VIEW_MAY_IMPORT and use.certain:
+        if use.certain:
             yield use, f"`{use.text}` is the model's, and only passed through the view model's module"
 
 
@@ -299,6 +295,7 @@ def _is_reached_from_view_model(node: ast.expr, names: set[str], attributes: set
     bad=[
         f"from {_PKG}.model import ProjDataset\ndef f(all: list[ProjDataset]):\n    return [x.info for x in all]",
         f"from {_PKG}.model import Selection\ndef f(sel: Selection | None):\n    return sel and sel.with_value",
+        _VM + "def f(vm: ViewerViewModel):\n    return vm.pane.slice_mode.fixed_dimension",
     ],
     good=[
         _VM + "def f(vm: ViewerViewModel, box):\n    print(vm.tof_available, vm.image and vm.image.data, box.info)",
@@ -565,6 +562,7 @@ def no_look_in_viewmodel(file: File) -> Iterator[tuple[ast.AST, str]]:
         f"from {_PKG}.model import SliceMode\nclass V:\n    mode: Observed[SliceMode] = Observed(SliceMode.SINOGRAM)",
         f"from {_PKG}.model import SliceImage\ndef describe(image: SliceImage) -> str: ...",
         f"from {_PKG}.model import SliceImage\nclass _Rendered:\n    image: SliceImage",
+        f"from {_PKG}.model import StirCheck\nclass Service(Protocol):\n    def test(self) -> StirCheck: ...",
     ],
 )
 def no_model_through_viewmodel(file: File) -> Iterator[tuple[ast.AST, str]]:
@@ -572,7 +570,7 @@ def no_model_through_viewmodel(file: File) -> Iterator[tuple[ast.AST, str]]:
     model = dict[str, str]()
     for node in ast.walk(file.tree):
         if isinstance(node, ast.ImportFrom) and "model" in (node.module or "").split("."):
-            model.update({a.asname or a.name: a.name for a in node.names if a.name not in _PLAIN_VALUES})
+            model.update({a.asname or a.name: a.name for a in node.names if a.name not in _OPAQUE_CHOICES})
 
     def of_model(annotation: ast.AST | None) -> list[str]:
         words = set(re.findall(r"\w+", ast.unparse(annotation))) if annotation is not None else set[str]()
@@ -581,6 +579,8 @@ def no_model_through_viewmodel(file: File) -> Iterator[tuple[ast.AST, str]]:
     for owner in ast.walk(file.tree):
         if not isinstance(owner, ast.ClassDef) or owner.name.startswith("_"):
             continue
+        if any(ast.unparse(base).endswith("Protocol") for base in owner.bases):
+            continue  # a service that a view model is given, and the view never sees
         for member in owner.body:
             if isinstance(member, ast.AnnAssign) and isinstance(member.target, ast.Name):
                 public = [(member, member.target.id, member.annotation)]

@@ -39,7 +39,7 @@ def win(app: QtWidgets.QApplication):
 
 def test_user_edits_flow_into_the_view_model(win: ViewerWindow):
     win.dim_controls["axial"]._spin.setValue(3)
-    assert need(win.vm.pane.selection).axial == 3
+    assert need(win.vm.pane._selection).axial == 3
     win.mode_control._buttons[1].click()
     assert win.vm.pane.slice_mode is SliceMode.VIEWGRAM
     win.tof_mode_control._buttons[list(TofMode).index(TofMode.SUM)].click()
@@ -48,13 +48,13 @@ def test_user_edits_flow_into_the_view_model(win: ViewerWindow):
     win.dim_controls["segment"].play_button.click()
     assert win.vm.pane.play_axis == "segment"
     win.dim_controls["segment"]._next.click()
-    assert need(win.vm.pane.selection).segment == 1
+    assert need(win.vm.pane._selection).segment == 1
     win.log_switch.setChecked(True)
     assert win.vm.pane.log_display
     win.level_control._buttons[list(LevelMode).index(LevelMode.LOCKED)].click()
     assert win.vm.pane.level_mode is LevelMode.LOCKED
     win.global_button.click()
-    lo, hi = need(win.vm.pane.dataset).global_range(need(win.vm.pane.selection))
+    lo, hi = need(win.vm.pane._dataset).global_range(need(win.vm.pane._selection))
     assert win.vm.pane.level_mode is LevelMode.LOCKED and win.vm.pane.levels == pytest.approx(
         (np.log1p(lo), np.log1p(hi))
     )
@@ -94,9 +94,9 @@ def test_playback_timer_follows_the_view_model(win: ViewerWindow):
     win.vm.pane.set_playing(True)
     tof_play = win.dim_controls["tof"].play_button
     assert win._timer.isActive() and tof_play.isChecked()
-    before = need(win.vm.pane.selection).tof
+    before = need(win.vm.pane._selection).tof
     win._on_timer()
-    assert need(win.vm.pane.selection).tof != before
+    assert need(win.vm.pane._selection).tof != before
     win.vm.pane.set_tof_mode(TofMode.SUM)
     assert not win._timer.isActive() and not tof_play.isChecked()
 
@@ -187,7 +187,7 @@ def test_typed_level_and_path_controls(win: ViewerWindow, tmp_path):
     win.vm._factory = __import__("pet_projection_data_visualization.sources.loader", fromlist=["x"]).make_source
     win.path_edit.setText(f'  "{tmp_path / "a.npy"}"  ')  # Windows "Copy as path" style
     win._load_typed_path()
-    assert need(win.vm.pane.dataset).info.num_views == 4 and win.path_edit.text() == str(tmp_path / "a.npy")
+    assert need(win.vm.pane._dataset).info.num_views == 4 and win.path_edit.text() == str(tmp_path / "a.npy")
 
 
 def test_level_edits_handle_tiny_values_and_snap_back_on_rejection(app: QtWidgets.QApplication):
@@ -228,17 +228,17 @@ def test_arrow_keys_go_to_the_focused_slider_not_the_active_dimension(win: Viewe
     win.show()
     app.processEvents()
     seg = win.dim_controls["segment"]._slider
-    before = (need(win.vm.pane.selection).segment, need(win.vm.pane.selection).axial)
+    before = (need(win.vm.pane._selection).segment, need(win.vm.pane._selection).axial)
     seg.setFocus()
     _press(seg, QtCore.Qt.Key.Key_Left)
-    assert need(win.vm.pane.selection).segment == before[0] - 1 and need(win.vm.pane.selection).axial == before[1]
+    assert need(win.vm.pane._selection).segment == before[0] - 1 and need(win.vm.pane._selection).axial == before[1]
     # focus on something without its own use for arrows (here: a button), the window steps the active dimension
     button = win.dim_controls["tof"].play_button
     button.setFocus()
     _press(button, QtCore.Qt.Key.Key_Left)  # (Right would clamp: axial 3 is the last in segment -1)
-    assert need(win.vm.pane.selection).axial == before[1] - 1 and need(win.vm.pane.selection).segment == before[0] - 1
+    assert need(win.vm.pane._selection).axial == before[1] - 1 and need(win.vm.pane._selection).segment == before[0] - 1
     _press(button, QtCore.Qt.Key.Key_PageUp)
-    assert need(win.vm.pane.selection).segment == before[0]
+    assert need(win.vm.pane._selection).segment == before[0]
     from PySide6 import QtTest
 
     win.pages.setFocus()
@@ -539,15 +539,15 @@ def test_arrow_keys_choose_a_segment_of_the_focused_switch(win: ViewerWindow, ap
     win.show()
     app.processEvents()
     pane = win.vm.pane
-    before = pane.selection
+    before = pane._selection
     control = win.pane.line_mode_control
     control._buttons[0].setFocus()
     _press(control._buttons[0], Key.Key_Right)
-    assert pane.line_mode is LineMode.COLUMN and pane.selection == before
+    assert pane.line_mode is LineMode.COLUMN and pane._selection == before
     _press(win.focusWidget(), Key.Key_Right)
     assert pane.line_mode is LineMode.FREE
     _press(win.focusWidget(), Key.Key_Left)
-    assert pane.line_mode is LineMode.COLUMN and pane.selection == before
+    assert pane.line_mode is LineMode.COLUMN and pane._selection == before
     win.pages.setFocus()
     _press(win.pages, Key.Key_Right)  # no switch has the focus: the slice steps
-    assert pane.selection != before and pane.line_mode is LineMode.COLUMN
+    assert pane._selection != before and pane.line_mode is LineMode.COLUMN

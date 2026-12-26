@@ -27,7 +27,7 @@ from .pane_viewmodel import (
 from .playback import PlayMode, next_play_value
 from .profiles import LineMode, LineProfile, TofProfile
 from .readout import Corner, readout_corner
-from .stir_setup import StirSetupService, StirSetupViewModel
+from .stir_setup import StirSetupResult, StirSetupService, StirSetupViewModel
 from .viewer_viewmodel import LoadMessage, ViewerViewModel
 
 __all__ = [
@@ -53,6 +53,7 @@ __all__ = [
     "Observed",
     "PlayMode",
     "ProjectionPaneViewModel",
+    "StirSetupResult",
     "StirSetupService",
     "StirSetupViewModel",
     "TofProfile",

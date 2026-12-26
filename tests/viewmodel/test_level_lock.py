@@ -19,7 +19,7 @@ def make_vm(source=None):
 
 def drop_caches(vm: ViewerViewModel):
     """Forget every cached read so the next slice has to come from the (failing) source."""
-    for cache in (need(vm.pane.dataset)._raw, need(vm.pane.dataset)._reduced, need(vm.pane.dataset)._sinograms):
+    for cache in (need(vm.pane._dataset)._raw, need(vm.pane._dataset)._reduced, need(vm.pane._dataset)._sinograms):
         cache.clear()
 
 
@@ -106,11 +106,11 @@ def test_locked_levels_do_not_change_during_playback():
     locked = vm.pane.levels
     vm.pane.set_playing(True)
     bins = set()
-    for _ in range(2 * need(vm.pane.dataset).info.num_tof_bins):
+    for _ in range(2 * need(vm.pane._dataset).info.num_tof_bins):
         vm.pane.tick()
-        bins.add(need(vm.pane.selection).tof)
+        bins.add(need(vm.pane._selection).tof)
         assert vm.pane.levels == locked
-    assert len(bins) == need(vm.pane.dataset).info.num_tof_bins
+    assert len(bins) == need(vm.pane._dataset).info.num_tof_bins
 
 
 def test_toggle_flips_between_adaptive_and_locked():
@@ -176,7 +176,7 @@ def test_rejected_edit_while_locked_keeps_lock_and_values():
 def test_lock_to_global_range_locks_and_stays_put_across_tof_modes():
     vm = make_vm()
     vm.pane.lock_global_range()
-    lo, hi = need(vm.pane.dataset).global_range(need(vm.pane.selection))
+    lo, hi = need(vm.pane._dataset).global_range(need(vm.pane._selection))
     assert vm.pane.level_mode is LevelMode.LOCKED and vm.pane.levels == (lo, hi)
     for name, cmd in every_navigation(vm):  # includes Sum, whose own global range is larger
         cmd()
@@ -188,7 +188,7 @@ def test_global_range_while_locked_replaces_the_lock():
     vm.pane.set_manual_levels(1.0, 2.0)
     vm.pane.lock_global_range()
     assert (
-        vm.pane.levels == need(vm.pane.dataset).global_range(need(vm.pane.selection))
+        vm.pane.levels == need(vm.pane._dataset).global_range(need(vm.pane._selection))
         and vm.pane.level_mode is LevelMode.LOCKED
     )
 
@@ -273,14 +273,14 @@ def test_failed_read_while_locked_keeps_the_lock_and_the_values():
     vm.pane.set_manual_levels(1.0, 2.0)
     drop_caches(vm)
     src.fail = True
-    before = vm.pane.selection
+    before = vm.pane._selection
     vm.pane.set_value("segment", 1)
     vm.pane.set_tof_mode(TofMode.SUM)
-    assert vm.error and vm.pane.selection == before
+    assert vm.error and vm.pane._selection == before
     assert vm.pane.level_mode is LevelMode.LOCKED and vm.pane.levels == (1.0, 2.0)
     src.fail = False
     vm.pane.set_value("segment", 1)
-    assert need(vm.pane.selection).segment == 1 and vm.pane.levels == (1.0, 2.0)
+    assert need(vm.pane._selection).segment == 1 and vm.pane.levels == (1.0, 2.0)
 
 
 def test_failed_unlock_stays_locked():

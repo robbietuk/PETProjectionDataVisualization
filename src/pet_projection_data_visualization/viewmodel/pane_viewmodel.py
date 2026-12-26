@@ -231,16 +231,6 @@ class ProjectionPaneViewModel(ObservableObject):
         self._play_direction = 1  # +1 or -1; turns round at the ends in BOUNCE mode
 
     # ---- read access ------------------------------------------------------------------
-    # guardlint: ignore[python/no-model-through-viewmodel] for ViewerViewModel and the tests; the view may not use it
-    @property
-    def selection(self) -> Selection | None:
-        return self._selection
-
-    # guardlint: ignore[python/no-model-through-viewmodel] for the tests; the view may not use it
-    @property
-    def dataset(self) -> ProjDataset | None:
-        return self._dataset
-
     def dimension(self, name: str) -> AxisRow:
         """The toolbar row of axis ``name``; KeyError if it has none (an axis of the image, or no TOF)."""
         for row in self.axis_rows:
@@ -274,6 +264,11 @@ class ProjectionPaneViewModel(ObservableObject):
             "line_mode": self.line_mode.name,
             "show_tof_overlay": self.show_tof_overlay,
         }
+
+    def looks_misread(self) -> bool:
+        """Do the values on screen look as if the header gives a wrong number format or byte order?"""
+        current = self._current()
+        return current is not None and current[0].looks_misread(current[1])
 
     # ---- commands --------------------------------------------------------------------
     @_command

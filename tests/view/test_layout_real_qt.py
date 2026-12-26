@@ -291,9 +291,9 @@ def test_space_presses_the_button_reached_with_tab(win: ViewerWindow, app: QtWid
     assert vm.play_axis == "segment"
     space_on(row.play_button)
     assert not vm.playing
-    before = need(vm.selection).segment
+    before = need(vm._selection).segment
     space_on(row._prev)
-    assert need(vm.selection).segment == before - 1 and not vm.playing
+    assert need(vm._selection).segment == before - 1 and not vm.playing
     space_on(win.mode_control._buttons[1])
     assert vm.slice_mode.fixed_dimension == "view" and not vm.playing
 
@@ -382,6 +382,6 @@ def test_space_on_a_step_button_does_nothing_at_the_end_of_the_axis(win: ViewerW
     row, vm = win.dim_controls["segment"], win.vm.pane
     last = vm.dimension("segment").hi
     row._next.setFocus(QtCore.Qt.FocusReason.TabFocusReason)
-    for _ in range(last - need(vm.selection).segment + 2):
+    for _ in range(last - need(vm._selection).segment + 2):
         _space(win, app)
-    assert need(vm.selection).segment == last and not vm.playing and win.focusWidget() is row._next
+    assert need(vm._selection).segment == last and not vm.playing and win.focusWidget() is row._next

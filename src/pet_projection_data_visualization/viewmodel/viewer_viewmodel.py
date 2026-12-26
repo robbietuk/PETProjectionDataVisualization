@@ -197,8 +197,7 @@ class ViewerViewModel(ObservableObject):
         self.status = f"Loaded {dataset.info.name}" + ("  (colour levels unlocked)" if was_locked else "")
         if size := formatting.describe_size_difference(dataset.info.header):
             self.status += f"  (the data file is {size})"
-        selection = self.pane.selection
-        misread = selection is not None and dataset.looks_misread(selection)
+        misread = self.pane.looks_misread()
         _log.info("Loaded %s", path or dataset.info.name)
         if notes := formatting.describe_header_check(dataset.info.header, misread):
             _log.warning("%s may be shown wrongly.\n%s", path or dataset.info.name, notes)

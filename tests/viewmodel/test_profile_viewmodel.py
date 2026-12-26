@@ -35,14 +35,14 @@ def _pane(source=None):
 def _centre(pane: ProjectionPaneViewModel):
     """Axis coordinates of a pixel inside the image, and its (row, col)."""
     im = pane.image
-    rows, cols = need(pane.dataset).slice(need(pane.selection)).shape
+    rows, cols = need(pane._dataset).slice(need(pane._selection)).shape
     row, col = rows // 3, cols // 2
     return (need(im).x0 + 0.5 + col, need(im).y0 + 0.5 + row), (row, col)
 
 
 def _lor(pane: ProjectionPaneViewModel, row, col):
-    image = need(pane.dataset).slice(need(pane.selection))
-    lor = {d: need(pane.selection).get(d) for d in ("segment", "view", "axial", "tangential")}
+    image = need(pane._dataset).slice(need(pane._selection))
+    lor = {d: need(pane._selection).get(d) for d in ("segment", "view", "axial", "tangential")}
     lor.update(image.indices_at(row, col))
     return lor
 
@@ -56,7 +56,7 @@ def test_row_and_column_read_the_displayed_image_through_the_cursor(slice_mode, 
     pane.set_tof_mode(tof_mode)
     (x, y), (row, col) = _centre(pane)
     pane.hover_at(x, y)
-    image = need(pane.dataset).slice(need(pane.selection))  # the image as displayed (bin or Sum/Mean/Max)
+    image = need(pane._dataset).slice(need(pane._selection))  # the image as displayed (bin or Sum/Mean/Max)
     prof = pane.line_profile
     assert pane.line_mode is LineMode.ROW
     assert need(prof).x_label == image.col_axis and np.allclose(need(prof).y, image.data[row, :])
@@ -79,7 +79,7 @@ def test_row_and_column_are_named_for_the_image_type(slice_mode, row_name, colum
     pane, _ = _pane()
     pane.set_slice_mode(slice_mode)
     assert pane.line_axis_names == (row_name, column_name)
-    assert line_axis_names(need(pane.dataset).slice(need(pane.selection))) == (row_name, column_name)
+    assert line_axis_names(need(pane._dataset).slice(need(pane._selection))) == (row_name, column_name)
 
 
 def test_the_default_line_profile_runs_along_tangential():
@@ -96,7 +96,7 @@ def test_the_profile_says_where_its_line_lies_on_the_image(slice_mode):
     pane.set_slice_mode(slice_mode)
     (x, y), (row, col) = _centre(pane)
     pane.hover_at(x, y)
-    image = need(pane.dataset).slice(need(pane.selection))
+    image = need(pane._dataset).slice(need(pane._selection))
     rows, cols = image.shape
     left, top = image.col_origin - 0.5, image.row_origin - 0.5  # the image's edges, in axis coordinates
     centre_x, centre_y = float(image.col_origin + col), float(image.row_origin + row)
@@ -128,7 +128,7 @@ def test_free_starts_with_a_line_across_the_image_and_reads_along_it(slice_mode)
     pane, _ = _pane()
     pane.set_slice_mode(slice_mode)
     pane.set_line_mode(LineMode.FREE)
-    image = need(pane.dataset).slice(need(pane.selection))
+    image = need(pane._dataset).slice(need(pane._selection))
     assert pane.free_line == default_free_line(image)
     prof = pane.line_profile  # no cursor needed
     assert (
@@ -143,7 +143,7 @@ def test_free_starts_with_a_line_across_the_image_and_reads_along_it(slice_mode)
 def test_a_free_line_along_a_row_gives_the_row_values():
     pane, _ = _pane()
     pane.set_line_mode(LineMode.FREE)
-    image = need(pane.dataset).slice(need(pane.selection))
+    image = need(pane._dataset).slice(need(pane._selection))
     row = 4
     y = image.row_origin + row
     pane.set_free_line(image.col_origin, y, image.col_origin + image.shape[1] - 1, y)
@@ -157,12 +157,12 @@ def test_the_free_line_is_ignored_outside_free_mode_and_reset_for_another_image_
     assert pane.free_line is None  # Row mode: no free line
     pane.set_line_mode(LineMode.FREE)
     pane.set_free_line(-5.0, 1.0, 5.0, 9.0)
-    pane.set_value("axial", need(pane.selection).axial + 1)  # same image axes: the line stays
+    pane.set_value("axial", need(pane._selection).axial + 1)  # same image axes: the line stays
     assert pane.free_line == (-5.0, 1.0, 5.0, 9.0)
     pane.set_slice_mode(SliceMode.VIEWGRAM)  # other axes: a line across the new image
-    assert pane.free_line == default_free_line(need(pane.dataset).slice(need(pane.selection)))
+    assert pane.free_line == default_free_line(need(pane._dataset).slice(need(pane._selection)))
     pane.set_free_line(float("nan"), 0, 1, 1)  # rejected
-    assert pane.free_line == default_free_line(need(pane.dataset).slice(need(pane.selection)))
+    assert pane.free_line == default_free_line(need(pane._dataset).slice(need(pane._selection)))
     pane.set_line_mode(LineMode.ROW)
     assert pane.free_line is None
 
@@ -179,14 +179,14 @@ def test_the_overlay_has_one_curve_per_tof_bin_along_the_same_line(slice_mode, l
     pane.hover_at(x, y)
     pane.set_show_tof_overlay(True)
     prof = pane.line_profile
-    info = need(pane.dataset).info
+    info = need(pane._dataset).info
     assert need(prof).overlay_bins == tuple(info.tof_bins) and len(need(prof).overlay) == info.num_tof_bins
     assert all(len(curve) == len(need(prof).x) for curve in need(prof).overlay)
     assert np.allclose(
         np.nansum(need(prof).overlay, axis=0), np.nan_to_num(need(prof).y), rtol=1e-4
     )  # the bins sum to Sum
-    sel = need(pane.selection)
-    one_bin = need(pane.dataset).slice(replace(sel, tof_mode=TofMode.BIN, tof=info.min_tof + 1))
+    sel = need(pane._selection)
+    one_bin = need(pane._dataset).slice(replace(sel, tof_mode=TofMode.BIN, tof=info.min_tof + 1))
     if line_mode is not LineMode.FREE:
         _, (row, col) = _centre(pane)
         expected = one_bin.data[row, :] if line_mode is LineMode.ROW else one_bin.data[:, col]
@@ -210,9 +210,9 @@ def test_a_single_bin_marks_the_bin_and_has_no_context(slice_mode):
     pane.hover_at(x, y)
     lor = _lor(pane, row, col)
     prof = pane.tof_profile
-    expected = need(pane.dataset).tof_profile(lor["segment"], lor["view"], lor["axial"], lor["tangential"])
+    expected = need(pane._dataset).tof_profile(lor["segment"], lor["view"], lor["axial"], lor["tangential"])
     assert np.allclose(need(prof).y, expected) and need(prof).context == "" and need(prof).reference is None
-    assert pane.tof_marker == need(pane.selection).tof
+    assert pane.tof_marker == need(pane._selection).tof
 
 
 @pytest.mark.parametrize("slice_mode", MODES)
@@ -228,7 +228,7 @@ def test_collapsed_tof_shows_the_bins_as_context_with_the_collapsed_value(slice_
     prof = pane.tof_profile
     assert pane.tof_marker is None
     assert need(prof).reference == pytest.approx(float(reduce(need(prof).y)))
-    shown = need(pane.dataset).slice(need(pane.selection)).data[row, col]
+    shown = need(pane._dataset).slice(need(pane._selection)).data[row, col]
     assert need(prof).reference == pytest.approx(float(shown), rel=1e-5)  # the value the image shows
     how = tof_mode.name.capitalize()
     assert (
@@ -255,9 +255,9 @@ def test_frozen_profiles_keep_their_lor_while_the_slice_changes():
     pane.click_at(x, y)
     lor = _lor(pane, row, col)
     tof = pane.tof_profile
-    pane.set_value("axial", need(pane.selection).axial + 1)  # another sinogram
+    pane.set_value("axial", need(pane._selection).axial + 1)  # another sinogram
     assert need(pane.tof_profile).y == need(tof).y and pane.frozen_at == (x, y)  # the same LOR
-    image = need(pane.dataset).slice(need(pane.selection))
+    image = need(pane._dataset).slice(need(pane._selection))
     assert np.allclose(need(pane.line_profile).y, image.data[row, :])  # the same row, in the new slice
     pane.set_slice_mode(SliceMode.VIEWGRAM)  # x tangential, y axial
     assert pane.frozen_at == (float(lor["tangential"]), float(lor["axial"]))
@@ -304,7 +304,7 @@ def test_a_new_data_set_releases_the_freeze_and_the_free_line():
     pane.set_free_line(-3.0, 0.0, 3.0, 4.0)
     pane.show_dataset(ProjDataset(small_demo()))
     assert pane.frozen_at is None and pane.line_mode is LineMode.FREE
-    assert pane.free_line == default_free_line(need(pane.dataset).slice(need(pane.selection)))
+    assert pane.free_line == default_free_line(need(pane._dataset).slice(need(pane._selection)))
 
 
 def test_frozen_profiles_follow_the_slice_with_the_cursor_on_the_image():
@@ -313,14 +313,14 @@ def test_frozen_profiles_follow_the_slice_with_the_cursor_on_the_image():
     (x, y), (row, _col) = _centre(pane)
     pane.hover_at(x, y)
     pane.click_at(x, y)
-    pane.set_value("axial", need(pane.selection).axial + 1)
-    assert np.allclose(need(pane.line_profile).y, need(pane.dataset).slice(need(pane.selection)).data[row, :])
+    pane.set_value("axial", need(pane._selection).axial + 1)
+    assert np.allclose(need(pane.line_profile).y, need(pane._dataset).slice(need(pane._selection)).data[row, :])
     pane.toggle_play_axis("axial")
     pane.tick()
-    assert np.allclose(need(pane.line_profile).y, need(pane.dataset).slice(need(pane.selection)).data[row, :])
+    assert np.allclose(need(pane.line_profile).y, need(pane._dataset).slice(need(pane._selection)).data[row, :])
     pane.set_tof_mode(TofMode.SUM)
     assert "Sum" in need(pane.tof_profile).context and need(pane.tof_profile).reference is not None
-    assert np.allclose(need(pane.line_profile).y, need(pane.dataset).slice(need(pane.selection)).data[row, :])
+    assert np.allclose(need(pane.line_profile).y, need(pane._dataset).slice(need(pane._selection)).data[row, :])
 
 
 # ---- the plot's controls are off the image: the cursor has left it when they are used -------------------------
@@ -330,10 +330,10 @@ def test_changing_the_line_or_overlay_after_the_cursor_left_keeps_the_lor():
     pane.hover_at(x, y)
     pane.hover_leave()
     pane.set_line_mode(LineMode.COLUMN)
-    assert np.allclose(need(pane.line_profile).y, need(pane.dataset).slice(need(pane.selection)).data[:, col])
+    assert np.allclose(need(pane.line_profile).y, need(pane._dataset).slice(need(pane._selection)).data[:, col])
     pane.set_show_tof_overlay(True)
     assert len(need(pane.line_profile).overlay) == 5
-    pane.set_value("axial", need(pane.selection).axial + 1)  # no cursor and nothing frozen: no LOR in the new slice
+    pane.set_value("axial", need(pane._selection).axial + 1)  # no cursor and nothing frozen: no LOR in the new slice
     assert pane.line_profile is None and pane.tof_profile is None
 
 
@@ -360,7 +360,7 @@ def test_the_overlay_reads_each_bin_once_per_image(slice_mode):
     assert source.reads == reads and len(need(pane.line_profile).overlay) == 5
     before = need(pane.line_profile).overlay
     pane.set_value(
-        need(pane.selection).active_dimension, need(pane.selection).get(need(pane.selection).active_dimension) + 1
+        need(pane._selection).active_dimension, need(pane._selection).get(need(pane._selection).active_dimension) + 1
     )
     assert need(pane.line_profile).overlay != before  # another image: its own curves
 
@@ -382,15 +382,15 @@ def test_the_context_does_not_claim_the_image_shows_a_frozen_lor_of_another_slic
     (x, y), _ = _centre(pane)
     pane.click_at(x, y)
     assert "the image shows their Sum" in need(pane.tof_profile).context
-    pane.set_value("axial", need(pane.selection).axial + 1)
+    pane.set_value("axial", need(pane._selection).axial + 1)
     assert "the image shows" not in need(pane.tof_profile).context and "another slice" in need(pane.tof_profile).context
-    pane.set_value("axial", need(pane.selection).axial - 1)
+    pane.set_value("axial", need(pane._selection).axial - 1)
     assert "the image shows their Sum" in need(pane.tof_profile).context
 
 
 def test_a_free_line_is_cut_along_its_own_direction():
     pane, _ = _pane()
-    image = need(pane.dataset).slice(need(pane.selection))  # 12 views x 15 tangential positions, from -7
+    image = need(pane._dataset).slice(need(pane._selection))  # 12 views x 15 tangential positions, from -7
     left, top = image.col_origin - 0.5, image.row_origin - 0.5
     rows, _cols = image.shape
     inside = (left + 1, top + 1, left + 4, top + 5)
@@ -411,7 +411,7 @@ def test_the_free_line_stays_within_a_shorter_segment_and_comes_back():
     pane.set_slice_mode(SliceMode.VIEWGRAM)  # y is axial: segments differ in length
     pane.set_value("segment", 0)
     pane.set_line_mode(LineMode.FREE)
-    drawn = (-3.0, 0.0, 3.0, float(need(pane.dataset).info.axial_range(0)[1]))
+    drawn = (-3.0, 0.0, 3.0, float(need(pane._dataset).info.axial_range(0)[1]))
     pane.set_free_line(*drawn)
     pane.set_value("segment", 1)
     im = pane.image
@@ -422,7 +422,7 @@ def test_the_free_line_stays_within_a_shorter_segment_and_comes_back():
         and y1 < drawn[3]
     )
     assert np.isfinite(need(pane.line_profile).y).all()
-    pane.set_value("view", need(pane.selection).view + 1)  # the same size: the line does not move
+    pane.set_value("view", need(pane._selection).view + 1)  # the same size: the line does not move
     assert need(pane.free_line)[3] == y1
     pane.set_value("segment", 0)
     assert pane.free_line == drawn
@@ -430,7 +430,7 @@ def test_the_free_line_stays_within_a_shorter_segment_and_comes_back():
 
 def test_a_dragged_free_line_stops_at_the_edge_of_the_image():
     pane, _ = _pane()
-    image = need(pane.dataset).slice(need(pane.selection))
+    image = need(pane._dataset).slice(need(pane._selection))
     left, top = image.col_origin - 0.5, image.row_origin - 0.5
     right, bottom = left + image.shape[1], top + image.shape[0]
     line = (left + 1, top + 2, left + 4, top + 3)
@@ -486,7 +486,7 @@ def test_a_resting_cursor_reads_the_bin_under_it_when_the_image_changes_size():
             lambda: pane.set_value("segment", 0),
         ):
             change()
-            image, im = need(pane.dataset).slice(need(pane.selection)), pane.image
+            image, im = need(pane._dataset).slice(need(pane._selection)), pane.image
             row, col = int(fy * need(im).height), int(fx * need(im).width)  # the pixel at the same place on the screen
             assert pane.readout and pane.line_profile is not None
             assert np.allclose(pane.line_profile.y, image.data[row, :], equal_nan=True)
@@ -631,7 +631,7 @@ def test_the_free_line_comes_back_after_a_look_at_a_row():
     pane.set_line_mode(LineMode.ROW)
     pane.set_slice_mode(SliceMode.VIEWGRAM)  # other axes: the line means nothing there
     pane.set_line_mode(LineMode.FREE)
-    assert pane.free_line == default_free_line(need(pane.dataset).slice(need(pane.selection)))
+    assert pane.free_line == default_free_line(need(pane._dataset).slice(need(pane._selection)))
 
 
 # ---- the overlay within the memory budget ------------------------------------------------------------------------
@@ -664,7 +664,7 @@ def test_the_overlay_is_played_from_the_cache_when_it_just_fits(slice_mode, axis
     for _ in range(4):
         pane.tick()
         assert len(need(pane.line_profile).overlay) == info.num_tof_bins
-    assert source.reads == reads and need(pane.dataset).cached_bytes <= budget
+    assert source.reads == reads and need(pane._dataset).cached_bytes <= budget
 
 
 @pytest.mark.parametrize("make_source", [CountingSource, SinogramCountingSource])
@@ -673,23 +673,23 @@ def test_an_overlay_too_large_for_the_cache_keeps_the_segment_on_screen(slice_mo
     source = make_source(small_demo())
     info = source.info
     pane = _pane_with_overlay(source, slice_mode, TofMode.SUM, 4 * int(np.prod(info.expected_shape(0))))
-    dataset = pane.dataset
+    dataset = pane._dataset
     assert len(need(pane.line_profile).overlay) == info.num_tof_bins
     assert (0, TofMode.SUM) in need(dataset)._reduced
     whole = ProjDataset(small_demo())
     for plane, k in zip(
-        need(dataset).tof_slices(need(pane.selection), need(dataset).slice(need(pane.selection))),
+        need(dataset).tof_slices(need(pane._selection), need(dataset).slice(need(pane._selection))),
         info.tof_bins,
         strict=True,
     ):
-        expected = whole.slice(replace(need(pane.selection), tof_mode=TofMode.BIN, tof=k)).data
+        expected = whole.slice(replace(need(pane._selection), tof_mode=TofMode.BIN, tof=k)).data
         np.testing.assert_array_equal(plane.data, expected)
 
 
 def test_a_replaced_dataset_is_freed_while_the_overlay_and_a_profile_are_shown():
     pane = _pane_with_overlay(small_demo(), SliceMode.SINOGRAM, TofMode.SUM, None)
     pane.hover_at(*_centre(pane)[0])
-    old = weakref.ref(pane.dataset)
+    old = weakref.ref(pane._dataset)
     gc.disable()
     try:
         pane.show_dataset(ProjDataset(small_demo()))

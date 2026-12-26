@@ -162,12 +162,12 @@ def test_timer_follows_playing_and_fps(window_module):
 def test_timer_callback_ticks_the_view_model(window_module):
     h = Harness(window_module, small_demo())
     h.win._on_timer()  # not playing: a stale timer event does nothing
-    assert need(h.vm.pane.selection).tof == 2
+    assert need(h.vm.pane._selection).tof == 2
     h.vm.pane.set_playing(True)
-    before = need(h.vm.pane.selection).tof
+    before = need(h.vm.pane._selection).tof
     h.win._on_timer()
-    assert need(h.vm.pane.selection).tof == (before + 1) % 5
-    assert h.marker[-1] == need(h.vm.pane.selection).tof
+    assert need(h.vm.pane._selection).tof == (before + 1) % 5
+    assert h.marker[-1] == need(h.vm.pane._selection).tof
 
 
 def test_mouse_move_inside_the_plot_drives_hover_and_profile(window_module):

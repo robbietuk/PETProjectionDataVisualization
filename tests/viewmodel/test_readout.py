@@ -53,7 +53,7 @@ def test_the_readout_names_every_index_of_the_bin_and_its_value():
     assert pane.readout == () and pane.readout_corner is DEFAULT_CORNER
     pane.hover_at(-7.0, 3.0)  # sinogram: x tangential, y view
     lines = dict(pane.readout)
-    sel = pane.selection
+    sel = pane._selection
     assert list(lines) == ["Segment", "View", "Axial", "Tangential", "TOF bin", "Value"]
     assert (lines["Segment"], lines["View"], lines["Axial"], lines["Tangential"]) == (
         str(need(sel).segment),
@@ -62,7 +62,7 @@ def test_the_readout_names_every_index_of_the_bin_and_its_value():
         "-7",
     )
     assert lines["TOF bin"] == str(need(sel).tof)
-    value = need(pane.dataset).slice(need(sel)).data[3, 0]
+    value = need(pane._dataset).slice(need(sel)).data[3, 0]
     assert lines["Value"] == f"{value:.6g}"
     pane.set_tof_mode(TofMode.SUM)
     assert dict(pane.readout)["TOF"] == "Sum of 5 bins"
@@ -76,7 +76,7 @@ def test_the_readout_follows_the_image_type():
     pane.hover_at(2.0, 5.0)
     lines = dict(pane.readout)
     assert (
-        lines["Axial"] == "2" and lines["View"] == "5" and lines["Tangential"] == str(need(pane.selection).tangential)
+        lines["Axial"] == "2" and lines["View"] == "5" and lines["Tangential"] == str(need(pane._selection).tangential)
     )
 
 

@@ -48,7 +48,7 @@ def random_command(vm: ViewerViewModel, rng: random.Random):
 
 
 def check_invariants(vm: ViewerViewModel):
-    sel, info = vm.pane.selection, need(vm.pane.dataset).info
+    sel, info = vm.pane._selection, need(vm.pane._dataset).info
     assert need(sel).is_valid_for(info)
     rows = vm.pane.axis_rows
     assert [d.name for d in rows] == ["segment", need(sel).slice_mode.fixed_dimension] + (

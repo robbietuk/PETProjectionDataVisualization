@@ -32,7 +32,7 @@ def make_pane():
 
 def test_a_pane_works_without_a_window():
     pane, _, errors = make_pane()
-    assert pane.image is None and pane.dataset is None and pane.title == ""
+    assert pane.image is None and pane._dataset is None and pane.title == ""
     was_locked = pane.show_dataset(ProjDataset(small_demo()))
     assert was_locked is False and errors == []
     assert pane.image is not None and pane.levels is not None and "demo" in pane.title
@@ -72,12 +72,12 @@ def test_show_dataset_returns_whether_a_lock_was_dropped():
 def test_show_dataset_that_cannot_be_read_raises_and_changes_nothing():
     pane, _, _ = make_pane()
     pane.show_dataset(ProjDataset(small_demo()))
-    before = (pane.image, pane.selection, pane.title, pane.levels)
+    before = (pane.image, pane._selection, pane.title, pane.levels)
     notes = []
     pane.subscribe(notes.append)
     with pytest.raises(OSError, match="unreadable"):
         pane.show_dataset(ProjDataset(Broken(non_tof_source())))
-    assert (pane.image, pane.selection, pane.title, pane.levels) == before and notes == []
+    assert (pane.image, pane._selection, pane.title, pane.levels) == before and notes == []
 
 
 def test_the_window_view_model_owns_one_pane_and_relays_its_messages():
@@ -87,7 +87,7 @@ def test_the_window_view_model_owns_one_pane_and_relays_its_messages():
     vm.pane.set_level_mode(LevelMode.LOCKED)
     assert vm.status.startswith("Colour levels locked")
     vm.pane.lock_global_range()
-    need(vm.pane.dataset).global_range = lambda sel: (_ for _ in ()).throw(OSError("disk"))
+    need(vm.pane._dataset).global_range = lambda sel: (_ for _ in ()).throw(OSError("disk"))
     vm.pane.lock_global_range()
     assert vm.error and "disk" in vm.error and vm.status == vm.error
 

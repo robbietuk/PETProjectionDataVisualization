@@ -356,7 +356,7 @@ def test_a_level_that_could_not_be_applied_does_not_stay_in_its_box(win: ViewerW
 
     edit = win.pane.level_edits["high"]
     before = edit.text()
-    monkeypatch.setattr(win.vm.pane.dataset, "slice", gone)
+    monkeypatch.setattr(win.vm.pane._dataset, "slice", gone)
     edit.setText("777")
     edit.editingFinished.emit()
     assert "drive gone" in need(win.vm.error) and edit.text() == before

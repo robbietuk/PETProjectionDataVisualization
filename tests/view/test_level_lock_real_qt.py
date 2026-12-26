@@ -87,7 +87,7 @@ def test_colour_bar_is_identical_while_stepping_views_when_locked(win: ViewerWin
     _button(win, LevelMode.LOCKED).click()
     locked = _colour_bar(win)
     assert locked[0] == pytest.approx(win.vm.pane.levels, rel=0, abs=0)
-    for view in range(need(win.vm.pane.dataset).info.num_views):
+    for view in range(need(win.vm.pane._dataset).info.num_views):
         win.vm.pane.set_value("view", view)
         QtWidgets.QApplication.processEvents()
         assert _colour_bar(win) == locked, view
@@ -106,7 +106,7 @@ def test_colour_bar_is_identical_while_stepping_views_when_locked(win: ViewerWin
 def test_colour_bar_moves_with_the_slice_when_adaptive(win: ViewerWindow):
     win.vm.pane.set_slice_mode(SliceMode.VIEWGRAM)
     levels = set()
-    for view in range(need(win.vm.pane.dataset).info.num_views):
+    for view in range(need(win.vm.pane._dataset).info.num_views):
         win.vm.pane.set_value("view", view)
         levels.add(tuple(win.pane.hist.getLevels()))
     assert len(levels) > 1
@@ -145,7 +145,7 @@ def test_typing_a_level_while_locked_keeps_the_lock(win: ViewerWindow):
 def test_global_range_button_locks_at_the_data_set_range(win: ViewerWindow):
     win.global_button.click()
     assert win.vm.pane.level_mode is LevelMode.LOCKED
-    assert win.vm.pane.levels == need(win.vm.pane.dataset).global_range(need(win.vm.pane.selection))
+    assert win.vm.pane.levels == need(win.vm.pane._dataset).global_range(need(win.vm.pane._selection))
     assert win.level_control.choice() is LevelMode.LOCKED
 
 

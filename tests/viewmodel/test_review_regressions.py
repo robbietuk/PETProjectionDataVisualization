@@ -20,10 +20,10 @@ def test_tof_profile_is_not_stale_after_the_selection_changes():
     """The cursor does not move; the slice under it does: the profile must follow without a new hover."""
     vm = make_vm()
     vm.pane.hover_at(0, 3)
-    assert f"axial {need(vm.pane.selection).axial}," in need(vm.pane.tof_profile).title
+    assert f"axial {need(vm.pane._selection).axial}," in need(vm.pane.tof_profile).title
     vm.pane.set_value("axial", 1)  # no hover_at after this
     assert "axial 1," in need(vm.pane.tof_profile).title and "view 3," in need(vm.pane.tof_profile).title
-    expected = need(vm.pane.dataset).tof_profile(need(vm.pane.selection).segment, 3, 1, 0)
+    expected = need(vm.pane._dataset).tof_profile(need(vm.pane._selection).segment, 3, 1, 0)
     np.testing.assert_allclose(need(vm.pane.tof_profile).y, expected)
 
 
@@ -37,12 +37,12 @@ def test_tof_profile_refreshes_after_segment_mode_and_playback_changes():
     axial = int(3.5 / height * need(vm.pane.image).height + need(vm.pane.image).y0 + 0.5)
     assert (
         f"axial {axial}," in need(vm.pane.tof_profile).title
-        and f"view {need(vm.pane.selection).view}," in need(vm.pane.tof_profile).title
+        and f"view {need(vm.pane._selection).view}," in need(vm.pane.tof_profile).title
     )
     before = vm.pane.tof_profile
     vm.pane.set_playing(True)
     vm.pane.tick()  # TOF bin changes, the LOR does not
-    assert vm.pane.tof_profile == before and vm.pane.tof_marker == need(vm.pane.selection).tof
+    assert vm.pane.tof_profile == before and vm.pane.tof_marker == need(vm.pane._selection).tof
     vm.pane.hover_leave()
     vm.pane.set_value("view", 0)
     assert vm.pane.tof_profile is None  # no cursor: no profile for a LOR nobody points at
@@ -53,7 +53,7 @@ def test_a_read_error_stops_playback():
     vm = make_vm(src)
     vm.pane.set_playing(True)
     src.fail = True
-    need(vm.pane.dataset)._raw.clear()
+    need(vm.pane._dataset)._raw.clear()
     vm.pane.tick()
     assert vm.error and not vm.pane.playing
     errors = []
