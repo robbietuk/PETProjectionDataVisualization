@@ -16,6 +16,7 @@ those that any of them ends on.
 
 See ``ScannerGeometry`` for the axes and the formula of an LOR.
 """
+
 from __future__ import annotations
 
 import math
@@ -30,47 +31,49 @@ from ..model import ScannerGeometry, Selection, SliceMode, TofMode
 from .profiles import Lor
 from .scanner_boxes import DetectorBoxes
 
-SINOGRAM_FAN = math.radians(12)       # between the LORs drawn for an oblique sinogram
-TANGENTIAL_FAN = math.radians(15)     # ... and for a tangential slice
-ARC_STEP = math.radians(4)            # between the points of a drawn arc
-RING_REACH = 0.49                     # of the ring spacing: how far around its z a position lights the boxes,
+SINOGRAM_FAN = math.radians(12)  # between the LORs drawn for an oblique sinogram
+TANGENTIAL_FAN = math.radians(15)  # ... and for a tangential slice
+ARC_STEP = math.radians(4)  # between the points of a drawn arc
+RING_REACH = 0.49  # of the ring spacing: how far around its z a position lights the boxes,
 #                                       if the data does not tell the rings themselves
-MAX_STEPS = 4                         # image panel: at most this many steps per bin
+MAX_STEPS = 4  # image panel: at most this many steps per bin
 
-Points = npt.NDArray[np.float64]      # shape (n, 3)
+Points = npt.NDArray[np.float64]  # shape (n, 3)
 Floats = npt.NDArray[np.float64]
 
 
 class Role(Enum):
     """What a line shows; the view picks its colour and width from it."""
-    LOR = 0                           # one of a few LORs drawn as examples of the slice
-    OUTLINE = 1                       # the edge of the slice
-    MARKER = 2                        # the LOR the profiles read
-    TOF = 3                           # the part of that LOR the TOF bin on screen covers
+
+    LOR = 0  # one of a few LORs drawn as examples of the slice
+    OUTLINE = 1  # the edge of the slice
+    MARKER = 2  # the LOR the profiles read
+    TOF = 3  # the part of that LOR the TOF bin on screen covers
 
 
 @dataclass(frozen=True, eq=False)
 class SceneLine:
     points: Points
     role: Role
-    side: int = 0                     # which side of the image panel: -1, or +1 (its normal); 0 without a panel
+    side: int = 0  # which side of the image panel: -1, or +1 (its normal); 0 without a panel
 
 
 @dataclass(frozen=True, eq=False)
 class ImagePanel:
     """The plane that carries the viewgram image. ``image[rows][:, columns]`` fills it evenly."""
-    corners: Points                   # (first s, first m), (last s, first m), (last s, last m), (first s, last m)
-    normal: Floats                    # unit vector along the LORs, towards their +u end
-    columns: npt.NDArray[np.intp]     # the image column at each of a number of even steps from first to last s
-    rows: npt.NDArray[np.intp]        # the same for m
+
+    corners: Points  # (first s, first m), (last s, first m), (last s, last m), (first s, last m)
+    normal: Floats  # unit vector along the LORs, towards their +u end
+    columns: npt.NDArray[np.intp]  # the image column at each of a number of even steps from first to last s
+    rows: npt.NDArray[np.intp]  # the same for m
 
 
 @dataclass(frozen=True, eq=False)
 class ScannerScene:
     lines: tuple[SceneLine, ...]
-    fills: tuple[Points, ...]         # translucent polygons
+    fills: tuple[Points, ...]  # translucent polygons
     panel: ImagePanel | None
-    lit: npt.NDArray[np.bool_]        # which boxes the LORs of the slice end on
+    lit: npt.NDArray[np.bool_]  # which boxes the LORs of the slice end on
 
 
 def build_scene(geometry: ScannerGeometry, boxes: DetectorBoxes, sel: Selection, lor: Lor | None) -> ScannerScene:
@@ -85,7 +88,7 @@ def with_lor(scene: ScannerScene, geometry: ScannerGeometry, sel: Selection, lor
         return scene
     where = lor["segment"], lor["view"], lor["axial"], lor["tangential"]
     ends = geometry.lor_ends(*where)
-    if ends is None:                  # outside the ring
+    if ends is None:  # outside the ring
         return scene
     lines = [SceneLine(_on_scanner(geometry, ends), Role.MARKER)]
     part = geometry.tof_part(*where, sel.tof) if sel.tof_mode is TofMode.BIN else None
@@ -96,8 +99,9 @@ def with_lor(scene: ScannerScene, geometry: ScannerGeometry, sel: Selection, lor
 
 def build_slice(geometry: ScannerGeometry, boxes: DetectorBoxes, sel: Selection) -> ScannerScene:
     """The shapes of the slice alone. They do not depend on the TOF bin."""
-    return {SliceMode.SINOGRAM: _sinogram, SliceMode.VIEWGRAM: _viewgram,
-            SliceMode.TANGENTIAL: _tangential}[sel.slice_mode](geometry, boxes, sel)
+    return {SliceMode.SINOGRAM: _sinogram, SliceMode.VIEWGRAM: _viewgram, SliceMode.TANGENTIAL: _tangential}[
+        sel.slice_mode
+    ](geometry, boxes, sel)
 
 
 # ---- the three slice types ---------------------------------------------------------------------------------
@@ -113,9 +117,10 @@ def _sinogram(g: ScannerGeometry, boxes: DetectorBoxes, sel: Selection) -> Scann
     opening = np.arccos(s / g.radius)
     low, high = float(opening.min()), float(opening.max())
     lines = [SceneLine(_lor(g, angle, 0.0, m, h), Role.LOR) for angle in _fan(phi, SINOGRAM_FAN)]
-    lines += [SceneLine(_on_scanner(g, arc), Role.OUTLINE)
-              for arc in (_arc(g.radius, first + low, last + high, m + h),
-                          _arc(g.radius, first - high, last - low, m - h))]
+    lines += [
+        SceneLine(_on_scanner(g, arc), Role.OUTLINE)
+        for arc in (_arc(g.radius, first + low, last + high, m + h), _arc(g.radius, first - high, last - low, m - h))
+    ]
     return ScannerScene(tuple(lines), (), None, lit)
 
 
@@ -130,8 +135,10 @@ def _viewgram(g: ScannerGeometry, boxes: DetectorBoxes, sel: Selection) -> Scann
         for z in np.unique(np.linspace(m[0], m[-1], 3)):
             crossing = x * across + (0.0, 0.0, z)
             start, end = _lor(g, phi, float(x), float(z), h)
-            lines += [SceneLine(np.array([start, crossing]), Role.LOR, -1),
-                      SceneLine(np.array([crossing, end]), Role.LOR, +1)]
+            lines += [
+                SceneLine(np.array([start, crossing]), Role.LOR, -1),
+                SceneLine(np.array([crossing, end]), Role.LOR, +1),
+            ]
     (s0, s1), columns = _even_steps(s, g.ring_spacing)
     (m0, m1), rows = _even_steps(m, g.ring_spacing)
     # only the part inside the ring, in whole steps, so that every column keeps its place
@@ -153,7 +160,7 @@ def _tangential(g: ScannerGeometry, boxes: DetectorBoxes, sel: Selection) -> Sca
     lines: list[SceneLine] = []
     for z in np.unique(np.linspace(m[0], m[-1], 5)):
         lines += [SceneLine(_lor(g, angle, s, float(z), h), Role.LOR) for angle in _fan(phi, TANGENTIAL_FAN)]
-        if s != 0:                    # at s = 0 every LOR crosses the axis: no cylinder to touch
+        if s != 0:  # at s = 0 every LOR crosses the axis: no cylinder to touch
             lines.append(SceneLine(_arc(abs(s), first + turn, last + turn, float(z)), Role.OUTLINE))
     # every degree: the few views of heavily mashed data must not leave gaps between them
     low, high = float(phi.min()), float(phi.max())
@@ -173,13 +180,14 @@ def _on_scanner(g: ScannerGeometry, points: Points) -> Points:
     return np.column_stack([points[:, :2], np.clip(points[:, 2], -half, half)])
 
 
-def _lit(g: ScannerGeometry, boxes: DetectorBoxes, phi: Floats, s: Floats, segment: int,
-         m: Floats) -> npt.NDArray[np.bool_]:
+def _lit(
+    g: ScannerGeometry, boxes: DetectorBoxes, phi: Floats, s: Floats, segment: int, m: Floats
+) -> npt.NDArray[np.bool_]:
     """The boxes at the ends of every LOR with an angle ``phi`` and position ``s`` (broadcast together) and
     any of the axial positions ``m`` of ``segment``."""
     lit = np.zeros((boxes.sectors, boxes.cells), dtype=np.bool_)
     opening = np.arccos(s / g.radius)
-    reach = RING_REACH * g.ring_spacing            # a position between two rings lights the boxes of both
+    reach = RING_REACH * g.ring_spacing  # a position between two rings lights the boxes of both
     rings = g.ring_z(segment, m)
     for end in (-1, 1):
         sectors = np.zeros(boxes.sectors, dtype=np.bool_)
@@ -193,7 +201,7 @@ def _lit(g: ScannerGeometry, boxes: DetectorBoxes, phi: Floats, s: Floats, segme
 
 def _lor(g: ScannerGeometry, phi: float, s: float, m: float, h: float) -> Points:
     """The LOR at any position, not only at a bin's (``ScannerGeometry.lor_ends``)."""
-    half = math.sqrt(g.radius ** 2 - s * s)
+    half = math.sqrt(g.radius**2 - s * s)
     cos, sin = math.cos(phi), math.sin(phi)
     return _on_scanner(g, np.array([(s * cos - u * sin, s * sin + u * cos, m + h * u / half) for u in (-half, half)]))
 
@@ -227,7 +235,7 @@ def _even_steps(positions: Floats, single: float) -> tuple[tuple[float, float], 
     closest = float(np.abs(np.diff(positions)).min())
     steps = min(math.ceil(abs(last - first) / closest - 1e-6), MAX_STEPS * n) if closest > 0 else n
     centres = first + (np.arange(steps) + 0.5) / steps * (last - first)
-    middles = (positions[:-1] + positions[1:]) / 2      # a bin reaches halfway to its neighbours
+    middles = (positions[:-1] + positions[1:]) / 2  # a bin reaches halfway to its neighbours
     if last < first:
         return (float(first), float(last)), n - 1 - np.searchsorted(middles[::-1], centres)
     return (float(first), float(last)), np.searchsorted(middles, centres)

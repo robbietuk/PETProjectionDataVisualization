@@ -14,6 +14,7 @@ time (``play_axis``), and Space (``toggle_play``) plays or pauses the axis playe
 hands it a ``ProjDataset`` with ``show_dataset`` and receives its status and error messages through
 the ``on_status``/``on_error`` callbacks. Several panes can later share one window (#20).
 """
+
 from __future__ import annotations
 
 import functools
@@ -24,14 +25,37 @@ from typing import Callable, Concatenate, Mapping, ParamSpec, TypeVar
 import numpy as np
 import numpy.typing as npt
 
-from ..model import (NO_GEOMETRY, UNREADABLE_GEOMETRY, ProjDataInfo, ProjDataset, Selection, SliceImage, SliceMode,
-                     SliceStats, TofMode, finite_range)
+from ..model import (
+    NO_GEOMETRY,
+    UNREADABLE_GEOMETRY,
+    ProjDataInfo,
+    ProjDataset,
+    Selection,
+    SliceImage,
+    SliceMode,
+    SliceStats,
+    TofMode,
+    finite_range,
+)
 from . import formatting
 from .observable import Observed, ObservableObject
 from .options import COLORMAPS, LevelMode
 from .playback import PlayMode, next_play_value
-from .profiles import (FreeLine, LineMode, LineProfile, Lor, TofProfile, default_free_line, image_position,
-                       fit_free_line, keep_free_line_inside, line_axis_names, line_profile_for, lor_at, tof_profile)
+from .profiles import (
+    FreeLine,
+    LineMode,
+    LineProfile,
+    Lor,
+    TofProfile,
+    default_free_line,
+    image_position,
+    fit_free_line,
+    keep_free_line_inside,
+    line_axis_names,
+    line_profile_for,
+    lor_at,
+    tof_profile,
+)
 from .readout import DEFAULT_CORNER, Corner, near_for, readout_corner
 from .scanner_boxes import DetectorBoxes, build_boxes
 from .scanner_scene import ScannerScene, build_slice, with_lor
@@ -59,15 +83,16 @@ _R = TypeVar("_R")
 class AxisRow:
     """One row of the slice toolbar: an axis that is not shown in the image (the segment, the fixed axis
     of the image type and, for TOF data, the TOF bin)."""
+
     name: str
     label: str
     lo: int
     hi: int
     value: int
-    enabled: bool        # the value can be changed: more than one value and, for TOF, a single bin shown
+    enabled: bool  # the value can be changed: more than one value and, for TOF, a single bin shown
     can_play: bool
-    play_tip: str        # what the play button plays, or why it cannot
-    playing: bool        # this axis is the one playing
+    play_tip: str  # what the play button plays, or why it cannot
+    playing: bool  # this axis is the one playing
 
 
 def toolbar_axes(info: ProjDataInfo, sel: Selection) -> tuple[str, ...]:
@@ -92,6 +117,7 @@ def play_blocker(info: ProjDataInfo, sel: Selection, dim: str) -> str | None:
 class DisplayImage:
     """A ready-to-draw image: values (log-transformed if requested) and its rectangle in axis
     coordinates, where integer positions are pixel centres."""
+
     data: npt.NDArray[np.float32]
     x0: float
     y0: float
@@ -117,6 +143,7 @@ class _LevelLock:
     Shown in the same scale they are returned exactly, so toggling the log display back and forth never
     drifts them; shown in the other scale they are mapped through the same transform as the pixel values
     (``x -> log(1 + max(x, 0))``, or its inverse ``expm1``), so they mark the same data values."""
+
     lo: float
     hi: float
     log: bool
@@ -139,60 +166,66 @@ def same_place(cursor: tuple[float, float], old: DisplayImage, new: DisplayImage
     fill the same plot, whatever their size."""
     if (old.x0, old.y0, old.width, old.height) == (new.x0, new.y0, new.width, new.height):
         return cursor
-    return (new.x0 + (cursor[0] - old.x0) / old.width * new.width,
-            new.y0 + (cursor[1] - old.y0) / old.height * new.height)
+    return (
+        new.x0 + (cursor[0] - old.x0) / old.width * new.width,
+        new.y0 + (cursor[1] - old.y0) / old.height * new.height,
+    )
 
 
-def _command(fn: Callable[Concatenate[ProjectionPaneViewModel, _P], _R]) -> Callable[Concatenate[ProjectionPaneViewModel, _P], _R]:
+def _command(
+    fn: Callable[Concatenate[ProjectionPaneViewModel, _P], _R],
+) -> Callable[Concatenate[ProjectionPaneViewModel, _P], _R]:
     """Run a view-model method as one transaction: subscribers are notified once at the end."""
+
     @functools.wraps(fn)
     def wrapper(self: ProjectionPaneViewModel, *args: _P.args, **kwargs: _P.kwargs) -> _R:
         with self.transaction():
             return fn(self, *args, **kwargs)
+
     return wrapper
 
 
 class ProjectionPaneViewModel(ObservableObject):
     # ---- observable state (read-only for the view) --------------------------------
-    title: Observed[str] = Observed("")              # name of the data set shown in this pane
-    axis_rows: Observed[tuple[AxisRow, ...]] = Observed(())   # the slice toolbar's rows, in order
+    title: Observed[str] = Observed("")  # name of the data set shown in this pane
+    axis_rows: Observed[tuple[AxisRow, ...]] = Observed(())  # the slice toolbar's rows, in order
     slice_mode: Observed[SliceMode] = Observed(SliceMode.SINOGRAM)
     tof_mode: Observed[TofMode] = Observed(TofMode.BIN)
     tof_available: Observed[bool] = Observed(False)
-    tof_range: Observed[tuple[int, int] | None] = Observed(None)   # (first, last) TOF bin; None for non-TOF data
-    can_play: Observed[bool] = Observed(False)       # Space (``toggle_play``) can play the axis played last
+    tof_range: Observed[tuple[int, int] | None] = Observed(None)  # (first, last) TOF bin; None for non-TOF data
+    can_play: Observed[bool] = Observed(False)  # Space (``toggle_play``) can play the axis played last
     playing: Observed[bool] = Observed(False)
-    play_axis: Observed[str | None] = Observed(None)   # the axis playing; only one plays at a time
+    play_axis: Observed[str | None] = Observed(None)  # the axis playing; only one plays at a time
     play_mode: Observed[PlayMode] = Observed(PlayMode.LOOP)
-    space_hint: Observed[str] = Observed("")          # what Space does now, e.g. "Space plays TOF bin"
+    space_hint: Observed[str] = Observed("")  # what Space does now, e.g. "Space plays TOF bin"
     fps: Observed[int] = Observed(4)
-    tof_marker: Observed[int | None] = Observed(None)   # TOF bin to mark in the profile plot, or None
+    tof_marker: Observed[int | None] = Observed(None)  # TOF bin to mark in the profile plot, or None
     colormap: Observed[str] = Observed(COLORMAPS[0])
     level_mode: Observed[LevelMode] = Observed(LevelMode.ADAPTIVE)  # LOCKED: ``levels`` stay constant while navigating
     log_display: Observed[bool] = Observed(False)
     image: Observed[DisplayImage | None] = Observed(None)
-    levels: Observed[tuple[float, float] | None] = Observed(None)   # (lo, hi)
+    levels: Observed[tuple[float, float] | None] = Observed(None)  # (lo, hi)
     info_text: Observed[str] = Observed("")
-    summary: Observed[str] = Observed("")            # scanner, dimensions and TOF yes/no, in a few lines
-    show_tof_profile: Observed[bool] = Observed(True)   # the user's choice; shown only for TOF data
+    summary: Observed[str] = Observed("")  # scanner, dimensions and TOF yes/no, in a few lines
+    show_tof_profile: Observed[bool] = Observed(True)  # the user's choice; shown only for TOF data
     pixel_text: Observed[str] = Observed("")
-    readout: Observed[tuple[tuple[str, str], ...]] = Observed(())   # (label, value) of the bin under the cursor
-    readout_corner: Observed[Corner] = Observed(DEFAULT_CORNER)     # where the readout floats over the image
+    readout: Observed[tuple[tuple[str, str], ...]] = Observed(())  # (label, value) of the bin under the cursor
+    readout_corner: Observed[Corner] = Observed(DEFAULT_CORNER)  # where the readout floats over the image
     tof_profile: Observed[TofProfile | None] = Observed(None)
     show_line_profile: Observed[bool] = Observed(True)
-    line_mode: Observed[LineMode] = Observed(LineMode.ROW)    # the default reads along tangential (sinogram, viewgram)
-    line_axis_names: Observed[tuple[str, str]] = Observed(("", ""))   # what ROW and COLUMN read, e.g. "along tangential"
-    free_line: Observed[FreeLine | None] = Observed(None)      # the FREE line on the image; None in other modes
-    show_tof_overlay: Observed[bool] = Observed(False)         # one faint line-profile curve per TOF bin
+    line_mode: Observed[LineMode] = Observed(LineMode.ROW)  # the default reads along tangential (sinogram, viewgram)
+    line_axis_names: Observed[tuple[str, str]] = Observed(("", ""))  # what ROW and COLUMN read, e.g. "along tangential"
+    free_line: Observed[FreeLine | None] = Observed(None)  # the FREE line on the image; None in other modes
+    show_tof_overlay: Observed[bool] = Observed(False)  # one faint line-profile curve per TOF bin
     line_profile: Observed[LineProfile | None] = Observed(None)
-    frozen_at: Observed[tuple[float, float] | None] = Observed(None)   # where the frozen LOR is on the image
+    frozen_at: Observed[tuple[float, float] | None] = Observed(None)  # where the frozen LOR is on the image
     show_scanner_view: Observed[bool] = Observed(True)
-    scanner_title: Observed[str] = Observed(SCANNER_TITLE)      # says so if the scanner is invented (the demo)
-    scanner_note: Observed[str] = Observed("")                  # why there is no 3D view of this data; "" if there is
-    scanner_boxes: Observed[DetectorBoxes | None] = Observed(None)   # the detectors; None without a geometry
-    scanner_scene: Observed[ScannerScene | None] = Observed(None)    # the slice and the LOR; None while hidden
-    metrics: Observed[tuple[tuple[str, str], ...]] = Observed(())   # (label, value) for the current slice
-    context: Observed[tuple[str, ...]] = Observed(())   # chips describing the current selection
+    scanner_title: Observed[str] = Observed(SCANNER_TITLE)  # says so if the scanner is invented (the demo)
+    scanner_note: Observed[str] = Observed("")  # why there is no 3D view of this data; "" if there is
+    scanner_boxes: Observed[DetectorBoxes | None] = Observed(None)  # the detectors; None without a geometry
+    scanner_scene: Observed[ScannerScene | None] = Observed(None)  # the slice and the LOR; None while hidden
+    metrics: Observed[tuple[tuple[str, str], ...]] = Observed(())  # (label, value) for the current slice
+    context: Observed[tuple[str, ...]] = Observed(())  # chips describing the current selection
 
     def __init__(self, on_status: MessageSink | None = None, on_error: MessageSink | None = None) -> None:
         """``on_status`` receives status-bar messages, ``on_error`` failures to show to the user (once per
@@ -203,21 +236,21 @@ class ProjectionPaneViewModel(ObservableObject):
         self._dataset: ProjDataset | None = None
         self._selection: Selection | None = None
         self._slice: SliceImage | None = None
-        self._lock: _LevelLock | None = None      # set exactly when level_mode is LOCKED
+        self._lock: _LevelLock | None = None  # set exactly when level_mode is LOCKED
         self._last_pixel: tuple[int, int] | None = None
-        self._cursor: tuple[float, float] | None = None     # last hover position in axis coordinates
-        self._frozen: Lor | None = None           # the LOR the profiles keep while frozen (a click)
-        self.readout_share = (0.0, 0.0)            # see set_readout_share
-        self.data_number = 0                       # counts the data sets shown: tells the view one from the next
-        self._profile_lor: Lor | None = None      # the LOR the profiles on screen read
-        self._bin_images: tuple[SliceImage, ...] | None = None   # the image in every TOF bin, once the overlay needed it
-        self._free_line_axes: tuple[str, str] | None = None   # the image axes the free line was drawn on
-        self._free_line_drawn: FreeLine | None = None         # the free line as drawn, before a smaller image cut it
-        self._scanner_slice: tuple[Selection, ScannerScene] | None = None   # the slice's shapes, without an LOR
+        self._cursor: tuple[float, float] | None = None  # last hover position in axis coordinates
+        self._frozen: Lor | None = None  # the LOR the profiles keep while frozen (a click)
+        self.readout_share = (0.0, 0.0)  # see set_readout_share
+        self.data_number = 0  # counts the data sets shown: tells the view one from the next
+        self._profile_lor: Lor | None = None  # the LOR the profiles on screen read
+        self._bin_images: tuple[SliceImage, ...] | None = None  # the image in every TOF bin, once the overlay needed it
+        self._free_line_axes: tuple[str, str] | None = None  # the image axes the free line was drawn on
+        self._free_line_drawn: FreeLine | None = None  # the free line as drawn, before a smaller image cut it
+        self._scanner_slice: tuple[Selection, ScannerScene] | None = None  # the slice's shapes, without an LOR
         self._free_line_extent: tuple[int, int, int, int] | None = None  # the image extent it was fitted to
-        self._last_play_axis: str | None = None   # the axis whose play button was pressed last
-        self._play_axial: int | None = None       # the axial position to keep while the segments play
-        self._play_direction = 1                  # +1 or -1; turns round at the ends in BOUNCE mode
+        self._last_play_axis: str | None = None  # the axis whose play button was pressed last
+        self._play_axial: int | None = None  # the axial position to keep while the segments play
+        self._play_direction = 1  # +1 or -1; turns round at the ends in BOUNCE mode
 
     # ---- read access for tests and views --------------------------------------------
     @property
@@ -263,16 +296,24 @@ class ProjectionPaneViewModel(ObservableObject):
     def settings(self) -> dict[str, object]:
         """The user's display, profile and animation choices, as plain JSON-able values, to restore in a
         later session with ``restore_settings`` (nothing about the data set itself)."""
-        return {"colormap": self.colormap, "log_display": self.log_display, "fps": self.fps,
-                "play_mode": self.play_mode.name, "show_tof_profile": self.show_tof_profile,
-                "show_line_profile": self.show_line_profile, "line_mode": self.line_mode.name,
-                "show_tof_overlay": self.show_tof_overlay, "show_scanner_view": self.show_scanner_view}
+        return {
+            "colormap": self.colormap,
+            "log_display": self.log_display,
+            "fps": self.fps,
+            "play_mode": self.play_mode.name,
+            "show_tof_profile": self.show_tof_profile,
+            "show_line_profile": self.show_line_profile,
+            "line_mode": self.line_mode.name,
+            "show_tof_overlay": self.show_tof_overlay,
+            "show_scanner_view": self.show_scanner_view,
+        }
 
     # ---- commands --------------------------------------------------------------------
     @_command
     def restore_settings(self, saved: Mapping[str, object]) -> None:
         """Restore what ``settings`` returned. Unknown keys and values of the wrong kind (an old or
         hand-edited settings file) are skipped, each on its own."""
+
         def flag(key: str) -> bool | None:
             value = saved.get(key)
             return value if isinstance(value, bool) else None
@@ -305,7 +346,7 @@ class ProjectionPaneViewModel(ObservableObject):
         """Show ``dataset`` from its initial selection. Raises if its first slice cannot be read, and then
         nothing changes. Returns True if colour levels locked on the previous data set were unlocked."""
         selection = Selection.initial(dataset.info)
-        rendered = self._render(dataset, selection, None)   # first slice must be readable
+        rendered = self._render(dataset, selection, None)  # first slice must be readable
         # A new data set starts adaptive: limits locked on another data set (other units, other scale)
         # would show it saturated or black without saying why.
         was_locked = self._lock is not None
@@ -329,7 +370,7 @@ class ProjectionPaneViewModel(ObservableObject):
         self.free_line = None
         self._load_scanner(dataset.info)
         self._commit(dataset, selection, rendered)
-        if self.scanner_scene is None:    # the same data set again: for _commit nothing has changed
+        if self.scanner_scene is None:  # the same data set again: for _commit nothing has changed
             self._update_scanner_scene()
         return was_locked
 
@@ -338,7 +379,7 @@ class ProjectionPaneViewModel(ObservableObject):
         if (current := self._current()) is not None:
             dataset, sel = current
             if self._show(sel.with_value(dataset.info, dim, value)) and dim == "axial":
-                self._play_axial = None           # the user's choice replaces the one kept while the segments play
+                self._play_axial = None  # the user's choice replaces the one kept while the segments play
 
     @_command
     def step(self, dim: str, delta: int) -> None:
@@ -390,7 +431,7 @@ class ProjectionPaneViewModel(ObservableObject):
         """LOOP wraps round at the ends of the axis, BOUNCE turns round."""
         self.play_mode = PlayMode(mode)
         if self.play_mode is PlayMode.LOOP:
-            self._play_direction = 1          # Loop always runs forwards, also when chosen on Bounce's way back
+            self._play_direction = 1  # Loop always runs forwards, also when chosen on Bounce's way back
 
     @_command
     def set_show_tof_profile(self, shown: bool) -> None:
@@ -433,7 +474,7 @@ class ProjectionPaneViewModel(ObservableObject):
         inside = keep_free_line_inside(line, self.free_line, self._slice)
         self.free_line = self._free_line_drawn = inside
         if inside != line:
-            self._mark_changed("free_line")       # draw it back inside, also if it has not changed here
+            self._mark_changed("free_line")  # draw it back inside, also if it has not changed here
         self._update_line_profile()
 
     @_command
@@ -441,7 +482,7 @@ class ProjectionPaneViewModel(ObservableObject):
         """Add one faint curve per TOF bin to the line profile (TOF data only)."""
         self.show_tof_overlay = bool(shown)
         if not self._bin_images:
-            self._bin_images = None               # they could not be read: try again
+            self._bin_images = None  # they could not be read: try again
         if self._ready():
             self._update_line_profile()
 
@@ -471,7 +512,7 @@ class ProjectionPaneViewModel(ObservableObject):
             return
         self._frozen = None
         self.frozen_at = None
-        self._last_pixel = None           # the next hover redraws the profiles, also on the pixel it left
+        self._last_pixel = None  # the next hover redraws the profiles, also on the pixel it left
         self._on_status("Profiles follow the cursor")
         if self._ready():
             self._update_profiles()
@@ -500,13 +541,13 @@ class ProjectionPaneViewModel(ObservableObject):
             # segments differ in length: a short one clamps the axial position, a longer one gives it back
             wanted = self._play_axial
             if wanted is None or sel.with_value(info, "axial", wanted).axial != sel.axial:
-                wanted = sel.axial            # the first time, or the user moved it meanwhile
+                wanted = sel.axial  # the first time, or the user moved it meanwhile
             self._play_axial = wanted
             new = new.with_value(info, "axial", wanted)
         if self._show(new):
             self._play_direction = direction
             if dim == "axial":
-                self._play_axial = None           # moved on: the segments start from here
+                self._play_axial = None  # moved on: the segments start from here
 
     @_command
     def set_colormap(self, name: str) -> None:
@@ -545,11 +586,11 @@ class ProjectionPaneViewModel(ObservableObject):
             lo, hi = dataset.global_range(sel)
         except Exception as exc:  # noqa: BLE001 - keep the current levels, tell the user why
             self._report_error(f"Could not compute the global range: {exc}")
-            self._mark_changed("level_mode", "levels")       # snap the widgets back
+            self._mark_changed("level_mode", "levels")  # snap the widgets back
             return
         if hi <= lo:
             hi = lo + _min_span(lo)
-        self._lock_at(_LevelLock(float(lo), float(hi), False))   # data units; mapped if log display is on
+        self._lock_at(_LevelLock(float(lo), float(hi), False))  # data units; mapped if log display is on
 
     @_command
     def set_log_display(self, enabled: bool) -> None:
@@ -601,8 +642,9 @@ class ProjectionPaneViewModel(ObservableObject):
         """Move the readout out of the cursor's way."""
         if (im := self.image) is not None and self._cursor is not None:
             x, y = self._cursor
-            self.readout_corner = readout_corner(self.readout_corner, (x - im.x0) / im.width, (y - im.y0) / im.height,
-                                                 near_for(self.readout_share))
+            self.readout_corner = readout_corner(
+                self.readout_corner, (x - im.x0) / im.width, (y - im.y0) / im.height, near_for(self.readout_share)
+            )
 
     @_command
     def hover_leave(self) -> None:
@@ -623,7 +665,7 @@ class ProjectionPaneViewModel(ObservableObject):
         self.readout = formatting.format_readout(dataset.info, sel, image, row, col, value)
         if (row, col) != self._last_pixel:
             self._last_pixel = (row, col)
-            if self._frozen is None:          # frozen profiles keep their LOR while the cursor moves
+            if self._frozen is None:  # frozen profiles keep their LOR while the cursor moves
                 self._update_profiles()
 
     # ---- internals ---------------------------------------------------------------------
@@ -676,7 +718,7 @@ class ProjectionPaneViewModel(ObservableObject):
             dataset, _ = self._loaded()
             rendered = self._render(dataset, selection, self._lock)
         except Exception as exc:  # noqa: BLE001 - keep the previous picture, tell the user why
-            self._set_play_axis(None)    # never keep playing into a stream of identical errors
+            self._set_play_axis(None)  # never keep playing into a stream of identical errors
             self._report_error(f"Could not read the slice: {exc}")
             self._mark_changed("axis_rows", "slice_mode", "tof_mode", "level_mode", "log_display")  # snap back
             return False
@@ -685,34 +727,48 @@ class ProjectionPaneViewModel(ObservableObject):
 
     def _commit(self, dataset: ProjDataset, sel: Selection, rendered: "_Rendered") -> None:
         """Make ``dataset``/``sel`` current and publish everything derived from them (cannot fail)."""
-        if self._bin_images is not None and (dataset is not self._dataset or self._selection is None
-                                             or replace(self._selection, tof=sel.tof, tof_mode=sel.tof_mode) != sel):
-            self._bin_images = None       # another slice; another TOF bin or reduction shows the same one
-        redrawn = dataset is self._dataset and sel == self._selection     # only the levels or the log display changed
+        if self._bin_images is not None and (
+            dataset is not self._dataset
+            or self._selection is None
+            or replace(self._selection, tof=sel.tof, tof_mode=sel.tof_mode) != sel
+        ):
+            self._bin_images = None  # another slice; another TOF bin or reduction shows the same one
+        redrawn = dataset is self._dataset and sel == self._selection  # only the levels or the log display changed
         self._dataset, self._selection = dataset, sel
         info = dataset.info
         self.slice_mode = sel.slice_mode
         self.tof_mode = sel.tof_mode
         self.tof_marker = sel.tof if info.is_tof and sel.tof_mode is TofMode.BIN else None
         if self.play_axis is not None and play_blocker(info, sel, self.play_axis) is not None:
-            self._set_play_axis(None)     # e.g. TOF collapsed, or the playing axis is now an image axis
+            self._set_play_axis(None)  # e.g. TOF collapsed, or the playing axis is now an image axis
         self._refresh_rows()
         image = rendered.image
         self._slice = image
         old = self.image
         rows, cols = image.shape
-        new = DisplayImage(rendered.display, image.col_origin - 0.5, image.row_origin - 0.5,
-                           float(cols), float(rows), image.row_axis, image.col_axis, image.title)
+        new = DisplayImage(
+            rendered.display,
+            image.col_origin - 0.5,
+            image.row_origin - 0.5,
+            float(cols),
+            float(rows),
+            image.row_axis,
+            image.col_axis,
+            image.title,
+        )
         self.image = new
         if self._cursor is not None and old is not None:
-            self._cursor = same_place(self._cursor, old, new)     # the mouse rests while the axes change
+            self._cursor = same_place(self._cursor, old, new)  # the mouse rests while the axes change
         self.levels = rendered.levels
         self.metrics = formatting.format_metrics(rendered.stats)
         self.context = formatting.context_chips(info, sel) + (
-            (formatting.format_level_lock(*rendered.levels, self.log_display),) if self._lock is not None
-            else (formatting.LOG_CHIP,) if self.log_display else ())
-        self.info_text = (formatting.describe_dataset(info) + "\n\n"
-                          + formatting.describe_slice(image, rendered.stats))
+            (formatting.format_level_lock(*rendered.levels, self.log_display),)
+            if self._lock is not None
+            else (formatting.LOG_CHIP,)
+            if self.log_display
+            else ()
+        )
+        self.info_text = formatting.describe_dataset(info) + "\n\n" + formatting.describe_slice(image, rendered.stats)
         self.line_axis_names = line_axis_names(image)
         self._update_free_line()
         self.frozen_at = image_position(image, self._frozen) if self._frozen is not None else None
@@ -728,12 +784,12 @@ class ProjectionPaneViewModel(ObservableObject):
         self.play_axis = dim
         self.playing = dim is not None
         if self._current() is not None:
-            self._refresh_rows()          # each row shows whether it plays
+            self._refresh_rows()  # each row shows whether it plays
 
     def _pause(self) -> None:
         self._set_play_axis(None)
         if self._ready() and self.show_tof_overlay and self._bin_images is None:
-            self._update_line_profile()       # with the curves per TOF bin that playback left out
+            self._update_line_profile()  # with the curves per TOF bin that playback left out
 
     def _start_playing(self, dim: str) -> None:
         """Play ``dim`` (instead of any other axis) if it can be played; remember it for Space."""
@@ -753,8 +809,11 @@ class ProjectionPaneViewModel(ObservableObject):
             blocker = play_blocker(info, sel, dim)
             enabled = hi > lo and (dim != "tof" or sel.tof_mode is TofMode.BIN)
             tip = blocker if blocker is not None else f"Play through {DIM_NOUNS[dim]} {lo} to {hi}"
-            rows.append(AxisRow(dim, DIM_LABELS[dim], lo, hi, sel.get(dim), enabled, blocker is None, tip,
-                                self.play_axis == dim))
+            rows.append(
+                AxisRow(
+                    dim, DIM_LABELS[dim], lo, hi, sel.get(dim), enabled, blocker is None, tip, self.play_axis == dim
+                )
+            )
         self.axis_rows = tuple(rows)
         target = self.play_target
         self.can_play = target is not None and play_blocker(info, sel, target) is None
@@ -803,7 +862,7 @@ class ProjectionPaneViewModel(ObservableObject):
             try:
                 self.tof_profile = tof_profile(dataset, sel, lor)
             except Exception as exc:  # noqa: BLE001
-                self.tof_profile = None           # not the previous LOR's counts
+                self.tof_profile = None  # not the previous LOR's counts
                 self._profile_failed(f"TOF profile unavailable: {exc}")
 
     def _load_scanner(self, info: ProjDataInfo) -> None:
@@ -862,8 +921,14 @@ class ProjectionPaneViewModel(ObservableObject):
                 overlay = dataset.tof_slices_are_cheap(sel, all_segments=self.play_axis == "segment")
             if overlay and self._bin_images is None:
                 self._bin_images = self._read_bin_images(dataset, sel, image)
-            self.line_profile = line_profile_for(dataset, image, self.line_mode, self._profile_lor, self.free_line,
-                                                 (self._bin_images or ()) if overlay else ())
+            self.line_profile = line_profile_for(
+                dataset,
+                image,
+                self.line_mode,
+                self._profile_lor,
+                self.free_line,
+                (self._bin_images or ()) if overlay else (),
+            )
         except Exception as exc:  # noqa: BLE001
             self.line_profile = None
             self._profile_failed(f"Line profile unavailable: {exc}")
@@ -887,7 +952,7 @@ class ProjectionPaneViewModel(ObservableObject):
         with fewer axial positions) it is cut to the part inside, within reach; a larger one gives it back."""
         image = self._slice
         if self.line_mode is not LineMode.FREE or image is None:
-            self.free_line = None                 # the line drawn is kept for the next time Free is chosen
+            self.free_line = None  # the line drawn is kept for the next time Free is chosen
             return
         axes = (image.row_axis, image.col_axis)
         extent = (*image.shape, image.row_origin, image.col_origin)
@@ -903,6 +968,8 @@ class ProjectionPaneViewModel(ObservableObject):
         assert image is not None, "a slice is shown whenever data is loaded"
         self._frozen = lor
         self.frozen_at = image_position(image, lor)
-        self._on_status("Profiles frozen at segment {segment}, view {view}, axial {axial}, tangential {tangential}"
-                        " (click again or press Esc to release)".format(**lor))
+        self._on_status(
+            "Profiles frozen at segment {segment}, view {view}, axial {axial}, tangential {tangential}"
+            " (click again or press Esc to release)".format(**lor)
+        )
         self._update_profiles()

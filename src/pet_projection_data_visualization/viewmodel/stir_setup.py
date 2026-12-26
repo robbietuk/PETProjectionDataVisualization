@@ -5,6 +5,7 @@
 The real work (testing an import, writing the config file, restarting) is injected as a
 ``StirSetupService``, so this file knows nothing about STIR, the file system or Qt.
 """
+
 from __future__ import annotations
 
 import os
@@ -39,25 +40,29 @@ PYTHON_VERSION = f"{sys.version_info.major}.{sys.version_info.minor}"
 
 EXPLANATION = (
     "The viewer uses STIR to open {name}, but couldn't load it. Choose the folder where STIR is installed. "
-    "The viewer remembers it for next time.")
+    "The viewer remembers it for next time."
+)
 
 # (question, answer) pairs shown under the path
 HOW_TO: tuple[tuple[str, str], ...] = (
-    ("Installed with conda?",
-     "Choose the environment's folder, for example ~/miniforge3/envs/stir. "
-     "To see where yours is, run: conda env list"),
-    ("Built it yourself?",
-     "Choose the folder you installed STIR to (CMAKE_INSTALL_PREFIX)."),
-    ("Don't have STIR yet?",
-     f"Install it for Python {PYTHON_VERSION}, which this viewer uses: "
-     f"conda create -n stir -c conda-forge python={PYTHON_VERSION} stir"),
+    (
+        "Installed with conda?",
+        "Choose the environment's folder, for example ~/miniforge3/envs/stir. "
+        "To see where yours is, run: conda env list",
+    ),
+    ("Built it yourself?", "Choose the folder you installed STIR to (CMAKE_INSTALL_PREFIX)."),
+    (
+        "Don't have STIR yet?",
+        f"Install it for Python {PYTHON_VERSION}, which this viewer uses: "
+        f"conda create -n stir -c conda-forge python={PYTHON_VERSION} stir",
+    ),
 )
 
 
 class StirSetupViewModel(ObservableObject):
     path: Observed[str] = Observed("")
-    result: Observed[StirCheck | None] = Observed(None)     # the last Test (or failed Save) result
-    saved_path: Observed[str | None] = Observed(None)       # set by a successful Save
+    result: Observed[StirCheck | None] = Observed(None)  # the last Test (or failed Save) result
+    saved_path: Observed[str | None] = Observed(None)  # set by a successful Save
 
     def __init__(self, service: StirSetupService, file: str, problem: str | None = None) -> None:
         """``problem``: why a STIR that was found did not load, shown until the user tests or edits the path."""

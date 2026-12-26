@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """The 3D scanner view in the pane's view model: when its shapes are built, and what happens without a geometry."""
+
 import dataclasses
 
 import numpy as np
@@ -7,7 +8,13 @@ import pytest
 
 from fakes import non_tof_source, small_demo
 from pet_projection_data_visualization.model import (
-    CYLINDRICAL_ONLY, NO_GEOMETRY, UNREADABLE_GEOMETRY, ProjDataset, SliceMode, TofMode)
+    CYLINDRICAL_ONLY,
+    NO_GEOMETRY,
+    UNREADABLE_GEOMETRY,
+    ProjDataset,
+    SliceMode,
+    TofMode,
+)
 from pet_projection_data_visualization.viewmodel import ProjectionPaneViewModel, Role, pane_viewmodel
 
 
@@ -41,7 +48,7 @@ def test_scene_follows_the_slice_and_the_cursor(vm):
     before = vm.scanner_scene
     vm.step("axial", 1)
     assert vm.scanner_scene is not before and vm.scanner_scene.fills[0][0, 2] != before.fills[0][0, 2]
-    vm.hover_at(2, 4)                              # tangential 2, view 4
+    vm.hover_at(2, 4)  # tangential 2, view 4
     sel = vm.selection
     np.testing.assert_array_equal(markers(vm), [ends(vm, segment=0, view=4, axial=sel.axial, tangential=2)])
     vm.set_slice_mode(SliceMode.VIEWGRAM)
@@ -113,13 +120,14 @@ def test_boxes_are_built_once_per_data_set_and_the_slice_once_per_slice(monkeypa
     for x in range(-3, 4):
         vm.hover_at(x, 2)
     vm.set_tof_mode(TofMode.SUM)
-    assert not slices                              # neither the cursor nor TOF changes the slice's shapes
+    assert not slices  # neither the cursor nor TOF changes the slice's shapes
 
 
 @pytest.mark.parametrize("name", ["build_boxes", "build_slice"])
 def test_a_failing_scene_does_not_stop_the_slice_and_is_logged(monkeypatch, caplog, name):
     def fail(*_args):
         raise ValueError("no")
+
     monkeypatch.setattr(pane_viewmodel, name, fail)
     errors = []
     vm = pane_with(small_demo(), ProjectionPaneViewModel(on_error=errors.append))
@@ -151,6 +159,7 @@ def test_the_choice_is_saved_and_a_bad_value_is_skipped(vm):
 def test_the_tof_part_follows_the_tof_bin(vm):
     def part():
         return [line.points for line in vm.scanner_scene.lines if line.role is Role.TOF]
+
     vm.hover_at(2, 4)
     first = part()
     vm.step("tof", 1)
@@ -176,7 +185,7 @@ def test_a_slice_with_every_view_has_only_the_frozen_lors_angle(vm):
     vm.set_slice_mode(SliceMode.VIEWGRAM)
     vm.set_value("view", 3)
     vm.set_slice_mode(SliceMode.SINOGRAM)
-    assert vm.view_angle is None                   # not the one left over from the viewgram
+    assert vm.view_angle is None  # not the one left over from the viewgram
     vm.click_at(2, 4)
     assert vm.view_angle == pytest.approx(4 * np.pi / 12)
     vm.release_freeze()
@@ -205,8 +214,10 @@ def test_another_segment_at_the_same_position_gets_its_own_shapes(vm):
 
 def test_the_cursor_outside_the_ring_marks_nothing():
     geometry = small_demo().info.geometry
-    s = tuple(2.0 * geometry.radius * t / abs(geometry.min_tangential) for t in range(
-        geometry.min_tangential, geometry.min_tangential + len(geometry.s)))
+    s = tuple(
+        2.0 * geometry.radius * t / abs(geometry.min_tangential)
+        for t in range(geometry.min_tangential, geometry.min_tangential + len(geometry.s))
+    )
     vm = pane_with(demo_with(geometry=dataclasses.replace(geometry, s=s)))
     vm.hover_at(0, 2)
     assert markers(vm)

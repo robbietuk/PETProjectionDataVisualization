@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """The STIR-master workflow (.github/workflows/stir-master.yml) and its tracking-issue helper."""
+
 import os
 import pathlib
 import shutil
@@ -12,8 +13,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "ci_tracking_issue.sh"
 WORKFLOW = ROOT / ".github" / "workflows" / "stir-master.yml"
 
-needs_bash = pytest.mark.skipif(shutil.which("bash") is None or sys.platform == "win32",
-                                reason="run by a bash step in CI")
+needs_bash = pytest.mark.skipif(
+    shutil.which("bash") is None or sys.platform == "win32", reason="run by a bash step in CI"
+)
 
 # A stand-in for `gh`: logs each call, and answers `gh issue list` with $FAKE_OPEN (the open issue number).
 FAKE_GH = """#!/usr/bin/env bash
@@ -32,10 +34,18 @@ def _track(tmp_path, mode, open_issue):
     body.write_text("run URL and STIR SHA\n")
     log = tmp_path / "gh.log"
     log.unlink(missing_ok=True)
-    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
-           "FAKE_LOG": str(log), "FAKE_OPEN": open_issue}
-    r = subprocess.run(["bash", str(SCRIPT), mode, "stir-master", "CI against STIR master is failing", str(body)],
-                       env=env, capture_output=True, text=True)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "FAKE_LOG": str(log),
+        "FAKE_OPEN": open_issue,
+    }
+    r = subprocess.run(
+        ["bash", str(SCRIPT), mode, "stir-master", "CI against STIR master is failing", str(body)],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
     calls = log.read_text().splitlines() if log.exists() else []
     return r.returncode, calls
 
@@ -70,7 +80,7 @@ def test_a_pass_closes_the_open_issue(tmp_path):
 def test_a_pass_without_an_open_issue_changes_nothing(tmp_path):
     code, calls = _track(tmp_path, "pass", "")
     assert code == 0
-    assert len(calls) == 1                                       # only the lookup
+    assert len(calls) == 1  # only the lookup
 
 
 @needs_bash
@@ -82,15 +92,19 @@ def test_bad_arguments_are_rejected(tmp_path):
 def test_workflow_triggers_permissions_and_build_options():
     yaml = pytest.importorskip("yaml")
     wf = yaml.safe_load(WORKFLOW.read_text())
-    on = wf.get("on", wf.get(True))                              # YAML 1.1 reads a bare `on` as True
+    on = wf.get("on", wf.get(True))  # YAML 1.1 reads a bare `on` as True
     assert set(on) == {"schedule", "workflow_dispatch"}
     assert on["schedule"][0]["cron"].split()[2:4] == ["*", "*"]  # weekly: a fixed weekday
     assert wf["permissions"] == {"contents": "read"}
     assert wf["jobs"]["report"]["permissions"] == {"contents": "read", "issues": "write"}
     assert "permissions" not in wf["jobs"]["stir-master"]
     build = next(s["run"] for s in wf["jobs"]["stir-master"]["steps"] if s.get("name") == "Build and install STIR")
-    for option in ("-DBUILD_SWIG_PYTHON=ON", "-DDISABLE_ITK=ON", "-DDISABLE_CERN_ROOT=ON",
-                   "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache"):
+    for option in (
+        "-DBUILD_SWIG_PYTHON=ON",
+        "-DDISABLE_ITK=ON",
+        "-DDISABLE_CERN_ROOT=ON",
+        "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache",
+    ):
         assert option in build
     text = WORKFLOW.read_text()
     assert "scripts/ci_tracking_issue.sh" in text and SCRIPT.exists()

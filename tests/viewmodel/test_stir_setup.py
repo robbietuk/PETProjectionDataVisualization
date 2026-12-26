@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """The STIR setup window's view model, and when the main view model asks for it."""
+
 import sys
 
 import numpy as np
@@ -56,7 +57,7 @@ def test_test_cleans_the_path_and_reports_the_result():
     s.set_path('  "~/stir"  ')
     assert s.test().ok and s.result.message == "fine"
     assert svc.tested[-1].endswith("stir") and not svc.tested[-1].startswith(("~", '"'))
-    s.test()                                   # same result: announced again
+    s.test()  # same result: announced again
     assert notes[-1] == frozenset({"result"})
 
 
@@ -79,7 +80,7 @@ def test_save_refuses_a_path_that_does_not_work():
 def test_save_stores_a_working_path_and_apply_uses_it():
     svc = FakeService()
     s = StirSetupViewModel(svc, "a.hs")
-    s.apply()                                  # nothing saved yet: nothing happens
+    s.apply()  # nothing saved yet: nothing happens
     assert svc.applied == []
     s.set_path("/good")
     assert s.save()
@@ -91,13 +92,14 @@ def test_save_stores_a_working_path_and_apply_uses_it():
 # ---- when the viewer asks for the setup window ---------------------------------------------
 @pytest.fixture
 def no_stir(monkeypatch):
-    monkeypatch.setitem(sys.modules, "stir", None)          # makes `import stir` fail
+    monkeypatch.setitem(sys.modules, "stir", None)  # makes `import stir` fail
     monkeypatch.delenv("STIR_PYTHON_PATH", raising=False)
 
 
 def real_loader_vm(service):
-    return ViewerViewModel(source_factory=lambda obj: make_source(obj), demo_factory=make_demo_source,
-                           stir_setup=service)
+    return ViewerViewModel(
+        source_factory=lambda obj: make_source(obj), demo_factory=make_demo_source, stir_setup=service
+    )
 
 
 def test_opening_a_hs_file_without_stir_asks_for_setup(tmp_path, no_stir):
@@ -107,7 +109,7 @@ def test_opening_a_hs_file_without_stir_asks_for_setup(tmp_path, no_stir):
     vm.subscribe(notes.append)
     assert not vm.load(str(tmp_path / "scan.hs"))
     assert vm.stir_setup_file == str(tmp_path / "scan.hs") and "scan.hs because STIR isn't set up" in vm.error
-    vm.load(tmp_path / "scan.hs")                            # a second failure asks again
+    vm.load(tmp_path / "scan.hs")  # a second failure asks again
     assert "stir_setup_file" in notes[-1]
     setup = vm.open_stir_setup()
     assert setup.file == str(tmp_path / "scan.hs") and vm.open_stir_setup() is setup
@@ -120,13 +122,14 @@ def test_numpy_files_and_the_demo_never_ask_for_setup(tmp_path, no_stir):
     assert vm.load(str(tmp_path / "x.npy"))
     assert not vm.load(str(tmp_path / "broken.npz"))
     assert vm.load_demo()
-    assert not vm.load(str(tmp_path / "missing.hs"))          # a typo is not a missing STIR
+    assert not vm.load(str(tmp_path / "missing.hs"))  # a typo is not a missing STIR
     assert vm.stir_setup_file is None and vm.open_stir_setup() is None
 
 
 def test_other_errors_and_non_path_objects_do_not_ask_for_setup():
     def factory(obj):
         raise StirNotFoundError("no stir") if not isinstance(obj, str) else OSError("bad file")
+
     vm = ViewerViewModel(factory, stir_setup=FakeService())
     assert not vm.load("a.hs") and not vm.load(object())
     assert vm.stir_setup_file is None
@@ -151,12 +154,13 @@ def test_cancelled_setup_just_closes():
 def test_saved_setup_applies_the_path_and_opens_the_file_again():
     svc = FakeService()
     stir_found = []
-    svc.on_apply = lambda: stir_found.append(True)          # e.g. Windows: no restart, the path is now used
+    svc.on_apply = lambda: stir_found.append(True)  # e.g. Windows: no restart, the path is now used
 
     def factory(obj):
         if not stir_found:
             raise StirNotFoundError("no stir")
         return small_demo()
+
     vm = ViewerViewModel(factory, stir_setup=svc)
     assert not vm.load("a.hs")
     setup = vm.open_stir_setup()
@@ -183,6 +187,7 @@ def test_a_path_that_cannot_take_effect_now_is_explained_instead_of_asking_again
     def factory(obj):
         loads.append(obj)
         raise StirNotFoundError("no stir")
+
     vm = ViewerViewModel(factory, stir_setup=svc)
     vm.load("a.hs")
     setup = vm.open_stir_setup()
@@ -195,11 +200,13 @@ def test_the_setup_says_why_a_stir_that_was_found_did_not_load():
     def failing(cause):
         def factory(obj):
             raise StirNotFoundError("long help text") from cause
+
         vm = ViewerViewModel(factory, stir_setup=FakeService())
         vm.load("a.hs")
         return vm.open_stir_setup()
+
     setup = failing(ImportError("libstir.so: cannot open shared object file"))
     assert not setup.result.ok and "libstir.so" in setup.result.message
     setup.set_path("/other")
     assert setup.result is None
-    assert failing(ModuleNotFoundError("No module named 'stir'", name="stir")).result is None     # nothing to add
+    assert failing(ModuleNotFoundError("No module named 'stir'", name="stir")).result is None  # nothing to add

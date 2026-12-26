@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """The projection data pane of #36 in real PySide6 + pyqtgraph, offscreen: the level controls beside the
 colour bar and the readout overlay (phase 4)."""
+
 import os
 
 import numpy as np
@@ -37,7 +38,7 @@ def win(app):
     w._timer.stop()
     w.rail.open(None)
     w.close()
-    w.deleteLater()                            # gone now, not at some later test's processEvents()
+    w.deleteLater()  # gone now, not at some later test's processEvents()
     QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
 
 
@@ -50,20 +51,20 @@ def test_the_level_controls_sit_beside_the_colour_bar(win):
     pane = win.pane
     glw_x, glw_y, glw_w, glw_h = _rect_in(pane.glw, win)
     panel_x, panel_y, _, panel_h = _rect_in(pane.level_panel, win)
-    assert panel_x >= glw_x + glw_w                            # right of the image and its colour bar
+    assert panel_x >= glw_x + glw_w  # right of the image and its colour bar
     assert panel_y < glw_y + glw_h and panel_y + panel_h > glw_y
     hist_right = pane.glw.mapFromScene(pane.hist.sceneBoundingRect()).boundingRect().right()
-    assert hist_right >= 0.8 * pane.glw.width()                # the colour bar is the right edge of the plot area
+    assert hist_right >= 0.8 * pane.glw.width()  # the colour bar is the right edge of the plot area
     _, high_y, _, _ = _rect_in(pane.level_edits["high"], win)
     _, low_y, _, _ = _rect_in(pane.level_edits["low"], win)
-    assert high_y < low_y                                      # Max at the top, Min at the bottom, like the bar
+    assert high_y < low_y  # Max at the top, Min at the bottom, like the bar
     for w in (pane.level_control, pane.global_button, *pane.level_edits.values()):
         assert w.isVisible()
 
 
 def test_the_level_controls_drive_the_pane(win, app):
     pane = win.pane
-    pane.level_control._buttons[1].click()                      # Locked
+    pane.level_control._buttons[1].click()  # Locked
     assert win.vm.pane.level_mode is LevelMode.LOCKED
     pane.level_edits["high"].setText("42")
     pane.level_edits["high"].editingFinished.emit()
@@ -82,14 +83,14 @@ def _cursor_at(win, fx, fy):
 
 def test_the_readout_floats_over_the_image_and_avoids_the_cursor(win):
     pane = win.pane
-    assert pane.readout.isHidden()                              # nothing under the cursor yet
+    assert pane.readout.isHidden()  # nothing under the cursor yet
     _cursor_at(win, 0.5, 0.5)
     assert pane.readout.isVisible() and "Segment" in pane.readout.text() and "Value" in pane.readout.text()
     box = pane.glw.mapFromScene(pane.plot.vb.sceneBoundingRect()).boundingRect()
     geo = pane.readout.geometry()
-    assert box.contains(geo.topLeft()) and box.contains(geo.bottomRight())     # inside the image
-    assert geo.center().x() > box.center().x() and geo.center().y() < box.center().y()   # top right
-    _cursor_at(win, 0.95, 0.05)                                 # the cursor comes close: it moves left
+    assert box.contains(geo.topLeft()) and box.contains(geo.bottomRight())  # inside the image
+    assert geo.center().x() > box.center().x() and geo.center().y() < box.center().y()  # top right
+    _cursor_at(win, 0.95, 0.05)  # the cursor comes close: it moves left
     assert win.vm.pane.readout_corner is Corner.TOP_LEFT
     geo = pane.readout.geometry()
     assert geo.center().x() < box.center().x() and geo.center().y() < box.center().y()
@@ -99,6 +100,7 @@ def test_the_readout_floats_over_the_image_and_avoids_the_cursor(win):
 
 def test_the_readout_lets_the_mouse_through(win):
     from PySide6 import QtCore
+
     assert win.pane.readout.testAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents)
 
 
@@ -108,6 +110,7 @@ class _Click:
 
     def __init__(self, scene_pos, button=None, double=False):
         from PySide6 import QtCore
+
         self._pos, self._double = scene_pos, double
         self._button = QtCore.Qt.MouseButton.LeftButton if button is None else button
 
@@ -123,6 +126,7 @@ class _Click:
 
 def _click_image(win, x, y, **kw):
     from PySide6 import QtCore
+
     scene_pos = win.pane.plot.vb.mapViewToScene(QtCore.QPointF(x, y))
     win.pane._on_mouse_clicked(_Click(scene_pos, **kw))
     QtWidgets.QApplication.processEvents()
@@ -130,8 +134,9 @@ def _click_image(win, x, y, **kw):
 
 def test_a_click_on_the_image_freezes_and_marks_it_and_esc_releases(win):
     from PySide6 import QtCore
+
     pane = win.pane
-    _click_image(win, -3.0, 4.0, button=QtCore.Qt.MouseButton.RightButton)   # only the left button
+    _click_image(win, -3.0, 4.0, button=QtCore.Qt.MouseButton.RightButton)  # only the left button
     _click_image(win, -3.0, 4.0, double=True)
     assert win.vm.pane.frozen_at is None
     _click_image(win, -3.0, 4.0)
@@ -139,15 +144,16 @@ def test_a_click_on_the_image_freezes_and_marks_it_and_esc_releases(win):
     assert [(p.pos().x(), p.pos().y()) for p in pane.freeze_marker.points()] == [(-3.0, 4.0)]
     assert "FROZEN" in pane.tof_dock.title_label.text()
     win.rail.open("display")
-    win._on_escape()                                     # Esc closes an open flyout first ...
+    win._on_escape()  # Esc closes an open flyout first ...
     assert win.rail.open_flyout is None and win.vm.pane.frozen_at == (-3.0, 4.0)
-    win._on_escape()                                     # ... then releases the profiles
+    win._on_escape()  # ... then releases the profiles
     assert win.vm.pane.frozen_at is None and len(pane.freeze_marker.points()) == 0
     assert "CURSOR" in pane.tof_dock.title_label.text()
 
 
 def test_f_freezes_and_releases_from_the_keyboard(win):
     from PySide6 import QtCore
+
     win.dim_controls["tof"].play_button.setFocus()
     win._on_shortcut(QtCore.Qt.Key.Key_F)
     assert win.vm.pane.frozen_at is not None
@@ -159,7 +165,7 @@ def test_collapsed_tof_draws_the_profile_as_context_with_a_reference_line(win):
     pane = win.pane
     _cursor_at(win, 0.5, 0.4)
     assert pane.tof_marker_line.isVisible() and pane.tof_context.isHidden() and not pane.tof_reference_line.isVisible()
-    win.tof_mode_control._buttons[1].click()            # Sum
+    win.tof_mode_control._buttons[1].click()  # Sum
     QtWidgets.QApplication.processEvents()
     assert not pane.tof_marker_line.isVisible() and pane.tof_reference_line.isVisible()
     assert pane.tof_context.isVisible() and "the image shows their Sum" in pane.tof_context.text()
@@ -169,19 +175,20 @@ def test_collapsed_tof_draws_the_profile_as_context_with_a_reference_line(win):
 def test_the_line_profile_plots_row_column_and_free(win):
     pane = win.pane
     _cursor_at(win, 0.5, 0.4)
-    assert pane.line_curve.getData()[1] is not None and len(pane.line_curve.getData()[1]) == 15   # tangential bins
+    assert pane.line_curve.getData()[1] is not None and len(pane.line_curve.getData()[1]) == 15  # tangential bins
     assert pane.line_plot.getPlotItem().getAxis("bottom").labelText == "tangential"
     tips = [b.toolTip() for b in pane.line_mode_control._buttons]
     assert tips[:2] == ["Along tangential", "Along view"]
     assert not pane.free_roi.isVisible()
-    pane.line_mode_control._buttons[2].click()          # Free
+    pane.line_mode_control._buttons[2].click()  # Free
     QtWidgets.QApplication.processEvents()
     assert pane.free_roi.isVisible()
     x0, y0, x1, y1 = win.vm.pane.free_line
     ends = [pane.free_roi.mapToParent(h.pos()) for h in pane.free_roi.getHandles()]
     assert [c for p in ends for c in (p.x(), p.y())] == pytest.approx([x0, y0, x1, y1])
     from PySide6 import QtCore
-    pane.free_roi.movePoint(pane.free_roi.getHandles()[1], QtCore.QPointF(x1 - 2.0, y0))   # the user drags an end
+
+    pane.free_roi.movePoint(pane.free_roi.getHandles()[1], QtCore.QPointF(x1 - 2.0, y0))  # the user drags an end
     assert win.vm.pane.free_line == pytest.approx((x0, y0, x1 - 2.0, y0))
     assert pane.line_plot.getPlotItem().getAxis("bottom").labelText == "distance (bins)"
     pane.line_mode_control._buttons[0].click()
@@ -197,27 +204,28 @@ def _path_drawn(pane):
 
 def test_the_image_shows_the_line_the_profile_reads_and_it_follows_the_cursor(win):
     pane, vm = win.pane, win.vm.pane
-    assert _path_drawn(pane) is None                     # no cursor yet
+    assert _path_drawn(pane) is None  # no cursor yet
     _cursor_at(win, 0.5, 0.4)
     assert _path_drawn(pane) == pytest.approx(vm.line_profile.path)
     x0, y0, x1, y1 = _path_drawn(pane)
-    assert y0 == y1 and (x0, x1) == pytest.approx((vm.image.x0, vm.image.x0 + vm.image.width))   # Row: across
+    assert y0 == y1 and (x0, x1) == pytest.approx((vm.image.x0, vm.image.x0 + vm.image.width))  # Row: across
     _cursor_at(win, 0.5, 0.7)
-    assert _path_drawn(pane)[1] > y0                     # lower down, with the cursor
-    pane.line_mode_control._buttons[1].click()          # Column: from top to bottom
+    assert _path_drawn(pane)[1] > y0  # lower down, with the cursor
+    pane.line_mode_control._buttons[1].click()  # Column: from top to bottom
     QtWidgets.QApplication.processEvents()
     x0, y0, x1, y1 = _path_drawn(pane)
     assert x0 == x1 and (y0, y1) == pytest.approx((vm.image.y0, vm.image.y0 + vm.image.height))
-    win.line_profile_switch.setChecked(False)           # no line profile: no line
+    win.line_profile_switch.setChecked(False)  # no line profile: no line
     assert _path_drawn(pane) is None
     win.line_profile_switch.setChecked(True)
-    pane.line_mode_control._buttons[2].click()          # Free: the line with its handles, not a second one
+    pane.line_mode_control._buttons[2].click()  # Free: the line with its handles, not a second one
     QtWidgets.QApplication.processEvents()
     assert _path_drawn(pane) is None and pane.free_roi.isVisible()
 
 
 def test_the_plot_column_keeps_its_width_whatever_it_shows(win, app):
     from pet_projection_data_visualization.view.pane import PLOT_COLUMN_WIDTH
+
     pane, vm = win.pane, win.vm.pane
 
     def widths():
@@ -228,7 +236,7 @@ def test_the_plot_column_keeps_its_width_whatever_it_shows(win, app):
     assert before[0] == PLOT_COLUMN_WIDTH
     _cursor_at(win, 0.1, 0.1)
     pane.overlay_switch.setChecked(True)
-    pane.tof_dock.set_title("A very long title " * 10)          # long texts wrap; they do not widen the column
+    pane.tof_dock.set_title("A very long title " * 10)  # long texts wrap; they do not widen the column
     pane.line_title.setText("along tangential " * 20)
     vm.set_log_display(True)
     vm.click_at(vm.image.x0 + 1, vm.image.y0 + 1)
@@ -236,7 +244,7 @@ def test_the_plot_column_keeps_its_width_whatever_it_shows(win, app):
     for line_mode in (1, 2, 0):
         pane.line_mode_control._buttons[line_mode].click()
         assert widths() == before
-    win.resize(1600, 840)                                        # a wider window widens the image only
+    win.resize(1600, 840)  # a wider window widens the image only
     assert widths()[0] == PLOT_COLUMN_WIDTH and widths()[1] > before[1]
 
 
@@ -256,10 +264,11 @@ def test_the_readout_has_its_own_background_in_both_themes(win, theme):
     """A card's labels are transparent; the readout floats over the image, so it must paint the surface."""
     from PySide6 import QtGui
     from pet_projection_data_visualization.view.theme import PALETTES
+
     win.set_palette(PALETTES[theme])
     _cursor_at(win, 0.5, 0.5)
     image = win.pane.readout.grab().toImage()
-    inside = image.pixelColor(image.width() // 2, 3)       # inside the border, above the text
+    inside = image.pixelColor(image.width() // 2, 3)  # inside the border, above the text
     assert inside.name() == QtGui.QColor(PALETTES[theme].surface).name()
 
 
@@ -267,10 +276,12 @@ def test_the_readout_has_its_own_background_in_both_themes(win, theme):
 def _press_image(win, x, y):
     """A real left click on the image, press and release, through Qt's event delivery."""
     from PySide6 import QtTest
+
     view = win.pane.glw
     pos = view.mapFromScene(win.pane.plot.vb.mapViewToScene(QtCore.QPointF(x, y)))
-    QtTest.QTest.mouseClick(view.viewport(), QtCore.Qt.MouseButton.LeftButton,
-                            QtCore.Qt.KeyboardModifier.NoModifier, pos)
+    QtTest.QTest.mouseClick(
+        view.viewport(), QtCore.Qt.MouseButton.LeftButton, QtCore.Qt.KeyboardModifier.NoModifier, pos
+    )
     QtWidgets.QApplication.processEvents()
 
 
@@ -279,7 +290,7 @@ def test_the_click_that_closes_a_flyout_does_not_freeze_or_release(win):
     win.rail.open("display")
     _press_image(win, 4.0, 6.0)
     assert win.rail.open_flyout is None and vm.frozen_at is None
-    _press_image(win, 4.0, 6.0)                                 # the next click is an ordinary one
+    _press_image(win, 4.0, 6.0)  # the next click is an ordinary one
     assert vm.frozen_at == (4.0, 6.0)
     win.rail.open("display")
     _press_image(win, 2.0, 3.0)
@@ -290,6 +301,7 @@ def test_the_click_that_closes_a_flyout_does_not_freeze_or_release(win):
 
 def test_a_click_elsewhere_that_closes_a_flyout_does_not_disable_the_next_image_click(win):
     from PySide6 import QtTest
+
     win.rail.open("display")
     QtTest.QTest.mouseClick(win.pane.metrics, QtCore.Qt.MouseButton.LeftButton)
     assert win.rail.open_flyout is None
@@ -299,6 +311,7 @@ def test_a_click_elsewhere_that_closes_a_flyout_does_not_disable_the_next_image_
 
 def test_the_saved_image_has_no_guides(win, tmp_path, monkeypatch):
     from PySide6 import QtGui
+
     pane, vm = win.pane, win.vm.pane
 
     def saved(name):
@@ -308,16 +321,16 @@ def test_the_saved_image_has_no_guides(win, tmp_path, monkeypatch):
         QtWidgets.QApplication.processEvents()
         return QtGui.QImage(str(out))
 
-    saved("settle.png")                        # the first export settles the plot's layout: the axes get their width
+    saved("settle.png")  # the first export settles the plot's layout: the axes get their width
     clean = saved("clean.png")
     assert not clean.isNull()
     _cursor_at(win, 0.5, 0.4)
     vm.toggle_freeze()
     assert saved("row.png") == clean
-    assert pane.line_path.isVisible() and pane.freeze_marker.isVisible()       # back on screen
-    pane.line_mode_control._buttons[2].click()                                 # Free
+    assert pane.line_path.isVisible() and pane.freeze_marker.isVisible()  # back on screen
+    pane.line_mode_control._buttons[2].click()  # Free
     assert saved("free.png") == clean and pane.free_roi.isVisible()
-    with pytest.raises(OSError), pane.guides_hidden():                         # also after a failed export
+    with pytest.raises(OSError), pane.guides_hidden():  # also after a failed export
         raise OSError("disk full")
     assert pane.free_roi.isVisible()
 
@@ -328,7 +341,7 @@ def test_hiding_the_line_profile_hides_the_free_line_and_showing_it_brings_it_ba
     vm.set_free_line(-2.0, 1.0, 3.0, 5.0)
     win.line_profile_switch.setChecked(False)
     assert not pane.free_roi.isVisible()
-    vm.step_active(1)                                                          # still hidden in another slice
+    vm.step_active(1)  # still hidden in another slice
     assert not pane.free_roi.isVisible()
     win.line_profile_switch.setChecked(True)
     assert pane.free_roi.isVisible() and vm.free_line == (-2.0, 1.0, 3.0, 5.0) and vm.line_profile is not None
@@ -349,6 +362,7 @@ def test_a_level_that_could_not_be_applied_does_not_stay_in_its_box(win, monkeyp
 @pytest.mark.parametrize("theme", ["dark", "light"])
 def test_no_segment_is_narrower_than_its_label(win, app, theme):
     from pet_projection_data_visualization.view.theme import PALETTES
+
     win.set_palette(PALETTES[theme])
     for control in (win.tof_mode_control, win.mode_control, win.pane.level_control, win.pane.line_mode_control):
         for button in control._buttons:
@@ -359,15 +373,15 @@ def test_no_segment_is_narrower_than_its_label(win, app, theme):
 
 def test_the_line_plot_refits_when_it_reads_another_axis(win, app):
     pane = win.pane
-    win.vm.pane.set_show_scanner_view(False)                    # the line plot is on screen without scrolling
+    win.vm.pane.set_show_scanner_view(False)  # the line plot is on screen without scrolling
     _cursor_at(win, 0.5, 0.4)
     app.processEvents()
     view = pane.line_plot.getPlotItem().vb
-    view.setXRange(-1, 1, padding=0)                            # the user zooms in ...
+    view.setXRange(-1, 1, padding=0)  # the user zooms in ...
     _cursor_at(win, 0.5, 0.6)
     app.processEvents()
-    assert view.viewRange()[0] == pytest.approx([-1, 1])       # ... and keeps the zoom along the same axis
-    pane.line_mode_control._buttons[1].click()                 # Column: another axis
+    assert view.viewRange()[0] == pytest.approx([-1, 1])  # ... and keeps the zoom along the same axis
+    pane.line_mode_control._buttons[1].click()  # Column: another axis
     app.processEvents()
     lo, hi = view.viewRange()[0]
     xs = win.vm.pane.line_profile.x
@@ -378,6 +392,7 @@ def _tof_source(counts):
     """One LOR's TOF bins ``counts`` everywhere, as a one-segment data set."""
     import numpy as np
     from pet_projection_data_visualization.sources import ArraySource
+
     data = np.tile(np.asarray(counts, dtype=np.float32)[:, None, None, None], (1, 6, 4, 7))
     return ArraySource({0: data}, name="tof")
 
@@ -387,7 +402,7 @@ def test_the_reference_line_does_not_flatten_the_profile(win, app):
     view = pane.tof_plot.getPlotItem().vb
     for counts, fits in (([5.0] * 60, False), ([1.0, 5.0, 1.0], True), ([5.0] * 60, False)):
         assert win.vm.load(_tof_source(counts))
-        win.tof_mode_control._buttons[1].click()               # Sum
+        win.tof_mode_control._buttons[1].click()  # Sum
         _cursor_at(win, 0.5, 0.5)
         app.processEvents()
         assert win.vm.pane.tof_profile.reference == sum(counts) == pane.tof_reference_line.value()
@@ -397,7 +412,7 @@ def test_the_reference_line_does_not_flatten_the_profile(win, app):
 @pytest.mark.parametrize("bad", [float("nan"), float("inf")])
 def test_a_profile_with_a_bad_bin_has_no_reference_line(win, app, bad):
     assert win.vm.load(_tof_source([1.0, bad, 2.0]))
-    win.tof_mode_control._buttons[1].click()                   # Sum: NaN or inf, which pyqtgraph cannot draw
+    win.tof_mode_control._buttons[1].click()  # Sum: NaN or inf, which pyqtgraph cannot draw
     _cursor_at(win, 0.5, 0.5)
     app.processEvents()
     assert not win.pane.tof_reference_line.isVisible()
@@ -410,7 +425,7 @@ def test_the_captions_never_cut_off_a_plot(win, app, height):
     win.tof_mode_control._buttons[1].click()
     _cursor_at(win, 0.5, 0.5)
     win.vm.pane.toggle_freeze()
-    win.vm.pane.step_active(1)                                 # the longest captions
+    win.vm.pane.step_active(1)  # the longest captions
     for _ in range(5):
         app.processEvents()
     for card, plot in ((win.pane.tof_dock, win.pane.tof_plot), (win.pane.line_dock, win.pane.line_plot)):
@@ -444,7 +459,7 @@ def test_demo_card_says_the_scanner_is_invented_and_a_note_replaces_the_view(win
     app.processEvents()
     assert dock.title_label.text() == "SCANNER VIEW"
     assert win.pane.scanner_view.isHidden() and win.pane.scanner_note.text() == NO_GEOMETRY
-    assert dock.height() < 120                                 # the plots get the room
+    assert dock.height() < 120  # the plots get the room
     win.vm.load(small_demo())
     app.processEvents()
     assert win.pane.scanner_view.isVisible() and win.pane.scanner_view.height() >= 200
@@ -454,7 +469,7 @@ def test_arrow_keys_rotate_the_focused_view_and_do_not_step_the_slice(win, app):
     view, sel, camera = win.pane.scanner_view, win.vm.pane.selection, win.pane.scanner_view.camera
     view.setFocus()
     assert win.focusWidget() is view
-    win._on_shortcut(QtCore.Qt.Key.Key_Right)                  # what the window's shortcut runs
+    win._on_shortcut(QtCore.Qt.Key.Key_Right)  # what the window's shortcut runs
     assert view.camera != camera and win.vm.pane.selection == sel
     win.pages.setFocus()
     camera = view.camera
@@ -491,7 +506,7 @@ def test_a_vanishing_scanner_view_gives_the_keys_back_to_the_slice(win, app, foc
 
 def test_face_view_is_offered_only_with_a_view_to_face(win, app):
     vm, button = win.vm.pane, win.pane.preset_buttons["Face view"]
-    assert not button.isEnabled()                              # a sinogram shows every view
+    assert not button.isEnabled()  # a sinogram shows every view
     vm.click_at(2, 4)
     assert button.isEnabled()
     vm.release_freeze()
@@ -524,17 +539,17 @@ def test_the_camera_stays_when_the_slice_changes(win):
 
 def test_the_scanner_view_shows_the_viewgram_in_the_images_colours(win):
     vm, view = win.vm.pane, win.pane.scanner_view
-    assert view._image is None                                 # a sinogram is not drawn in 3D
+    assert view._image is None  # a sinogram is not drawn in 3D
     vm.set_slice_mode(SliceMode.VIEWGRAM)
     vm.set_colormap("grey")
-    vm.set_manual_levels(1e6, 2e6)                             # everything is below the levels: black
+    vm.set_manual_levels(1e6, 2e6)  # everything is below the levels: black
     assert view._image.shape[:2] == vm.image.data.shape and not view._image[..., :3].any()
     vm.set_manual_levels(-2e6, -1e6)
     assert (view._image == 255).all()
     vm.set_colormap("viridis")
-    assert not (view._image == 255).all()                      # only the colours changed
+    assert not (view._image == 255).all()  # only the colours changed
     before = view._image
-    win.pane.hist.gradient.loadPreset("thermal")               # chosen on the colour bar itself
+    win.pane.hist.gradient.loadPreset("thermal")  # chosen on the colour bar itself
     assert not np.array_equal(view._image, before)
     before = view._image
     vm.set_show_scanner_view(False)
@@ -603,7 +618,7 @@ def test_the_line_plot_says_when_the_frozen_lor_is_not_on_the_image(win, app):
     pane.set_value("segment", 0)
     _cursor_at(win, 0.5, 0.97)
     pane.toggle_freeze()
-    pane.set_value("segment", 1)                               # fewer axial positions
+    pane.set_value("segment", 1)  # fewer axial positions
     assert pane.line_profile is None and "Esc releases it" in win.pane.line_title.text()
     pane.hover_leave()
     pane.release_freeze()
@@ -618,35 +633,44 @@ def test_new_data_of_the_same_size_is_not_drawn_with_the_old_zoom(win, app):
         app.processEvents()
         peak = max(win.vm.pane.line_profile.y)
         assert view.viewRange()[1][0] <= peak <= view.viewRange()[1][1]
-        view.setYRange(0, scale / 100)                         # the user zooms in
+        view.setYRange(0, scale / 100)  # the user zooms in
 
 
 # ---- the mouse over the image ----
 def _on_screen(pane, x, y):
     """The widget position of a point in axis coordinates."""
     from PySide6 import QtCore
+
     return pane.glw.mapFromScene(pane.plot.vb.mapViewToScene(QtCore.QPointF(x, y)))
 
 
 def _drag(pane, start, stop, modifier):
     """Drag over the image. pyqtgraph starts a drag only after the mouse has moved some way."""
     from PySide6 import QtCore, QtTest
+
     qt, port = QtTest.QTest, pane.glw.viewport()
     left = QtCore.Qt.MouseButton.LeftButton
     qt.mouseMove(port, start)
     qt.mousePress(port, left, modifier, start)
     for i in range(1, 11):
         pos = start + (stop - start) * i / 10
-        event = QtGui.QMouseEvent(QtCore.QEvent.Type.MouseMove, QtCore.QPointF(pos), port.mapToGlobal(QtCore.QPointF(pos)),
-                                  QtCore.Qt.MouseButton.NoButton, left, modifier)
+        event = QtGui.QMouseEvent(
+            QtCore.QEvent.Type.MouseMove,
+            QtCore.QPointF(pos),
+            port.mapToGlobal(QtCore.QPointF(pos)),
+            QtCore.Qt.MouseButton.NoButton,
+            left,
+            modifier,
+        )
         QtWidgets.QApplication.sendEvent(port, event)
-        qt.qWait(15)                                              # pyqtgraph drops moves that follow too soon
+        qt.qWait(15)  # pyqtgraph drops moves that follow too soon
     qt.mouseRelease(port, left, modifier, stop)
     QtWidgets.QApplication.processEvents()
 
 
 def test_leaving_the_image_widget_ends_the_hover(win, app):
     from PySide6 import QtCore
+
     _cursor_at(win, 0.5, 0.5)
     assert win.pane.readout.isVisible()
     app.sendEvent(win.pane.glw, QtCore.QEvent(QtCore.QEvent.Type.Leave))
@@ -669,16 +693,17 @@ def test_the_readout_never_covers_the_cursor(win, app, size):
 
 def test_a_click_on_the_free_line_does_not_freeze_the_profiles(win, app):
     from PySide6 import QtCore, QtTest
+
     vm, pane = win.vm.pane, win.pane
     vm.set_line_mode(LineMode.FREE)
     app.processEvents()
     x0, y0, x1, y1 = vm.free_line
     left = QtCore.Qt.MouseButton.LeftButton
-    for x, y in ((x0, y0), ((x0 + x1) / 2, (y0 + y1) / 2)):       # a handle, the line
+    for x, y in ((x0, y0), ((x0 + x1) / 2, (y0 + y1) / 2)):  # a handle, the line
         QtTest.QTest.mouseClick(pane.glw.viewport(), left, pos=_on_screen(pane, x, y))
         assert vm.frozen_at is None
         app.processEvents()
-        QtTest.QTest.qWait(app.doubleClickInterval() + 20)       # or the next click is a double click
+        QtTest.QTest.qWait(app.doubleClickInterval() + 20)  # or the next click is a double click
     QtTest.QTest.mouseClick(pane.glw.viewport(), left, pos=_on_screen(pane, x1, y0))
     assert vm.frozen_at is not None
 
@@ -687,6 +712,7 @@ def test_a_click_on_the_free_line_does_not_freeze_the_profiles(win, app):
 def test_dragging_the_free_line_keeps_it_where_the_profile_reads(win, app, modifier):
     """Shift scaled and Alt rotated the line item, which then drew every later line in the wrong place."""
     from PySide6 import QtCore
+
     vm, pane = win.vm.pane, win.pane
     vm.set_line_mode(LineMode.FREE)
     app.processEvents()
@@ -696,8 +722,8 @@ def test_dragging_the_free_line_keeps_it_where_the_profile_reads(win, app, modif
     _drag(pane, middle, middle + QtCore.QPoint(0, -30), getattr(QtCore.Qt.KeyboardModifier, modifier))
     if modifier == "NoModifier":
         assert vm.free_line != before
-    (x0, y0, x1, y1), after = before, vm.free_line                # Alt reaches pyqtgraph on Linux, not on Windows: a plain
-    assert (after[2] - after[0], after[3] - after[1]) == pytest.approx((x1 - x0, y1 - y0))   # drag. Never a new shape
+    (x0, y0, x1, y1), after = before, vm.free_line  # Alt reaches pyqtgraph on Linux, not on Windows: a plain
+    assert (after[2] - after[0], after[3] - after[1]) == pytest.approx((x1 - x0, y1 - y0))  # drag. Never a new shape
     vm.set_line_mode(LineMode.ROW)
     vm.set_line_mode(LineMode.FREE)
     app.processEvents()
@@ -706,7 +732,7 @@ def test_dragging_the_free_line_keeps_it_where_the_profile_reads(win, app, modif
 
 
 def test_a_long_slice_title_is_shortened_and_never_widens_the_window(win, app):
-    win.resize(100, 700)                                          # as narrow as it gets
+    win.resize(100, 700)  # as narrow as it gets
     for _ in range(5):
         app.processEvents()
     width, pane, label = win.width(), win.pane, win.pane.plot.titleLabel
@@ -716,7 +742,7 @@ def test_a_long_slice_title_is_shortened_and_never_widens_the_window(win, app):
             tof_button.click()
             for _ in range(3):
                 app.processEvents()
-            assert win.width() <= width + 8                       # tick labels may differ, the title does not count
+            assert win.width() <= width + 8  # tick labels may differ, the title does not count
             assert label.item.boundingRect().width() <= label.size().width() + 1
     assert label.text.endswith("\u2026")
     win.resize(1600, 840)
@@ -726,13 +752,13 @@ def test_a_long_slice_title_is_shortened_and_never_widens_the_window(win, app):
 
 
 def test_the_slice_title_is_shortened_again_when_the_axis_takes_more_room(win, app):
-    win.resize(100, 700)                                          # as narrow as it gets
+    win.resize(100, 700)  # as narrow as it gets
     win.vm.pane.set_slice_mode(SliceMode.SINOGRAM)
     for _ in range(5):
         app.processEvents()
     label = win.pane.plot.titleLabel
     before = label.size().width()
-    win.pane.plot.getAxis("left").setWidth(win.pane.plot.getAxis("left").width() + 30)      # wider tick labels
+    win.pane.plot.getAxis("left").setWidth(win.pane.plot.getAxis("left").width() + 30)  # wider tick labels
     for _ in range(5):
         app.processEvents()
     assert label.size().width() < before

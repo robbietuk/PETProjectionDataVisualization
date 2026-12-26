@@ -7,6 +7,7 @@ save a screenshot, and exit non-zero on any failure.
 
 This plays the role STIR's CI gives to running ``examples/python/recon_demo_gradient.py``.
 """
+
 from __future__ import annotations
 
 import argparse

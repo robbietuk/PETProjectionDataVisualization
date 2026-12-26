@@ -5,12 +5,13 @@ The readout floats over a corner of the image. When the cursor comes close to th
 readout moves to another corner so it never hides what the cursor points at. It stays where it is
 until the cursor comes close again, so it does not jump about while the cursor moves.
 """
+
 from __future__ import annotations
 
 from enum import Enum
 
-NEAR = 0.4      # "close to a corner": within this fraction of the image width and height of it
-NEARBY = (NEAR, NEAR)   # the same as (width, height); a readout that covers more of a small image needs more
+NEAR = 0.4  # "close to a corner": within this fraction of the image width and height of it
+NEARBY = (NEAR, NEAR)  # the same as (width, height); a readout that covers more of a small image needs more
 
 
 class Corner(Enum):
@@ -48,8 +49,7 @@ def near_for(share: tuple[float, float]) -> tuple[float, float]:
     return max(NEAR, share[0]), max(NEAR, share[1])
 
 
-def readout_corner(current: Corner, fx: float | None, fy: float | None,
-                   near: tuple[float, float] = NEARBY) -> Corner:
+def readout_corner(current: Corner, fx: float | None, fy: float | None, near: tuple[float, float] = NEARBY) -> Corner:
     """The corner for the readout with the cursor at ``(fx, fy)`` (None: no cursor). Stays in
     ``current`` unless the cursor is close to it; then the first corner, in the order top right, top
     left, bottom right, bottom left, that the cursor is not close to. If it is close to all of them (the

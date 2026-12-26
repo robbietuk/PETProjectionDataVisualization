@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """scripts/make_tof_projdata.py against a fake ``stir`` module. The real run is in
 tests/stir_interface/test_real_stir_integration.py, which needs STIR."""
+
 import importlib.util
 import pathlib
 import types
@@ -85,9 +86,14 @@ def make_fake_stir(scanners):
         def __init__(self, kind):
             self.kind = kind
 
-    stir = types.SimpleNamespace(Scanner=Scanner, ProjDataInfo=ProjDataInfo, ProjDataInMemory=ProjDataInMemory,
-                                 ExamInfo=lambda *a: object(), ImagingModality=ImagingModality,
-                                 SegmentIndices=lambda s, t: (s, t))
+    stir = types.SimpleNamespace(
+        Scanner=Scanner,
+        ProjDataInfo=ProjDataInfo,
+        ProjDataInMemory=ProjDataInMemory,
+        ExamInfo=lambda *a: object(),
+        ImagingModality=ImagingModality,
+        SegmentIndices=lambda s, t: (s, t),
+    )
     return stir, calls
 
 
@@ -126,7 +132,7 @@ def test_make_tof_projdata_fills_every_segment_and_tof_bin_and_writes(tmp_path):
 
 def test_command_line_checks_its_arguments(tmp_path):
     with pytest.raises(SystemExit):
-        mk.main([str(tmp_path / "tof.s")])               # must be the .hs header
+        mk.main([str(tmp_path / "tof.s")])  # must be the .hs header
     with pytest.raises(SystemExit):
         mk.main([str(tmp_path / "tof.hs"), "--tof-bins", "1"])
 

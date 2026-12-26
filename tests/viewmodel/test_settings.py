@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """What the viewer remembers between sessions (#36, phase 6), without Qt: the recent files and the
 pane's display, profile and animation choices, and how a damaged or old settings file is handled."""
+
 import json
 
 from fakes import small_demo
@@ -23,7 +24,7 @@ def _changed_viewer():
 
 
 def test_settings_are_plain_json_and_restore_exactly():
-    saved = json.loads(json.dumps(_changed_viewer().settings()))      # what QSettings keeps
+    saved = json.loads(json.dumps(_changed_viewer().settings()))  # what QSettings keeps
     fresh = ViewerViewModel(lambda o: o)
     assert fresh.settings() != saved
     fresh.restore_settings(saved)
@@ -31,7 +32,11 @@ def test_settings_are_plain_json_and_restore_exactly():
     pane = fresh.pane
     assert (pane.colormap, pane.log_display, pane.fps, pane.play_mode) == ("magma", True, 12, PlayMode.BOUNCE)
     assert (pane.show_tof_profile, pane.show_line_profile, pane.line_mode, pane.show_tof_overlay) == (
-        False, False, LineMode.COLUMN, True)
+        False,
+        False,
+        LineMode.COLUMN,
+        True,
+    )
     assert fresh.recent_files == ("/data/b.hs", "/data/a.npy")
 
 
@@ -52,13 +57,23 @@ def test_settings_say_nothing_about_the_data_set():
 def test_bad_values_are_skipped_one_by_one():
     pane = ProjectionPaneViewModel()
     default = pane.settings()
-    pane.restore_settings({"colormap": "rainbow", "fps": "fast", "play_mode": "SIDEWAYS", "line_mode": 3,
-                           "log_display": "yes", "show_tof_profile": 0, "unknown": 1, "show_line_profile": False})
-    expected = dict(default, show_line_profile=False)              # the one valid entry
+    pane.restore_settings(
+        {
+            "colormap": "rainbow",
+            "fps": "fast",
+            "play_mode": "SIDEWAYS",
+            "line_mode": 3,
+            "log_display": "yes",
+            "show_tof_profile": 0,
+            "unknown": 1,
+            "show_line_profile": False,
+        }
+    )
+    expected = dict(default, show_line_profile=False)  # the one valid entry
     assert pane.settings() == expected
     pane.restore_settings({"fps": 1000, "colormap": "grey"})
-    assert pane.fps == 30 and pane.colormap == "grey"                # clamped like the spin box
-    pane.restore_settings({"fps": True})                             # a bool is not a speed
+    assert pane.fps == 30 and pane.colormap == "grey"  # clamped like the spin box
+    pane.restore_settings({"fps": True})  # a bool is not a speed
     assert pane.fps == 30
 
 
@@ -79,9 +94,9 @@ def test_a_profile_error_while_loading_stays_visible(monkeypatch):
 
     vm = ViewerViewModel(lambda o: o)
     vm.report_error("an older error")
-    assert vm.load(small_demo()) and vm.error is None              # a clean load clears an older error
+    assert vm.load(small_demo()) and vm.error is None  # a clean load clears an older error
     vm.pane.set_line_mode(LineMode.FREE)
     vm.pane.set_show_tof_overlay(True)
     monkeypatch.setattr(ProjDataset, "tof_slices", unreadable)
-    assert vm.load(small_demo())                                    # the image itself can be read
+    assert vm.load(small_demo())  # the image itself can be read
     assert vm.pane.line_profile.overlay == () and "bad TOF bin" in (vm.error or "")

@@ -14,6 +14,7 @@ The self-test runs the frozen executable headless (QT_QPA_PLATFORM=offscreen) on
 ``--sample`` (or $STIR_TEST_PROJDATA) when given. It fails unless STIR's extension module and every
 non-system shared library loaded by the process come from inside the bundle.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -46,9 +47,23 @@ def freeze(dist: Path, work: Path) -> Path:
         # ones: otherwise it bundles Ubuntu's older libcrypto.so.3, and STIR's libs2n then fails with
         # "version `OPENSSL_3.4.0' not found".
         env["LD_LIBRARY_PATH"] = os.pathsep.join(
-            p for p in (str(Path(sys.prefix) / "lib"), env.get("LD_LIBRARY_PATH", "")) if p)
-    run(sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--log-level", "WARN",
-        "--distpath", dist, "--workpath", work, HERE / f"{NAME}.spec", env=env)
+            p for p in (str(Path(sys.prefix) / "lib"), env.get("LD_LIBRARY_PATH", "")) if p
+        )
+    run(
+        sys.executable,
+        "-m",
+        "PyInstaller",
+        "--noconfirm",
+        "--clean",
+        "--log-level",
+        "WARN",
+        "--distpath",
+        dist,
+        "--workpath",
+        work,
+        HERE / f"{NAME}.spec",
+        env=env,
+    )
     if sys.platform == "darwin":
         shutil.rmtree(dist / NAME, ignore_errors=True)  # intermediate folder; the .app has the same files
         app = dist / f"{NAME}.app"
@@ -91,6 +106,7 @@ def _system_library(path: str) -> bool:
 def check_bundle_isolation(report: str, bundle: Path, tag: str) -> None:
     """Fail unless the STIR extension module and every non-system shared library in the self-test
     process came from inside the bundle (not from the build environment or another install)."""
+
     def value(prefix: str) -> str:
         return next((ln.removeprefix(prefix).strip() for ln in report.splitlines() if ln.startswith(prefix)), "")
 
@@ -98,8 +114,9 @@ def check_bundle_isolation(report: str, bundle: Path, tag: str) -> None:
     native = value("stir._stir loaded from ")
     if not native or not Path(native).resolve().is_relative_to(inside):
         raise SystemExit(f"self-test {tag}: stir._stir was not loaded from inside {bundle} ({native!r})")
-    libs = [ln.removeprefix("native library ").strip() for ln in report.splitlines()
-            if ln.startswith("native library ")]
+    libs = [
+        ln.removeprefix("native library ").strip() for ln in report.splitlines() if ln.startswith("native library ")
+    ]
     if not libs:
         raise SystemExit(f"self-test {tag}: no list of loaded native libraries in the report")
     outside = [p for p in libs if not _system_library(p) and not Path(p).resolve().is_relative_to(inside)]
@@ -142,8 +159,11 @@ def size_of(path: Path) -> str:
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("--sample", default=os.environ.get("STIR_TEST_PROJDATA") or None,
-                   help="projection data (.hs) to open in the self-test (default: $STIR_TEST_PROJDATA)")
+    p.add_argument(
+        "--sample",
+        default=os.environ.get("STIR_TEST_PROJDATA") or None,
+        help="projection data (.hs) to open in the self-test (default: $STIR_TEST_PROJDATA)",
+    )
     p.add_argument("--archive", action="store_true", help="also write the zip/tar.gz next to the build")
     p.add_argument("--dist", type=Path, default=ROOT / "dist")
     p.add_argument("--work", type=Path, default=ROOT / "build" / "pyinstaller")
@@ -151,8 +171,10 @@ def main() -> None:
 
     import stir  # fail early, with a clear message, in an environment without STIR
 
-    print(f"== {platform.system()} {platform.machine()}, python {sys.version.split()[0]}, "
-          f"stir from {stir.__file__}", flush=True)
+    print(
+        f"== {platform.system()} {platform.machine()}, python {sys.version.split()[0]}, stir from {stir.__file__}",
+        flush=True,
+    )
     bundle = freeze(args.dist, args.work)
     out_dir = args.work.parent
     self_test(bundle, ["--demo"], "demo", out_dir)

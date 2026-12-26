@@ -5,6 +5,7 @@
 Shown by the main window when a STIR file is opened and ``stir`` cannot be imported. It only forwards
 input to the view model and shows its state; testing, saving and restarting happen behind it.
 """
+
 from __future__ import annotations
 
 import html
@@ -30,7 +31,7 @@ class StirSetupDialog(QtWidgets.QDialog):
         layout.addWidget(self.heading)
 
         self.explanation = QtWidgets.QLabel(setup.explanation)
-        self.explanation.setTextFormat(QtCore.Qt.TextFormat.PlainText)     # it holds a file name
+        self.explanation.setTextFormat(QtCore.Qt.TextFormat.PlainText)  # it holds a file name
         self.explanation.setWordWrap(True)
         layout.addWidget(self.explanation)
 
@@ -44,8 +45,11 @@ class StirSetupDialog(QtWidgets.QDialog):
         row.addWidget(self.browse_button)
         layout.addLayout(row)
 
-        self.how_to = QtWidgets.QLabel("".join(
-            f"<p><b>{html.escape(question)}</b><br>{html.escape(answer)}</p>" for question, answer in setup.how_to))
+        self.how_to = QtWidgets.QLabel(
+            "".join(
+                f"<p><b>{html.escape(question)}</b><br>{html.escape(answer)}</p>" for question, answer in setup.how_to
+            )
+        )
         self.how_to.setWordWrap(True)
         self.how_to.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self.how_to)
@@ -61,7 +65,7 @@ class StirSetupDialog(QtWidgets.QDialog):
         self.test_button = buttons.addButton("Test", QtWidgets.QDialogButtonBox.ButtonRole.ActionRole)
         self.save_button = buttons.addButton("Save and open", QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole)
         self.save_button.setProperty("variant", "primary")
-        self.save_button.setDefault(True)          # Enter saves, not Browse
+        self.save_button.setDefault(True)  # Enter saves, not Browse
         self.cancel_button = buttons.addButton(QtWidgets.QDialogButtonBox.StandardButton.Cancel)
         # clicked, not the box's accepted/rejected: Save closes the window only when it worked
         self.test_button.clicked.connect(self._test)
@@ -100,7 +104,7 @@ class StirSetupDialog(QtWidgets.QDialog):
 
     def _busy(self) -> None:
         self.result_label.setText("Testing...")
-        self.result_label.repaint()          # the test runs a child Python: show that something happens
+        self.result_label.repaint()  # the test runs a child Python: show that something happens
 
     def _test(self) -> None:
         self._busy()

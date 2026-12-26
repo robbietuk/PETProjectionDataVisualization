@@ -11,6 +11,7 @@ runs the bundled ``scripts/ci_smoke.py`` instead of opening the window, and repo
 was imported from. The report goes to PETPDV_SELF_TEST_LOG when set, because a windowed Windows
 executable has no stdout.
 """
+
 from __future__ import annotations
 
 import os
@@ -18,7 +19,7 @@ import sys
 
 
 def _setup_bundle() -> None:
-    base: str | None = getattr(sys, "_MEIPASS", None)    # set by PyInstaller in the frozen app
+    base: str | None = getattr(sys, "_MEIPASS", None)  # set by PyInstaller in the frozen app
     if base is None:  # not frozen: running from a checkout
         return
     # STIR reads radionuclide/CT tables from a config dir compiled into the library. That path points
@@ -41,8 +42,7 @@ def _self_test(argv: list[str]) -> int:
     import runpy
 
     if not hasattr(sys, "_MEIPASS"):
-        print("PETPDV_SELF_TEST only works in the frozen app; from a checkout run scripts/ci_smoke.py",
-              file=sys.stderr)
+        print("PETPDV_SELF_TEST only works in the frozen app; from a checkout run scripts/ci_smoke.py", file=sys.stderr)
         return 2
 
     log_path = os.environ.get("PETPDV_SELF_TEST_LOG")
@@ -51,7 +51,7 @@ def _self_test(argv: list[str]) -> int:
     if log is not None:
         sys.stdout = sys.stderr = log
     try:
-        bundle: str = getattr(sys, "_MEIPASS")     # not in the sys stub: PyInstaller adds it
+        bundle: str = getattr(sys, "_MEIPASS")  # not in the sys stub: PyInstaller adds it
         smoke = runpy.run_path(os.path.join(bundle, "ci_smoke.py"), run_name="ci_smoke")
         rc: int = smoke["main"](argv)
         import stir
@@ -96,11 +96,16 @@ def _loaded_native_libraries() -> list[str]:
         kernel32, psapi = ctypes.WinDLL("kernel32"), ctypes.WinDLL("psapi")
         kernel32.GetCurrentProcess.restype = wintypes.HANDLE
         kernel32.GetModuleFileNameW.argtypes = [wintypes.HMODULE, wintypes.LPWSTR, wintypes.DWORD]
-        psapi.EnumProcessModules.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.HMODULE),
-                                             wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+        psapi.EnumProcessModules.argtypes = [
+            wintypes.HANDLE,
+            ctypes.POINTER(wintypes.HMODULE),
+            wintypes.DWORD,
+            ctypes.POINTER(wintypes.DWORD),
+        ]
         modules, needed = (wintypes.HMODULE * 4096)(), wintypes.DWORD()
-        if not psapi.EnumProcessModules(kernel32.GetCurrentProcess(), modules, ctypes.sizeof(modules),
-                                        ctypes.byref(needed)):
+        if not psapi.EnumProcessModules(
+            kernel32.GetCurrentProcess(), modules, ctypes.sizeof(modules), ctypes.byref(needed)
+        ):
             return []
         buf, out = ctypes.create_unicode_buffer(32768), []
         for module in modules[: min(len(modules), needed.value // ctypes.sizeof(wintypes.HMODULE))]:

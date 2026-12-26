@@ -8,6 +8,7 @@ window. At most one flyout is open. Peeks and flyouts float over the content nex
 never resize the image or the window. The rail knows nothing about the view model: the window fills
 each flyout with its controls and gives each button a function returning its peek text.
 """
+
 from __future__ import annotations
 
 from typing import Callable, cast
@@ -19,7 +20,7 @@ from ._compat import override
 
 RAIL_WIDTH = 76
 FLYOUT_WIDTH = 320
-FLYOUT_GAP = 8                # between the rail and its flyout or peek
+FLYOUT_GAP = 8  # between the rail and its flyout or peek
 PEEK_WIDTH = 280
 
 PeekText = Callable[[], str]
@@ -44,16 +45,16 @@ class _DismissWatcher(QtCore.QObject):
         self._rail.open(None, by_mouse=kind == QtCore.QEvent.Type.MouseButtonPress)
         if kind == QtCore.QEvent.Type.MouseButtonPress:
             self._rail.clickedAway.emit(watched)
-        return kind == QtCore.QEvent.Type.KeyPress   # Esc is used up; the click still reaches what was clicked
+        return kind == QtCore.QEvent.Type.KeyPress  # Esc is used up; the click still reaches what was clicked
 
 
 class IconRail(QtWidgets.QFrame):
     """The rail's buttons. ``flyouts`` holds one page per button and ``peek`` the hover summary; both float
     beside the rail, in the rail's parent widget."""
 
-    flyoutChanged = QtCore.Signal(object)       # the key of the open flyout, or None
-    focusFreed = QtCore.Signal()                # the mouse closed the flyout that had the focus: put it elsewhere
-    clickedAway = QtCore.Signal(object)         # a mouse press on this widget closed the flyout; it still gets the press
+    flyoutChanged = QtCore.Signal(object)  # the key of the open flyout, or None
+    focusFreed = QtCore.Signal()  # the mouse closed the flyout that had the focus: put it elsewhere
+    clickedAway = QtCore.Signal(object)  # a mouse press on this widget closed the flyout; it still gets the press
 
     def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
         super().__init__(parent)
@@ -79,7 +80,7 @@ class IconRail(QtWidgets.QFrame):
         self._peek_text: dict[str, PeekText] = {}
         self._peeking: str | None = None
         self._open: str | None = None
-        self._keyboard_press = False            # the next click comes from the keyboard (Space/Enter)
+        self._keyboard_press = False  # the next click comes from the keyboard (Space/Enter)
         self._dismiss_watcher = _DismissWatcher(self)
         self._watching_app = False
 
@@ -92,7 +93,9 @@ class IconRail(QtWidgets.QFrame):
         button.setToolTip(tooltip)
         button.setAccessibleName(title)
         button.setAccessibleDescription(tooltip)
-        button.setFocusPolicy(QtCore.Qt.FocusPolicy.TabFocus)    # a mouse click leaves the focus, and Space, where they were
+        button.setFocusPolicy(
+            QtCore.Qt.FocusPolicy.TabFocus
+        )  # a mouse click leaves the focus, and Space, where they were
         button.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
         button.clicked.connect(lambda _checked=False, k=key: self._on_clicked(k))
         button.installEventFilter(self)
@@ -102,7 +105,7 @@ class IconRail(QtWidgets.QFrame):
             self._peek_text[key] = peek
         page = ui.Card(title)
         page.setFixedWidth(FLYOUT_WIDTH)
-        scroll = QtWidgets.QScrollArea()            # a tall flyout in a short window scrolls
+        scroll = QtWidgets.QScrollArea()  # a tall flyout in a short window scrolls
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setWidget(page)
@@ -136,8 +139,8 @@ class IconRail(QtWidgets.QFrame):
             self.flyouts.setCurrentIndex(list(self.pages).index(key))
             self._place()
             self.flyouts.raise_()
-        self.flyouts.setVisible(key is not None and self._host is not None)   # only beside a placed rail
-        self._watch_app(key is not None and self.isVisible())    # a hidden rail starts watching when shown
+        self.flyouts.setVisible(key is not None and self._host is not None)  # only beside a placed rail
+        self._watch_app(key is not None and self.isVisible())  # a hidden rail starts watching when shown
         if key is not None and focus:
             self._focus_first_control(self.pages[key])
         elif key is None and closing is not None and had_focus:
@@ -205,7 +208,7 @@ class IconRail(QtWidgets.QFrame):
     def dismissed_by(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
         """Is ``event`` (seen application-wide) an Esc or a click elsewhere in this window?"""
         if not isinstance(watched, QtWidgets.QWidget) or watched.window() is not self.window():
-            return False                       # combo-box popups, dialogs, other windows: theirs
+            return False  # combo-box popups, dialogs, other windows: theirs
         kind = event.type()
         if kind == QtCore.QEvent.Type.KeyPress:
             return cast(QtGui.QKeyEvent, event).key() == QtCore.Qt.Key.Key_Escape
@@ -236,7 +239,7 @@ class IconRail(QtWidgets.QFrame):
             return
         page = self.pages[self._open] if self._open is not None else None
         wanted = 0
-        if page is not None:          # word-wrapped labels make a page taller than its size hint says
+        if page is not None:  # word-wrapped labels make a page taller than its size hint says
             wanted = max(page.sizeHint().height(), page.heightForWidth(FLYOUT_WIDTH)) + 2
         top = self.geometry().top()
         height = max(0, min(wanted, self._host.height() - top - FLYOUT_GAP))
@@ -251,7 +254,7 @@ class IconRail(QtWidgets.QFrame):
     def event(self, event: QtCore.QEvent) -> bool:
         kind = event.type()
         if kind == QtCore.QEvent.Type.ParentChange:
-            self._attach()                  # the flyouts belong to the same window as the rail
+            self._attach()  # the flyouts belong to the same window as the rail
         elif kind == QtCore.QEvent.Type.Hide:
             # a hidden or closed window must not leave a filter on every event of the application: it
             # would outlive the window's widgets while they are torn down
@@ -278,7 +281,7 @@ class IconRail(QtWidgets.QFrame):
             Key = QtCore.Qt.Key
             pressed = cast(QtGui.QKeyEvent, event).key()
             self._keyboard_press = pressed in (Key.Key_Space, Key.Key_Return, Key.Key_Enter, Key.Key_Select)
-            if pressed in (Key.Key_Return, Key.Key_Enter):    # a push button outside a dialog ignores Enter
+            if pressed in (Key.Key_Return, Key.Key_Enter):  # a push button outside a dialog ignores Enter
                 self.buttons[key].click()
                 return True
         elif kind == QtCore.QEvent.Type.MouseButtonPress:

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """The CI helper scripts: scripts/ci_annotate.py, scripts/ci_stir_env.sh, scripts/ci_smoke.py."""
+
 import importlib.util
 import os
 import pathlib
@@ -30,7 +31,7 @@ def test_annotate_reports_each_failure_and_the_log_tail(tmp_path, capsys):
     assert out[0] == "::error title=pytest::FAILED tests/a.py::t1 - assert 1 == 2"
     assert out[1] == "::error title=pytest::ERROR tests/b.py - ImportError"
     assert out[2].startswith("::error title=pytest log tail::collected 3%0AFAILED")
-    assert "\n" not in "".join(out)                                  # one annotation per line
+    assert "\n" not in "".join(out)  # one annotation per line
 
 
 def test_annotate_escapes_workflow_command_characters():
@@ -45,16 +46,23 @@ def test_annotate_never_fails_the_step_without_a_log(tmp_path, capsys):
 
 
 # ---- ci_stir_env.sh: keep a working STIR_CONFIG_DIR, else use the recorded folder ----------------------------
-needs_bash = pytest.mark.skipif(shutil.which("bash") is None or sys.platform == "win32",
-                                reason="sourced by bash steps in CI")
+needs_bash = pytest.mark.skipif(
+    shutil.which("bash") is None or sys.platform == "win32", reason="sourced by bash steps in CI"
+)
 
 
 def _stir_env(cwd, config_dir):
     env = {k: v for k, v in os.environ.items() if k != "STIR_CONFIG_DIR"}
     if config_dir is not None:
         env["STIR_CONFIG_DIR"] = str(config_dir)
-    r = subprocess.run(["bash", "-c", f'source "{SCRIPTS / "ci_stir_env.sh"}" >/dev/null; printf %s "$STIR_CONFIG_DIR"'],
-                       cwd=cwd, env=env, capture_output=True, text=True, check=True)
+    r = subprocess.run(
+        ["bash", "-c", f'source "{SCRIPTS / "ci_stir_env.sh"}" >/dev/null; printf %s "$STIR_CONFIG_DIR"'],
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
     return r.stdout
 
 
@@ -64,7 +72,7 @@ def test_stir_env_replaces_a_config_dir_without_stirs_tables(tmp_path):
     real.mkdir(parents=True)
     (real / "radionuclide_info.json").write_text("{}")
     (tmp_path / ".stir_config_dir").write_text(f"{real}\n")
-    assert _stir_env(tmp_path, tmp_path / "share" / "STIR-6.3" / "config") == str(real)   # the win-64 case
+    assert _stir_env(tmp_path, tmp_path / "share" / "STIR-6.3" / "config") == str(real)  # the win-64 case
     assert _stir_env(tmp_path, None) == str(real)
 
 
@@ -86,13 +94,26 @@ def test_stir_env_leaves_things_alone_when_nothing_was_recorded(tmp_path):
 def test_smoke_runs_the_real_window_on_the_demo_and_rejects_a_bad_path(tmp_path):
     pytest.importorskip("PySide6")
     pytest.importorskip("pyqtgraph")
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen",
-               PYTHONPATH=os.pathsep.join([str(ROOT / "src"), os.environ.get("PYTHONPATH", "")]))
+    env = dict(
+        os.environ,
+        QT_QPA_PLATFORM="offscreen",
+        PYTHONPATH=os.pathsep.join([str(ROOT / "src"), os.environ.get("PYTHONPATH", "")]),
+    )
     shot = tmp_path / "shot.png"
-    ok = subprocess.run([sys.executable, str(SCRIPTS / "ci_smoke.py"), "--demo", "--out", str(shot)],
-                        env=env, capture_output=True, text=True, timeout=120)
+    ok = subprocess.run(
+        [sys.executable, str(SCRIPTS / "ci_smoke.py"), "--demo", "--out", str(shot)],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
     assert ok.returncode == 0, ok.stderr
     assert shot.stat().st_size > 0 and "ok: demo" in ok.stdout
-    bad = subprocess.run([sys.executable, str(SCRIPTS / "ci_smoke.py"), str(tmp_path / "nope.hs")],
-                         env=env, capture_output=True, text=True, timeout=120)
+    bad = subprocess.run(
+        [sys.executable, str(SCRIPTS / "ci_smoke.py"), str(tmp_path / "nope.hs")],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
     assert bad.returncode == 1 and "No such file" in bad.stderr

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Lockable colour levels: Adaptive (follow each slice) versus Locked (constant across all navigation)."""
+
 import numpy as np
 import pytest
 
@@ -44,7 +45,16 @@ def every_navigation(vm):
         ("TOF max", lambda: vm.pane.set_tof_mode(TofMode.MAX)),
         ("TOF bin mode", lambda: vm.pane.set_tof_mode(TofMode.BIN)),
         ("sinogram", lambda: vm.pane.set_slice_mode(SliceMode.SINOGRAM)),
-        ("play", lambda: (vm.pane.set_playing(True), vm.pane.tick(), vm.pane.tick(), vm.pane.tick(), vm.pane.set_playing(False))),
+        (
+            "play",
+            lambda: (
+                vm.pane.set_playing(True),
+                vm.pane.tick(),
+                vm.pane.tick(),
+                vm.pane.tick(),
+                vm.pane.set_playing(False),
+            ),
+        ),
         ("colour map", lambda: vm.pane.set_colormap("magma")),
         ("hover", lambda: vm.pane.hover_at(0.0, 3.0)),
     ]
@@ -64,7 +74,7 @@ def test_starts_adaptive_and_levels_follow_each_slice():
         cmd()
         assert vm.pane.levels == slice_range(vm)
         seen.add(vm.pane.levels)
-    assert len(seen) > 3                     # the problem the lock solves: the window keeps moving
+    assert len(seen) > 3  # the problem the lock solves: the window keeps moving
 
 
 # ---- locking ---------------------------------------------------------------------------------------
@@ -135,9 +145,9 @@ def test_lock_commands_are_harmless_before_anything_is_loaded():
 def test_dragging_or_typing_while_locked_keeps_the_lock_at_the_new_values():
     vm = make_vm()
     vm.pane.set_level_mode(LevelMode.LOCKED)
-    vm.pane.set_manual_levels(0.5, 1.5)                        # histogram drag
+    vm.pane.set_manual_levels(0.5, 1.5)  # histogram drag
     assert vm.pane.level_mode is LevelMode.LOCKED and vm.pane.levels == (0.5, 1.5)
-    vm.pane.set_level_bounds(high=3.0)                         # typed Max
+    vm.pane.set_level_bounds(high=3.0)  # typed Max
     assert vm.pane.levels == (0.5, 3.0)
     for name, cmd in every_navigation(vm):
         cmd()
@@ -167,7 +177,7 @@ def test_lock_to_global_range_locks_and_stays_put_across_tof_modes():
     vm.pane.lock_global_range()
     lo, hi = vm.pane.dataset.global_range(vm.pane.selection)
     assert vm.pane.level_mode is LevelMode.LOCKED and vm.pane.levels == (lo, hi)
-    for name, cmd in every_navigation(vm):     # includes Sum, whose own global range is larger
+    for name, cmd in every_navigation(vm):  # includes Sum, whose own global range is larger
         cmd()
         assert vm.pane.levels == (lo, hi), name
 
@@ -239,8 +249,12 @@ def test_lock_and_unlock_notify_once_each():
     vm = make_vm()
     notes = []
     vm.pane.subscribe(notes.append)
-    for cmd in (lambda: vm.pane.set_level_mode(LevelMode.LOCKED), vm.pane.toggle_level_lock, vm.pane.lock_global_range,
-                lambda: vm.pane.set_manual_levels(1, 2)):
+    for cmd in (
+        lambda: vm.pane.set_level_mode(LevelMode.LOCKED),
+        vm.pane.toggle_level_lock,
+        vm.pane.lock_global_range,
+        lambda: vm.pane.set_manual_levels(1, 2),
+    ):
         notes.clear()
         cmd()
         assert len(notes) == 1
@@ -277,7 +291,7 @@ def test_failed_global_range_keeps_the_previous_lock():
     src = CountingSource(small_demo())
     vm = make_vm(src)
     vm.pane.set_manual_levels(1.0, 2.0)
-    src.fail = True                     # the global range must read segments that are not cached
+    src.fail = True  # the global range must read segments that are not cached
     vm.pane.lock_global_range()
     assert "global range" in vm.error and vm.pane.level_mode is LevelMode.LOCKED and vm.pane.levels == (1.0, 2.0)
 
@@ -287,6 +301,7 @@ def test_failed_load_keeps_the_lock_and_the_values():
         if obj == "bad":
             raise OSError("no such file")
         return obj
+
     vm = ViewerViewModel(factory)
     vm.load(small_demo())
     vm.pane.set_manual_levels(1.0, 2.0)

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """What the 3D scanner view draws for each slice type."""
+
 import dataclasses
 import itertools
 
@@ -29,8 +30,11 @@ def lines(scene, role):
 def lors_of(g, sel):
     """The two ends of every LOR of the slice, one bin at a time."""
     first = g.min_axial[sel.segment]
-    ranges = dict(axial=range(first, first + len(g.m[sel.segment])), view=range(g.min_view, g.min_view + len(g.phi)),
-                  tangential=range(g.min_tangential, g.min_tangential + len(g.s)))
+    ranges = dict(
+        axial=range(first, first + len(g.m[sel.segment])),
+        view=range(g.min_view, g.min_view + len(g.phi)),
+        tangential=range(g.min_tangential, g.min_tangential + len(g.s)),
+    )
     fixed = sel.slice_mode.fixed_dimension
     ranges[fixed] = [sel.get(fixed)]
     for view, axial, tangential in itertools.product(ranges["view"], ranges["axial"], ranges["tangential"]):
@@ -70,6 +74,7 @@ def test_opposite_segments_use_opposite_arcs():
         arcs = lines(scene_of(SMALL, select(SliceMode.SINOGRAM, segment)), Role.OUTLINE)
         assert len(arcs) == 2 and arcs[0][0, 2] != arcs[1][0, 2]
         return direction(max(arcs, key=lambda arc: arc[0, 2]))
+
     assert far_arc(1) @ far_arc(-1) == pytest.approx(-1)
 
 
@@ -84,9 +89,10 @@ def test_the_arcs_are_where_the_lors_end():
 def test_opposite_tangential_positions_touch_opposite_halves():
     def arc(tangential):
         return lines(scene_of(SMALL, select(SliceMode.TANGENTIAL, tangential=tangential)), Role.OUTLINE)[0]
+
     assert np.hypot(*arc(3)[0, :2]) == pytest.approx(30)
     arcs = lines(scene_of(SMALL, select(SliceMode.TANGENTIAL)), Role.OUTLINE)
-    assert len({a[0, 2] for a in arcs}) == 5                  # spread along the axis
+    assert len({a[0, 2] for a in arcs}) == 5  # spread along the axis
     assert direction(arc(3)) @ direction(arc(-3)) == pytest.approx(-1)
 
 
@@ -100,7 +106,7 @@ def test_viewgram_lors_are_split_at_the_panel():
     assert scene.panel is not None and len(scene.lines) == 2 * 5 * 3
     for line in scene.lines:
         away = (line.points - scene.panel.corners[0]) @ scene.panel.normal
-        assert sorted(np.abs(away))[0] == pytest.approx(0, abs=1e-9)       # one end on the panel
+        assert sorted(np.abs(away))[0] == pytest.approx(0, abs=1e-9)  # one end on the panel
         assert np.sign(away[np.abs(away).argmax()]) == line.side
 
 
@@ -114,7 +120,7 @@ def test_the_marker_crosses_the_panel_at_its_own_pixel(s):
     for i, axial in itertools.product(range(len(s)), range(len(g.m[1]))):
         lor = dict(segment=1, view=5, axial=axial, tangential=g.min_tangential + i)
         scene = build_scene(g, boxes, select(SliceMode.VIEWGRAM, 1), lor)
-        (a, b), = lines(scene, Role.MARKER)
+        ((a, b),) = lines(scene, Role.MARKER)
         panel = scene.panel
         origin, x, y = panel.corners[0], panel.corners[1] - panel.corners[0], panel.corners[3] - panel.corners[0]
         t = (origin - a) @ panel.normal / ((b - a) @ panel.normal)
@@ -144,7 +150,7 @@ def test_mashed_views_leave_no_gaps_in_a_tangential_slice():
     sel = select(SliceMode.TANGENTIAL, view=0)
     boxes = build_boxes(few)
     lit = build_scene(few, boxes, sel, None).lit.reshape(boxes.sectors, -1).any(axis=1)
-    assert np.count_nonzero(np.diff(np.append(lit, lit[0]).astype(int))) <= 2        # one unbroken run
+    assert np.count_nonzero(np.diff(np.append(lit, lit[0]).astype(int))) <= 2  # one unbroken run
     assert lit.sum() >= 0.7 * build_scene(many, boxes, sel, None).lit.reshape(boxes.sectors, -1).any(axis=1).sum()
 
 
@@ -212,7 +218,7 @@ def test_every_box_a_merged_ring_pair_ends_on_is_lit(mode, segment):
         sel = select(mode, segment, axial=axial)
         rows = build_scene(g, boxes, sel, None).lit.reshape(boxes.sectors, 16).any(axis=0)
         expected = set()
-        for m in ([g.m[segment][axial]] if mode is SliceMode.SINOGRAM else g.m[segment]):
+        for m in [g.m[segment][axial]] if mode is SliceMode.SINOGRAM else g.m[segment]:
             for a, b in itertools.product(range(16), range(16)):
                 if abs((a + b) / 2 - 7.5 - m / g.ring_spacing) < 1e-6 and abs(b - a - 2 * segment) <= 3:
                     expected |= {a, b}
@@ -226,13 +232,13 @@ def test_a_position_between_two_rings_lights_both():
 
 
 def test_lines_stay_on_the_scanner_when_the_average_ends_beyond_it():
-    g = dataclasses.replace(SMALL, h={-1: -9.0, 0: 0.0, 1: 9.0})       # axial 0 of segment 1: -12.5 - 9 < -20
+    g = dataclasses.replace(SMALL, h={-1: -9.0, 0: 0.0, 1: 9.0})  # axial 0 of segment 1: -12.5 - 9 < -20
     for mode in SliceMode:
         scene = scene_of(g, select(mode, 1, axial=0), dict(segment=1, view=0, axial=0, tangential=0))
         assert max(np.abs(line.points[:, 2]).max() for line in scene.lines) == g.axial_length / 2
 
 
-BEYOND = tuple(np.linspace(-150, 150, 31))         # 10 apart; 21 of them, or 19 without the edges, are inside
+BEYOND = tuple(np.linspace(-150, 150, 31))  # 10 apart; 21 of them, or 19 without the edges, are inside
 
 
 @pytest.mark.parametrize("mode", list(SliceMode))

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """The camera of the 3D scanner view: above all, that the picture is not mirrored."""
+
 import numpy as np
 import pytest
 
@@ -8,9 +9,9 @@ from pet_projection_data_visualization.viewmodel.camera import ALONG_AXIS, SIDE,
 
 def test_seen_from_the_bed_the_axes_are_not_mirrored():
     x, y, z, o = ALONG_AXIS.project(np.array([[10, 0, 0], [0, 10, 0], [0, 0, 10], [0, 0, 0.0]]), 200, 200, 100)
-    assert x[0] > o[0] and x[1] == pytest.approx(o[1])       # +x is to the right
-    assert y[1] > o[1] and y[0] == pytest.approx(o[0])       # +y is down
-    assert z[2] < o[2]                                       # +z is nearer
+    assert x[0] > o[0] and x[1] == pytest.approx(o[1])  # +x is to the right
+    assert y[1] > o[1] and y[0] == pytest.approx(o[0])  # +y is down
+    assert z[2] < o[2]  # +z is nearer
 
 
 def test_the_default_camera_is_not_mirrored_either():
@@ -18,6 +19,7 @@ def test_the_default_camera_is_not_mirrored_either():
     def handedness(camera):
         right, up = camera.screen_axes()
         return np.linalg.det(np.stack([right, up, camera.eye_direction()]))
+
     assert handedness(ALONG_AXIS) == pytest.approx(-1)
     for camera in (Camera(), SIDE, Camera(130, -40)):
         assert handedness(camera) == pytest.approx(-1)

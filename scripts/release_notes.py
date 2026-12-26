@@ -10,6 +10,7 @@ Fails (exit 1) unless:
   For a pre-release tag (``vX.Y.ZrcN`` etc.) a ``## [X.Y.ZrcN]`` section is used if present, otherwise
   ``## [Unreleased]`` (a release candidate is cut before the changelog is renamed).
 """
+
 from __future__ import annotations
 
 import argparse
@@ -61,7 +62,7 @@ def main(argv: list[str] | None = None) -> int:
                 ok = False
     text = a.changelog.read_text(encoding="utf-8")
     notes = changelog_section(text, version)
-    if not notes and m.group(5):                     # pre-release: fall back to the Unreleased section
+    if not notes and m.group(5):  # pre-release: fall back to the Unreleased section
         notes = changelog_section(text, "Unreleased")
     if not notes:
         print(f"::error::{a.changelog} has no '## [{version}]' section (rename [Unreleased] before tagging)")

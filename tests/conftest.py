@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Session-wide test hooks."""
+
 import os
 import sys
 
@@ -26,13 +27,15 @@ def _private_settings_folder(tmp_path_factory):
     """``app.launch`` remembers settings in the user's configuration folder: never touch the real one."""
     try:
         from PySide6 import QtCore
-    except ImportError:          # no Qt: nothing can write settings
+    except ImportError:  # no Qt: nothing can write settings
         yield
         return
     folder = tmp_path_factory.mktemp("settings")
     for scope in (QtCore.QSettings.Scope.UserScope, QtCore.QSettings.Scope.SystemScope):
         QtCore.QSettings.setPath(QtCore.QSettings.Format.IniFormat, scope, str(folder))
     yield
+
+
 @pytest.fixture(autouse=True)
 def _private_config_dir(tmp_path_factory, monkeypatch):
     """Never read or write the real per-user settings (the saved STIR path) from a test."""

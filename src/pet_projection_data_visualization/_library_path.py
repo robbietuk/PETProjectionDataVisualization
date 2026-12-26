@@ -5,6 +5,7 @@
 Linux and macOS read that path only when a process starts. This file uses only the standard library: it also
 has to work in a viewer whose numpy or Qt does not load because of such a folder.
 """
+
 from __future__ import annotations
 
 import os
@@ -12,7 +13,7 @@ import sys
 from pathlib import Path
 from typing import Callable, Final, Mapping, Sequence
 
-RESTART_MARKER: Final = "PET_PDV_STIR_RESTARTED"         # the library folders a restarted viewer was given
+RESTART_MARKER: Final = "PET_PDV_STIR_RESTARTED"  # the library folders a restarted viewer was given
 _PACKAGE: Final = __name__.split(".")[0]
 
 ExecFn = Callable[[str, list[str], dict[str, str]], object]
@@ -52,20 +53,25 @@ def restart_command(args: Sequence[str], python: str = sys.executable) -> list[s
     return [python, *([] if from_source_folder else ["-P"]), "-m", _PACKAGE, *args]
 
 
-def restart(args: Sequence[str], env: dict[str, str], python: str = sys.executable,
-            exec_fn: ExecFn = os.execve) -> None:
+def restart(
+    args: Sequence[str], env: dict[str, str], python: str = sys.executable, exec_fn: ExecFn = os.execve
+) -> None:
     """Replace this process with a new viewer; with the real ``os.execve`` this does not return."""
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.flush()
-        except (AttributeError, OSError, ValueError):   # no console (GUI launch) or already closed
+        except (AttributeError, OSError, ValueError):  # no console (GUI launch) or already closed
             pass
     command = restart_command(args, python)
     exec_fn(command[0], command, env)
 
 
-def restart_without_library_path(args: Sequence[str], environ: Mapping[str, str] | None = None,
-                                 platform: str | None = None, exec_fn: ExecFn = os.execve) -> bool:
+def restart_without_library_path(
+    args: Sequence[str],
+    environ: Mapping[str, str] | None = None,
+    platform: str | None = None,
+    exec_fn: ExecFn = os.execve,
+) -> bool:
     """If this process was restarted with STIR's library folders, start again without them. The marker stays,
     so the same folders are not tried again. Returns False if there is nothing to undo."""
     env = os.environ if environ is None else environ

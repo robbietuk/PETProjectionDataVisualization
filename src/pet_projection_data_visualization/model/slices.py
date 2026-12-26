@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Robert Twyman Skelly. Originally developed in STIR (https://github.com/UCL/STIR).
 """2D slices extracted from projection data, and their statistics."""
+
 from __future__ import annotations
 
 import math
@@ -19,12 +20,12 @@ class SliceImage:
     title: str
     row_axis: str
     col_axis: str
-    row_origin: int   # bin index of data[0, :]
-    col_origin: int   # bin index of data[:, 0]
+    row_origin: int  # bin index of data[0, :]
+    col_origin: int  # bin index of data[:, 0]
 
     @property
     def shape(self) -> tuple[int, int]:
-        return cast(tuple[int, int], self.data.shape)    # always a 2D image
+        return cast(tuple[int, int], self.data.shape)  # always a 2D image
 
     def value_at(self, row: int, col: int) -> float | None:
         if 0 <= row < self.data.shape[0] and 0 <= col < self.data.shape[1]:
@@ -59,8 +60,14 @@ def compute_stats(data: npt.ArrayLike) -> SliceStats:
     if finite.size == 0:
         nan = float("nan")
         return SliceStats(nan, nan, nan, nan, 0.0, 0.0)
-    return SliceStats(float(finite.min()), float(finite.max()), float(finite.mean()), float(finite.std()),
-                      float(finite.sum()), float(np.count_nonzero(finite)) / d.size)
+    return SliceStats(
+        float(finite.min()),
+        float(finite.max()),
+        float(finite.mean()),
+        float(finite.std()),
+        float(finite.sum()),
+        float(np.count_nonzero(finite)) / d.size,
+    )
 
 
 def finite_range(data: npt.ArrayLike) -> tuple[float, float] | None:

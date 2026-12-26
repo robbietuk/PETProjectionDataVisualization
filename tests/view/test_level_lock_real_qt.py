@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """The level lock in the real window (PySide6 + pyqtgraph, offscreen). Skipped where Qt is not installed."""
+
 import os
 
 import pytest
@@ -33,7 +34,7 @@ def shown_window(app):
     yield w
     w._timer.stop()
     w.close()
-    w.deleteLater()                            # gone now, not at some later module's processEvents()
+    w.deleteLater()  # gone now, not at some later module's processEvents()
     QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
 
 
@@ -70,7 +71,7 @@ def test_toggle_drives_the_view_model_and_follows_it(win):
     assert win.vm.pane.level_mode is LevelMode.LOCKED
     win.vm.pane.set_level_mode(LevelMode.ADAPTIVE)
     assert win.level_control.choice() is LevelMode.ADAPTIVE and _button(win, LevelMode.ADAPTIVE).isChecked()
-    win.vm.pane.set_manual_levels(1.0, 2.0)                       # an edit locks: the toggle shows it
+    win.vm.pane.set_manual_levels(1.0, 2.0)  # an edit locks: the toggle shows it
     assert win.level_control.choice() is LevelMode.LOCKED
 
 
@@ -81,7 +82,7 @@ def test_toggle_has_an_accessible_name_and_tooltip(win):
 
 
 def test_colour_bar_is_identical_while_stepping_views_when_locked(win):
-    win.vm.pane.set_slice_mode(SliceMode.VIEWGRAM)                # views are the stepped index here
+    win.vm.pane.set_slice_mode(SliceMode.VIEWGRAM)  # views are the stepped index here
     _button(win, LevelMode.LOCKED).click()
     locked = _colour_bar(win)
     assert locked[0] == pytest.approx(win.vm.pane.levels, rel=0, abs=0)
@@ -90,8 +91,12 @@ def test_colour_bar_is_identical_while_stepping_views_when_locked(win):
         QtWidgets.QApplication.processEvents()
         assert _colour_bar(win) == locked, view
         assert float(win.level_edits["high"].text()) == pytest.approx(locked[0][1], rel=1e-5)
-    for cmd in (lambda: win.vm.pane.set_tof_mode(TofMode.SUM), lambda: win.vm.pane.set_slice_mode(SliceMode.TANGENTIAL),
-                lambda: win.vm.pane.step("segment", 1), lambda: win.vm.pane.set_tof_mode(TofMode.BIN)):
+    for cmd in (
+        lambda: win.vm.pane.set_tof_mode(TofMode.SUM),
+        lambda: win.vm.pane.set_slice_mode(SliceMode.TANGENTIAL),
+        lambda: win.vm.pane.step("segment", 1),
+        lambda: win.vm.pane.set_tof_mode(TofMode.BIN),
+    ):
         cmd()
         QtWidgets.QApplication.processEvents()
         assert _colour_bar(win) == locked
@@ -145,7 +150,7 @@ def test_global_range_button_locks_at_the_data_set_range(win):
 
 def test_unlocking_gives_the_colour_bar_back_to_the_data(win):
     win.vm.pane.set_manual_levels(1.0, 2.0)
-    win.level_control._buttons[0].click()                    # Adaptive
+    win.level_control._buttons[0].click()  # Adaptive
     assert win.vm.pane.level_mode is LevelMode.ADAPTIVE
     assert tuple(win.pane.hist.getLevels()) == pytest.approx(win.vm.pane.levels)
     assert win.vm.pane.levels != (1.0, 2.0)
@@ -161,10 +166,10 @@ def test_locked_chip_is_shown_in_the_header(win):
 
 def test_L_toggles_the_lock(win):
     play = win.dim_controls["tof"].play_button
-    play.setFocus()                                          # a widget with no use for L
+    play.setFocus()  # a widget with no use for L
     _press(play, Key.Key_L)
     assert win.vm.pane.level_mode is LevelMode.LOCKED
-    seg = win.dim_controls["segment"]._slider                # sliders do not use letters either
+    seg = win.dim_controls["segment"]._slider  # sliders do not use letters either
     seg.setFocus()
     _press(seg, Key.Key_L)
     assert win.vm.pane.level_mode is LevelMode.ADAPTIVE
@@ -174,19 +179,26 @@ def test_L_toggles_the_lock(win):
 def test_L_is_handed_to_a_focused_text_field_or_combo_not_the_shortcut(win, monkeypatch, widget):
     """Drives the shortcut handler directly and records what it forwards (whatever the platform does with
     ShortcutOverride, the handler itself must hand a text widget its key)."""
-    target = {"path_edit": win.path_edit, "level_low": win.level_edits["low"], "info_view": win.info_view,
-              "colour_map": win.cmap_control._combo}[widget]
-    win.rail.open({"path_edit": "data", "info_view": "info"}.get(widget, "display"))   # where the field lives
+    target = {
+        "path_edit": win.path_edit,
+        "level_low": win.level_edits["low"],
+        "info_view": win.info_view,
+        "colour_map": win.cmap_control._combo,
+    }[widget]
+    win.rail.open({"path_edit": "data", "info_view": "info"}.get(widget, "display"))  # where the field lives
     target.setFocus()
     QtWidgets.QApplication.processEvents()
     sent = []
-    monkeypatch.setattr(QtWidgets.QApplication, "sendEvent",
-                        staticmethod(lambda obj, ev: sent.append((obj, ev.type(), ev.text()))))
+    monkeypatch.setattr(
+        QtWidgets.QApplication, "sendEvent", staticmethod(lambda obj, ev: sent.append((obj, ev.type(), ev.text())))
+    )
     win._on_shortcut(Key.Key_L)
     assert win.vm.pane.level_mode is LevelMode.ADAPTIVE
-    assert [(o, t) for o, t, _ in sent] == [(target, QtCore.QEvent.Type.KeyPress),
-                                            (target, QtCore.QEvent.Type.KeyRelease)]
-    assert {text for *_, text in sent} == {"l"}             # the letter is forwarded, so it is still typed
+    assert [(o, t) for o, t, _ in sent] == [
+        (target, QtCore.QEvent.Type.KeyPress),
+        (target, QtCore.QEvent.Type.KeyRelease),
+    ]
+    assert {text for *_, text in sent} == {"l"}  # the letter is forwarded, so it is still typed
 
 
 def test_L_forwarded_to_a_text_field_types_the_letter(win):
@@ -199,7 +211,7 @@ def test_L_forwarded_to_a_text_field_types_the_letter(win):
         win._on_shortcut(Key.Key_L)
         assert win.info_view.toPlainText() == "l" and win.vm.pane.level_mode is LevelMode.ADAPTIVE
     finally:
-        win.info_view.setReadOnly(True)                      # the window is shared by the whole module
+        win.info_view.setReadOnly(True)  # the window is shared by the whole module
 
 
 def test_typing_L_into_the_path_box_types_it(win):
@@ -228,12 +240,12 @@ def test_dragging_the_histogram_while_adaptive_locks_without_moving_the_axis(win
     """The drag ends on sigLevelChangeFinished: the axis must not rescale under the mouse at release."""
     before = _axis(win)
     lo, hi = win.vm.pane.levels
-    win.pane.hist.setLevels(lo + 0.25 * (hi - lo), hi - 0.25 * (hi - lo))      # what the drag left on screen
+    win.pane.hist.setLevels(lo + 0.25 * (hi - lo), hi - 0.25 * (hi - lo))  # what the drag left on screen
     win.pane.hist.sigLevelChangeFinished.emit(win.pane.hist)
     assert win.vm.pane.level_mode is LevelMode.LOCKED
     assert win.vm.pane.levels == pytest.approx((lo + 0.25 * (hi - lo), hi - 0.25 * (hi - lo)))
     pinned = _axis(win)
-    assert pinned == pytest.approx(before, rel=1e-3)          # no visible jump (was rescaled to the levels)
+    assert pinned == pytest.approx(before, rel=1e-3)  # no visible jump (was rescaled to the levels)
     for view in (0, 3, 5):
         win.vm.pane.set_value("axial", view)
         assert _axis(win) == pinned and tuple(win.pane.hist.getLevels()) == win.vm.pane.levels
@@ -246,4 +258,4 @@ def test_typed_levels_fit_the_axis_to_the_new_lock(win):
     edit.editingFinished.emit()
     lo, hi = _axis(win)
     assert win.vm.pane.levels[1] == 40.0 and lo <= win.vm.pane.levels[0] and hi >= 40.0
-    assert hi - lo < 1.5 * (40.0 - win.vm.pane.levels[0])           # fitted to the lock, not left at the old axis
+    assert hi - lo < 1.5 * (40.0 - win.vm.pane.levels[0])  # fitted to the lock, not left at the old axis

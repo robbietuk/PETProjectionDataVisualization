@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Regression tests for defects found by the independent code review."""
+
 import numpy as np
 
 from fakes import CountingSource, small_demo
@@ -19,7 +20,7 @@ def test_tof_profile_is_not_stale_after_the_selection_changes():
     vm = make_vm()
     vm.pane.hover_at(0, 3)
     assert f"axial {vm.pane.selection.axial}," in vm.pane.tof_profile.title
-    vm.pane.set_value("axial", 1)                            # no hover_at after this
+    vm.pane.set_value("axial", 1)  # no hover_at after this
     assert "axial 1," in vm.pane.tof_profile.title and "view 3," in vm.pane.tof_profile.title
     expected = vm.pane.dataset.tof_profile(vm.pane.selection.segment, 3, 1, 0)
     np.testing.assert_allclose(vm.pane.tof_profile.y, expected)
@@ -31,16 +32,19 @@ def test_tof_profile_refreshes_after_segment_mode_and_playback_changes():
     vm.pane.set_value("segment", 1)
     assert "segment 1," in vm.pane.tof_profile.title
     height = vm.pane.image.height
-    vm.pane.set_slice_mode(SliceMode.VIEWGRAM)               # the same place on the screen is now an axial position
+    vm.pane.set_slice_mode(SliceMode.VIEWGRAM)  # the same place on the screen is now an axial position
     axial = int(3.5 / height * vm.pane.image.height + vm.pane.image.y0 + 0.5)
-    assert f"axial {axial}," in vm.pane.tof_profile.title and f"view {vm.pane.selection.view}," in vm.pane.tof_profile.title
+    assert (
+        f"axial {axial}," in vm.pane.tof_profile.title
+        and f"view {vm.pane.selection.view}," in vm.pane.tof_profile.title
+    )
     before = vm.pane.tof_profile
     vm.pane.set_playing(True)
-    vm.pane.tick()                                           # TOF bin changes, the LOR does not
+    vm.pane.tick()  # TOF bin changes, the LOR does not
     assert vm.pane.tof_profile == before and vm.pane.tof_marker == vm.pane.selection.tof
     vm.pane.hover_leave()
     vm.pane.set_value("view", 0)
-    assert vm.pane.tof_profile is None                       # no cursor: no profile for a LOR nobody points at
+    assert vm.pane.tof_profile is None  # no cursor: no profile for a LOR nobody points at
 
 
 def test_a_read_error_stops_playback():
@@ -53,7 +57,7 @@ def test_a_read_error_stops_playback():
     assert vm.error and not vm.pane.playing
     errors = []
     vm.subscribe(lambda n: errors.append(n) if "error" in n else None)
-    vm.pane.tick()                                            # a stale timer firing must not pile up errors
+    vm.pane.tick()  # a stale timer firing must not pile up errors
     assert errors == []
 
 
@@ -93,7 +97,7 @@ def test_loading_new_data_leaves_manual_mode_consistent():
 def test_load_demo_command_uses_the_injected_factory():
     vm = ViewerViewModel(lambda o: o, demo_factory=small_demo)
     assert vm.load_demo() and vm.loaded
-    assert not ViewerViewModel(lambda o: o).load_demo()          # no demo factory configured -> reported, not raised
+    assert not ViewerViewModel(lambda o: o).load_demo()  # no demo factory configured -> reported, not raised
 
 
 def test_levels_can_be_typed_in_via_numeric_commands():
@@ -103,5 +107,5 @@ def test_levels_can_be_typed_in_via_numeric_commands():
     hi = vm.pane.levels[1]
     vm.pane.set_level_bounds(high=hi + 5)
     assert vm.pane.levels == (0.5, hi + 5)
-    vm.pane.set_level_bounds(low=hi + 100)                           # would invert the range: ignored
+    vm.pane.set_level_bounds(low=hi + 100)  # would invert the range: ignored
     assert vm.pane.levels == (0.5, hi + 5)

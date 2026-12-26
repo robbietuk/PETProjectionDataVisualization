@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Reusable components under real PySide6 (offscreen). Skipped where Qt is not installed."""
+
 import os
 
 import pytest
@@ -22,14 +23,17 @@ def app():
     return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 
-@pytest.mark.parametrize("make", [lambda: ui.SegmentedControl(SLICE_MODE_OPTIONS),
-                                  lambda: ui.ChoiceCombo(SLICE_MODE_OPTIONS)], ids=["segmented", "combo"])
+@pytest.mark.parametrize(
+    "make",
+    [lambda: ui.SegmentedControl(SLICE_MODE_OPTIONS), lambda: ui.ChoiceCombo(SLICE_MODE_OPTIONS)],
+    ids=["segmented", "combo"],
+)
 def test_choice_controls_share_one_contract(app, make):
     ctrl = make()
     seen = []
     ctrl.choiceChanged.connect(seen.append)
     ctrl.set_choice(SliceMode.VIEWGRAM)
-    assert ctrl.choice() is SliceMode.VIEWGRAM and seen == []      # programmatic updates never emit
+    assert ctrl.choice() is SliceMode.VIEWGRAM and seen == []  # programmatic updates never emit
 
 
 def test_segmented_click_emits_the_value(app):
@@ -157,7 +161,7 @@ def test_axis_row_shows_playing_disabled_and_the_ends_of_the_range(app):
     ctrl = ui.AxisRowControl(extra=QtWidgets.QLabel("extra"))
     ctrl.show_row("TOF bin", 0, 4, 0, True, True, "", True)
     assert ctrl.play_button.isChecked() and ctrl.play_button.text() == ui.PAUSE_TEXT
-    assert not ctrl._prev.isEnabled() and ctrl._next.isEnabled()          # at the first bin
+    assert not ctrl._prev.isEnabled() and ctrl._next.isEnabled()  # at the first bin
     ctrl.show_row("TOF bin", 0, 4, 2, False, False, "choose Bin", False)
     assert not ctrl._spin.isEnabled() and not ctrl.play_button.isEnabled() and ctrl.extra.isEnabled()
     assert ctrl.play_button.toolTip() == "choose Bin" and not ctrl._prev.isEnabled()
@@ -172,6 +176,7 @@ def test_apply_theme_installs_stylesheet_and_palette(app):
 
 def test_apply_theme_sets_disabled_text_colour(app):
     from PySide6 import QtGui
+
     apply_theme(app, DARK)
     c = app.palette().color(QtGui.QPalette.ColorGroup.Disabled, QtGui.QPalette.ColorRole.WindowText)
     assert c.name() == DARK.text_muted
@@ -229,7 +234,7 @@ def test_elided_label_keeps_its_text_and_only_elides_when_short_of_space(app):
 
 def test_metric_grid_reflows_into_balanced_rows_when_narrow(app):
     apply_theme(app, DARK)
-    holder = QtWidgets.QWidget()                          # a top-level layout would pin the grid's minimum
+    holder = QtWidgets.QWidget()  # a top-level layout would pin the grid's minimum
     grid = ui.MetricGrid(columns=6, parent=holder)
     grid.set_metrics([(f"Name {i}", f"{i * 1000.5:.4g}") for i in range(6)])
     grid.resize(1200, 80)
@@ -239,7 +244,7 @@ def test_metric_grid_reflows_into_balanced_rows_when_narrow(app):
     assert narrow < grid.sizeHint().width()
     grid.resize(narrow, 200)
     app.processEvents()
-    assert grid.column_count() == 3                       # 3 + 3, not 4 + 2
+    assert grid.column_count() == 3  # 3 + 3, not 4 + 2
     assert [p[0] for p in grid.pairs()] == [f"Name {i}" for i in range(6)]
     grid.resize(1200, 80)
     app.processEvents()
@@ -252,22 +257,22 @@ def test_side_panel_narrows_to_its_content_but_never_cuts_it_off(app):
     content = QtWidgets.QWidget()
     col = QtWidgets.QVBoxLayout(content)
     wide = QtWidgets.QWidget()
-    wide.setMinimumWidth(250)                            # explicit, so the test does not depend on the font
+    wide.setMinimumWidth(250)  # explicit, so the test does not depend on the font
     col.addWidget(wide)
     panel = ui.SidePanel(content, max_width=500)
     assert panel.horizontalScrollBarPolicy() == QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff
-    assert panel.minimumWidth() == 0 and panel.maximumWidth() == 500     # not a fixed width
+    assert panel.minimumWidth() == 0 and panel.maximumWidth() == 500  # not a fixed width
     assert content.minimumSizeHint().width() < panel.minimumSizeHint().width() <= 500
     assert panel.sizeHint().width() == 500
     holder = QtWidgets.QWidget()
     row = QtWidgets.QHBoxLayout(holder)
     row.addWidget(panel)
     row.addWidget(QtWidgets.QWidget(), 1)
-    holder.resize(100, 200)                              # narrower than the content
+    holder.resize(100, 200)  # narrower than the content
     _settle(app, holder)
     assert panel.width() >= panel.minimumSizeHint().width()
     assert panel.viewport().width() >= content.minimumSizeHint().width()
-    assert panel.width() < 500                           # it narrowed
+    assert panel.width() < 500  # it narrowed
     holder.close()
 
 
@@ -288,11 +293,11 @@ def test_side_panel_widens_past_its_maximum_rather_than_cut_off_wider_content(ap
     _settle(app, holder)
     assert panel.minimumSizeHint().width() > 600
     assert panel.maximumWidth() >= panel.minimumSizeHint().width()
-    assert panel.viewport().width() >= content.minimumSizeHint().width()       # nothing cut off on the right
-    wide.setMinimumWidth(200)                            # content narrows again (e.g. a smaller font)
+    assert panel.viewport().width() >= content.minimumSizeHint().width()  # nothing cut off on the right
+    wide.setMinimumWidth(200)  # content narrows again (e.g. a smaller font)
     for _ in range(3):
         app.processEvents()
-    assert panel.maximumWidth() == 500                   # back to the configured maximum
+    assert panel.maximumWidth() == 500  # back to the configured maximum
     holder.resize(1200, 200)
     for _ in range(3):
         app.processEvents()

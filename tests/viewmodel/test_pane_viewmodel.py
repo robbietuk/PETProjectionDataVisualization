@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """The projection data pane's view model on its own: no window view model, no Qt (#36, phase 1)."""
+
 import pytest
 
 from fakes import non_tof_source, small_demo
@@ -37,7 +38,7 @@ def test_a_pane_works_without_a_window():
 def test_default_callbacks_do_nothing():
     pane = ProjectionPaneViewModel()
     pane.show_dataset(ProjDataset(small_demo()))
-    pane.set_manual_levels(2.0, 1.0)                  # rejected: a status message nobody listens to
+    pane.set_manual_levels(2.0, 1.0)  # rejected: a status message nobody listens to
     pane.set_level_mode(LevelMode.LOCKED)
     assert pane.level_mode is LevelMode.LOCKED
 

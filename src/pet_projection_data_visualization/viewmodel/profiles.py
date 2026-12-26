@@ -12,6 +12,7 @@
 
 An LOR is a dict with the ``segment``, ``view``, ``axial`` and ``tangential`` bin numbers.
 """
+
 from __future__ import annotations
 
 import math
@@ -25,15 +26,15 @@ from ..model import ProjDataset, Selection, SliceImage, TofMode, axis_profile, l
 from . import formatting
 
 Lor = dict[str, int]
-FreeLine = tuple[float, float, float, float]      # x0, y0, x1, y1 in axis coordinates of the image
+FreeLine = tuple[float, float, float, float]  # x0, y0, x1, y1 in axis coordinates of the image
 LOR_AXES = ("segment", "view", "axial", "tangential")
-FREE_LINE_INSET = 0.15        # the default free line runs corner to corner, this fraction in from the edges
+FREE_LINE_INSET = 0.15  # the default free line runs corner to corner, this fraction in from the edges
 
 
 class LineMode(Enum):
-    ROW = "Row"            # along the image's column axis, through the pixel's row
-    COLUMN = "Column"      # along the image's row axis, through the pixel's column
-    FREE = "Free"          # along a line drawn on the image
+    ROW = "Row"  # along the image's column axis, through the pixel's row
+    COLUMN = "Column"  # along the image's row axis, through the pixel's column
+    FREE = "Free"  # along a line drawn on the image
 
 
 @dataclass(frozen=True)
@@ -41,19 +42,19 @@ class TofProfile:
     x: tuple[int, ...]
     y: tuple[float, ...]
     title: str
-    context: str = ""                    # set while TOF is collapsed: what the plot shows next to the image
-    reference: float | None = None       # the collapsed value (Sum, Mean or Max) of this LOR
+    context: str = ""  # set while TOF is collapsed: what the plot shows next to the image
+    reference: float | None = None  # the collapsed value (Sum, Mean or Max) of this LOR
 
 
 @dataclass(frozen=True)
 class LineProfile:
     x: tuple[float, ...]
-    y: tuple[float, ...]                 # NaN where a free line leaves the image
+    y: tuple[float, ...]  # NaN where a free line leaves the image
     x_label: str
     title: str
-    overlay: tuple[tuple[float, ...], ...] = ()   # one curve per TOF bin, at the same x
+    overlay: tuple[tuple[float, ...], ...] = ()  # one curve per TOF bin, at the same x
     overlay_bins: tuple[int, ...] = ()
-    path: FreeLine | None = None         # where the line lies on the image (x0, y0, x1, y1), for drawing it there
+    path: FreeLine | None = None  # where the line lies on the image (x0, y0, x1, y1), for drawing it there
 
 
 def lor_at(sel: Selection, image: SliceImage, row: int, col: int) -> Lor:
@@ -93,7 +94,7 @@ def fit_free_line(line: FreeLine, image: SliceImage) -> FreeLine:
     rows, cols = image.shape
     x0, y0, x1, y1 = line
     dx, dy = x1 - x0, y1 - y0
-    start, end = 0.0, 1.0                    # the part inside, as fractions of the line
+    start, end = 0.0, 1.0  # the part inside, as fractions of the line
     for origin, delta, lo, size in ((x0, dx, image.col_origin - 0.5, cols), (y0, dy, image.row_origin - 0.5, rows)):
         if delta == 0:
             if not lo <= origin <= lo + size:
@@ -103,7 +104,7 @@ def fit_free_line(line: FreeLine, image: SliceImage) -> FreeLine:
         start, end = max(start, a), min(end, b)
     if start <= 0 and end >= 1:
         return line
-    if (end - start) * math.hypot(dx, dy) < 1:          # under one bin: the two handles would lie on each other
+    if (end - start) * math.hypot(dx, dy) < 1:  # under one bin: the two handles would lie on each other
         return default_free_line(image)
     return x0 + start * dx, y0 + start * dy, x0 + end * dx, y0 + end * dy
 
@@ -112,11 +113,13 @@ def keep_free_line_inside(line: FreeLine, previous: FreeLine, image: SliceImage)
     """``line``, dragged from ``previous``, kept inside ``image`` so that its handles stay within reach.
     A line dragged as a whole keeps its length and stops at the edge; a handle alone stops at the edge."""
     rows, cols = image.shape
-    ends: list[tuple[float, float]] = []                     # (start, end) along x, then along y
+    ends: list[tuple[float, float]] = []  # (start, end) along x, then along y
     moved = [new - old for new, old in zip(line, previous)]
     whole = math.isclose(moved[0], moved[2], abs_tol=1e-6) and math.isclose(moved[1], moved[3], abs_tol=1e-6)
-    for a, b, lo, size in ((line[0], line[2], image.col_origin - 0.5, cols),
-                           (line[1], line[3], image.row_origin - 0.5, rows)):
+    for a, b, lo, size in (
+        (line[0], line[2], image.col_origin - 0.5, cols),
+        (line[1], line[3], image.row_origin - 0.5, rows),
+    ):
         hi = lo + size
         if whole and abs(b - a) <= size:
             shift = max(lo - min(a, b), 0.0) + min(hi - max(a, b), 0.0)
@@ -152,8 +155,9 @@ def tof_profile(dataset: ProjDataset, sel: Selection, lor: Lor) -> TofProfile:
     """The counts in every TOF bin of ``lor`` (raises if it cannot be read). While ``sel`` collapses TOF it
     says so (``context``) and gives the collapsed value the image shows (``reference``)."""
     values = dataset.tof_profile(lor["segment"], lor["view"], lor["axial"], lor["tangential"])
-    title = formatting.format_profile_title(lor["segment"], lor["view"], lor["axial"], lor["tangential"],
-                                            float(values.sum()))
+    title = formatting.format_profile_title(
+        lor["segment"], lor["view"], lor["axial"], lor["tangential"], float(values.sum())
+    )
     reference = collapsed_value(values, sel.tof_mode)
     context = ""
     if reference is not None:
@@ -161,16 +165,23 @@ def tof_profile(dataset: ProjDataset, sel: Selection, lor: Lor) -> TofProfile:
         fixed = ("segment", sel.slice_mode.fixed_dimension)
         if all(lor[axis] == sel.get(axis) for axis in fixed):
             context = f"TOF bins at this LOR (the image shows their {how}: {reference:.6g})"
-        else:                            # frozen, and the image has moved on to another slice
+        else:  # frozen, and the image has moved on to another slice
             context = f"TOF bins at the frozen LOR, which is on another slice (their {how}: {reference:.6g})"
     return TofProfile(tuple(dataset.info.tof_bins), tuple(float(v) for v in values), title, context, reference)
 
 
-def line_profile_for(dataset: ProjDataset, image: SliceImage, mode: LineMode, lor: Lor | None,
-                     free_line: FreeLine | None, bin_images: tuple[SliceImage, ...] = ()) -> LineProfile | None:
+def line_profile_for(
+    dataset: ProjDataset,
+    image: SliceImage,
+    mode: LineMode,
+    lor: Lor | None,
+    free_line: FreeLine | None,
+    bin_images: tuple[SliceImage, ...] = (),
+) -> LineProfile | None:
     """The line profile of ``image`` (the current slice): ``ROW``/``COLUMN`` through ``lor``
     (None if there is no LOR or it lies outside the image), ``FREE`` along ``free_line``. ``bin_images``
     (``image`` in every TOF bin, or none) add one curve per TOF bin along the same line."""
+
     def read(img: SliceImage) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
         if mode is LineMode.FREE:
             assert free_line is not None
@@ -205,5 +216,6 @@ def line_profile_for(dataset: ProjDataset, image: SliceImage, mode: LineMode, lo
         for bin_image in bin_images:
             _, values = read(bin_image)
             curves.append(tuple(float(v) for v in values))
-    return LineProfile(tuple(float(v) for v in x), tuple(float(v) for v in y), x_label, title, tuple(curves), bins,
-                       path)
+    return LineProfile(
+        tuple(float(v) for v in x), tuple(float(v) for v in y), x_label, title, tuple(curves), bins, path
+    )

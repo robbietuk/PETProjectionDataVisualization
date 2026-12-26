@@ -14,6 +14,7 @@ merges the LORs of several pairs of rings: ``m`` and ``h`` are their average, wh
 axial positions can end beyond the scanner; ``ring_z`` gives the rings themselves. A TOF bin at position ``k``
 is centred at ``u = -k``. ``tests/stir_interface/test_real_stir_geometry.py`` checks this against STIR.
 """
+
 from __future__ import annotations
 
 import math
@@ -28,7 +29,7 @@ NO_GEOMETRY: Final = "No scanner geometry in this data"
 UNREADABLE_GEOMETRY: Final = "The scanner geometry in this data could not be read"
 CYLINDRICAL_ONLY: Final = "The 3D view supports cylindrical scanners only"
 
-Points = npt.NDArray[np.float64]      # shape (n, 3): x, y, z in mm
+Points = npt.NDArray[np.float64]  # shape (n, 3): x, y, z in mm
 Floats = npt.NDArray[np.float64]
 
 
@@ -44,24 +45,24 @@ class ScannerGeometry:
     """A cylindrical scanner and the position of every bin in it. Tables hold one entry per bin number,
     starting at the ``min_*`` next to them. Raises ``ValueError`` for a geometry that cannot be drawn."""
 
-    radius: float                         # effective ring radius: where the LORs end
+    radius: float  # effective ring radius: where the LORs end
     ring_spacing: float
     num_rings: int
     detectors_per_ring: int
-    tilt: float                           # angle of the first detector, in radians
-    crystals_per_block: tuple[int, int]   # (around the ring, along the axis); 0 = unknown
+    tilt: float  # angle of the first detector, in radians
+    crystals_per_block: tuple[int, int]  # (around the ring, along the axis); 0 = unknown
     min_view: int
-    phi: tuple[float, ...]                # radians, by view
+    phi: tuple[float, ...]  # radians, by view
     min_tangential: int
-    s: tuple[float, ...]                  # by tangential position
-    min_axial: dict[int, int]             # by segment
-    m: dict[int, tuple[float, ...]]       # by segment, then axial position
-    h: dict[int, float]                   # by segment
+    s: tuple[float, ...]  # by tangential position
+    min_axial: dict[int, int]  # by segment
+    m: dict[int, tuple[float, ...]]  # by segment, then axial position
+    h: dict[int, float]  # by segment
     min_tof: int = 0
-    k: tuple[float, ...] | None = None    # by TOF bin; None for non-TOF data
+    k: tuple[float, ...] | None = None  # by TOF bin; None for non-TOF data
     # by segment: the lowest and highest ring difference merged in it, last ring minus first; None = unknown
     ring_differences: dict[int, tuple[int, int]] | None = None
-    invented: bool = False                # made up for the demo, not a real scanner
+    invented: bool = False  # made up for the demo, not a real scanner
 
     def __post_init__(self) -> None:
         if min(self.radius, self.ring_spacing, self.num_rings, self.detectors_per_ring) <= 0:
@@ -72,8 +73,16 @@ class ScannerGeometry:
             raise ValueError("every table needs at least one entry")
         if self.k is not None and len(self.k) < 2:
             raise ValueError("TOF data needs at least two TOF bins; use k=None for non-TOF data")
-        numbers = [self.radius, self.ring_spacing, self.tilt, *self.phi, *self.s, *self.h.values(),
-                   *(z for row in self.m.values() for z in row), *(self.k or ())]
+        numbers = [
+            self.radius,
+            self.ring_spacing,
+            self.tilt,
+            *self.phi,
+            *self.s,
+            *self.h.values(),
+            *(z for row in self.m.values() for z in row),
+            *(self.k or ()),
+        ]
         if not all(math.isfinite(x) for x in numbers):
             raise ValueError("the geometry holds a number that is not finite")
         # some may: arc-corrected data often has bins beyond the ring, which no LOR reaches
@@ -115,26 +124,30 @@ class ScannerGeometry:
         if self.ring_differences is None:
             return None
         middle = (self.num_rings - 1) / 2
-        both = 2 * (m / self.ring_spacing + middle)           # the sum of the two ring numbers
+        both = 2 * (m / self.ring_spacing + middle)  # the sum of the two ring numbers
         total = np.rint(both)
         if not np.allclose(both, total, atol=0.1):
             return None
         low, high = self.ring_differences[segment]
         difference = np.arange(low, high + 1)[:, None]
         first, last = (total - difference) / 2, (total + difference) / 2
-        real = ((total + difference) % 2 == 0) & (np.minimum(first, last) >= 0) & (np.maximum(first, last) < self.num_rings)
+        real = (
+            ((total + difference) % 2 == 0)
+            & (np.minimum(first, last) >= 0)
+            & (np.maximum(first, last) < self.num_rings)
+        )
         if not real.any():
             return None
         return (first[real] - middle) * self.ring_spacing, (last[real] - middle) * self.ring_spacing
 
     def _half_length(self, tangential: int) -> float | None:
-        square = self.radius ** 2 - _at(self.s, self.min_tangential, tangential, "tangential position") ** 2
+        square = self.radius**2 - _at(self.s, self.min_tangential, tangential, "tangential position") ** 2
         return math.sqrt(square) if square > 0 else None
 
     def _points(self, segment: int, view: int, axial: int, tangential: int, us: tuple[float, float]) -> Points:
         phi = _at(self.phi, self.min_view, view, "view")
         s = _at(self.s, self.min_tangential, tangential, "tangential position")
         m = _at(self.m[segment], self.min_axial[segment], axial, "axial position")
-        slope = self.h[segment] / math.sqrt(self.radius ** 2 - s * s)
+        slope = self.h[segment] / math.sqrt(self.radius**2 - s * s)
         cos, sin = math.cos(phi), math.sin(phi)
         return np.array([(s * cos - u * sin, s * sin + u * cos, m + slope * u) for u in us], dtype=np.float64)

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """The simplified detector ring of the 3D scanner view."""
+
 import numpy as np
 import pytest
 
@@ -7,18 +8,21 @@ from pet_projection_data_visualization.viewmodel.scanner_boxes import DEPTH, MAX
 from scanner_geometries import geometry
 
 
-@pytest.mark.parametrize("detectors, rings, crystals, radius, spacing, expected", [
-    (576, 24, (9, 6), 414.5, 6.54, (64, 4)),         # Discovery 690: not merged
-    (504, 64, (9, 8), 335.0, 4.0625, (56, 4)),       # mMR: 448 blocks become 224
-    (592, 280, (8, 8), 389.0, 3.9655, (25, 12)),     # total body: 2,590 blocks become 300
-    (594, 280, (8, 8), 389.0, 3.9655, None),         # does not divide: fallback, still at most 400
-    (672, 55, (14, 14), 428.0, 4.054, (48, 4)),      # mCT: a missing ring after the last block
-    (576, 25, (9, 6), 414.5, 6.54, (64, 4)),         # only the blocks along the axis are unknown
-    (577, 24, (9, 6), 414.5, 6.54, (32, 4)),         # only those around the ring are
-    (576, 24, (0, 0), 414.5, 1e12, None),            # absurd ring spacing: must not take forever
-    (576, 24, (0, 0), 414.5, 6.54, (32, 2)),         # unknown blocks
-    (20, 1, (10, 1), 100.0, 5.0, (32, 1)),           # two blocks are no ring
-])
+@pytest.mark.parametrize(
+    "detectors, rings, crystals, radius, spacing, expected",
+    [
+        (576, 24, (9, 6), 414.5, 6.54, (64, 4)),  # Discovery 690: not merged
+        (504, 64, (9, 8), 335.0, 4.0625, (56, 4)),  # mMR: 448 blocks become 224
+        (592, 280, (8, 8), 389.0, 3.9655, (25, 12)),  # total body: 2,590 blocks become 300
+        (594, 280, (8, 8), 389.0, 3.9655, None),  # does not divide: fallback, still at most 400
+        (672, 55, (14, 14), 428.0, 4.054, (48, 4)),  # mCT: a missing ring after the last block
+        (576, 25, (9, 6), 414.5, 6.54, (64, 4)),  # only the blocks along the axis are unknown
+        (577, 24, (9, 6), 414.5, 6.54, (32, 4)),  # only those around the ring are
+        (576, 24, (0, 0), 414.5, 1e12, None),  # absurd ring spacing: must not take forever
+        (576, 24, (0, 0), 414.5, 6.54, (32, 2)),  # unknown blocks
+        (20, 1, (10, 1), 100.0, 5.0, (32, 1)),  # two blocks are no ring
+    ],
+)
 def test_box_counts(detectors, rings, crystals, radius, spacing, expected):
     boxes = build_boxes(geometry(detectors, rings, crystals, radius, spacing, segments=0))
     assert len(boxes) == boxes.sectors * boxes.cells == len(boxes.inner) == len(boxes.normals) <= MAX_BOXES
@@ -31,10 +35,10 @@ def test_box_counts(detectors, rings, crystals, radius, spacing, expected):
 def test_every_crystal_centre_is_inside_its_own_sector(detectors, crystals, tilt):
     boxes = build_boxes(geometry(detectors, 280, (crystals, 8), tilt=tilt))
     psi = tilt + 2 * np.pi * np.arange(detectors) / detectors
-    x, y = np.sin(psi), -np.cos(psi)                                  # where STIR puts crystal d
+    x, y = np.sin(psi), -np.cos(psi)  # where STIR puts crystal d
     sector = boxes.sector_of(np.arctan2(y, x))
-    assert (np.diff(sector) >= 0).all() and set(sector) == set(range(boxes.sectors))   # in order, none unused
-    towards = boxes.normals[sector * boxes.cells]                     # and the box is drawn where the crystal is
+    assert (np.diff(sector) >= 0).all() and set(sector) == set(range(boxes.sectors))  # in order, none unused
+    towards = boxes.normals[sector * boxes.cells]  # and the box is drawn where the crystal is
     half_width = np.pi * np.diff(boxes.sector_edges)[sector]
     assert (np.arccos(np.clip(x * towards[:, 0] + y * towards[:, 1], -1, 1)) < half_width + 1e-9).all()
 

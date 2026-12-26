@@ -7,6 +7,7 @@
   session with ``scripts/make_tof_projdata.py`` (STIR's test data has no TOF file). Never skipped: if that
   fails, the tests fail.
 """
+
 import importlib.util
 import os
 import pathlib
@@ -85,8 +86,9 @@ def test_axis_order_matches_stirs_own_accessors(projdata):
         for ax in (lo, (lo + hi) // 2, hi):
             np.testing.assert_array_equal(arr[:, ax - lo, :], np.asarray(seg.get_sinogram(ax).as_array()))
         for view in (pd.get_min_view_num(), pd.get_max_view_num()):
-            np.testing.assert_array_equal(arr[view - pd.get_min_view_num()],
-                                          np.asarray(seg.get_viewgram(view).as_array()))
+            np.testing.assert_array_equal(
+                arr[view - pd.get_min_view_num()], np.asarray(seg.get_viewgram(view).as_array())
+            )
 
 
 def test_viewer_stack_on_real_data(projdata):
@@ -101,6 +103,7 @@ def test_viewer_stack_on_real_data(projdata):
 
 def test_view_model_loads_a_real_file(projdata):
     from pet_projection_data_visualization.sources.loader import make_source
+
     vm = ViewerViewModel(make_source)
     assert vm.load(projdata) and vm.pane.image is not None and vm.error is None
 
@@ -128,7 +131,7 @@ def test_each_tof_bin_matches_stirs_own_segment(tof_file):
         for k in range(lay.min_tof, lay.max_tof + 1):
             ours = handle.read_segment(s, k)
             np.testing.assert_array_equal(ours, np.asarray(_stir_segment(pd, s, k).as_array(), dtype=np.float32))
-            if generated:      # every (segment, TOF bin) holds its own constant: no bin or segment mixed up
+            if generated:  # every (segment, TOF bin) holds its own constant: no bin or segment mixed up
                 assert np.all(ours == np.float32(fill_value(s, k)))
 
 

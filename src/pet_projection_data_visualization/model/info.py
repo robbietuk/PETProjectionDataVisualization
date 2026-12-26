@@ -4,6 +4,7 @@
 
 The model never talks to STIR directly: it only needs a ``ProjDataSource``.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -77,7 +78,8 @@ class ProjDataInfo:
             and {seg: (g.min_axial[seg], len(m)) for seg, m in g.m.items()}
             == {seg: (lo, hi - lo + 1) for seg, (lo, hi) in self.axial_ranges.items()}
             and (g.k is not None) == self.is_tof
-            and (g.k is None or (g.min_tof, len(g.k)) == (self.min_tof, self.num_tof_bins)))
+            and (g.k is None or (g.min_tof, len(g.k)) == (self.min_tof, self.num_tof_bins))
+        )
 
     def axial_range(self, segment: int) -> tuple[int, int]:
         return self.axial_ranges[segment]
@@ -92,10 +94,7 @@ class ProjDataInfo:
 
     @property
     def total_bins(self) -> int:
-        return sum(
-            self.num_views * self.num_axial(s) * self.num_tangential * self.num_tof_bins
-            for s in self.segments
-        )
+        return sum(self.num_views * self.num_axial(s) * self.num_tangential * self.num_tof_bins for s in self.segments)
 
 
 @runtime_checkable

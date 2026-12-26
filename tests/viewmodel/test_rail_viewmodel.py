@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """What the icon rail shows (#36, phase 2), without Qt: the hover summaries, recent files, the STIR
 status, the profile plot switch and the shortcut list."""
+
 import dataclasses
 import os
 
@@ -55,14 +56,17 @@ def test_a_failed_load_keeps_the_data_summary():
     assert vm.data_summary.startswith("/data/scan.npz") and vm.error
 
 
-@pytest.mark.parametrize("extra, path, expected", [
-    ({"format": "numpy .npz"}, "/x/a.hs", "numpy .npz"),          # the source knows best
-    ({}, "/x/a.HS", "Interfile (read with STIR)"),
-    ({}, "/x/a.npy", "numpy .npy"),
-    ({}, "/x/a.v", "v file"),
-    ({}, "/x/noext", "file"),
-    ({}, "", "in-memory data"),
-])
+@pytest.mark.parametrize(
+    "extra, path, expected",
+    [
+        ({"format": "numpy .npz"}, "/x/a.hs", "numpy .npz"),  # the source knows best
+        ({}, "/x/a.HS", "Interfile (read with STIR)"),
+        ({}, "/x/a.npy", "numpy .npy"),
+        ({}, "/x/a.v", "v file"),
+        ({}, "/x/noext", "file"),
+        ({}, "", "in-memory data"),
+    ],
+)
 def test_describe_format(extra, path, expected):
     info = dataclasses.replace(small_demo().info, extra=extra)
     assert formatting.describe_format(info, path) == expected
@@ -137,6 +141,7 @@ def test_the_probe_is_asked_at_start_and_again_on_refresh():
 def test_a_failing_probe_is_a_status_not_a_crash():
     def probe():
         raise RuntimeError("boom")
+
     vm = make_vm(stir_probe=probe)
     assert vm.stir_available is False and "boom" in vm.stir_status and vm.error is None
 
@@ -161,7 +166,7 @@ def test_dataset_summary_of_non_tof_data_without_a_scanner():
     pane.show_dataset(ProjDataset(non_tof_source()))
     lines = pane.summary.splitlines()
     assert lines[0] == "Scanner: not recorded" and lines[2] == "TOF: no"
-    assert "axial 3-4" in lines[1]                    # segments with different axial counts show the range
+    assert "axial 3-4" in lines[1]  # segments with different axial counts show the range
 
 
 # ---- the Profiles and settings flyout ----
@@ -170,7 +175,7 @@ def test_the_tof_profile_can_be_hidden_and_shown():
     assert pane.show_tof_profile is True
     pane.set_show_tof_profile(False)
     assert pane.show_tof_profile is False
-    pane.show_dataset(ProjDataset(small_demo()))      # a new data set keeps the user's choice
+    pane.show_dataset(ProjDataset(small_demo()))  # a new data set keeps the user's choice
     assert pane.show_tof_profile is False
     pane.set_show_tof_profile(True)
     assert pane.show_tof_profile is True

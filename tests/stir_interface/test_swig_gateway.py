@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """``SwigStirGateway`` against a fake ``stir`` module (adapter logic only: real bindings are
 exercised by test_real_stir_integration.py where STIR is installed)."""
+
 import sys
 
 import numpy as np
@@ -45,16 +46,16 @@ def test_open_error_becomes_oserror_with_filename():
 
 
 def test_wrong_axis_order_is_detected_by_shape():
-    pd = FakeProjData(transpose=True)              # as_array returns (axial, view, tangential)
+    pd = FakeProjData(transpose=True)  # as_array returns (axial, view, tangential)
     gw, _ = gateway(pd)
     with pytest.raises(RuntimeError, match="unexpected array shape"):
-        gw.wrap(pd).read_segment(1, 0)             # 4 views vs 3 axial: shapes differ
+        gw.wrap(pd).read_segment(1, 0)  # 4 views vs 3 axial: shapes differ
 
 
 def test_wrong_axis_order_with_equal_dimensions_is_detected_by_sinogram_check():
     pd = FakeProjData(transpose=True)
     gw, _ = gateway(pd)
-    assert pd.data[(0, 0)].shape[:2] == (4, 4)     # views == axial: shape alone can't tell
+    assert pd.data[(0, 0)].shape[:2] == (4, 4)  # views == axial: shape alone can't tell
     with pytest.raises(RuntimeError, match="get_sinogram"):
         gw.wrap(pd).read_segment(0, 0)
 
@@ -72,8 +73,10 @@ def test_layout_check_is_done_once_not_per_read():
         def counted(a):
             calls["n"] += 1
             return real(a)
+
         seg.get_sinogram = counted
         return seg
+
     pd.get_segment_by_view = spy
     h.read_segment(0, 0)
     h.read_segment(0, 1)
@@ -92,25 +95,28 @@ def test_metadata_is_collected_when_available():
     pd = FakeProjData()
 
     class Scanner:
-        get_name = lambda self: "FakeScanner"            # noqa: E731
-        get_timing_resolution = lambda self: 250         # noqa: E731
+        get_name = lambda self: "FakeScanner"  # noqa: E731
+        get_timing_resolution = lambda self: 250  # noqa: E731
 
     class PDI:
-        get_scanner = lambda self: Scanner()             # noqa: E731
-        get_tof_mash_factor = lambda self: 2             # noqa: E731
+        get_scanner = lambda self: Scanner()  # noqa: E731
+        get_tof_mash_factor = lambda self: 2  # noqa: E731
 
     pd.get_proj_data_info = lambda: PDI()
     gw, _ = gateway(pd)
-    assert gw.wrap(pd).metadata() == {"scanner": "FakeScanner", "timing resolution (ps)": "250",
-                                      "TOF mashing factor": "2"}
+    assert gw.wrap(pd).metadata() == {
+        "scanner": "FakeScanner",
+        "timing resolution (ps)": "250",
+        "TOF mashing factor": "2",
+    }
 
 
 def test_zero_timing_resolution_is_not_reported():
     pd = FakeProjData()
 
     class Scanner:
-        get_name = lambda self: "S"                      # noqa: E731
-        get_timing_resolution = lambda self: 0.0         # noqa: E731
+        get_name = lambda self: "S"  # noqa: E731
+        get_timing_resolution = lambda self: 0.0  # noqa: E731
 
     pd.get_proj_data_info = lambda: type("P", (), {"get_scanner": lambda s: Scanner()})()
     gw, _ = gateway(pd)
@@ -120,7 +126,7 @@ def test_zero_timing_resolution_is_not_reported():
 # ---- locating the stir module --------------------------------------------------------------
 def test_missing_stir_gives_actionable_error(monkeypatch):
     monkeypatch.delenv(ENV_VAR, raising=False)
-    monkeypatch.setitem(sys.modules, "stir", None)   # makes `import stir` fail
+    monkeypatch.setitem(sys.modules, "stir", None)  # makes `import stir` fail
     with pytest.raises(StirNotFoundError, match="conda install"):
         import_stir()
 
@@ -143,8 +149,9 @@ def test_explicit_path_is_searched_first_and_env_var_is_honoured(tmp_path, monke
     monkeypatch.delitem(sys.modules, "stir", raising=False)
 
 
-@pytest.mark.parametrize("segment, axial, tof", [(2, 0, 0), (-2, 0, 0), (0, 0, 2), (0, 0, -2), (0, 4, 0), (1, 3, 0),
-                                                 (0, -1, 0)])
+@pytest.mark.parametrize(
+    "segment, axial, tof", [(2, 0, 0), (-2, 0, 0), (0, 0, 2), (0, 0, -2), (0, 4, 0), (1, 3, 0), (0, -1, 0)]
+)
 def test_bins_that_do_not_exist_never_reach_stir(segment, axial, tof):
     """STIR does not check them: it reads beyond its tables, and then may allocate many GB before it fails."""
     gw, pd = gateway()
@@ -152,6 +159,7 @@ def test_bins_that_do_not_exist_never_reach_stir(segment, axial, tof):
 
     def reached(*_args):
         raise AssertionError("STIR was asked for a bin that does not exist")
+
     pd.get_segment_by_view = pd.get_sinogram = reached
     with pytest.raises(IndexError):
         handle.read_sinogram(segment, axial, tof)

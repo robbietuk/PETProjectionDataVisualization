@@ -11,8 +11,8 @@ from pet_projection_data_visualization.viewmodel.pane_viewmodel import MAX_FPS, 
 def make_vm(source=None, load=True):
     vm = ViewerViewModel(source_factory=lambda obj: obj)
     notes = []
-    vm.subscribe(notes.append)          # the window's notifications ...
-    vm.pane.subscribe(notes.append)     # ... and its pane's, in one list
+    vm.subscribe(notes.append)  # the window's notifications ...
+    vm.pane.subscribe(notes.append)  # ... and its pane's, in one list
     if load:
         assert vm.load(source or small_demo())
         notes.clear()
@@ -41,7 +41,7 @@ def test_load_publishes_a_complete_state_in_one_notification():
     vm.subscribe(window_notes.append)
     vm.pane.subscribe(pane_notes.append)
     assert vm.load(small_demo())
-    assert len(window_notes) == 1 and len(pane_notes) == 1          # one notification from each
+    assert len(window_notes) == 1 and len(pane_notes) == 1  # one notification from each
     assert {"loaded", "window_title", "source_label"} <= window_notes[0]
     assert {"image", "levels", "axis_rows", "info_text", "title"} <= pane_notes[0]
     assert vm.loaded and "demo" in vm.window_title and vm.error is None
@@ -62,6 +62,7 @@ def test_load_failure_reports_and_keeps_previous_data():
         if obj == "bad":
             raise OSError("no such file")
         return obj
+
     vm = ViewerViewModel(factory)
     notes = []
     vm.load(small_demo())
@@ -73,7 +74,7 @@ def test_load_failure_reports_and_keeps_previous_data():
     assert any("error" in n for n in notes)
     notes.clear()
     assert vm.load("bad") is False
-    assert any("error" in n for n in notes)            # the same message is announced again
+    assert any("error" in n for n in notes)  # the same message is announced again
 
 
 def test_load_resets_selection_playback_and_profile():
@@ -83,7 +84,12 @@ def test_load_resets_selection_playback_and_profile():
     vm.pane.hover_at(0, 0)
     assert vm.pane.tof_profile is not None
     vm.load(small_demo(num_views=20))
-    assert vm.pane.selection.segment == 0 and not vm.pane.playing and vm.pane.tof_profile is None and vm.pane.pixel_text == ""
+    assert (
+        vm.pane.selection.segment == 0
+        and not vm.pane.playing
+        and vm.pane.tof_profile is None
+        and vm.pane.pixel_text == ""
+    )
 
 
 def test_loading_non_tof_data_has_no_tof_row_and_space_plays_the_fixed_axis():
@@ -100,11 +106,14 @@ def test_loading_non_tof_data_has_no_tof_row_and_space_plays_the_fixed_axis():
 
 
 # ---- toolbar rows ------------------------------------------------------------------------------------
-@pytest.mark.parametrize("mode,rows", [
-    (SliceMode.SINOGRAM, ["segment", "axial", "tof"]),
-    (SliceMode.VIEWGRAM, ["segment", "view", "tof"]),
-    (SliceMode.TANGENTIAL, ["segment", "tangential", "tof"]),
-])
+@pytest.mark.parametrize(
+    "mode,rows",
+    [
+        (SliceMode.SINOGRAM, ["segment", "axial", "tof"]),
+        (SliceMode.VIEWGRAM, ["segment", "view", "tof"]),
+        (SliceMode.TANGENTIAL, ["segment", "tangential", "tof"]),
+    ],
+)
 def test_one_toolbar_row_per_axis_not_shown_in_the_image(mode, rows):
     vm, _ = make_vm()
     vm.pane.set_slice_mode(mode)
@@ -113,11 +122,14 @@ def test_one_toolbar_row_per_axis_not_shown_in_the_image(mode, rows):
     assert vm.pane.slice_mode is mode
 
 
-@pytest.mark.parametrize("mode,rows", [
-    (SliceMode.SINOGRAM, ["segment", "axial"]),
-    (SliceMode.VIEWGRAM, ["segment", "view"]),
-    (SliceMode.TANGENTIAL, ["segment", "tangential"]),
-])
+@pytest.mark.parametrize(
+    "mode,rows",
+    [
+        (SliceMode.SINOGRAM, ["segment", "axial"]),
+        (SliceMode.VIEWGRAM, ["segment", "view"]),
+        (SliceMode.TANGENTIAL, ["segment", "tangential"]),
+    ],
+)
 def test_non_tof_data_has_no_tof_row_in_any_image_type(mode, rows):
     vm, _ = make_vm(non_tof_source())
     vm.pane.set_slice_mode(mode)
@@ -157,7 +169,7 @@ def test_rows_with_a_single_value_are_disabled_and_cannot_play():
     assert vm.pane.dimension("segment").enabled
     one_segment, _ = make_vm(small_demo(num_segments=1))
     seg = one_segment.pane.dimension("segment")
-    assert seg.lo == seg.hi and not seg.enabled and not seg.can_play     # always a row, but nothing to scroll
+    assert seg.lo == seg.hi and not seg.enabled and not seg.can_play  # always a row, but nothing to scroll
     assert "only one segment" in seg.play_tip.lower()
     one_segment.pane.toggle_play_axis("segment")
     assert not one_segment.pane.playing
@@ -180,7 +192,7 @@ def test_tof_collapse_disables_play_and_marker():
     assert not vm.pane.playing and not vm.pane.can_play and vm.pane.tof_marker is None
     tof = vm.pane.dimension("tof")
     assert not tof.enabled and not tof.can_play and "sum over" in vm.pane.image.title.lower()
-    assert "Sum" in tof.play_tip and "Bin" in tof.play_tip           # the tooltip says why, and what to do
+    assert "Sum" in tof.play_tip and "Bin" in tof.play_tip  # the tooltip says why, and what to do
     vm.pane.set_tof_mode(TofMode.BIN)
     assert vm.pane.can_play and vm.pane.tof_marker == vm.pane.selection.tof and vm.pane.dimension("tof").enabled
 
@@ -202,7 +214,7 @@ def test_play_toggle_and_tick_advance_with_wraparound():
     for _ in range(vm.pane.dataset.info.num_tof_bins):
         vm.pane.tick()
         seen.append(vm.pane.selection.tof)
-    assert seen == [3, 4, 0, 1, 2]                 # started at the centre bin 2
+    assert seen == [3, 4, 0, 1, 2]  # started at the centre bin 2
     vm.pane.toggle_play()
     assert not vm.pane.playing
 
@@ -219,7 +231,7 @@ def test_tick_changes_the_image_and_marker():
 def test_tick_when_play_became_impossible_stops_playback():
     vm, _ = make_vm()
     vm.pane.set_playing(True)
-    vm.pane._selection = vm.pane._selection.with_tof_mode(TofMode.MAX)   # simulate a stale timer firing
+    vm.pane._selection = vm.pane._selection.with_tof_mode(TofMode.MAX)  # simulate a stale timer firing
     vm.pane.tick()
     assert not vm.pane.playing
 
@@ -278,6 +290,7 @@ def test_log_display_handles_negative_values():
     arr = np.full((4, 2, 5), -3.0, dtype=np.float32)
     arr[1, 1, 1] = 7.0
     from pet_projection_data_visualization.sources import ArraySource
+
     vm, _ = make_vm(ArraySource({0: arr}))
     vm.pane.set_log_display(True)
     assert np.isfinite(vm.pane.image.data).all() and vm.pane.image.data.min() == 0.0
@@ -311,7 +324,7 @@ def test_toggling_log_keeps_locked_levels_mapped_to_the_same_data_values():
     assert vm.pane.level_mode is LevelMode.LOCKED
     assert vm.pane.levels == pytest.approx((np.log1p(1.0), np.log1p(2.0)))
     vm.pane.set_log_display(False)
-    assert vm.pane.levels == (1.0, 2.0)                    # exactly: no drift from converting back and forth
+    assert vm.pane.levels == (1.0, 2.0)  # exactly: no drift from converting back and forth
 
 
 def test_unlocking_after_a_scale_change_recomputes_from_the_slice():
@@ -324,6 +337,7 @@ def test_unlocking_after_a_scale_change_recomputes_from_the_slice():
 
 def test_constant_slice_still_gets_a_valid_level_range():
     from pet_projection_data_visualization.sources import ArraySource
+
     vm, _ = make_vm(ArraySource({0: np.full((4, 2, 5), 3.0)}))
     lo, hi = vm.pane.levels
     assert hi > lo
@@ -332,7 +346,7 @@ def test_constant_slice_still_gets_a_valid_level_range():
 # ---- hover --------------------------------------------------------------------------------------------------
 def test_hover_reports_value_and_real_indices():
     vm, _ = make_vm()
-    vm.pane.hover_at(-7, 0)                                  # first column, first row
+    vm.pane.hover_at(-7, 0)  # first column, first row
     assert vm.pane.pixel_text.startswith("view 0, tangential -7:")
     value = float(vm.pane.dataset.slice(vm.pane.selection).data[0, 0])
     assert f"{value:.6g}" in vm.pane.pixel_text
@@ -365,20 +379,20 @@ def test_hover_builds_tof_profile_once_per_pixel():
     vm.pane.hover_at(0, 3)
     p1 = vm.pane.tof_profile
     assert p1.x == (0, 1, 2, 3, 4) and len(p1.y) == 5 and "view 3" in p1.title
-    vm.pane.hover_at(0.2, 3.1)                               # same pixel
+    vm.pane.hover_at(0.2, 3.1)  # same pixel
     assert len(calls) == 1 and vm.pane.tof_profile is p1
     vm.pane.hover_at(1, 3)
     assert len(calls) == 2
-    assert calls[0] == (0, 3, vm.pane.selection.axial, 0)    # segment, view, axial, tangential
+    assert calls[0] == (0, 3, vm.pane.selection.axial, 0)  # segment, view, axial, tangential
 
 
 def test_hover_profile_uses_the_correct_lor_in_each_slice_mode():
     vm, _ = make_vm()
-    vm.pane.set_slice_mode(SliceMode.VIEWGRAM)               # rows: axial, cols: tangential; fixed: view
+    vm.pane.set_slice_mode(SliceMode.VIEWGRAM)  # rows: axial, cols: tangential; fixed: view
     vm.pane.set_value("view", 4)
     vm.pane.hover_at(2, 5)
     assert "view 4, axial 5, tangential 2" in vm.pane.tof_profile.title
-    vm.pane.set_slice_mode(SliceMode.TANGENTIAL)             # rows: view, cols: axial; fixed: tangential
+    vm.pane.set_slice_mode(SliceMode.TANGENTIAL)  # rows: view, cols: axial; fixed: tangential
     vm.pane.set_value("tangential", -2)
     vm.pane.hover_at(6, 3)
     assert "view 3, axial 6, tangential -2" in vm.pane.tof_profile.title
@@ -422,18 +436,25 @@ def test_profile_failure_is_reported_not_raised():
     src.fail = True
     vm.pane.hover_at(0, 0)
     assert "TOF profile unavailable" in vm.error
-    assert vm.pane.tof_profile is None                       # not the counts of the LOR before
+    assert vm.pane.tof_profile is None  # not the counts of the LOR before
 
 
 # ---- notification contract -------------------------------------------------------------------------------------
 def test_every_command_notifies_at_most_once():
     vm, _ = make_vm()
     notes = []
-    vm.pane.subscribe(notes.append)            # the pane's own notifications (status messages go to the window)
-    commands = [lambda: vm.pane.set_value("view", 5), lambda: vm.pane.set_slice_mode(SliceMode.VIEWGRAM),
-                lambda: vm.pane.set_tof_mode(TofMode.MEAN), lambda: vm.pane.set_tof_mode(TofMode.BIN),
-                lambda: vm.pane.tick(), lambda: vm.pane.set_log_display(True), lambda: vm.pane.hover_at(0, 0),
-                lambda: vm.pane.set_manual_levels(0, 1), lambda: vm.pane.lock_global_range()]
+    vm.pane.subscribe(notes.append)  # the pane's own notifications (status messages go to the window)
+    commands = [
+        lambda: vm.pane.set_value("view", 5),
+        lambda: vm.pane.set_slice_mode(SliceMode.VIEWGRAM),
+        lambda: vm.pane.set_tof_mode(TofMode.MEAN),
+        lambda: vm.pane.set_tof_mode(TofMode.BIN),
+        lambda: vm.pane.tick(),
+        lambda: vm.pane.set_log_display(True),
+        lambda: vm.pane.hover_at(0, 0),
+        lambda: vm.pane.set_manual_levels(0, 1),
+        lambda: vm.pane.lock_global_range(),
+    ]
     for cmd in commands:
         notes.clear()
         cmd()
@@ -455,6 +476,7 @@ def test_levels_of_a_constant_zero_slice_are_python_floats():
     """``levels`` is ``(float, float)``. For an all-zero slice the minimum level width (float32 ``tiny``)
     used to turn the maximum into a numpy float32."""
     from pet_projection_data_visualization.sources.array_source import ArraySource
+
     vm, _ = make_vm(ArraySource({0: np.zeros((4, 3, 5), dtype=np.float32)}))
     lo, hi = vm.pane.levels
     assert lo == 0.0 < hi and type(lo) is float and type(hi) is float
@@ -475,7 +497,7 @@ def test_tof_range_with_negative_bins_and_hover():
     assert vm.pane.tof_range == (-3, 3)
     assert vm.pane.tof_profile is not None and vm.pane.tof_profile.x == tuple(range(-3, 4))
     assert any("tof_profile" in n for n in notes)
-    assert not any("tof_range" in n for n in notes)     # hovering never changes the range
+    assert not any("tof_range" in n for n in notes)  # hovering never changes the range
 
 
 def test_tof_range_is_none_for_non_tof_data():
@@ -487,6 +509,7 @@ def test_tof_range_is_none_for_non_tof_data():
 # ---- cache budget ---------------------------------------------------------------------------
 def test_cache_budget_is_passed_to_each_loaded_dataset():
     from pet_projection_data_visualization.model.dataset import DEFAULT_CACHE_BYTES
+
     assert make_vm()[0].pane.dataset.cache_bytes == DEFAULT_CACHE_BYTES
     for budget in (0, 12345, None):
         vm = ViewerViewModel(source_factory=lambda obj: obj, cache_bytes=budget)

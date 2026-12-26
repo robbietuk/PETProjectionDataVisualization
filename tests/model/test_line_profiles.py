@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Line profiles through a slice (#36, phase 5): exact rows and columns, and interpolated free lines."""
+
 import math
 
 import numpy as np
@@ -31,7 +32,7 @@ def test_axis_profile_rejects_pixels_off_the_image_and_unknown_axes():
     with pytest.raises(ValueError):
         axis_profile(image, "view", row=4, col=0)
     with pytest.raises(ValueError):
-        axis_profile(image, "view", row=0, col=-1)        # no silent wrap-around
+        axis_profile(image, "view", row=0, col=-1)  # no silent wrap-around
     with pytest.raises(KeyError):
         axis_profile(image, "axial", row=0, col=0)
 
@@ -56,7 +57,7 @@ def test_line_positions_sample_about_once_per_bin():
     assert len(distance) == 6 and distance[0] == 0 and distance[-1] == pytest.approx(5.0)
     assert (x[-1], y[-1]) == (3.0, 4.0)
     distance, _, _ = line_positions((1.0, 1.0), (1.0, 1.0))
-    assert len(distance) == 2                       # a point still gives a (flat) profile
+    assert len(distance) == 2  # a point still gives a (flat) profile
 
 
 def test_a_free_line_along_a_row_matches_the_row_profile():
@@ -68,7 +69,7 @@ def test_a_free_line_along_a_row_matches_the_row_profile():
 
 def test_a_diagonal_free_line_interpolates_and_leaves_the_image_as_nan():
     image = _image()
-    distance, values = line_profile(image, (3.0, -2.0), (6.0, 1.0))     # pixel centres (0,0) -> (3,3)
+    distance, values = line_profile(image, (3.0, -2.0), (6.0, 1.0))  # pixel centres (0,0) -> (3,3)
     assert distance[-1] == pytest.approx(3 * math.sqrt(2))
     assert values[0] == 0.0 and values[-1] == pytest.approx(18.0)
     _, values = line_profile(image, (3.0, -2.0), (20.0, -2.0))
@@ -79,4 +80,4 @@ def test_a_nan_bin_does_not_spread_to_samples_on_its_finite_neighbours():
     """Review finding: NaN times a weight of 0 is NaN, so good bins beside a bad one disappeared."""
     image = SliceImage(np.array([[1, np.nan], [2, 3], [np.inf, 4]], dtype=np.float32), "t", "view", "tangential", 0, 0)
     assert sample_bilinear(image, [0.0, 0.0, 1.0, 1.0], [0.0, 1.0, 1.0, 2.0]).tolist() == [1.0, 2.0, 3.0, 4.0]
-    assert np.isnan(sample_bilinear(image, [0.5], [0.0])[0])          # between a good and a bad bin
+    assert np.isnan(sample_bilinear(image, [0.5], [0.0])[0])  # between a good and a bad bin

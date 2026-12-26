@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """The 3D scanner view's widget, painted offscreen with real PySide6."""
+
 import dataclasses
 import os
 import sys
@@ -19,7 +20,14 @@ from pet_projection_data_visualization.view.pane import coloured, colormap  # no
 from pet_projection_data_visualization.view.scanner_view import ScannerView  # noqa: E402
 from pet_projection_data_visualization.view.theme import DARK, LIGHT  # noqa: E402
 from pet_projection_data_visualization.viewmodel import (  # noqa: E402
-    ALONG_AXIS, SIDE, Camera, ProjectionPaneViewModel, Role, ScannerScene, facing_view)
+    ALONG_AXIS,
+    SIDE,
+    Camera,
+    ProjectionPaneViewModel,
+    Role,
+    ScannerScene,
+    facing_view,
+)
 
 
 @pytest.fixture(scope="module")
@@ -61,7 +69,7 @@ def view_angle(vm):
 def pixels(view):
     image = view.grab().toImage().convertToFormat(QtGui.QImage.Format.Format_RGB888)
     data = np.frombuffer(image.constBits(), np.uint8).reshape(image.height(), image.bytesPerLine())
-    return data[:, :image.width() * 3].reshape(image.height(), image.width(), 3).astype(int)
+    return data[:, : image.width() * 3].reshape(image.height(), image.width(), 3).astype(int)
 
 
 def has_colour(view, colour):
@@ -89,31 +97,40 @@ def test_the_viewgram_image_is_on_the_panel_the_right_way_round(vm):
     rows, columns = vm.image.data.shape
     image = np.zeros((rows, columns, 4), np.uint8)
     image[..., 3] = 255
-    image[:rows // 2, :columns // 2] = (255, 0, 0, 255)               # low axial and tangential positions
+    image[: rows // 2, : columns // 2] = (255, 0, 0, 255)  # low axial and tangential positions
     view.set_image(image)
     view.set_camera(facing_view(view_angle(vm)))
     seen = pixels(view)
     y, x = np.nonzero((seen[..., 0] > 200) & (seen[..., 1] < 60) & (seen[..., 2] < 60))
     corners = view.camera.project(vm.scanner_scene.panel.corners, view.width(), view.height(), vm.scanner_boxes.extent)
     distance = np.hypot(corners[:, 0] - x.mean(), corners[:, 1] - y.mean())
-    assert distance.argmin() == 0                                     # corner 0: first s, first m
+    assert distance.argmin() == 0  # corner 0: first s, first m
 
 
 def send_key(view, key):
-    QtWidgets.QApplication.sendEvent(view, QtGui.QKeyEvent(QtCore.QEvent.Type.KeyPress, key,
-                                                          QtCore.Qt.KeyboardModifier.NoModifier))
+    QtWidgets.QApplication.sendEvent(
+        view, QtGui.QKeyEvent(QtCore.QEvent.Type.KeyPress, key, QtCore.Qt.KeyboardModifier.NoModifier)
+    )
 
 
 def send_mouse(view, kind, x, y, held=QtCore.Qt.MouseButton.LeftButton, button=QtCore.Qt.MouseButton.LeftButton):
     at = QtCore.QPointF(x, y)
-    QtWidgets.QApplication.sendEvent(view, QtGui.QMouseEvent(kind, at, view.mapToGlobal(at), button, held,
-                                                            QtCore.Qt.KeyboardModifier.NoModifier))
+    QtWidgets.QApplication.sendEvent(
+        view, QtGui.QMouseEvent(kind, at, view.mapToGlobal(at), button, held, QtCore.Qt.KeyboardModifier.NoModifier)
+    )
 
 
 def wheel(view, delta):
-    event = QtGui.QWheelEvent(QtCore.QPointF(10, 10), QtCore.QPointF(10, 10), QtCore.QPoint(), QtCore.QPoint(0, delta),
-                              QtCore.Qt.MouseButton.NoButton, QtCore.Qt.KeyboardModifier.NoModifier,
-                              QtCore.Qt.ScrollPhase.NoScrollPhase, False)
+    event = QtGui.QWheelEvent(
+        QtCore.QPointF(10, 10),
+        QtCore.QPointF(10, 10),
+        QtCore.QPoint(),
+        QtCore.QPoint(0, delta),
+        QtCore.Qt.MouseButton.NoButton,
+        QtCore.Qt.KeyboardModifier.NoModifier,
+        QtCore.Qt.ScrollPhase.NoScrollPhase,
+        False,
+    )
     event.ignore()
     QtWidgets.QApplication.sendEvent(view, event)
     return event
@@ -122,7 +139,7 @@ def wheel(view, delta):
 def test_drag_wheel_keys_and_double_click_move_the_camera(vm):
     view, Key, Type = view_of(vm), QtCore.Qt.Key, QtCore.QEvent.Type
     send_mouse(view, Type.MouseMove, 50, 50, QtCore.Qt.MouseButton.NoButton)
-    assert view.camera == Camera()                                    # moving without a button does nothing
+    assert view.camera == Camera()  # moving without a button does nothing
     send_mouse(view, Type.MouseButtonPress, 100, 100)
     send_mouse(view, Type.MouseMove, 120, 110)
     assert view.camera == Camera(-62, 25)
@@ -130,24 +147,32 @@ def test_drag_wheel_keys_and_double_click_move_the_camera(vm):
     send_mouse(view, Type.MouseMove, 150, 150)
     assert view.camera == Camera(-62, 25)
     wheel(view, 120)
-    assert view.camera.zoom == pytest.approx(1.0015 ** 120)
+    assert view.camera.zoom == pytest.approx(1.0015**120)
     send_mouse(view, Type.MouseButtonDblClick, 100, 100)
     assert view.camera == Camera()
-    for key, camera in ((Key.Key_Right, Camera(-57, 20)), (Key.Key_Left, Camera()), (Key.Key_Up, Camera(-52, 15)),
-                        (Key.Key_Down, Camera()), (Key.Key_Plus, Camera(zoom=1.2)), (Key.Key_Minus, Camera()),
-                        (Key.Key_Equal, Camera(zoom=1.2)), (Key.Key_Home, Camera())):
+    for key, camera in (
+        (Key.Key_Right, Camera(-57, 20)),
+        (Key.Key_Left, Camera()),
+        (Key.Key_Up, Camera(-52, 15)),
+        (Key.Key_Down, Camera()),
+        (Key.Key_Plus, Camera(zoom=1.2)),
+        (Key.Key_Minus, Camera()),
+        (Key.Key_Equal, Camera(zoom=1.2)),
+        (Key.Key_Home, Camera()),
+    ):
         send_key(view, key)
         assert (view.camera.azimuth, view.camera.elevation, view.camera.zoom) == pytest.approx(
-            (camera.azimuth, camera.elevation, camera.zoom)), key
+            (camera.azimuth, camera.elevation, camera.zoom)
+        ), key
 
 
 def test_dragging_right_moves_the_near_side_right(vm):
     """As if the scanner were turned by hand."""
     near = 100 * Camera().eye_direction()[None]
     before = Camera().project(near, 300, 260, 500)
-    after = Camera().rotated(-5, 0).project(near, 300, 260, 500)      # what a drag to the right does
+    after = Camera().rotated(-5, 0).project(near, 300, 260, 500)  # what a drag to the right does
     assert after[0, 0] > before[0, 0]
-    after = Camera().rotated(0, 5).project(near, 300, 260, 500)       # a drag down
+    after = Camera().rotated(0, 5).project(near, 300, 260, 500)  # a drag down
     assert after[0, 1] > before[0, 1]
 
 
@@ -161,8 +186,16 @@ def test_edge_on_panel_tiny_widget_and_full_zoom_do_not_fail(vm):
         view = view_of(vm, size=size)
         view.setMinimumHeight(0)
         view.resize(*size)
-        for camera in (ALONG_AXIS, SIDE, facing_view(view_angle(vm)), Camera(0, 89), Camera(40, -89),
-                       Camera(zoom=5), Camera(zoom=0.5), facing_view(view_angle(vm) + np.pi / 2)):
+        for camera in (
+            ALONG_AXIS,
+            SIDE,
+            facing_view(view_angle(vm)),
+            Camera(0, 89),
+            Camera(40, -89),
+            Camera(zoom=5),
+            Camera(zoom=0.5),
+            facing_view(view_angle(vm) + np.pi / 2),
+        ):
             view.set_camera(camera)
             view.grab()
 
@@ -180,7 +213,13 @@ def test_constant_and_nan_images_paint(vm, value):
 def test_colours_match_the_levels():
     data = np.array([[-5, 0, 10, 99, np.nan]], np.float32)
     pixels_ = coloured(data, (0.0, 10.0), colormap("grey"))[0]
-    assert pixels_.tolist() == [[0, 0, 0, 255], [0, 0, 0, 255], [255, 255, 255, 255], [255, 255, 255, 255], [0, 0, 0, 0]]
+    assert pixels_.tolist() == [
+        [0, 0, 0, 255],
+        [0, 0, 0, 255],
+        [255, 255, 255, 255],
+        [255, 255, 255, 255],
+        [0, 0, 0, 0],
+    ]
 
 
 def test_an_image_of_another_slice_is_not_drawn(vm):
@@ -203,7 +242,7 @@ def test_focus_is_visible_and_reached_by_click_and_tab(vm, monkeypatch):
     before = pixels(view)
     monkeypatch.setattr(view, "hasFocus", lambda: True)
     changed = np.argwhere((pixels(view) != before).any(axis=2))
-    assert changed.min() <= 2 and changed[:, 0].max() >= view.height() - 3     # a ring around the whole view
+    assert changed.min() <= 2 and changed[:, 0].max() >= view.height() - 3  # a ring around the whole view
     assert view.focusPolicy() == QtCore.Qt.FocusPolicy.StrongFocus
     assert view.accessibleName() and view.toolTip()
 
@@ -246,7 +285,7 @@ def test_a_lit_far_box_is_solid_and_a_near_one_faint(vm):
         at = on_screen(view, vm, face[box].mean(axis=0))[0]
         changes.append(int(colour_at(changed, at)))
         blueness = [int(colour_at(image, at) @ (-1, 0, 1)) for image in (pixels(view), dark)]
-        assert blueness[0] > blueness[1]                              # the accent colour, not the other way round
+        assert blueness[0] > blueness[1]  # the accent colour, not the other way round
         outside = on_screen(view, vm, face[box])
         rows, columns = np.nonzero(changed > 12)
         assert (columns >= outside[:, 0].min() - 2).all() and (columns <= outside[:, 0].max() + 2).all()
@@ -265,21 +304,21 @@ def test_both_walls_are_drawn(vm):
     assert np.abs(colour_at(seen, on_screen(view, vm, boxes.inner[far].mean(axis=0))[0]) - background).sum() > 60
     # above the far wall's top edge there is only the near wall, which is closer and so looks larger
     x, y = view.width() / 2, on_screen(view, vm, boxes.outer.reshape(-1, 3))[:, 1].min()
-    assert np.abs(seen[round(y) - 1:round(y) + 3, round(x) - 20:round(x) + 20] - background).sum() > 60
+    assert np.abs(seen[round(y) - 1 : round(y) + 3, round(x) - 20 : round(x) + 20] - background).sum() > 60
 
 
 def test_the_end_of_the_scanner_is_drawn_only_where_it_can_be_seen(vm):
-    vm.show_dataset(ProjDataset(small_demo(axial_base=60)))           # long: its two ends look different in size
+    vm.show_dataset(ProjDataset(small_demo(axial_base=60)))  # long: its two ends look different in size
     view = view_of(vm)
     view.set_scene(None)
     boxes = vm.scanner_boxes
-    rim = (boxes.inner[boxes.cells - 1, 2:] + boxes.outer[boxes.cells - 1, 2:]).mean(axis=0) / 2     # at the bed's end
+    rim = (boxes.inner[boxes.cells - 1, 2:] + boxes.outer[boxes.cells - 1, 2:]).mean(axis=0) / 2  # at the bed's end
     for camera, at in ((ALONG_AXIS, rim), (Camera(180, 0), rim * (1, 1, -1))):
         view.set_camera(camera)
         seen = pixels(view)
         assert np.abs(colour_at(seen, on_screen(view, vm, at)[0]) - seen[2, -3]).sum() > 20
-    view.set_camera(SIDE)                                             # neither: left and right look the same
-    seen = pixels(view)[:view.height() - 60]                          # without the axes in the corner
+    view.set_camera(SIDE)  # neither: left and right look the same
+    seen = pixels(view)[: view.height() - 60]  # without the axes in the corner
     assert (difference(seen, seen[:, ::-1]) > 60).mean() < 0.002
 
 
@@ -294,17 +333,25 @@ def test_lors_pass_in_front_of_the_viewgram_only_on_the_near_side(vm):
         assert np.sign(view.camera.eye_direction() @ whole.panel.normal) == front
         view.set_scene(dataclasses.replace(whole, lines=()))
         bare = pixels(view)
-        panel = (bare[..., 0] > 200) & (bare[..., 1] < 60)            # without its outline
+        panel = (bare[..., 0] > 200) & (bare[..., 1] < 60)  # without its outline
         assert panel.sum() > 200
         for side in (-1, 1):
             view.set_scene(dataclasses.replace(whole, lines=tuple(x for x in whole.lines if x.side == side)))
             assert (difference(pixels(view), bare)[panel] > 40).any() == (side == front)
 
 
-@pytest.mark.parametrize("mode, segment, part", [
-    (SliceMode.SINOGRAM, 0, "fills"), (SliceMode.SINOGRAM, 0, Role.OUTLINE), (SliceMode.SINOGRAM, 1, Role.LOR),
-    (SliceMode.SINOGRAM, 1, Role.OUTLINE), (SliceMode.VIEWGRAM, 0, Role.LOR), (SliceMode.TANGENTIAL, 0, Role.LOR),
-    (SliceMode.TANGENTIAL, 0, Role.OUTLINE)])
+@pytest.mark.parametrize(
+    "mode, segment, part",
+    [
+        (SliceMode.SINOGRAM, 0, "fills"),
+        (SliceMode.SINOGRAM, 0, Role.OUTLINE),
+        (SliceMode.SINOGRAM, 1, Role.LOR),
+        (SliceMode.SINOGRAM, 1, Role.OUTLINE),
+        (SliceMode.VIEWGRAM, 0, Role.LOR),
+        (SliceMode.TANGENTIAL, 0, Role.LOR),
+        (SliceMode.TANGENTIAL, 0, Role.OUTLINE),
+    ],
+)
 def test_every_part_of_a_slice_is_drawn(vm, mode, segment, part):
     vm.set_slice_mode(mode)
     vm.set_value("segment", segment)
@@ -312,8 +359,11 @@ def test_every_part_of_a_slice_is_drawn(vm, mode, segment, part):
     vm.hover_leave()
     view, whole = view_of(vm), vm.scanner_scene
     before = pixels(view)
-    view.set_scene(dataclasses.replace(whole, fills=()) if part == "fills" else
-                   dataclasses.replace(whole, lines=tuple(x for x in whole.lines if x.role is not part)))
+    view.set_scene(
+        dataclasses.replace(whole, fills=())
+        if part == "fills"
+        else dataclasses.replace(whole, lines=tuple(x for x in whole.lines if x.role is not part))
+    )
     assert (difference(pixels(view), before) > 30).sum() > 20
 
 
@@ -333,7 +383,7 @@ def test_the_marker_has_dots_and_is_thicker_where_the_tof_bin_is(vm):
     in_part = on_screen(view, vm, part.mean(axis=0))[0]
     ends = on_screen(view, vm, part)
     free = max((a, b), key=lambda end: np.linalg.norm(ends - end, axis=1).min())
-    thin = (free + min(ends, key=lambda end: np.linalg.norm(end - free))) / 2          # between the part and a detector
+    thin = (free + min(ends, key=lambda end: np.linalg.norm(end - free))) / 2  # between the part and a detector
     assert width(in_part) > width(thin) + 2 and width(a) > width(thin) + 2 and width(b) > width(thin) + 2
 
 
@@ -346,7 +396,8 @@ def test_the_axes_in_the_corner_are_named_and_turned_like_the_scanner(vm):
 
         def drawText(self, where, _flags, text):  # noqa: N802 - Qt naming
             texts[text] = (where.center().x(), where.center().y())
-    view.set_camera(ALONG_AXIS)                                       # from the bed: x right, y down, z to the eye
+
+    view.set_camera(ALONG_AXIS)  # from the bed: x right, y down, z to the eye
     view._draw_axes(Recorder())
     assert texts["x"][0] > texts["z"][0] + 10 and texts["x"][1] == pytest.approx(texts["z"][1])
     assert texts["y"][1] > texts["z"][1] + 10 and texts["y"][0] == pytest.approx(texts["z"][0])
@@ -362,9 +413,9 @@ def test_enlarged_bins_keep_their_edges(vm):
     view.set_scene(dataclasses.replace(vm.scanner_scene, lines=()))
     view.set_camera(dataclasses.replace(facing_view(view_angle(vm)), zoom=5))
     corners = on_screen(view, vm, vm.scanner_scene.panel.corners)
-    (a, b), middle = corners[:2], corners.mean(axis=0)                # along the tangential positions
+    (a, b), middle = corners[:2], corners.mean(axis=0)  # along the tangential positions
     line = [colour_at(pixels(view), middle + t * (b - a)).sum() for t in np.linspace(-0.45, 0.45, 60)]
-    assert np.mean([v < 150 or v > 650 for v in line]) > 0.85         # black or white, hardly any grey
+    assert np.mean([v < 150 or v > 650 for v in line]) > 0.85  # black or white, hardly any grey
 
 
 # ---- the mouse ----------------------------------------------------------------------------------------
@@ -384,7 +435,7 @@ def test_only_the_left_button_drags_and_resets(vm):
     send_mouse(view, Type.MouseButtonPress, 100, 100)
     send_mouse(view, Type.MouseButtonRelease, 100, 100, button=right)
     send_mouse(view, Type.MouseMove, 110, 100)
-    assert view.camera != ALONG_AXIS                                  # the drag goes on
+    assert view.camera != ALONG_AXIS  # the drag goes on
 
 
 def test_hiding_the_view_ends_a_drag(vm):
@@ -401,8 +452,8 @@ def test_hiding_the_view_ends_a_drag(vm):
 
 def test_a_view_that_was_scrolled_under_the_cursor_leaves_the_wheel_to_the_column(vm):
     view = view_of(vm)
-    here = QtCore.QPointF(10, 10)                                     # where ``wheel`` puts the cursor
+    here = QtCore.QPointF(10, 10)  # where ``wheel`` puts the cursor
     QtWidgets.QApplication.sendEvent(view, QtGui.QEnterEvent(here, here, here))
     assert not wheel(view, 120).isAccepted() and view.camera == Camera()
     QtWidgets.QApplication.sendEvent(view, QtGui.QEnterEvent(here, here, here + QtCore.QPointF(3, 0)))
-    assert wheel(view, 120).isAccepted() and view.camera.zoom > 1     # the cursor moved over the view
+    assert wheel(view, 120).isAccepted() and view.camera.zoom > 1  # the cursor moved over the view

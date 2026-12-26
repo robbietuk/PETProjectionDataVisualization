@@ -5,6 +5,7 @@ It looks at the scanner's centre from outside. The axes are the scanner's (see `
 as seen from the bed, y down, z towards the bed. They are left-handed, hence the minus sign in ``_axes``;
 without it every picture would be a mirror image.
 """
+
 from __future__ import annotations
 
 import math
@@ -13,19 +14,20 @@ from dataclasses import dataclass, replace
 import numpy as np
 import numpy.typing as npt
 
-EYE_DISTANCE = 3.4                    # from the scanner's centre, in units of its bounding radius
-MAX_ELEVATION = 89.0                  # degrees; straight up or down has no "right"
+EYE_DISTANCE = 3.4  # from the scanner's centre, in units of its bounding radius
+MAX_ELEVATION = 89.0  # degrees; straight up or down has no "right"
 MIN_ZOOM, MAX_ZOOM = 0.5, 5.0
 
-Vector = npt.NDArray[np.float64]      # shape (3,)
-Points = npt.NDArray[np.float64]      # shape (n, 3)
+Vector = npt.NDArray[np.float64]  # shape (3,)
+Points = npt.NDArray[np.float64]  # shape (n, 3)
 
 
 @dataclass(frozen=True)
 class Camera:
     """Where the scanner is seen from. Immutable: every method returns a new camera."""
-    azimuth: float = -52.0            # degrees; 0 looks from the bed along the axis
-    elevation: float = 20.0           # degrees above the horizontal
+
+    azimuth: float = -52.0  # degrees; 0 looks from the bed along the axis
+    elevation: float = 20.0  # degrees above the horizontal
     zoom: float = 1.0
 
     def rotated(self, d_azimuth: float, d_elevation: float) -> Camera:
@@ -54,12 +56,14 @@ class Camera:
         eye = self.eye_direction()
         right, up = self.screen_axes()
         distance = EYE_DISTANCE * extent - points @ eye
-        scale = self.zoom * min(width, height) / 2 * math.sqrt(EYE_DISTANCE ** 2 - 1)
-        return np.stack([width / 2 + scale * (points @ right) / distance,
-                         height / 2 - scale * (points @ up) / distance, distance], axis=-1)
+        scale = self.zoom * min(width, height) / 2 * math.sqrt(EYE_DISTANCE**2 - 1)
+        return np.stack(
+            [width / 2 + scale * (points @ right) / distance, height / 2 - scale * (points @ up) / distance, distance],
+            axis=-1,
+        )
 
 
-ALONG_AXIS = Camera(0.0, 0.0)         # from the bed
+ALONG_AXIS = Camera(0.0, 0.0)  # from the bed
 SIDE = Camera(-90.0, 0.0)
 
 

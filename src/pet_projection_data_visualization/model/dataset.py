@@ -4,6 +4,7 @@
 
 Holds no UI state; the same dataset can answer any number of different selections.
 """
+
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -18,7 +19,7 @@ from .selection import Selection, SliceMode, TofMode
 from .slices import SliceImage, SliceStats, compute_stats, finite_range
 
 
-DEFAULT_CACHE_BYTES = 1 << 30   # 1 GiB in total for raw segments, Sum/Mean/Max results and sinograms
+DEFAULT_CACHE_BYTES = 1 << 30  # 1 GiB in total for raw segments, Sum/Mean/Max results and sinograms
 
 
 class ProjDataset:
@@ -39,9 +40,10 @@ class ProjDataset:
         self._reduced: LRUCache[npt.NDArray[np.float32]] = LRUCache(budget=self.budget)
         # (segment, axial) -> sinograms of all bins (tof, views, tangential), for cheap per-LOR TOF profiles.
         # One entry, because a profile needs all of them: single ones would evict each other in a small budget.
-        self._sinograms: LRUCache[npt.NDArray[np.float32]] = LRUCache(max(4, 64 // self.info.num_tof_bins),
-                                                                      budget=self.budget)
-        self._partial: tuple[tuple[int, int], int] | None = None   # (key, bins read) of an incomplete profile
+        self._sinograms: LRUCache[npt.NDArray[np.float32]] = LRUCache(
+            max(4, 64 // self.info.num_tof_bins), budget=self.budget
+        )
+        self._partial: tuple[tuple[int, int], int] | None = None  # (key, bins read) of an incomplete profile
         self._global: dict[TofMode, tuple[float, float]] = {}
 
     @property
@@ -86,14 +88,17 @@ class ProjDataset:
             self._raw.touch((segment, k))
         return start
 
-    def segment_array(self, segment: int, tof_mode: TofMode = TofMode.BIN, tof_bin: int | None = None) -> npt.NDArray[np.float32]:
+    def segment_array(
+        self, segment: int, tof_mode: TofMode = TofMode.BIN, tof_bin: int | None = None
+    ) -> npt.NDArray[np.float32]:
         """One segment, shape (views, axial, tangential), after TOF selection or reduction.
 
         It is the one in use from now on: it stays cached until another one is asked for."""
         if tof_bin is None:
             tof_bin = self.info.min_tof
-        cache, key = ((self._raw, (segment, tof_bin)) if tof_mode is TofMode.BIN
-                      else (self._reduced, (segment, tof_mode)))
+        cache, key = (
+            (self._raw, (segment, tof_bin)) if tof_mode is TofMode.BIN else (self._reduced, (segment, tof_mode))
+        )
         arr = cache.get(key)
         if arr is not None:
             self._pin(cache, key)
@@ -107,7 +112,7 @@ class ProjDataset:
             if not self.budget.make_room(arr.nbytes, self._raw, before):
                 self.budget.make_room(arr.nbytes, self._raw)
         cache.put(key, arr)
-        self._pin(cache, key)      # only now: if the read fails, the previous segment stays in use
+        self._pin(cache, key)  # only now: if the read fails, the previous segment stays in use
         return arr
 
     def _pin(self, cache: LRUCache[npt.NDArray[np.float32]], key: tuple[int, int | TofMode]) -> None:
@@ -116,7 +121,7 @@ class ProjDataset:
         if cache.pinned != key:
             self._raw.pinned = self._reduced.pinned = self._sinograms.pinned = None
             cache.pinned = key
-        self.budget.enforce()      # what was in use before may no longer fit
+        self.budget.enforce()  # what was in use before may no longer fit
 
     def _reduce(self, segment: int, tof_mode: TofMode, before: int | None = None) -> npt.NDArray[np.float32]:
         """Sum, mean or max over the TOF bins of one segment, not cached.
@@ -138,7 +143,7 @@ class ProjDataset:
         assert acc is not None
         if tof_mode is TofMode.MEAN:
             acc /= self.info.num_tof_bins
-        return acc.astype(np.float32, copy=False)     # no copy for Max, already float32
+        return acc.astype(np.float32, copy=False)  # no copy for Max, already float32
 
     # ---- slices -----------------------------------------------------------------
     def slice(self, sel: Selection) -> SliceImage:
@@ -149,13 +154,31 @@ class ProjDataset:
         a_lo, _ = i.axial_range(sel.segment)
         tof_txt = self._tof_title(sel)
         if sel.slice_mode is SliceMode.SINOGRAM:
-            return SliceImage(plane, f"Sinogram  segment {sel.segment}, axial {sel.axial}{tof_txt}",
-                              "view", "tangential", i.min_view, i.min_tangential)
+            return SliceImage(
+                plane,
+                f"Sinogram  segment {sel.segment}, axial {sel.axial}{tof_txt}",
+                "view",
+                "tangential",
+                i.min_view,
+                i.min_tangential,
+            )
         if sel.slice_mode is SliceMode.VIEWGRAM:
-            return SliceImage(plane, f"Viewgram  segment {sel.segment}, view {sel.view}{tof_txt}",
-                              "axial", "tangential", a_lo, i.min_tangential)
-        return SliceImage(plane, f"Tangential slice  segment {sel.segment}, tangential {sel.tangential}{tof_txt}",
-                          "view", "axial", i.min_view, a_lo)
+            return SliceImage(
+                plane,
+                f"Viewgram  segment {sel.segment}, view {sel.view}{tof_txt}",
+                "axial",
+                "tangential",
+                a_lo,
+                i.min_tangential,
+            )
+        return SliceImage(
+            plane,
+            f"Tangential slice  segment {sel.segment}, tangential {sel.tangential}{tof_txt}",
+            "view",
+            "axial",
+            i.min_view,
+            a_lo,
+        )
 
     def _plane(self, arr: npt.NDArray[np.float32], sel: Selection) -> npt.NDArray[np.float32]:
         """The slice of ``sel`` out of a segment, shape (views, axial, tangential). A view, not a copy."""
@@ -177,10 +200,10 @@ class ProjDataset:
         for k in self.info.tof_bins:
             key = (sel.segment, k)
             arr = self._raw.get(key) if keep else self._stream_segment(*key, before)
-            if arr is None:         # all bins fit: keep them like a segment that was asked for, for the next slice
+            if arr is None:  # all bins fit: keep them like a segment that was asked for, for the next slice
                 arr = self._read_segment(*key)
                 self._raw.put(key, arr)
-            slices.append(replace(image, data=self._plane(arr, sel).copy()))    # the cache may drop the segment
+            slices.append(replace(image, data=self._plane(arr, sel).copy()))  # the cache may drop the segment
         return tuple(slices)
 
     def tof_slices_are_cheap(self, sel: Selection, all_segments: bool = False) -> bool:
@@ -191,7 +214,9 @@ class ProjDataset:
             return True
         i = self.info
         arrays = i.num_tof_bins + (sel.tof_mode is not TofMode.BIN)
-        values = sum(int(np.prod(i.expected_shape(s))) for s in (i.segments if all_segments else [sel.segment])) * arrays
+        values = (
+            sum(int(np.prod(i.expected_shape(s))) for s in (i.segments if all_segments else [sel.segment])) * arrays
+        )
         values += i.num_tof_bins * i.num_views * i.num_tangential
         return values * np.dtype(np.float32).itemsize <= self.cache_bytes
 
@@ -216,8 +241,11 @@ class ProjDataset:
             for s in self.info.segments:
                 # streamed, one segment at a time. What is displayed is kept while there is room, so stepping
                 # afterwards is cheap; the segment in use stays cached.
-                parts = ((self._stream_segment(s, k) for k in self.info.tof_bins)
-                         if sel.tof_mode is TofMode.BIN else iter([self._stream_reduction(s, sel.tof_mode)]))
+                parts = (
+                    (self._stream_segment(s, k) for k in self.info.tof_bins)
+                    if sel.tof_mode is TofMode.BIN
+                    else iter([self._stream_reduction(s, sel.tof_mode)])
+                )
                 for part in parts:
                     r = finite_range(part)
                     if r is not None:
@@ -246,9 +274,9 @@ class ProjDataset:
         done = 0 if stack is None else i.num_tof_bins if self._partial is None else self._partial[1]
         if stack is None:
             stack = np.empty((i.num_tof_bins, i.num_views, i.num_tangential), dtype=np.float32)
-            self._sinograms.pinned = None      # the one hovered before may go
+            self._sinograms.pinned = None  # the one hovered before may go
             self._sinograms.put(key, stack)
-        self._sinograms.pinned = key           # not evicted while hovering in this sinogram
+        self._sinograms.pinned = key  # not evicted while hovering in this sinogram
         self.budget.enforce()
         if done < i.num_tof_bins:
             before = self._start_streaming(segment) if self._sinogram_reader() is None else None
@@ -271,8 +299,9 @@ class ProjDataset:
         sino = np.asarray(reader(segment, axial, tof_bin), dtype=np.float32)
         expected = (self.info.num_views, self.info.num_tangential)
         if sino.shape != expected:
-            raise ValueError(f"source returned sinogram shape {sino.shape} for segment {segment}, "
-                             f"axial {axial}, expected {expected}")
+            raise ValueError(
+                f"source returned sinogram shape {sino.shape} for segment {segment}, axial {axial}, expected {expected}"
+            )
         return sino
 
     def tof_profile(self, segment: int, view: int, axial: int, tangential: int) -> npt.NDArray[np.float64]:
@@ -282,13 +311,16 @@ class ProjDataset:
             raise ValueError(f"segment {segment} is outside {i.min_segment}..{i.max_segment}")
         a_lo, a_hi = i.axial_range(segment)
         # explicit checks: numpy would silently wrap negative indices around
-        for name, value, lo, hi in (("view", view, i.min_view, i.max_view), ("axial", axial, a_lo, a_hi),
-                                    ("tangential", tangential, i.min_tangential, i.max_tangential)):
+        for name, value, lo, hi in (
+            ("view", view, i.min_view, i.max_view),
+            ("axial", axial, a_lo, a_hi),
+            ("tangential", tangential, i.min_tangential, i.max_tangential),
+        ):
             if not lo <= value <= hi:
                 raise ValueError(f"{name} {value} is outside {lo}..{hi}")
         v, t = view - i.min_view, tangential - i.min_tangential
         bins = [self._raw.peek((segment, k)) for k in i.tof_bins]
         cached = [b for b in bins if b is not None]
-        if len(cached) == len(bins):           # nothing to read: no need for a copy of the sinograms
+        if len(cached) == len(bins):  # nothing to read: no need for a copy of the sinograms
             return np.array([b[v, axial - a_lo, t] for b in cached], dtype=np.float64)
         return self._profile_sinograms(segment, axial)[:, v, t].astype(np.float64)

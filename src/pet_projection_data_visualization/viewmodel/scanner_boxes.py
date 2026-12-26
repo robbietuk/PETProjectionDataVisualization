@@ -5,6 +5,7 @@ One box is one detector block, or several merged ones: a total-body scanner has 
 more than can be drawn smoothly or told apart. Only the boxes get coarser; everything else in the 3D view
 keeps its exact position.
 """
+
 from __future__ import annotations
 
 import math
@@ -16,10 +17,10 @@ import numpy.typing as npt
 from ..model import ScannerGeometry
 
 MAX_BOXES = 400
-MIN_SECTORS = 8               # fewer do not look like a ring
-FALLBACK_SECTORS = 32         # when the scanner's blocks are not known
-DEPTH = 0.11                  # of the radius; STIR does not know the length of a crystal
-GAP = 0.10                    # between neighbouring boxes, of their size
+MIN_SECTORS = 8  # fewer do not look like a ring
+FALLBACK_SECTORS = 32  # when the scanner's blocks are not known
+DEPTH = 0.11  # of the radius; STIR does not know the length of a crystal
+GAP = 0.10  # between neighbouring boxes, of their size
 
 Floats = npt.NDArray[np.float64]
 
@@ -27,13 +28,14 @@ Floats = npt.NDArray[np.float64]
 @dataclass(frozen=True, eq=False)
 class DetectorBoxes:
     """Box ``i = sector * cells + cell``. Faces have the corners (-,-), (+,-), (+,+), (-,+) in (around, z)."""
-    inner: Floats             # (boxes, 4, 3): the face the LORs end on, touching the ring
-    outer: Floats             # (boxes, 4, 3)
-    normals: Floats           # (boxes, 3): unit vectors pointing outwards
-    extent: float             # radius of a sphere around all boxes
-    first_angle: float        # where sector 0 starts: a ring angle atan2(y, x), in radians
-    sector_edges: Floats      # (sectors + 1,): from there, in turns, 0 to 1
-    cell_edges: Floats        # (cells + 1,): z in mm
+
+    inner: Floats  # (boxes, 4, 3): the face the LORs end on, touching the ring
+    outer: Floats  # (boxes, 4, 3)
+    normals: Floats  # (boxes, 3): unit vectors pointing outwards
+    extent: float  # radius of a sphere around all boxes
+    first_angle: float  # where sector 0 starts: a ring angle atan2(y, x), in radians
+    sector_edges: Floats  # (sectors + 1,): from there, in turns, 0 to 1
+    cell_edges: Floats  # (cells + 1,): z in mm
 
     @property
     def sectors(self) -> int:
@@ -109,10 +111,21 @@ def build_boxes(geometry: ScannerGeometry) -> DetectorBoxes:
     cos, sin = np.cos(angle), np.sin(angle)
 
     def face(r: float) -> Floats:
-        return np.stack([np.stack([r * cos - u * half_width * sin, r * sin + u * half_width * cos,
-                                   z + v * half_length], axis=-1)
-                         for u, v in ((-1, -1), (1, -1), (1, 1), (-1, 1))], axis=1)
+        return np.stack(
+            [
+                np.stack([r * cos - u * half_width * sin, r * sin + u * half_width * cos, z + v * half_length], axis=-1)
+                for u, v in ((-1, -1), (1, -1), (1, 1), (-1, 1))
+            ],
+            axis=1,
+        )
 
     outer = face(radius * (1 + DEPTH))
-    return DetectorBoxes(face(radius), outer, np.stack([cos, sin, np.zeros_like(cos)], axis=-1),
-                         float(np.linalg.norm(outer, axis=-1).max()), first_angle, sector_edges, cell_edges)
+    return DetectorBoxes(
+        face(radius),
+        outer,
+        np.stack([cos, sin, np.zeros_like(cos)], axis=-1),
+        float(np.linalg.norm(outer, axis=-1).max()),
+        first_angle,
+        sector_edges,
+        cell_edges,
+    )
