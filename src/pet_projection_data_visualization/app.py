@@ -169,24 +169,21 @@ def _destroy(obj: QtCore.QObject) -> None:
 def _run_until_closed(app: QtWidgets.QApplication, window: ViewerWindow) -> int:
     """Handle events until ``window`` is closed (or deleted), whatever other windows the caller has open; the
     exit code."""
-    nested = QtCore.QThread.currentThread().loopLevel() > 0
+    thread = QtCore.QThread.currentThread()
+    nested = thread.loopLevel() > 0
     loop = QtCore.QEventLoop()
 
     def leave() -> None:
         if nested:
             loop.quit()
-        else:
+        elif thread.loopLevel() > 0:  # an exit() after the loop has ended would end the caller's next one
             app.exit(0)
 
     window.closed.connect(leave)
     window.destroyed.connect(leave)
-    try:
-        # called from the caller's running event loop (e.g. a button of their program), app.exec() would return
-        # at once; without one it is needed, because app.quit() does nothing outside it
-        return loop.exec() if nested else app.exec()
-    finally:
-        if shiboken6.isValid(window):  # destroyed soon; an exit() then would end the caller's next event loop
-            window.destroyed.disconnect(leave)
+    # called from the caller's running event loop (e.g. a button of their program), app.exec() would return at
+    # once; without one it is needed, because app.quit() does nothing outside it
+    return loop.exec() if nested else app.exec()
 
 
 def _show_viewer(

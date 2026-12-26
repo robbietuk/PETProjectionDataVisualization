@@ -263,7 +263,17 @@ def test_launch_returns_when_the_caller_deletes_the_window(opened, gave_up, nest
     assert results == [0] and not gave_up
 
 
-def test_an_event_loop_of_the_caller_works_after_launch(opened):
+@pytest.mark.parametrize("deleted_too", [False, True])
+def test_an_event_loop_of_the_caller_works_after_launch(opened, deleted_too):
+    """Qt runs a deletion asked for in the last moment after its loop has ended; that must not end the next loop."""
+
+    def close():
+        window = _shown_window()
+        if deleted_too:
+            window.deleteLater()
+        window.close()
+
+    QtCore.QTimer.singleShot(20, close)
     app_module.launch(small_demo())
     loop = QtCore.QEventLoop()
     QtCore.QTimer.singleShot(0, lambda: loop.exit(7))
