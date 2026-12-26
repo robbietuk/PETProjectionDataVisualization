@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from fakes import CountingSource, FakeProjData, SinogramCountingSource, make_fake_stir, small_demo
+from helpers import as_is, need
 from pet_projection_data_visualization.model import ProjDataset, SliceMode, TofMode
 from pet_projection_data_visualization.model.cache import LRUCache
 from pet_projection_data_visualization.sources import ArraySource
@@ -32,7 +33,7 @@ class FailOn:
 
 
 def vm_with(source):
-    vm = ViewerViewModel(lambda o: o)
+    vm = ViewerViewModel(as_is)
     assert vm.load(source)
     return vm
 
@@ -44,7 +45,7 @@ def test_1_load_whose_first_slice_fails_keeps_the_previous_data_set_entirely():
     title, image, info, ds = vm.window_title, vm.image, vm.info_text, vm.dataset
     b = FailOn(small_demo(num_views=7), lambda s, t: True)
     assert vm.load(b) is False
-    assert "Could not load" in vm.error
+    assert "Could not load" in need(vm.error)
     assert vm.dataset is ds and vm.window_title == title and vm.image is image and vm.info_text == info
     vm.hover_at(0, 3)                                   # hover still refers to A, consistently
     assert vm.pixel_text and "view 3" in vm.pixel_text
@@ -62,12 +63,12 @@ def test_2_failed_read_keeps_selection_controls_and_picture_consistent(change):
     src = FailOn(small_demo(), lambda s, t: fail["on"])
     vm = vm_with(src)
     vm.set_value("segment", 0)
-    before_sel, before_img, before_dims = vm.selection, vm.image, vm.dimensions
+    before_sel, before_img, before_dims = need(vm.selection), vm.image, vm.dimensions
     seen = []
     vm.subscribe(lambda names: seen.append(set(names)))
     fail["on"] = True
-    vm.dataset._raw.clear()                             # every change below must really read
-    vm.dataset._reduced.clear()
+    need(vm.dataset)._raw.clear()                             # every change below must really read
+    need(vm.dataset)._reduced.clear()
     change(vm)
     assert vm.error and "Could not read" in vm.error
     assert vm.selection == before_sel and vm.image is before_img and vm.dimensions == before_dims
@@ -96,7 +97,7 @@ def test_4_global_levels_do_not_change_during_playback_and_cover_every_bin():
         vm.tick()
         levels.add(vm.levels)
     assert len(levels) == 1
-    lo, hi = levels.pop()
+    lo, hi = need(levels.pop())
     everything = np.stack([demo.get_segment(s, k).ravel().max() for s in demo.info.segments for k in demo.info.tof_bins])
     assert hi == pytest.approx(float(everything.max()))
     assert lo == pytest.approx(min(float(demo.get_segment(s, k).min()) for s in demo.info.segments
@@ -118,7 +119,7 @@ def test_5_rejected_level_bounds_renotify_levels_and_keep_them():
 def test_5_tiny_valued_data_gets_a_usable_level_range():
     data = np.full((4, 3, 5), 3e-9, dtype=np.float32)    # constant tiny values: hi == lo
     vm = vm_with(ArraySource({0: data}))
-    lo, hi = vm.levels
+    lo, hi = need(vm.levels)
     assert lo == pytest.approx(3e-9) and hi > lo and hi - lo < 1e-9
 
 
@@ -128,7 +129,7 @@ def test_6_standard_segment_sequence_matches_stir():
     assert standard_segment_sequence(5) == [0, 1, -1, 2, -2]
 
 
-def _stir_as_array(demo):
+def _stir_as_array(demo: ArraySource):
     """Build what ProjData.as_array() returns: (tof, all sinograms in standard order, views, tang)."""
     order = standard_segment_sequence(demo.info.num_segments)
     tof = []
@@ -175,11 +176,11 @@ def test_6_non_symmetric_segment_order_can_be_given():
 
 
 # ---- 7: get_segment_by_view overloads ----------------------------------------------------------------
-def test_7_gateway_prefers_the_int_overload_that_every_subclass_has():
+def test_7_gateway_prefers_the_int_overload_that_every_subclass_has(monkeypatch):
     pd = FakeProjData()
     calls = []
     real = pd.get_segment_by_view
-    pd.get_segment_by_view = lambda *a: (calls.append(a), real(*a))[1]
+    monkeypatch.setattr(pd, "get_segment_by_view", lambda *a: (calls.append(a), real(*a))[1])
     SwigStirGateway(stir_module=make_fake_stir(pd)).wrap(pd).read_segment(1, -1)
     assert calls == [(1, -1)]
 

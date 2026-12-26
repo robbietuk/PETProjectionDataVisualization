@@ -1,21 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """scripts/measure_memory.py, on data small enough for the test suite."""
-import importlib.util
-import pathlib
-
 import numpy as np
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
+from helpers import load_script
 
-
-def _load():
-    spec = importlib.util.spec_from_file_location("measure_memory", ROOT / "scripts" / "measure_memory.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-mm = _load()
+mm = load_script("measure_memory")
 
 
 def small_source():

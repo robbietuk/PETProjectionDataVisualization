@@ -5,9 +5,9 @@ from pet_projection_data_visualization.viewmodel import ObservableObject, Observ
 
 
 class Thing(ObservableObject):
-    a = Observed(0)
+    a: Observed[float] = Observed(0)
     b = Observed("x")
-    arr = Observed(None)
+    arr: Observed[object] = Observed(None)
 
 
 def record(obj):

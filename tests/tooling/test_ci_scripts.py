@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
 """The CI helper scripts: scripts/ci_annotate.py, scripts/ci_stir_env.sh, scripts/ci_smoke.py."""
-import importlib.util
 import os
 import pathlib
 import shutil
@@ -9,20 +8,15 @@ import sys
 
 import pytest
 
+from helpers import load_script
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "scripts"
 
 
-def _load(name):
-    spec = importlib.util.spec_from_file_location(name, SCRIPTS / f"{name}.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
 # ---- ci_annotate: pytest log -> GitHub error annotations ---------------------------------------------------
 def test_annotate_reports_each_failure_and_the_log_tail(tmp_path, capsys):
-    ann = _load("ci_annotate")
+    ann = load_script("ci_annotate")
     log = tmp_path / "pytest.log"
     log.write_text("collected 3\nFAILED tests/a.py::t1 - assert 1 == 2\nERROR tests/b.py - ImportError\n100% done\n")
     assert ann.main(str(log)) == 0
@@ -34,12 +28,12 @@ def test_annotate_reports_each_failure_and_the_log_tail(tmp_path, capsys):
 
 
 def test_annotate_escapes_workflow_command_characters():
-    ann = _load("ci_annotate")
+    ann = load_script("ci_annotate")
     assert ann._escape("50% done\r\nnext") == "50%25 done%0D%0Anext"
 
 
 def test_annotate_never_fails_the_step_without_a_log(tmp_path, capsys):
-    ann = _load("ci_annotate")
+    ann = load_script("ci_annotate")
     assert ann.main(str(tmp_path / "missing.log")) == 0
     assert capsys.readouterr().out.startswith("::error title=pytest::no log")
 

@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from helpers import need
 from pet_projection_data_visualization._library_path import (
     RESTART_MARKER,
     restart_command,
@@ -720,7 +721,7 @@ def test_actions_apply_says_what_to_do_where_a_restart_is_not_possible(tmp_path,
     for restartable in (False, True):                        # launch(), and a viewer that restarted before
         actions = StirSetupActions(None, restartable=restartable, restart=lambda *a: False)
         actions.test(str(inst))
-        todo = actions.apply(str(inst), "a.hs")
+        todo = need(actions.apply(str(inst), "a.hs"))
         assert "LIBRARY_PATH" in todo and str(inst / "lib") in todo
 
 

@@ -1,23 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 """scripts/make_tof_projdata.py against a fake ``stir`` module. The real run is in
 tests/stir_interface/test_real_stir_integration.py, which needs STIR."""
-import importlib.util
-import pathlib
 import types
 
 import pytest
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
+from helpers import load_script
 
-
-def _load():
-    spec = importlib.util.spec_from_file_location("make_tof_projdata", ROOT / "scripts" / "make_tof_projdata.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-mk = _load()
+mk = load_script("make_tof_projdata")
 
 
 class FakeScanner:

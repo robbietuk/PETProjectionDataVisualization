@@ -31,7 +31,7 @@ def test_demo_arrays_are_float32_nonnegative_and_correct_shape():
 def test_demo_tof_bins_sum_to_non_tof_ridge():
     """Collapsing TOF bins of a spot gives a bin-independent total: the TOF kernel only redistributes."""
     src = make_demo_source(num_segments=1, num_views=8, num_tangential=41, axial_base=10, tof_bins=15, seed=0)
-    total = sum(src.get_segment(0, k) for k in src.info.tof_bins)
+    total = np.sum([src.get_segment(0, k) for k in src.info.tof_bins], axis=0)
     # with the TOF centre grid wide enough, each view carries (almost) the same total counts
     per_view = total.sum(axis=(1, 2))
     assert per_view.std() / per_view.mean() < 0.35

@@ -39,7 +39,7 @@ def _slice(ds: ProjDataset, mode: SliceMode, **fixed: int):
     return ds.slice(sel)
 
 
-def test_sinogram_rows_are_views_columns_are_tangential(ds):
+def test_sinogram_rows_are_views_columns_are_tangential(ds: ProjDataset):
     img = _slice(ds, SliceMode.SINOGRAM, axial=6)
     assert (img.row_axis, img.col_axis) == ("view", "tangential")
     assert (img.row_origin, img.col_origin) == (VIEWS[0], TANG[0])
@@ -49,7 +49,7 @@ def test_sinogram_rows_are_views_columns_are_tangential(ds):
     assert img.data[0, -1] == value(VIEWS[0], 6, TANG[-1])          # columns go right to positive tangential
 
 
-def test_viewgram_rows_are_axial_columns_are_tangential(ds):
+def test_viewgram_rows_are_axial_columns_are_tangential(ds: ProjDataset):
     img = _slice(ds, SliceMode.VIEWGRAM, view=3)
     assert (img.row_axis, img.col_axis) == ("axial", "tangential")
     assert (img.row_origin, img.col_origin) == (AXIAL[0], TANG[0])
@@ -59,7 +59,7 @@ def test_viewgram_rows_are_axial_columns_are_tangential(ds):
     assert img.data[0, -1] == value(3, AXIAL[0], TANG[-1])
 
 
-def test_tangential_slice_rows_are_views_columns_are_axial(ds):
+def test_tangential_slice_rows_are_views_columns_are_axial(ds: ProjDataset):
     img = _slice(ds, SliceMode.TANGENTIAL, tangential=1)
     assert (img.row_axis, img.col_axis) == ("view", "axial")
     assert (img.row_origin, img.col_origin) == (VIEWS[0], AXIAL[0])
@@ -71,7 +71,7 @@ def test_tangential_slice_rows_are_views_columns_are_axial(ds):
 
 @pytest.mark.parametrize(("mode", "fixed"), [(SliceMode.SINOGRAM, {"axial": 7}), (SliceMode.VIEWGRAM, {"view": 5}),
                                          (SliceMode.TANGENTIAL, {"tangential": -2})])
-def test_every_pixel_maps_back_to_its_own_bin(ds, mode, fixed):
+def test_every_pixel_maps_back_to_its_own_bin(ds: ProjDataset, mode, fixed):
     img = _slice(ds, mode, **fixed)
     rows, cols = img.shape
     for r in range(rows):
