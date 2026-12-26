@@ -23,8 +23,8 @@ def drop_caches(vm: ViewerViewModel):
         cache.clear()
 
 
-def slice_range(vm):
-    return float(vm.pane.image.data.min()), float(vm.pane.image.data.max())
+def slice_range(vm: ViewerViewModel):
+    return float(need(vm.pane.image).data.min()), float(need(vm.pane.image).data.max())
 
 
 def every_navigation(vm: ViewerViewModel):

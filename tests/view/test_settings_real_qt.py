@@ -31,7 +31,7 @@ def ini(tmp_path):
     return str(tmp_path / "viewer.ini")
 
 
-def _dispose(win):
+def _dispose(win: ViewerWindow):
     """Close (which saves) and delete now, not at some later test's processEvents()."""
     win._timer.stop()
     win.close()
@@ -49,7 +49,7 @@ def _window(ini_path, palette=DARK):
     return win
 
 
-def test_a_new_window_starts_where_the_last_one_closed(app, ini, monkeypatch):
+def test_a_new_window_starts_where_the_last_one_closed(app: QtWidgets.QApplication, ini, monkeypatch):
     win = _window(ini)
     win.vm.pane.set_colormap("inferno")
     win.vm.pane.set_line_mode(LineMode.FREE)
@@ -85,7 +85,7 @@ def test_a_new_window_starts_where_the_last_one_closed(app, ini, monkeypatch):
         _dispose(again)
 
 
-def test_without_settings_nothing_is_saved(app, ini):
+def test_without_settings_nothing_is_saved(app: QtWidgets.QApplication, ini):
     vm = ViewerViewModel(as_is)
     win = ViewerWindow(vm)
     win.save_settings()  # no QSettings: a no-op
@@ -93,7 +93,7 @@ def test_without_settings_nothing_is_saved(app, ini):
     assert not Path(ini).exists()
 
 
-def test_a_damaged_settings_file_starts_from_the_defaults(app, ini):
+def test_a_damaged_settings_file_starts_from_the_defaults(app: QtWidgets.QApplication, ini):
     settings = QtCore.QSettings(ini, QtCore.QSettings.Format.IniFormat)
     settings.setValue(KEY_STATE, "{not json")
     settings.setValue("window/theme", "neon")
@@ -107,7 +107,7 @@ def test_a_damaged_settings_file_starts_from_the_defaults(app, ini):
         _dispose(win)
 
 
-def test_launch_uses_the_saved_theme_unless_one_is_given(app, monkeypatch):
+def test_launch_uses_the_saved_theme_unless_one_is_given(app: QtWidgets.QApplication, monkeypatch):
     from pet_projection_data_visualization import app as app_module
 
     settings = app_module.open_settings()  # in the tests' private folder (conftest)
@@ -133,7 +133,7 @@ def test_launch_uses_the_saved_theme_unless_one_is_given(app, monkeypatch):
     assert themes == ["light", "dark"]
 
 
-def test_a_session_without_data_keeps_the_saved_plot_heights(app, ini):
+def test_a_session_without_data_keeps_the_saved_plot_heights(app: QtWidgets.QApplication, ini):
     """Review finding: closing before anything was loaded saved the splitter of plots that were never shown."""
     key = "window/plot_column"
     win = _window(ini)
@@ -147,7 +147,7 @@ def test_a_session_without_data_keeps_the_saved_plot_heights(app, ini):
     assert saved is not None and QtCore.QSettings(ini, QtCore.QSettings.Format.IniFormat).value(key) == saved
 
 
-def test_settings_are_saved_before_the_stir_setup_may_restart_the_viewer(app, ini, monkeypatch):
+def test_settings_are_saved_before_the_stir_setup_may_restart_the_viewer(app: QtWidgets.QApplication, ini, monkeypatch):
     """A restart replaces the process, so the window never closes. The theme in use counts, not the one at the start."""
     from pet_projection_data_visualization import app as app_module
 
@@ -179,7 +179,7 @@ def test_settings_are_saved_before_the_stir_setup_may_restart_the_viewer(app, in
     assert seen == ["light"]
 
 
-def test_the_config_folder_variable_also_holds_the_viewer_settings(app, monkeypatch, tmp_path):
+def test_the_config_folder_variable_also_holds_the_viewer_settings(app: QtWidgets.QApplication, monkeypatch, tmp_path):
     from pathlib import Path
 
     from pet_projection_data_visualization import app as app_module

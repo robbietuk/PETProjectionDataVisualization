@@ -82,10 +82,10 @@ def test_widget_updates_do_not_echo_back_as_commands(win: ViewerWindow, monkeypa
     assert calls == [("view", 4)]  # one command, not a feedback loop
 
 
-def test_image_is_drawn_with_real_bin_coordinates(win):
+def test_image_is_drawn_with_real_bin_coordinates(win: ViewerWindow):
     rect = win.pane.img.boundingRect()
     assert (rect.width(), rect.height()) == (15.0, 12.0)
-    assert win.pane.img.image.shape == (12, 15)
+    assert need(win.pane.img.image).shape == (12, 15)
     assert win.pane.plot.titleLabel.text.startswith("Sinogram")
 
 
@@ -101,7 +101,7 @@ def test_playback_timer_follows_the_view_model(win: ViewerWindow):
     assert not win._timer.isActive() and not tof_play.isChecked()
 
 
-def test_row_play_buttons_play_one_axis_at_a_time(win):
+def test_row_play_buttons_play_one_axis_at_a_time(win: ViewerWindow):
     seg, axial = win.dim_controls["segment"].play_button, win.dim_controls["axial"].play_button
     seg.click()
     assert win._timer.isActive() and seg.isChecked() and not axial.isChecked()
@@ -112,7 +112,7 @@ def test_row_play_buttons_play_one_axis_at_a_time(win):
     assert not win._timer.isActive() and not axial.isChecked()
 
 
-def test_play_mode_and_speed_controls_in_the_settings_flyout(win):
+def test_play_mode_and_speed_controls_in_the_settings_flyout(win: ViewerWindow):
     from pet_projection_data_visualization.viewmodel import PlayMode
 
     win.play_mode_control._buttons[list(PlayMode).index(PlayMode.BOUNCE)].click()
@@ -121,7 +121,7 @@ def test_play_mode_and_speed_controls_in_the_settings_flyout(win):
     assert win.play_mode_control.choice() is PlayMode.LOOP
 
 
-def test_user_dragging_levels_makes_them_manual_and_applying_levels_does_not_echo(win):
+def test_user_dragging_levels_makes_them_manual_and_applying_levels_does_not_echo(win: ViewerWindow):
     win.pane.hist.setLevels(1.0, 2.0)
     win.pane._on_user_levels()
     assert win.vm.pane.level_mode is LevelMode.LOCKED and win.vm.pane.levels == (1.0, 2.0)
@@ -261,14 +261,14 @@ def test_save_image_writes_a_png(win: ViewerWindow, tmp_path, monkeypatch):
     assert out.exists() and out.stat().st_size > 0
 
 
-def _view_range(win):
+def _view_range(win: ViewerWindow):
     (x0, x1), (y0, y1) = win.pane.plot.getViewBox().viewRange()
     return x0, x1, y0, y1
 
 
-def _image_extent(win):
+def _image_extent(win: ViewerWindow):
     im = win.vm.pane.image
-    return im.x0, im.x0 + im.width, im.y0, im.y0 + im.height
+    return need(im).x0, need(im).x0 + need(im).width, need(im).y0, need(im).y0 + need(im).height
 
 
 def test_image_is_fixed_no_zoom_pan_or_menu_but_keeps_axes(win: ViewerWindow, app: QtWidgets.QApplication):
@@ -315,7 +315,7 @@ def _settle(app: QtWidgets.QApplication):
         app.processEvents()
 
 
-def test_level_boxes_are_not_fixed_width(win):
+def test_level_boxes_are_not_fixed_width(win: ViewerWindow):
     for edit in win.level_edits.values():
         assert edit.minimumWidth() < edit.maximumWidth()
 
@@ -353,11 +353,11 @@ def test_plot_minimum_follows_the_scene_when_its_layout_changes_later(win: Viewe
 
 
 # ---- TOF profile plot: x fixed to the TOF bins, mouse acts on y only ---------------------------
-def _tof_x_range(win):
+def _tof_x_range(win: ViewerWindow):
     return tuple(win.pane.tof_view.viewRange()[0])
 
 
-def _tof_y_range(win):
+def _tof_y_range(win: ViewerWindow):
     win.pane.tof_view.updateAutoRange()
     return tuple(win.pane.tof_view.viewRange()[1])
 
@@ -405,7 +405,7 @@ def shown(win: ViewerWindow, app: QtWidgets.QApplication):
     return win
 
 
-def test_tof_plot_mouse_moves_only_y_and_has_no_menu(shown):
+def test_tof_plot_mouse_moves_only_y_and_has_no_menu(shown: ViewerWindow):
     vb = shown.pane.tof_view
     assert vb.state["mouseEnabled"] == [False, True]
     assert vb.autoRangeEnabled()[0] is False and vb.autoRangeEnabled()[1]
@@ -430,7 +430,9 @@ def test_tof_plot_x_range_matches_the_tof_bins_of_each_dataset(shown: ViewerWind
     assert _tof_x_range(shown) == pytest.approx(tof_x_limits(-3, 3))
 
 
-def test_tof_plot_wheel_zooms_y_only_and_double_click_or_auto_button_refits(shown, app):
+def test_tof_plot_wheel_zooms_y_only_and_double_click_or_auto_button_refits(
+    shown: ViewerWindow, app: QtWidgets.QApplication
+):
     shown.vm.pane.hover_at(0, 3)
     app.processEvents()
     x0, fitted = _tof_x_range(shown), _tof_y_range(shown)
@@ -446,10 +448,10 @@ def test_tof_plot_wheel_zooms_y_only_and_double_click_or_auto_button_refits(show
     assert tuple(shown.pane.tof_view.viewRange()[1]) == pytest.approx(zoomed)
 
     ev = _DoubleClick()
-    shown.pane.tof_view.mouseClickEvent(ev)
+    shown.pane.tof_view.mouseClickEvent(ev)  # pyrefly: ignore[bad-argument-type]  # a stand-in for pyqtgraph's event
     assert ev.accepted and shown.pane.tof_view.autoRangeEnabled()[1]
     assert shown.pane.tof_view.autoRangeEnabled()[0] is False
-    refitted, counts = _tof_y_range(shown), shown.vm.pane.tof_profile.y
+    refitted, counts = _tof_y_range(shown), need(shown.vm.pane.tof_profile).y
     assert refitted != pytest.approx(zoomed)
     assert refitted[0] <= min(counts) and max(counts) <= refitted[1]  # the whole profile is in view
     assert _tof_x_range(shown) == pytest.approx(x0)
@@ -461,7 +463,9 @@ def test_tof_plot_wheel_zooms_y_only_and_double_click_or_auto_button_refits(show
     assert _tof_x_range(shown) == pytest.approx(x0)
 
 
-def test_tof_plot_y_cannot_be_panned_below_zero_for_non_negative_counts(shown, app):
+def test_tof_plot_y_cannot_be_panned_below_zero_for_non_negative_counts(
+    shown: ViewerWindow, app: QtWidgets.QApplication
+):
     shown.vm.pane.hover_at(0, 3)
     app.processEvents()
     vb = shown.pane.tof_view
@@ -528,7 +532,7 @@ def test_row_0_is_drawn_at_the_top_and_column_0_at_the_left(
     assert axes_of(n_rows - 1, n_cols - 1) == pytest.approx((cols[2], rows[2]))
 
 
-def test_arrow_keys_choose_a_segment_of_the_focused_switch(win, app):
+def test_arrow_keys_choose_a_segment_of_the_focused_switch(win: ViewerWindow, app: QtWidgets.QApplication):
     from PySide6 import QtCore
 
     Key = QtCore.Qt.Key

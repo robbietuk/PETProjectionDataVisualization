@@ -32,17 +32,17 @@ def _pane(source=None):
     return pane, status
 
 
-def _centre(pane):
+def _centre(pane: ProjectionPaneViewModel):
     """Axis coordinates of a pixel inside the image, and its (row, col)."""
     im = pane.image
-    rows, cols = pane.dataset.slice(pane.selection).shape
+    rows, cols = need(pane.dataset).slice(need(pane.selection)).shape
     row, col = rows // 3, cols // 2
-    return (im.x0 + 0.5 + col, im.y0 + 0.5 + row), (row, col)
+    return (need(im).x0 + 0.5 + col, need(im).y0 + 0.5 + row), (row, col)
 
 
-def _lor(pane, row, col):
-    image = pane.dataset.slice(pane.selection)
-    lor = {d: pane.selection.get(d) for d in ("segment", "view", "axial", "tangential")}
+def _lor(pane: ProjectionPaneViewModel, row, col):
+    image = need(pane.dataset).slice(need(pane.selection))
+    lor = {d: need(pane.selection).get(d) for d in ("segment", "view", "axial", "tangential")}
     lor.update(image.indices_at(row, col))
     return lor
 

@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from fakes import non_tof_source, small_demo
-from helpers import as_is
+from helpers import as_is, need
 from pet_projection_data_visualization.model import DIMENSIONS, SliceMode, TofMode
 from pet_projection_data_visualization.sources import ArraySource
 from pet_projection_data_visualization.viewmodel import COLORMAPS, LevelMode, PlayMode, ViewerViewModel
@@ -47,26 +47,28 @@ def random_command(vm: ViewerViewModel, rng: random.Random):
     return named_random_command(vm, rng)[1]
 
 
-def check_invariants(vm):
-    sel, info = vm.pane.selection, vm.pane.dataset.info
-    assert sel.is_valid_for(info)
+def check_invariants(vm: ViewerViewModel):
+    sel, info = vm.pane.selection, need(vm.pane.dataset).info
+    assert need(sel).is_valid_for(info)
     rows = vm.pane.axis_rows
-    assert [d.name for d in rows] == ["segment", sel.slice_mode.fixed_dimension] + (["tof"] if info.is_tof else [])
+    assert [d.name for d in rows] == ["segment", need(sel).slice_mode.fixed_dimension] + (
+        ["tof"] if info.is_tof else []
+    )
     for d in rows:
-        assert d.lo <= d.value <= d.hi and d.value == sel.get(d.name)
+        assert d.lo <= d.value <= d.hi and d.value == need(sel).get(d.name)
         assert not d.enabled or d.hi > d.lo
-        assert d.can_play == (d.hi > d.lo and (d.name != "tof" or sel.tof_mode is TofMode.BIN))
+        assert d.can_play == (d.hi > d.lo and (d.name != "tof" or need(sel).tof_mode is TofMode.BIN))
         assert d.playing == (vm.pane.play_axis == d.name)
     assert vm.pane.playing == (vm.pane.play_axis is not None)
-    assert not vm.pane.playing or vm.pane.dimension(vm.pane.play_axis).can_play  # one axis, and a playable one
-    assert vm.pane.can_play == vm.pane.dimension(vm.pane.play_target).can_play
-    assert (vm.pane.tof_marker is not None) == (info.is_tof and sel.tof_mode is TofMode.BIN)
+    assert not vm.pane.playing or vm.pane.dimension(need(vm.pane.play_axis)).can_play  # one axis, and a playable one
+    assert vm.pane.can_play == vm.pane.dimension(need(vm.pane.play_target)).can_play
+    assert (vm.pane.tof_marker is not None) == (info.is_tof and need(sel).tof_mode is TofMode.BIN)
     assert 1 <= vm.pane.fps <= 30
-    lo, hi = vm.pane.levels
+    lo, hi = need(vm.pane.levels)
     assert hi > lo
-    assert vm.pane.image.data.shape == (int(vm.pane.image.height), int(vm.pane.image.width))
-    assert vm.pane.image.data.dtype.name == "float32" and vm.pane.image.data.size > 0
-    assert vm.pane.slice_mode is sel.slice_mode and vm.pane.tof_mode is sel.tof_mode
+    assert need(vm.pane.image).data.shape == (int(need(vm.pane.image).height), int(need(vm.pane.image).width))
+    assert need(vm.pane.image).data.dtype.name == "float32" and need(vm.pane.image).data.size > 0
+    assert vm.pane.slice_mode is need(sel).slice_mode and vm.pane.tof_mode is need(sel).tof_mode
     assert vm.error is None
 
 
@@ -109,7 +111,7 @@ def test_locked_levels_change_only_through_explicit_level_edits(seed, source: Ca
     assert checked > 50
 
 
-def _adaptive_levels(vm):
-    finite = vm.pane.image.data[np.isfinite(vm.pane.image.data)]
+def _adaptive_levels(vm: ViewerViewModel):
+    finite = need(vm.pane.image).data[np.isfinite(need(vm.pane.image).data)]
     lo, hi = float(finite.min()), float(finite.max())
     return (lo, hi) if hi > lo else vm.pane.levels

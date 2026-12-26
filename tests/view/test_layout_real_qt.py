@@ -26,7 +26,7 @@ def app():
 
 
 @pytest.fixture
-def win(app):
+def win(app: QtWidgets.QApplication):
     vm = ViewerViewModel(as_is)
     w = ViewerWindow(vm)
     vm.load(small_demo())
@@ -46,14 +46,16 @@ def _global_rect(widget):
     return top_left.x(), top_left.y(), widget.width(), widget.height()
 
 
-def test_rail_has_the_four_flyouts_all_closed_at_start(win):
+def test_rail_has_the_four_flyouts_all_closed_at_start(win: ViewerWindow):
     assert list(win.rail.buttons) == ["data", "info", "display", "settings"]
     assert win.rail.open_flyout is None and win.rail.flyouts.isHidden()
     for button in win.rail.buttons.values():
         assert button.toolTip() and button.accessibleName() and button.focusPolicy() != 0
 
 
-def test_clicking_a_rail_button_pins_its_flyout_and_clicking_again_closes_it(win, app):
+def test_clicking_a_rail_button_pins_its_flyout_and_clicking_again_closes_it(
+    win: ViewerWindow, app: QtWidgets.QApplication
+):
     win.rail.buttons["display"].click()
     app.processEvents()
     assert win.rail.open_flyout == "display" and win.log_switch.isVisible() and win.cmap_control.isVisible()
@@ -67,7 +69,7 @@ def test_clicking_a_rail_button_pins_its_flyout_and_clicking_again_closes_it(win
     assert win.rail.open_flyout is None and win.rail.flyouts.isHidden() and not win.rail.buttons["data"].isChecked()
 
 
-def test_a_flyout_floats_beside_the_rail_without_resizing_anything(win, app):
+def test_a_flyout_floats_beside_the_rail_without_resizing_anything(win: ViewerWindow, app: QtWidgets.QApplication):
     before = (win.size(), win.pane.glw.size())
     for key in win.rail.pages:
         win.rail.open(key)
@@ -76,11 +78,11 @@ def test_a_flyout_floats_beside_the_rail_without_resizing_anything(win, app):
         fly_x, fly_y, _, fly_h = _global_rect(win.rail.flyouts)
         rail_x, rail_y, rail_w, _ = _global_rect(win.rail)
         assert fly_x > rail_x + rail_w and fly_y == rail_y and fly_h > 0
-        assert fly_y + fly_h <= win.centralWidget().height()
+        assert fly_y + fly_h <= need(win.centralWidget()).height()
     win.rail.open(None)
 
 
-def test_every_old_card_control_has_a_home(win):
+def test_every_old_card_control_has_a_home(win: ViewerWindow):
     """Nothing is lost: each control of the old left column is in a flyout or in the toolbar."""
     flyout = {key: win.rail.pages[key] for key in win.rail.pages}
     assert flyout["data"].isAncestorOf(win.path_edit)
@@ -95,17 +97,17 @@ def test_every_old_card_control_has_a_home(win):
         assert win.toolbar.isAncestorOf(w)
 
 
-def test_the_image_is_the_largest_part_and_the_toolbar_is_under_it(win):
+def test_the_image_is_the_largest_part_and_the_toolbar_is_under_it(win: ViewerWindow):
     _, img_y, img_w, img_h = _global_rect(win.pane.glw)
     _, bar_y, bar_w, bar_h = _global_rect(win.toolbar)
     _, _, rail_w, _ = _global_rect(win.rail)
     _, _, col_w, _ = _global_rect(win.pane.plot_column)
     assert bar_y >= img_y + img_h  # the toolbar is under the image
     assert img_w > max(rail_w, col_w) and img_w * img_h > bar_w * bar_h
-    assert img_w * img_h > 0.3 * win.centralWidget().width() * win.centralWidget().height()
+    assert img_w * img_h > 0.3 * need(win.centralWidget()).width() * need(win.centralWidget()).height()
 
 
-def test_the_window_fits_a_laptop_screen(win, app):
+def test_the_window_fits_a_laptop_screen(win: ViewerWindow, app: QtWidgets.QApplication):
     """On Windows the window could not get narrower than ~1560 px (the native style's wide push buttons and a
     long dock title), so it grew past the 1320 px it was given and the image lost its share."""
     assert win.minimumSizeHint().width() <= 1320
@@ -117,7 +119,7 @@ def test_the_window_fits_a_laptop_screen(win, app):
     assert win.width() == 1320
 
 
-def test_the_toolbar_is_no_taller_than_its_rows(win):
+def test_the_toolbar_is_no_taller_than_its_rows(win: ViewerWindow):
     """Three stacked rows (segment, fixed axis, TOF) must not eat the image (Windows' taller widgets did):
     the toolbar is its rows plus slim padding, and the TOF row with its Bin | Sum | Mean | Max is no
     taller than a row without it."""
@@ -134,14 +136,14 @@ def test_the_toolbar_is_no_taller_than_its_rows(win):
     assert plain <= font_height + 14  # compact: the spin box and buttons have little padding
 
 
-def test_the_tof_plot_is_in_the_plot_column_right_of_the_image(win):
+def test_the_tof_plot_is_in_the_plot_column_right_of_the_image(win: ViewerWindow):
     assert win.pane.plot_column.isAncestorOf(win.pane.tof_plot)
     img_x, _, img_w, _ = _global_rect(win.pane.glw)
     col_x, _, _, _ = _global_rect(win.pane.plot_column)
     assert col_x >= img_x + img_w
 
 
-def test_the_tof_plot_fits_its_narrow_column_with_a_long_lor_title(win, app):
+def test_the_tof_plot_fits_its_narrow_column_with_a_long_lor_title(win: ViewerWindow, app: QtWidgets.QApplication):
     """A long pyqtgraph plot title set a minimum width wider than the column, so bins were cut off."""
     win.vm.pane.hover_at(0.0, 3.0)
     app.processEvents()
@@ -149,14 +151,14 @@ def test_the_tof_plot_fits_its_narrow_column_with_a_long_lor_title(win, app):
     item_width = win.pane.tof_plot.getPlotItem().geometry().width()
     assert item_width <= win.pane.tof_plot.viewport().width()
     vb = win.pane.tof_view
-    _first, last = win.vm.pane.tof_range
+    _first, last = need(win.vm.pane.tof_range)
     from PySide6 import QtCore
 
     right = vb.mapViewToScene(QtCore.QPointF(last, 0)).x()
     assert right <= vb.sceneBoundingRect().right()  # the last TOF bin is on screen
 
 
-def test_segment_buttons_leave_room_for_their_bold_checked_label(win):
+def test_segment_buttons_leave_room_for_their_bold_checked_label(win: ViewerWindow):
     from PySide6 import QtGui
 
     for control in (win.mode_control, win.tof_mode_control):
@@ -166,7 +168,7 @@ def test_segment_buttons_leave_room_for_their_bold_checked_label(win):
             assert button.width() >= QtGui.QFontMetrics(bold).horizontalAdvance(button.text()), button.text()
 
 
-def test_non_tof_data_hides_the_tof_plot_and_no_plots_hide_the_column(win, app):
+def test_non_tof_data_hides_the_tof_plot_and_no_plots_hide_the_column(win: ViewerWindow, app: QtWidgets.QApplication):
     win.vm.load(non_tof_source())
     app.processEvents()
     assert win.pane.tof_dock.isHidden() and win.dim_controls["tof"].isHidden()
@@ -178,14 +180,14 @@ def test_non_tof_data_hides_the_tof_plot_and_no_plots_hide_the_column(win, app):
     win.line_profile_switch.setChecked(True)
 
 
-def test_opening_a_flyout_keeps_the_pane_working(win, app):
+def test_opening_a_flyout_keeps_the_pane_working(win: ViewerWindow, app: QtWidgets.QApplication):
     win.rail.open("display")
     app.processEvents()
     win.log_switch.setChecked(True)
     assert win.vm.pane.log_display and win.pane.img.image is not None
 
 
-def test_rail_rejects_unknown_flyouts(app):
+def test_rail_rejects_unknown_flyouts(app: QtWidgets.QApplication):
     rail = IconRail()
     rail.add_flyout("a", "A", "Alpha", "tip")
     seen = []
@@ -197,7 +199,7 @@ def test_rail_rejects_unknown_flyouts(app):
         rail.open("b")
 
 
-def test_a_pane_can_be_built_on_its_own(app):
+def test_a_pane_can_be_built_on_its_own(app: QtWidgets.QApplication):
     """The pane needs only its own view model: the window is not involved (several panes later, #20)."""
     from pet_projection_data_visualization.model import ProjDataset
 
@@ -211,7 +213,7 @@ def test_a_pane_can_be_built_on_its_own(app):
     pane.close()
 
 
-def test_the_tests_have_fonts(app):
+def test_the_tests_have_fonts(app: QtWidgets.QApplication):
     """Without fonts Qt draws every character as the same wide box, and every width checked here is wrong
     (tests/conftest.py points Qt at the system's fonts on Windows)."""
     from PySide6 import QtGui
@@ -220,7 +222,7 @@ def test_the_tests_have_fonts(app):
     assert metrics.horizontalAdvance("iiii") < metrics.horizontalAdvance("WWWW"), "Qt found no fonts"
 
 
-def test_space_plays_right_after_start_up_and_no_peek_covers_the_title(win, app):
+def test_space_plays_right_after_start_up_and_no_peek_covers_the_title(win: ViewerWindow, app: QtWidgets.QApplication):
     """Review finding: the Data button had the focus at start-up, so Space opened its flyout."""
     from PySide6 import QtTest
 
@@ -238,19 +240,21 @@ def test_space_plays_right_after_start_up_and_no_peek_covers_the_title(win, app)
     assert win.vm.pane.playing and win.rail.open_flyout is None
 
 
-def test_the_window_fits_a_short_screen_and_does_not_grow_with_the_plots(win, app):
+def test_the_window_fits_a_short_screen_and_does_not_grow_with_the_plots(
+    win: ViewerWindow, app: QtWidgets.QApplication
+):
     """Review finding: the two stacked plots made the window at least 761 px high, and a caption made it grow."""
     win.resize(1100, 640)
     app.processEvents()
     assert win.height() == 640
     im = win.vm.pane.image
-    win.vm.pane.hover_at(im.x0 + im.width / 2, im.y0 + im.height / 2)
+    win.vm.pane.hover_at(need(im).x0 + need(im).width / 2, need(im).y0 + need(im).height / 2)
     win.tof_mode_control._buttons[1].click()  # Sum: the context caption appears
     app.processEvents()
     assert win.height() == 640
 
 
-def test_space_works_the_controls_of_a_flyout(win, app):
+def test_space_works_the_controls_of_a_flyout(win: ViewerWindow, app: QtWidgets.QApplication):
     from PySide6 import QtTest
 
     win.rail.open("settings", focus=True)
@@ -272,7 +276,7 @@ def test_space_works_the_controls_of_a_flyout(win, app):
     assert win.vm.pane.show_tof_overlay and not win.vm.pane.playing
 
 
-def test_space_presses_the_button_reached_with_tab(win, app):
+def test_space_presses_the_button_reached_with_tab(win: ViewerWindow, app: QtWidgets.QApplication):
     """Review finding: Space on the segment row's play button played the TOF bins, and Enter did nothing."""
     from PySide6 import QtTest
 
@@ -287,14 +291,14 @@ def test_space_presses_the_button_reached_with_tab(win, app):
     assert vm.play_axis == "segment"
     space_on(row.play_button)
     assert not vm.playing
-    before = vm.selection.segment
+    before = need(vm.selection).segment
     space_on(row._prev)
-    assert vm.selection.segment == before - 1 and not vm.playing
+    assert need(vm.selection).segment == before - 1 and not vm.playing
     space_on(win.mode_control._buttons[1])
     assert vm.slice_mode.fixed_dimension == "view" and not vm.playing
 
 
-def test_closing_a_flyout_with_the_mouse_leaves_space_to_play(win, app):
+def test_closing_a_flyout_with_the_mouse_leaves_space_to_play(win: ViewerWindow, app: QtWidgets.QApplication):
     from PySide6 import QtTest
 
     def close_by(widget):
@@ -312,7 +316,7 @@ def test_closing_a_flyout_with_the_mouse_leaves_space_to_play(win, app):
     close_by(win.rail.buttons["data"])
 
 
-def test_space_plays_after_loading_from_the_empty_page(app):
+def test_space_plays_after_loading_from_the_empty_page(app: QtWidgets.QApplication):
     from PySide6 import QtTest
 
     w = ViewerWindow(ViewerViewModel(as_is, demo_factory=small_demo))
@@ -333,21 +337,23 @@ def test_space_plays_after_loading_from_the_empty_page(app):
         QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
 
 
-def _click_on(widget, app):
+def _click_on(widget, app: QtWidgets.QApplication):
     from PySide6 import QtTest
 
     QtTest.QTest.mouseClick(widget, QtCore.Qt.MouseButton.LeftButton)
     app.processEvents()
 
 
-def _space(win, app):
+def _space(win: ViewerWindow, app: QtWidgets.QApplication):
     from PySide6 import QtTest
 
     QtTest.QTest.keyClick(win.focusWidget(), QtCore.Qt.Key.Key_Space)
     app.processEvents()
 
 
-def test_clicking_a_button_commits_what_was_typed_and_frees_the_keyboard(win, app):
+def test_clicking_a_button_commits_what_was_typed_and_frees_the_keyboard(
+    win: ViewerWindow, app: QtWidgets.QApplication
+):
     from PySide6 import QtTest
 
     edit = win.pane.level_edits["high"]
@@ -355,7 +361,7 @@ def test_clicking_a_button_commits_what_was_typed_and_frees_the_keyboard(win, ap
     edit.selectAll()
     QtTest.QTest.keyClicks(edit, "50")
     _click_on(win.pane.level_control._buttons[1], app)  # Locked
-    assert win.vm.pane.levels[1] == 50.0
+    assert need(win.vm.pane.levels)[1] == 50.0
     win.dim_controls["axial"]._spin.setFocus()
     _click_on(win.dim_controls["tof"].play_button, app)
     assert win.vm.pane.playing
@@ -363,7 +369,7 @@ def test_clicking_a_button_commits_what_was_typed_and_frees_the_keyboard(win, ap
     assert not win.vm.pane.playing
 
 
-def test_switching_flyouts_with_the_mouse_leaves_space_to_play(win, app):
+def test_switching_flyouts_with_the_mouse_leaves_space_to_play(win: ViewerWindow, app: QtWidgets.QApplication):
     win.rail.open("data")
     win.path_edit.setFocus()
     _click_on(win.rail.buttons["settings"], app)
@@ -372,10 +378,10 @@ def test_switching_flyouts_with_the_mouse_leaves_space_to_play(win, app):
     assert win.vm.pane.playing and win.vm.pane.show_tof_profile
 
 
-def test_space_on_a_step_button_does_nothing_at_the_end_of_the_axis(win, app):
+def test_space_on_a_step_button_does_nothing_at_the_end_of_the_axis(win: ViewerWindow, app: QtWidgets.QApplication):
     row, vm = win.dim_controls["segment"], win.vm.pane
     last = vm.dimension("segment").hi
     row._next.setFocus(QtCore.Qt.FocusReason.TabFocusReason)
-    for _ in range(last - vm.selection.segment + 2):
+    for _ in range(last - need(vm.selection).segment + 2):
         _space(win, app)
-    assert vm.selection.segment == last and not vm.playing and win.focusWidget() is row._next
+    assert need(vm.selection).segment == last and not vm.playing and win.focusWidget() is row._next

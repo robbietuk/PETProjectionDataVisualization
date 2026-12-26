@@ -82,12 +82,12 @@ def test_toggle_has_an_accessible_name_and_tooltip(win: ViewerWindow):
     assert win.global_button.accessibleName() and win.global_button.toolTip()
 
 
-def test_colour_bar_is_identical_while_stepping_views_when_locked(win):
+def test_colour_bar_is_identical_while_stepping_views_when_locked(win: ViewerWindow):
     win.vm.pane.set_slice_mode(SliceMode.VIEWGRAM)  # views are the stepped index here
     _button(win, LevelMode.LOCKED).click()
     locked = _colour_bar(win)
     assert locked[0] == pytest.approx(win.vm.pane.levels, rel=0, abs=0)
-    for view in range(win.vm.pane.dataset.info.num_views):
+    for view in range(need(win.vm.pane.dataset).info.num_views):
         win.vm.pane.set_value("view", view)
         QtWidgets.QApplication.processEvents()
         assert _colour_bar(win) == locked, view
@@ -103,16 +103,16 @@ def test_colour_bar_is_identical_while_stepping_views_when_locked(win):
         assert _colour_bar(win) == locked
 
 
-def test_colour_bar_moves_with_the_slice_when_adaptive(win):
+def test_colour_bar_moves_with_the_slice_when_adaptive(win: ViewerWindow):
     win.vm.pane.set_slice_mode(SliceMode.VIEWGRAM)
     levels = set()
-    for view in range(win.vm.pane.dataset.info.num_views):
+    for view in range(need(win.vm.pane.dataset).info.num_views):
         win.vm.pane.set_value("view", view)
         levels.add(tuple(win.pane.hist.getLevels()))
     assert len(levels) > 1
 
 
-def test_playback_keeps_the_colour_bar_when_locked(win):
+def test_playback_keeps_the_colour_bar_when_locked(win: ViewerWindow):
     win.vm.pane.toggle_level_lock()
     locked = _colour_bar(win)
     play = win.dim_controls["tof"].play_button
@@ -123,7 +123,7 @@ def test_playback_keeps_the_colour_bar_when_locked(win):
     play.click()
 
 
-def test_dragging_the_histogram_while_locked_keeps_the_lock_at_the_new_values(win):
+def test_dragging_the_histogram_while_locked_keeps_the_lock_at_the_new_values(win: ViewerWindow):
     win.vm.pane.toggle_level_lock()
     win.pane.hist.setLevels(0.5, 1.25)
     win.pane.hist.sigLevelChangeFinished.emit(win.pane.hist)
@@ -134,12 +134,12 @@ def test_dragging_the_histogram_while_locked_keeps_the_lock_at_the_new_values(wi
     assert _colour_bar(win) == bar and bar[0] == (0.5, 1.25)
 
 
-def test_typing_a_level_while_locked_keeps_the_lock(win):
+def test_typing_a_level_while_locked_keeps_the_lock(win: ViewerWindow):
     win.vm.pane.toggle_level_lock()
     edit = win.level_edits["high"]
     edit.setText("1.5")
     edit.editingFinished.emit()
-    assert win.vm.pane.level_mode is LevelMode.LOCKED and win.vm.pane.levels[1] == 1.5
+    assert win.vm.pane.level_mode is LevelMode.LOCKED and need(win.vm.pane.levels)[1] == 1.5
 
 
 def test_global_range_button_locks_at_the_data_set_range(win: ViewerWindow):
@@ -149,7 +149,7 @@ def test_global_range_button_locks_at_the_data_set_range(win: ViewerWindow):
     assert win.level_control.choice() is LevelMode.LOCKED
 
 
-def test_unlocking_gives_the_colour_bar_back_to_the_data(win):
+def test_unlocking_gives_the_colour_bar_back_to_the_data(win: ViewerWindow):
     win.vm.pane.set_manual_levels(1.0, 2.0)
     win.level_control._buttons[0].click()  # Adaptive
     assert win.vm.pane.level_mode is LevelMode.ADAPTIVE
@@ -157,7 +157,7 @@ def test_unlocking_gives_the_colour_bar_back_to_the_data(win):
     assert win.vm.pane.levels != (1.0, 2.0)
 
 
-def test_locked_chip_is_shown_in_the_header(win):
+def test_locked_chip_is_shown_in_the_header(win: ViewerWindow):
     assert not any(t.startswith("Levels locked") for t in win.pane.chips.texts())
     win.vm.pane.set_manual_levels(0.0, 3.86)
     assert "Levels locked 0 – 3.86" in win.pane.chips.texts()
@@ -165,7 +165,7 @@ def test_locked_chip_is_shown_in_the_header(win):
     assert not any(t.startswith("Levels locked") for t in win.pane.chips.texts())
 
 
-def test_L_toggles_the_lock(win):
+def test_L_toggles_the_lock(win: ViewerWindow):
     play = win.dim_controls["tof"].play_button
     play.setFocus()  # a widget with no use for L
     _press(play, Key.Key_L)
@@ -215,7 +215,7 @@ def test_L_forwarded_to_a_text_field_types_the_letter(win: ViewerWindow):
         win.info_view.setReadOnly(True)  # the window is shared by the whole module
 
 
-def test_typing_L_into_the_path_box_types_it(win):
+def test_typing_L_into_the_path_box_types_it(win: ViewerWindow):
     win.rail.open("data")
     win.path_edit.setFocus()
     win.path_edit.setText("/data/fi")

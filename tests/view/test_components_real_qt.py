@@ -93,14 +93,14 @@ def test_card_title_and_body(app: QtWidgets.QApplication):
     assert card.body.count() == 1
 
 
-def test_a_long_card_title_wraps_instead_of_widening_the_card(app):
+def test_a_long_card_title_wraps_instead_of_widening_the_card(app: QtWidgets.QApplication):
     short, long = ui.Card("TOF profile"), ui.Card("TOF profile of the frozen LOR (click or Esc releases)")
     assert long.title_label.wordWrap()
     assert long.minimumSizeHint().width() <= short.minimumSizeHint().width() + 40
 
 
 @pytest.mark.parametrize("style", ["Fusion", "Windows"])
-def test_compact_buttons_are_as_wide_as_their_text_in_any_style(app, style):
+def test_compact_buttons_are_as_wide_as_their_text_in_any_style(app: QtWidgets.QApplication, style):
     """Fusion and the Windows styles make a push button with text at least 75-80 px wide; a row of
     ‹ › ▶ and Bin | Sum | Mean | Max then made the window wider than a laptop screen (Windows CI)."""
     if style.lower() not in [k.lower() for k in QtWidgets.QStyleFactory.keys()]:  # noqa: SIM118 - a static method of Qt, not a dict
@@ -127,7 +127,7 @@ def test_compact_buttons_are_as_wide_as_their_text_in_any_style(app, style):
         app.setStyleSheet(old_sheet)
 
 
-def test_empty_state_actions_call_back(app):
+def test_empty_state_actions_call_back(app: QtWidgets.QApplication):
     es = ui.EmptyState("t", "h")
     hits = []
     btn = es.add_action("Go", lambda: hits.append(1), primary=True)
@@ -142,7 +142,7 @@ def test_empty_state_keeps_qwidget_actions(app: QtWidgets.QApplication):
     assert es.actions() == [] and es.action_row.indexOf(btn) == 0
 
 
-def test_axis_row_emits_only_for_user_input(app):
+def test_axis_row_emits_only_for_user_input(app: QtWidgets.QApplication):
     ctrl = ui.AxisRowControl()
     seen, steps, plays = [], [], []
     ctrl.userChanged.connect(seen.append)
@@ -159,7 +159,7 @@ def test_axis_row_emits_only_for_user_input(app):
     assert steps == [-1, 1] and plays == [True]
 
 
-def test_axis_row_shows_playing_disabled_and_the_ends_of_the_range(app):
+def test_axis_row_shows_playing_disabled_and_the_ends_of_the_range(app: QtWidgets.QApplication):
     ctrl = ui.AxisRowControl(extra=QtWidgets.QLabel("extra"))
     ctrl.show_row("TOF bin", 0, 4, 0, True, True, "", True)
     assert ctrl.play_button.isChecked() and ctrl.play_button.text() == ui.PAUSE_TEXT
