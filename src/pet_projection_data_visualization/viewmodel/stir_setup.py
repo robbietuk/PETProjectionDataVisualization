@@ -7,13 +7,13 @@ The real work (testing an import, writing the config file, restarting) is inject
 """
 from __future__ import annotations
 
-import os
 import sys
+from pathlib import Path
 from typing import Protocol
 
 from ..model import StirCheck
 from .formatting import clean_path
-from .observable import Observed, ObservableObject
+from .observable import ObservableObject, Observed
 
 
 class StirSetupService(Protocol):
@@ -44,13 +44,13 @@ EXPLANATION = (
 # (question, answer) pairs shown under the path
 HOW_TO: tuple[tuple[str, str], ...] = (
     ("Installed with conda?",
-     "Choose the environment's folder, for example ~/miniforge3/envs/stir. "
-     "To see where yours is, run: conda env list"),
+     ("Choose the environment's folder, for example ~/miniforge3/envs/stir. "
+      "To see where yours is, run: conda env list")),
     ("Built it yourself?",
      "Choose the folder you installed STIR to (CMAKE_INSTALL_PREFIX)."),
     ("Don't have STIR yet?",
-     f"Install it for Python {PYTHON_VERSION}, which this viewer uses: "
-     f"conda create -n stir -c conda-forge python={PYTHON_VERSION} stir"),
+     (f"Install it for Python {PYTHON_VERSION}, which this viewer uses: "
+      f"conda create -n stir -c conda-forge python={PYTHON_VERSION} stir")),
 )
 
 
@@ -64,7 +64,7 @@ class StirSetupViewModel(ObservableObject):
         super().__init__()
         self._service = service
         self.file = file
-        self.explanation = EXPLANATION.format(name=os.path.basename(file) or file)
+        self.explanation = EXPLANATION.format(name=Path(file).name or file)
         self.how_to = HOW_TO
         self.path = service.initial_path()
         if problem is not None:

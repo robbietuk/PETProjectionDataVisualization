@@ -2,6 +2,7 @@
 """Session-wide test hooks."""
 import os
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -42,7 +43,7 @@ def _skip_interpreter_shutdown(config) -> bool:
         bool(os.environ.get("CI"))
         and sys.platform.startswith("linux")
         and "PySide6.QtCore" in sys.modules
-        and os.path.basename(sys.argv[0] or "") in ("pytest", "py.test", "__main__.py")
+        and Path(sys.argv[0] or "").name in ("pytest", "py.test", "__main__.py")
     )
 
 

@@ -36,7 +36,7 @@ def test_run_reports_every_step_and_no_rereads_of_a_cached_slice():
     lines = []
     seg = 8 * 6 * 9 * 4
     rows = mm.run(small_source(), cache_bytes=3 * seg, report=lines.append)
-    assert [r["step"] for r in rows][0] == "open (first slice)" and len(rows) == 8
+    assert rows[0]["step"] == "open (first slice)" and len(rows) == 8
     assert rows[-1]["rereads"] == 0
     assert all(r["cached_mib"] * mm.MIB <= 3 * seg for r in rows)
     assert any("re-reads" in line for line in lines)

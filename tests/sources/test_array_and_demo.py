@@ -38,7 +38,7 @@ def test_demo_tof_bins_sum_to_non_tof_ridge():
 
 
 def test_demo_rejects_even_segment_count():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="must be odd"):
         make_demo_source(num_segments=4)
 
 
@@ -49,16 +49,16 @@ def test_array_source_accepts_3d_and_4d():
     assert ArraySource({0: a4}).info.num_tof_bins == 2
 
 
-@pytest.mark.parametrize("segments", [
-    {},
-    {0: np.zeros((4, 4))},                                           # 2D
-    {0: np.zeros((4, 3, 5)), 1: np.zeros((4, 3, 6))},                # tangential mismatch
-    {0: np.zeros((4, 3, 5)), 1: np.zeros((5, 3, 5))},                # view mismatch
-    {0: np.zeros((4, 3, 5)), 1: np.zeros((2, 4, 3, 5))},             # TOF bin mismatch
-    {0: np.zeros((4, 3, 5)), 2: np.zeros((4, 3, 5))},                # gap in segment numbers
+@pytest.mark.parametrize(("segments", "message"), [
+    ({}, "at least one segment"),
+    ({0: np.zeros((4, 4))}, "got 2D"),
+    ({0: np.zeros((4, 3, 5)), 1: np.zeros((4, 3, 6))}, "inconsistent with segment 0"),       # tangential mismatch
+    ({0: np.zeros((4, 3, 5)), 1: np.zeros((5, 3, 5))}, "inconsistent with segment 0"),       # view mismatch
+    ({0: np.zeros((4, 3, 5)), 1: np.zeros((2, 4, 3, 5))}, "inconsistent with segment 0"),    # TOF bin mismatch
+    ({0: np.zeros((4, 3, 5)), 2: np.zeros((4, 3, 5))}, "must be contiguous"),                # gap in segment numbers
 ])
-def test_array_source_validation(segments):
-    with pytest.raises(ValueError):
+def test_array_source_validation(segments, message):
+    with pytest.raises(ValueError, match=message):
         ArraySource(segments)
 
 

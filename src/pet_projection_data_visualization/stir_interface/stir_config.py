@@ -28,12 +28,21 @@ import re
 import subprocess
 import sys
 import warnings
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Final, Mapping, Sequence, cast
+from typing import Final, cast
 
-from .._library_path import (RESTART_MARKER, ExecFn, has_restart_library_path, library_path_var, restart, split_path,
-                             restart_without_library_path, without_restart_library_path)
+from .._library_path import (
+    RESTART_MARKER,
+    ExecFn,
+    has_restart_library_path,
+    library_path_var,
+    restart,
+    restart_without_library_path,
+    split_path,
+    without_restart_library_path,
+)
 from ..model.stir_setup import StirCheck
 
 ENV_VAR: Final = "STIR_PYTHON_PATH"
@@ -69,6 +78,17 @@ class StirLocation:
 class ResolvedStirPath:
     location: StirLocation
     source: StirPathSource
+
+
+# Paths the user gives. pathlib would change what these do: Path.resolve() follows links, so another folder would be
+# used and saved; Path.expanduser() raises for an unknown user; Path.is_dir() and is_file() raise for a folder that
+# may not be read (before Python 3.14).
+def absolute_path(path: str) -> str:
+    return os.path.abspath(os.path.expanduser(path))  # noqa: PTH100, PTH111
+
+
+def is_dir(path: str) -> bool:
+    return os.path.isdir(path)  # noqa: PTH112
 
 
 def current_python() -> str:
@@ -139,12 +159,12 @@ def save_path(stir_path: str, file: Path | None = None, needs_library_path: bool
     """Store ``stir_path`` (made absolute) in the config file, keeping any other settings. Returns the file."""
     file = config_file_path() if file is None else file
     data = _read_config(file)
-    data[_STIR_PATH_KEY] = os.path.abspath(os.path.expanduser(stir_path))
+    data[_STIR_PATH_KEY] = absolute_path(stir_path)
     data[_NEEDS_LIBRARY_PATH_KEY] = needs_library_path
     file.parent.mkdir(parents=True, exist_ok=True)
     tmp = file.with_name(file.name + ".tmp")
     tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, file)     # atomic: a crash never leaves half a file
+    tmp.replace(file)     # atomic: a crash never leaves half a file
     return file
 
 
@@ -160,7 +180,7 @@ def locate_stir(path: str) -> StirLocation:
     prefix (``<prefix>/python``) or a conda environment (``lib/python3.X/site-packages``, ``Lib/site-packages``).
     A conda environment of another Python version is found too, so that the mismatch can be reported.
     If none of them has ``stir``, the path is taken as the module folder (the import reports what is wrong)."""
-    p = Path(os.path.abspath(os.path.expanduser(path)))
+    p = Path(absolute_path(path))
     if has_stir(p):
         if p.name.lower() == "site-packages":       # chosen inside a conda environment: find its root
             up = 2 if p.parent.name.lower().startswith("python") else 1
@@ -187,7 +207,7 @@ def stir_candidates(cli: str | None, environ: Mapping[str, str], saved: str | No
         if not value or not value.strip():
             continue
         location = locate_stir(value.strip())
-        if os.path.isdir(location.python_dir):
+        if is_dir(location.python_dir):
             found.append(ResolvedStirPath(location, source))
         else:
             warnings.warn(f"the STIR path from {source.value} ({value!r}) is not a directory; ignoring it",
@@ -210,7 +230,7 @@ def set_stir_tables(location: StirLocation) -> None:
     """Point ``$STIR_CONFIG_DIR`` at the tables of the STIR in ``location``, unless it already names a folder
     that has them."""
     current = os.environ.get(STIR_CONFIG_ENV_VAR)
-    if current and os.path.isfile(os.path.join(current, _STIR_CONFIG_TABLE)):
+    if current and os.path.isfile(Path(current) / _STIR_CONFIG_TABLE):  # noqa: PTH113 - see absolute_path
         return
     tables = find_stir_tables(location.prefix)
     if tables is not None:
@@ -219,14 +239,14 @@ def set_stir_tables(location: StirLocation) -> None:
 
 def library_dirs(location: StirLocation) -> list[str]:
     """STIR's shared-library folders under the install prefix that exist."""
-    return [d for d in (os.path.join(location.prefix, sub) for sub in ("lib", "lib64")) if os.path.isdir(d)]
+    return [d for d in (str(Path(location.prefix) / sub) for sub in ("lib", "lib64")) if is_dir(d)]
 
 
 def windows_dll_dirs(location: StirLocation) -> list[str]:
     """Python >= 3.8 on Windows ignores PATH for extension-module dependencies: these folders must be
     registered with ``os.add_dll_directory`` (``<prefix>/bin``, ``<prefix>/lib``, and conda's ``Library/bin``)."""
-    subs = ("bin", "lib", os.path.join("Library", "bin"))
-    return [d for d in (os.path.join(location.prefix, sub) for sub in subs) if os.path.isdir(d)]
+    subs = ("bin", "lib", "Library/bin")
+    return [d for d in (str(Path(location.prefix) / sub) for sub in subs) if is_dir(d)]
 
 
 def _prepend(env: dict[str, str], var: str, dirs: Sequence[str]) -> None:
@@ -329,7 +349,7 @@ def check_stir(path: str, environ: Mapping[str, str] | None = None, platform: st
         return StirCheck(False, "Choose the folder where STIR is installed.")
     plat = sys.platform if platform is None else platform
     location = locate_stir(text)
-    if not os.path.isdir(location.python_dir):
+    if not is_dir(location.python_dir):
         return StirCheck(False, f"This folder doesn't exist: {location.python_dir}")
     if not has_stir(Path(location.python_dir)):
         return StirCheck(False, f"STIR isn't in this folder: {location.python_dir}. Choose the conda "
@@ -354,7 +374,7 @@ def check_stir(path: str, environ: Mapping[str, str] | None = None, platform: st
         return StirCheck(False, f"Couldn't test STIR. Details: {exc}")
     if result.returncode == 0:
         where = _last_line(result.stdout) or location.python_dir
-        return StirCheck(True, f"STIR works. Found in {os.path.dirname(where) or where}", needs_library_path=needs_library_path)
+        return StirCheck(True, f"STIR works. Found in {Path(where).parent}", needs_library_path=needs_library_path)
     reason = _reason(result)
     if _MISMATCH_HINTS.search(result.stderr):
         return StirCheck(False, f"This STIR doesn't match the viewer's Python, {current_python()}. Details: {reason}",

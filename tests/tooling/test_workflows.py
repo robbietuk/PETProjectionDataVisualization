@@ -36,7 +36,7 @@ def test_only_outdated_pull_request_runs_are_cancelled():
     for name in CI:
         text = _read(name)
         groups += re.findall(r"^  group: (\S+)-\$\{\{ github\.event\.pull_request\.number \|\| github\.run_id \}\}$",
-                             text, re.M)
+                             text, re.MULTILINE)
         assert "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n" in text, name
     # a workflow called by another one would cancel its caller if they shared a group
     assert len(set(groups)) == len(CI)
@@ -68,7 +68,7 @@ def _fetch(tmp_path, failures):
     env = {**os.environ, "PATH": f"{curl.parent}{os.pathsep}{os.environ['PATH']}", "FAKE_LOG": str(log),
            "FAKE_FAILURES": str(failures), "RETRY_WAIT": "0", "STIR_DATA_TAG": "rel_1", "STIR_DATA_URL": "https://x"}
     r = subprocess.run(["bash", str(ROOT / "scripts" / "ci_fetch_stir_data.sh"), str(dest), "a/b.hs", "c/d.s"],
-                       env=env, capture_output=True, text=True)
+                       check=False, env=env, capture_output=True, text=True)
     return r.returncode, {p.name: p.read_text() for p in dest.iterdir()}, len(log.read_text().splitlines())
 
 

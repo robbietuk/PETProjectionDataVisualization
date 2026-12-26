@@ -8,11 +8,10 @@
 # Extend it when the view starts using more of pyqtgraph.
 from typing import overload
 
-from typing_extensions import override  # stubs are never run: typeshed's stub of it is enough
-
 import numpy as np
 import numpy.typing as npt
 from PySide6 import QtCore, QtGui, QtWidgets
+from typing_extensions import override  # stubs are never run: typeshed's stub of it is enough
 
 from . import colormap as colormap
 from . import exporters as exporters

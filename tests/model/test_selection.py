@@ -59,7 +59,7 @@ def test_unknown_dimension_raises(info):
         s.range(info, "nope")
 
 
-@pytest.mark.parametrize("mode,dim", [(SliceMode.SINOGRAM, "axial"), (SliceMode.VIEWGRAM, "view"),
+@pytest.mark.parametrize(("mode", "dim"), [(SliceMode.SINOGRAM, "axial"), (SliceMode.VIEWGRAM, "view"),
                                       (SliceMode.TANGENTIAL, "tangential")])
 def test_active_dimension(info, mode, dim):
     assert Selection.initial(info).with_slice_mode(mode).active_dimension == dim

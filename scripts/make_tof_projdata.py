@@ -14,8 +14,8 @@ from __future__ import annotations
 
 import argparse
 import importlib
-import os
 import sys
+from pathlib import Path
 from types import ModuleType
 
 from pet_projection_data_visualization.stir_interface.swig_gateway import StirObject
@@ -101,8 +101,7 @@ def main(argv: list[str] | None = None) -> int:
         p.error("the output path must end in .hs")
     if args.tof_bins < 2:
         p.error("--tof-bins must be at least 2")
-    folder = os.path.dirname(os.path.abspath(args.path))
-    os.makedirs(folder, exist_ok=True)
+    Path(args.path).parent.mkdir(parents=True, exist_ok=True)
 
     stir = importlib.import_module("stir")      # only needed here, so --help works without STIR
 

@@ -8,12 +8,12 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6 import QtCore, QtTest, QtWidgets  # noqa: E402
+from PySide6 import QtCore, QtTest, QtWidgets
 
-from fakes import small_demo  # noqa: E402
-from pet_projection_data_visualization.model import SliceMode, TofMode  # noqa: E402
-from pet_projection_data_visualization.view.window import ViewerWindow  # noqa: E402
-from pet_projection_data_visualization.viewmodel import LevelMode, ViewerViewModel  # noqa: E402
+from fakes import small_demo
+from pet_projection_data_visualization.model import SliceMode, TofMode
+from pet_projection_data_visualization.view.window import ViewerWindow
+from pet_projection_data_visualization.viewmodel import LevelMode, ViewerViewModel
 
 Key = QtCore.Qt.Key
 

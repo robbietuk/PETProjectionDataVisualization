@@ -24,7 +24,7 @@ def _pyside_requirements():
     return [Requirement(d) for d in deps if Requirement(d).name.lower() == "pyside6"]
 
 
-@pytest.mark.parametrize("python, ok, bad", [
+@pytest.mark.parametrize(("python", "ok", "bad"), [
     ("3.11", ["6.6.0", "6.11.3", "6.13.0"], ["6.12.0", "6.12.1", "6.5.3"]),
     ("3.12", ["6.6.0", "6.12.0", "6.13.0"], ["6.5.3"]),
     ("3.13", ["6.12.0"], ["6.5.3"]),
@@ -52,7 +52,7 @@ def test_guard_makes_none_true_false_effectively_immortal_and_is_idempotent():
     assert all(guard.EXTRA_REFERENCES <= c < 2 * guard.EXTRA_REFERENCES for c in counts), counts
     assert guard.protect_singletons()
     after = [sys.getrefcount(o) for o in guard.SINGLETONS]
-    assert all(abs(a - c) < 1000 for a, c in zip(after, counts)), (counts, after)
+    assert all(abs(a - c) < 1000 for a, c in zip(after, counts, strict=True)), (counts, after)
 
 
 @pytest.mark.skipif(guard.needs_guard(), reason="only where the objects are already immortal")

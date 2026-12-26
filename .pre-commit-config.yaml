@@ -12,9 +12,10 @@ repos:
   - id: end-of-file-fixer
   - id: trailing-whitespace
 - repo: https://github.com/astral-sh/ruff-pre-commit
-  rev: v0.12.7
+  rev: v0.17.8
   hooks:
-  - id: ruff-check
+  - id: ruff-check  # the rules are in pyproject.toml, [tool.ruff]
+    args: [--fix]
 - repo: https://github.com/facebook/pyrefly-pre-commit
   rev: 1.4.1  # the Pyrefly version; settings are in pyproject.toml, [tool.pyrefly]
   hooks:

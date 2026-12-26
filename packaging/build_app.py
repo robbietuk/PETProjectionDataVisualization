@@ -83,7 +83,7 @@ def _system_library(path: str) -> bool:
     if sys.platform == "darwin":
         return p.startswith(("/usr/lib/", "/system/"))
     if sys.platform == "win32":
-        root = os.environ.get("SystemRoot", r"C:\Windows").replace("\\", "/").lower().rstrip("/")
+        root = os.environ.get("SYSTEMROOT", r"C:\Windows").replace("\\", "/").lower().rstrip("/")
         return p.startswith(root + "/")
     return p.startswith(("/lib/", "/lib64/", "/usr/lib/", "/usr/lib64/"))
 
@@ -114,7 +114,7 @@ def self_test(bundle: Path, args: list[str], tag: str, out_dir: Path) -> None:
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PETPDV_SELF_TEST="1", PETPDV_SELF_TEST_LOG=str(log))
     env.pop("STIR_CONFIG_DIR", None)  # test the bundle's own config, not the build machine's
     print(f"== self-test ({tag})", flush=True)
-    proc = subprocess.run([str(executable(bundle)), *args, "--out", str(png)], env=env, timeout=300)
+    proc = subprocess.run([str(executable(bundle)), *args, "--out", str(png)], check=False, env=env, timeout=300)
     report = log.read_text(encoding="utf-8", errors="replace") if log.exists() else "(no report)"
     print(report, flush=True)
     if proc.returncode != 0:

@@ -9,14 +9,22 @@ logic, no data access, no formatting; colours come from the active ``Palette``.
 from __future__ import annotations
 
 import contextlib
-from typing import Callable, Generator, ParamSpec, TypeVar, cast
+from collections.abc import Callable, Generator
+from typing import ParamSpec, TypeVar, cast
 
 import numpy as np
 import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from ..viewmodel import (COLORMAP_OPTIONS, LEVEL_MODE_OPTIONS, SLICE_MODE_OPTIONS, TOF_MODE_OPTIONS,
-                         BindingRegistry, LevelMode, ViewerViewModel)
+from ..viewmodel import (
+    COLORMAP_OPTIONS,
+    LEVEL_MODE_OPTIONS,
+    SLICE_MODE_OPTIONS,
+    TOF_MODE_OPTIONS,
+    BindingRegistry,
+    LevelMode,
+    ViewerViewModel,
+)
 from . import components as ui
 from .stir_setup_dialog import StirSetupDialog
 from .styling import apply_theme, fit_graphics_width, style_graphics_widget, style_histogram, style_plot
@@ -50,8 +58,8 @@ def _uses_key(widget: QtWidgets.QWidget, key: QtCore.Qt.Key) -> bool:
     if key == Key.Key_Space:
         return isinstance(widget, text_entry)
     if key == Key.Key_L:                   # a letter: typed into text fields, type-ahead in combo boxes
-        return isinstance(widget, (QtWidgets.QComboBox,) + text_entry)
-    return isinstance(widget, (QtWidgets.QAbstractSlider, QtWidgets.QComboBox) + text_entry)
+        return isinstance(widget, (QtWidgets.QComboBox, *text_entry))
+    return isinstance(widget, (QtWidgets.QAbstractSlider, QtWidgets.QComboBox, *text_entry))
 
 
 @contextlib.contextmanager
@@ -500,7 +508,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
                     self.hist.setHistogramRange(*levels)
             else:
                 self.hist.autoHistogramRange()
-            for key, value in zip(("low", "high"), levels):
+            for key, value in zip(("low", "high"), levels, strict=True):
                 self.level_edits[key].set_value(value)
         finally:
             self._applying_levels = False

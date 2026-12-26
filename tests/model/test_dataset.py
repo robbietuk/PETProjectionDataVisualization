@@ -66,7 +66,7 @@ def test_invalid_selection_rejected(ds):
         ds.slice(dataclasses.replace(sel(ds), view=999))
 
 
-@pytest.mark.parametrize("mode,fn", [(TofMode.SUM, np.sum), (TofMode.MEAN, np.mean), (TofMode.MAX, np.max)])
+@pytest.mark.parametrize(("mode", "fn"), [(TofMode.SUM, np.sum), (TofMode.MEAN, np.mean), (TofMode.MAX, np.max)])
 @pytest.mark.parametrize("segment", [-1, 0, 1])
 def test_tof_reductions_match_numpy(ds, demo, mode, fn, segment):
     bins = np.stack([demo.get_segment(segment, k) for k in demo.info.tof_bins])
@@ -163,16 +163,16 @@ def test_tof_profile_peaks_where_the_phantom_says():
 
 
 @pytest.mark.parametrize("kwargs", [
-    dict(segment=9, view=0, axial=0, tangential=0),
-    dict(segment=0, view=-1, axial=0, tangential=0),        # would wrap to the last view in numpy
-    dict(segment=0, view=12, axial=0, tangential=0),
-    dict(segment=0, view=0, axial=-1, tangential=0),
-    dict(segment=0, view=0, axial=8, tangential=0),
-    dict(segment=0, view=0, axial=0, tangential=-8),
-    dict(segment=0, view=0, axial=0, tangential=8),
+    {"segment": 9, "view": 0, "axial": 0, "tangential": 0},
+    {"segment": 0, "view": -1, "axial": 0, "tangential": 0},        # would wrap to the last view in numpy
+    {"segment": 0, "view": 12, "axial": 0, "tangential": 0},
+    {"segment": 0, "view": 0, "axial": -1, "tangential": 0},
+    {"segment": 0, "view": 0, "axial": 8, "tangential": 0},
+    {"segment": 0, "view": 0, "axial": 0, "tangential": -8},
+    {"segment": 0, "view": 0, "axial": 0, "tangential": 8},
 ])
 def test_tof_profile_rejects_out_of_range_lor(ds, kwargs):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="is outside"):
         ds.tof_profile(**kwargs)
 
 

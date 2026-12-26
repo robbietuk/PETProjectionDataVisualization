@@ -9,9 +9,9 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
+from PySide6 import QtCore, QtGui, QtWidgets
 
-from pet_projection_data_visualization.app import build, install_file_open_handler  # noqa: E402
+from pet_projection_data_visualization.app import build, install_file_open_handler
 
 
 @pytest.fixture(scope="module")

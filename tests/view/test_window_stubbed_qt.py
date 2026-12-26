@@ -314,7 +314,7 @@ def test_wait_cursor_is_restored_even_when_a_command_raises(window_module):
     cursor = []
     window_module.QtWidgets.QApplication = types.SimpleNamespace(
         setOverrideCursor=lambda c: cursor.append("busy"), restoreOverrideCursor=lambda: cursor.append("done"))
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="unknown colour map"):
         h.win._run(h.vm.set_colormap, "jet")
     assert cursor == ["busy", "done"]
 

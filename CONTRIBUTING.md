@@ -6,8 +6,8 @@
 git clone git@github.com:robbietuk/PETProjectionDataVisualization.git
 cd PETProjectionDataVisualization
 python -m venv .venv && . .venv/bin/activate      # Python 3.11 or newer
-pip install -e ".[test]"
-pre-commit install                                  # optional: pip install pre-commit
+pip install -e ".[test]" pre-commit
+pre-commit install                                  # runs the checks below on every git commit
 QT_QPA_PLATFORM=offscreen pytest                    # the same command CI runs
 ```
 
@@ -44,6 +44,22 @@ pip install -e .
 ```
 
 Only these two files in `.vscode/` are tracked; others, such as `settings.json`, are git-ignored.
+
+## Linting
+
+[pre-commit](https://pre-commit.com) runs every check on the code, on `git commit` and in CI: whitespace, YAML
+and TOML, [Ruff](https://docs.astral.sh/ruff/) (lint), and Pyrefly (types, next section).
+
+```sh
+pre-commit run --all-files                          # everything CI's pre-commit job runs
+pre-commit run ruff-check --all-files               # only Ruff
+```
+
+Ruff's rule groups are named in `pyproject.toml` under `[tool.ruff.lint]`, so a change in Ruff's defaults does
+not affect them; an update can still add or drop rules inside a group. The hook runs with `--fix`: when it can
+fix a finding it edits the file and the commit stops, so look at the change, `git add` it and commit again.
+Say why after a `# noqa: RULE` unless the rule makes it obvious; the hook deletes the ones that are no longer
+needed, with their reasons.
 
 ## Type checking
 

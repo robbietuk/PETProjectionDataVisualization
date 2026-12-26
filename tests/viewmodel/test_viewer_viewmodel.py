@@ -90,7 +90,7 @@ def test_loading_non_tof_data_disables_tof_controls():
 
 
 # ---- dimensions ------------------------------------------------------------------------------------
-@pytest.mark.parametrize("mode,enabled", [
+@pytest.mark.parametrize(("mode", "enabled"), [
     (SliceMode.SINOGRAM, {"segment", "axial", "tof"}),
     (SliceMode.VIEWGRAM, {"segment", "view", "tof"}),
     (SliceMode.TANGENTIAL, {"segment", "tangential", "tof"}),
@@ -169,7 +169,7 @@ def test_collapsed_image_equals_sum_of_bins():
 
 # ---- playback -----------------------------------------------------------------------------------------
 def test_play_toggle_and_tick_advance_with_wraparound():
-    vm, notes = make_vm()
+    vm, _notes = make_vm()
     vm.toggle_play()
     assert vm.playing
     seen = []
@@ -430,7 +430,7 @@ def test_levels_of_a_constant_zero_slice_are_python_floats():
 
 # ---- TOF bin range for the profile plot -----------------------------------------------------
 def test_tof_range_follows_the_loaded_dataset():
-    vm, notes = make_vm(load=False)
+    vm, _notes = make_vm(load=False)
     assert vm.tof_range is None
     assert vm.load(small_demo(tof_bins=5))
     assert vm.tof_range == (0, 4)

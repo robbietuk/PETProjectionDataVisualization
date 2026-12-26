@@ -8,9 +8,10 @@ from it, so labels and ordering exist in exactly one place.
 """
 from __future__ import annotations
 
+from collections.abc import Hashable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
-from typing import Final, Generic, Hashable, Mapping, Sequence, TypeVar
+from typing import Final, Generic, TypeVar
 
 from ..model import SliceMode, TofMode
 

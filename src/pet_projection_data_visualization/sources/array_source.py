@@ -5,8 +5,8 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Mapping
 
 import numpy as np
 import numpy.typing as npt
@@ -107,7 +107,7 @@ class ArraySource:
                              f"{arr.shape[1]} (shape {arr.shape}: expected (tof, sinograms, views, tangential))")
         segments: dict[int, npt.NDArray[np.float32]] = {}
         start = 0
-        for seg, n in zip(segs, counts):
+        for seg, n in zip(segs, counts, strict=True):
             # (tof, axial, view, tang) -> (tof, view, axial, tang)
             segments[seg] = arr[:, start:start + n].transpose(0, 2, 1, 3)
             start += n

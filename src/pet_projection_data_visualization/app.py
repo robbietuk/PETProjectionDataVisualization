@@ -52,7 +52,7 @@ class FileOpenHandler(QtCore.QObject):
         self._pending: str | None = None
 
     @override
-    def eventFilter(self, obj: QtCore.QObject, event: QtCore.QEvent) -> bool:  # noqa: N802 - Qt override
+    def eventFilter(self, obj: QtCore.QObject, event: QtCore.QEvent) -> bool:
         # An application-wide filter sees every event of every object: get out cheaply unless this is
         # a file-open event for the application itself.
         if obj is not QtCore.QCoreApplication.instance() or event.type() != QtCore.QEvent.Type.FileOpen:

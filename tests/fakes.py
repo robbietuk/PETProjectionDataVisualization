@@ -13,7 +13,7 @@ from pet_projection_data_visualization.stir_interface import ProjDataLayout
 
 
 def small_demo(**kw) -> ArraySource:
-    args = dict(num_segments=3, num_views=12, num_tangential=15, axial_base=8, tof_bins=5)
+    args = {"num_segments": 3, "num_views": 12, "num_tangential": 15, "axial_base": 8, "tof_bins": 5}
     args.update(kw)
     return make_demo_source(**args)
 

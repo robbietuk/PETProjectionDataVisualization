@@ -9,7 +9,6 @@ import sys
 from . import __version__
 from ._library_path import restart_without_library_path
 
-
 DEFAULT_CACHE_MIB = 1024     # the model's DEFAULT_CACHE_BYTES; not imported, so --help stays light
 
 

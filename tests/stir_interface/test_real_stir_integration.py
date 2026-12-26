@@ -20,7 +20,6 @@ from pet_projection_data_visualization.model import ProjDataset, Selection, Slic
 from pet_projection_data_visualization.stir_interface import open_stir_source  # noqa: E402
 from pet_projection_data_visualization.stir_interface.swig_gateway import SwigStirGateway  # noqa: E402
 from pet_projection_data_visualization.viewmodel import ViewerViewModel  # noqa: E402
-
 from test_gateway_contract import check_handle_contract  # noqa: E402
 
 SCRIPT = pathlib.Path(__file__).resolve().parents[2] / "scripts" / "make_tof_projdata.py"
@@ -38,8 +37,8 @@ def _non_tof_path() -> str:
     if env:
         return env
     try:
-        return os.path.join(stir.get_STIR_examples_dir(), "recon_demo", "smalllong.hs")
-    except Exception:  # noqa: BLE001
+        return str(pathlib.Path(stir.get_STIR_examples_dir()) / "recon_demo" / "smalllong.hs")
+    except Exception:  # noqa: BLE001 - no example data: the tests that need it are skipped
         return ""
 
 
@@ -59,7 +58,7 @@ def projdata(request) -> str:
     if request.param == "tof":
         return request.getfixturevalue("tof_file")[0]
     path = _non_tof_path()
-    if not os.path.exists(path):
+    if not path or not pathlib.Path(path).exists():      # Path("") is the current folder
         pytest.skip("no non-TOF projection data file available")
     return path
 

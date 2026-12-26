@@ -6,6 +6,7 @@ import subprocess
 import sys
 
 import pytest
+
 from _test_watchdog import DEFAULT_TIMEOUT_S, ENV_VAR, timeout_seconds
 
 TESTS_DIR = pathlib.Path(__file__).resolve().parents[1]

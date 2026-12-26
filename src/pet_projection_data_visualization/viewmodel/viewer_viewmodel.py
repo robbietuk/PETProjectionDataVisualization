@@ -10,19 +10,30 @@ from __future__ import annotations
 
 import functools
 import os
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable, Concatenate, ParamSpec, TypeVar
+from pathlib import Path
+from typing import Concatenate, ParamSpec, TypeVar
 
 import numpy as np
 import numpy.typing as npt
 
-from ..model import (ProjDataset, ProjDataSource, Selection, SliceImage, SliceMode, SliceStats,
-                     StirNotFoundError, TofMode, finite_range)
+from ..model import (
+    ProjDataset,
+    ProjDataSource,
+    Selection,
+    SliceImage,
+    SliceMode,
+    SliceStats,
+    StirNotFoundError,
+    TofMode,
+    finite_range,
+)
 from ..model.dataset import DEFAULT_CACHE_BYTES
 from ..model.selection import DIMENSIONS
 from . import formatting
 from .formatting import clean_path
-from .observable import Observed, ObservableObject
+from .observable import ObservableObject, Observed
 from .options import COLORMAPS, LevelMode
 from .stir_setup import StirSetupService, StirSetupViewModel
 
@@ -199,7 +210,7 @@ class ViewerViewModel(ObservableObject):
             ask_for_stir = (isinstance(exc, StirNotFoundError) and isinstance(obj, (str, os.PathLike))
                             and self._stir_service is not None)
             # lock and levels stay as they were. The setup window says why STIR did not load
-            self._report_error(f"Couldn't open {os.path.basename(os.fspath(obj))} because STIR isn't set up yet. Open "
+            self._report_error(f"Couldn't open {Path(obj).name} because STIR isn't set up yet. Open "
                                "the file again to choose where STIR is installed."
                                if ask_for_stir else f"Could not load projection data: {exc}")
             if ask_for_stir:
@@ -491,7 +502,7 @@ class ViewerViewModel(ObservableObject):
         self._commit(dataset, selection, rendered)
         return True
 
-    def _commit(self, dataset: ProjDataset, sel: Selection, rendered: "_Rendered") -> None:
+    def _commit(self, dataset: ProjDataset, sel: Selection, rendered: _Rendered) -> None:
         """Make ``dataset``/``sel`` current and publish everything derived from them (cannot fail)."""
         self._dataset, self._selection = dataset, sel
         info = dataset.info
@@ -536,7 +547,7 @@ class ViewerViewModel(ObservableObject):
             return np.log1p(np.clip(data, 0, None)).astype(np.float32)
         return np.ascontiguousarray(data, dtype=np.float32)
 
-    def _render(self, dataset: ProjDataset, sel: Selection, lock: _LevelLock | None) -> "_Rendered":
+    def _render(self, dataset: ProjDataset, sel: Selection, lock: _LevelLock | None) -> _Rendered:
         """Everything needed to show ``sel``, computed without touching any observable state (may raise).
         Locked levels depend only on ``lock`` and the display scale, never on the slice."""
         image = dataset.slice(sel)
@@ -552,7 +563,7 @@ class ViewerViewModel(ObservableObject):
         lor.update(indices)
         try:
             prof = dataset.tof_profile(sel.segment, lor["view"], lor["axial"], lor["tangential"])
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001 - keep the previous profile, tell the user why
             self._report_error(f"TOF profile unavailable: {exc}")
             return
         self.tof_profile = TofProfile(

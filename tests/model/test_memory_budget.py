@@ -89,9 +89,9 @@ def test_peek_does_not_refresh_an_entry():
 
 
 def test_budget_arguments_are_checked():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="must be >= 0"):
         ByteBudget(-1)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="not both"):
         LRUCache(2, max_bytes=10, budget=ByteBudget(10))
 
 
@@ -134,7 +134,7 @@ def test_reductions_match_numpy_on_large_tof_data():
     ds = ProjDataset(src, cache_bytes=seg_bytes(src))
     bins = np.stack([src.get_segment(1, k) for k in src.info.tof_bins])
     expected = (bins.sum(axis=0, dtype=np.float64), bins.mean(axis=0, dtype=np.float64), bins.max(axis=0))
-    for mode, want in zip(REDUCTIONS, expected):
+    for mode, want in zip(REDUCTIONS, expected, strict=True):
         np.testing.assert_allclose(ds.segment_array(1, mode), want, rtol=1e-6)
 
 
@@ -229,7 +229,7 @@ def test_stepping_after_a_global_range_does_not_read_again_if_the_results_fit(be
     assert src.reads == reads
 
 
-@pytest.mark.parametrize("extra, rereads", [(3, 0), (0.5, 3)])     # 0.5: as 33 bins of 30.6 MiB in 1 GiB
+@pytest.mark.parametrize(("extra", "rereads"), [(3, 0), (0.5, 3)])     # 0.5: as 33 bins of 30.6 MiB in 1 GiB
 def test_reducing_another_segment_after_playback_reads_its_bins_once(extra, rereads):
     src = CountingSource(LazyTofSource())
     n = src.info.num_tof_bins
@@ -317,10 +317,10 @@ def test_a_failing_bin_does_not_make_hovering_read_the_others_again():
     ds = ProjDataset(src)
     ds.segment_array(0, TofMode.BIN, 0)
     for view in range(5):
-        with pytest.raises(OSError):
+        with pytest.raises(OSError, match="truncated"):
             ds.tof_profile(0, view, 5, 0)
     assert src.sinogram_reads == src.info.num_tof_bins - 1 + 4      # bin 0 is cached; the last is tried again
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, match="truncated"):
         ds.tof_profile(0, 0, 6, 0)
     broken[0] = False
     for axial in (5, 6):
@@ -345,7 +345,7 @@ def test_changing_segment_releases_the_profile_and_a_failed_read_keeps_the_view(
     ds.segment_array(0, TofMode.BIN, 0)
     ds.tof_profile(0, 0, 5, 0)
     src.fail = True
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, match="disk went away"):
         ds.segment_array(1, TofMode.BIN, 0)
     ds.segment_array(0, TofMode.BIN, 0)              # still cached
     ds.tof_profile(0, 1, 5, 0)

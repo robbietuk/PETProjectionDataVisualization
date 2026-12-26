@@ -90,9 +90,9 @@ def test_smoke_runs_the_real_window_on_the_demo_and_rejects_a_bad_path(tmp_path)
                PYTHONPATH=os.pathsep.join([str(ROOT / "src"), os.environ.get("PYTHONPATH", "")]))
     shot = tmp_path / "shot.png"
     ok = subprocess.run([sys.executable, str(SCRIPTS / "ci_smoke.py"), "--demo", "--out", str(shot)],
-                        env=env, capture_output=True, text=True, timeout=120)
+                        check=False, env=env, capture_output=True, text=True, timeout=120)
     assert ok.returncode == 0, ok.stderr
     assert shot.stat().st_size > 0 and "ok: demo" in ok.stdout
     bad = subprocess.run([sys.executable, str(SCRIPTS / "ci_smoke.py"), str(tmp_path / "nope.hs")],
-                         env=env, capture_output=True, text=True, timeout=120)
+                         check=False, env=env, capture_output=True, text=True, timeout=120)
     assert bad.returncode == 1 and "No such file" in bad.stderr

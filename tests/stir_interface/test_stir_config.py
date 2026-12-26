@@ -11,15 +11,36 @@ from pathlib import Path
 import pytest
 
 from pet_projection_data_visualization._library_path import (
-    RESTART_MARKER, restart_command, restart_without_library_path)
+    RESTART_MARKER,
+    restart_command,
+    restart_without_library_path,
+)
 from pet_projection_data_visualization.model import StirCheck, StirNotFoundError
 from pet_projection_data_visualization.stir_interface import stir_config, swig_gateway
 from pet_projection_data_visualization.stir_interface.stir_config import (
-    CONFIG_DIR_ENV_VAR, ENV_VAR, STIR_CONFIG_ENV_VAR, StirLocation, StirPathSource, StirSetupActions,
-    build_library_env, can_restart, check_stir, config_dir, config_file_path, current_python,
-    extension_python_versions, find_stir_tables, load_saved_path, locate_stir,
-    restart_for_saved_path, restart_viewer, save_path,
-    saved_path_needs_library_path, stir_candidates, windows_dll_dirs)
+    CONFIG_DIR_ENV_VAR,
+    ENV_VAR,
+    STIR_CONFIG_ENV_VAR,
+    StirLocation,
+    StirPathSource,
+    StirSetupActions,
+    build_library_env,
+    can_restart,
+    check_stir,
+    config_dir,
+    config_file_path,
+    current_python,
+    extension_python_versions,
+    find_stir_tables,
+    load_saved_path,
+    locate_stir,
+    restart_for_saved_path,
+    restart_viewer,
+    save_path,
+    saved_path_needs_library_path,
+    stir_candidates,
+    windows_dll_dirs,
+)
 
 
 def fake_stir(folder: Path, body: str = "MARK = 'fake'\n") -> Path:
@@ -80,10 +101,10 @@ def test_save_makes_the_path_absolute_and_creates_the_folder(tmp_path, monkeypat
 
 def test_default_config_file_is_used_without_an_argument():
     save_path("/opt/stir")
-    assert load_saved_path() == os.path.abspath("/opt/stir")
+    assert load_saved_path() == str(Path("/opt/stir").absolute())
 
 
-@pytest.mark.parametrize("text, match", [("{not json", "not valid JSON"), ("[1, 2]", "not a JSON object")])
+@pytest.mark.parametrize(("text", "match"), [("{not json", "not valid JSON"), ("[1, 2]", "not a JSON object")])
 def test_a_broken_config_file_is_ignored_with_a_warning(tmp_path, text, match):
     file = tmp_path / "config.json"
     file.write_text(text)
@@ -91,7 +112,7 @@ def test_a_broken_config_file_is_ignored_with_a_warning(tmp_path, text, match):
         assert load_saved_path(file) is None
     with pytest.warns(RuntimeWarning):
         save_path("/opt/stir", file)                      # overwritten with a valid file
-    assert load_saved_path(file) == os.path.abspath("/opt/stir")
+    assert load_saved_path(file) == str(Path("/opt/stir").absolute())
 
 
 def test_non_string_saved_value_is_ignored(tmp_path):
@@ -358,7 +379,7 @@ def test_a_valid_stir_config_dir_of_the_user_is_kept(tmp_path, clean_stir, monke
 
 
 # ---- environment for a new process -----------------------------------------------------------
-@pytest.mark.parametrize("platform, var", [("linux", "LD_LIBRARY_PATH"), ("darwin", "DYLD_LIBRARY_PATH")])
+@pytest.mark.parametrize(("platform", "var"), [("linux", "LD_LIBRARY_PATH"), ("darwin", "DYLD_LIBRARY_PATH")])
 def test_build_library_env_sets_only_the_library_path(tmp_path, platform, var):
     inst = fake_install(tmp_path / "inst")
     environ = {var: os.pathsep.join(["/old", str(inst / "lib")]), "PYTHONPATH": "/pp", "X": "1"}
@@ -376,7 +397,7 @@ def test_check_reports_success_with_where_stir_was_found(tmp_path):
     assert r.ok and not r.version_mismatch and str(inst / "python" / "stir") in r.message
 
 
-@pytest.mark.parametrize("path, match", [("", "Choose the folder"), ("   ", "Choose the folder")])
+@pytest.mark.parametrize(("path", "match"), [("", "Choose the folder"), ("   ", "Choose the folder")])
 def test_check_needs_a_path(path, match):
     r = check_stir(path)
     assert not r.ok and match in r.message
@@ -481,7 +502,7 @@ def test_check_says_when_the_library_path_is_needed(tmp_path, monkeypatch):
 
 
 @pytest.mark.skipif(sys.platform.startswith("win"), reason="Windows does not use a library path")
-@pytest.mark.parametrize("failure, shown", [("raise ImportError('undefined symbol: qt')", "undefined symbol: qt"),
+@pytest.mark.parametrize(("failure", "shown"), [("raise ImportError('undefined symbol: qt')", "undefined symbol: qt"),
                                             ("os._exit(134)", "exit status 134")])       # Qt aborts like this
 def test_check_refuses_a_library_path_that_breaks_the_viewer(tmp_path, monkeypatch, failure, shown):
     inst = fake_install(tmp_path / "inst", NEEDS_LIB)
@@ -528,11 +549,11 @@ def test_the_restart_command_ignores_python_files_in_the_current_folder(tmp_path
     for name in ("numpy", "argparse"):
         (tmp_path / f"{name}.py").write_text("raise SystemExit('ran a file from the current folder')\n")
     monkeypatch.chdir(tmp_path)
-    out = subprocess.run(restart_command(["--version"]), capture_output=True, text=True, cwd=tmp_path)
+    out = subprocess.run(restart_command(["--version"]), check=False, capture_output=True, text=True, cwd=tmp_path)
     assert out.returncode == 0 and "current folder" not in out.stdout + out.stderr
 
 
-@pytest.mark.parametrize("platform, var", [("linux", "LD_LIBRARY_PATH"), ("darwin", "DYLD_LIBRARY_PATH")])
+@pytest.mark.parametrize(("platform", "var"), [("linux", "LD_LIBRARY_PATH"), ("darwin", "DYLD_LIBRARY_PATH")])
 def test_restart_execs_once_with_the_library_path(tmp_path, monkeypatch, platform, var):
     monkeypatch.chdir(tmp_path)
     inst = fake_install(tmp_path / "inst")
@@ -619,7 +640,7 @@ def test_actions_initial_path_follows_the_precedence(tmp_path, monkeypatch):
     file = tmp_path / "c.json"
     assert StirSetupActions(config_file=file).initial_path() == ""
     save_path("/saved", file)
-    assert StirSetupActions(config_file=file).initial_path() == os.path.abspath("/saved")
+    assert StirSetupActions(config_file=file).initial_path() == str(Path("/saved").absolute())
     monkeypatch.setenv(ENV_VAR, "/env")
     assert StirSetupActions(config_file=file).initial_path() == "/env"
     assert StirSetupActions("/cli", config_file=file).initial_path() == "/cli"
@@ -653,7 +674,7 @@ def test_a_restart_keeps_the_cache_size(tmp_path, monkeypatch):
     for mib in (0, 256):
         restarts = []
         actions = StirSetupActions(None, restartable=True, config_file=tmp_path / "c.json", cache_mib=mib,
-                                   restart=lambda loc, args: restarts.append(args) or True)
+                                   restart=lambda loc, args, restarts=restarts: restarts.append(args) or True)
         assert actions.test(str(inst)).ok
         assert actions.apply(str(inst), "a.hs") is None
         parsed = build_parser().parse_args(restarts[0])

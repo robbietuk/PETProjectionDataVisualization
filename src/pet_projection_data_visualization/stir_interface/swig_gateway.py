@@ -15,16 +15,29 @@ import importlib
 import os
 import sys
 import warnings
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import ModuleType
-from typing import Any, Callable, Mapping, TypeAlias, TypeVar
+from typing import Any, TypeAlias, TypeVar
 
 import numpy as np
 import numpy.typing as npt
 
 from .gateway import ProjDataLayout, StirNotFoundError
-from .stir_config import (ENV_VAR, ResolvedStirPath, StirLocation, has_stir, is_frozen, load_saved_path, locate_stir,
-                          python_mismatch, set_stir_tables, stir_candidates, windows_dll_dirs)
+from .stir_config import (
+    ENV_VAR,
+    ResolvedStirPath,
+    StirLocation,
+    has_stir,
+    is_dir,
+    is_frozen,
+    load_saved_path,
+    locate_stir,
+    python_mismatch,
+    set_stir_tables,
+    stir_candidates,
+    windows_dll_dirs,
+)
 
 __all__ = ["ENV_VAR", "SwigProjData", "SwigStirGateway", "import_stir"]
 
@@ -51,8 +64,8 @@ def _module_dir(module: ModuleType) -> str | None:
     f = getattr(module, "__file__", None)
     if not f:
         return None
-    folder = os.path.dirname(os.path.abspath(f))
-    return os.path.dirname(folder) if os.path.basename(f).startswith("__init__.") else folder
+    file = Path(os.path.abspath(f))  # noqa: PTH100 - Path.resolve() would follow links
+    return str(file.parent.parent if file.name.startswith("__init__.") else file.parent)
 
 
 # where stir came from after a better candidate failed: later calls need not warn about that again
@@ -112,7 +125,7 @@ def import_stir(extra_path: str | None = None, environ: Mapping[str, str] | None
     explicit = bool(extra_path and extra_path.strip())
     saved = None if explicit or is_frozen() else load_saved_path(config_file)
     candidates = stir_candidates(extra_path, os.environ if environ is None else environ, saved)
-    if explicit and not os.path.isdir(candidates[0].location.python_dir):
+    if explicit and not is_dir(candidates[0].location.python_dir):
         raise StirNotFoundError(f"STIR python path does not exist: {candidates[0].location.python_dir}")
     loaded = sys.modules.get("stir")
     if loaded is not None:

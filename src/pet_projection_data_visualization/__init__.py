@@ -12,5 +12,5 @@ except ImportError:  # pragma: no cover - running from a checkout that was never
         from importlib.metadata import version as _version
 
         __version__ = _version("PETProjectionDataVisualization")
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 - the version is only shown, never fatal
         __version__ = "0.0.0+unknown"

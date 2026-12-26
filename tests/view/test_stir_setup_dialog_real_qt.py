@@ -2,6 +2,7 @@
 """The STIR setup window with real PySide6, offscreen, and stubbed Test/Save/restart."""
 import os
 import sys
+from typing import ClassVar
 
 import numpy as np
 import pytest
@@ -10,13 +11,14 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6 import QtWidgets  # noqa: E402
+from PySide6 import QtWidgets
 
-from pet_projection_data_visualization.model import StirCheck  # noqa: E402
-from pet_projection_data_visualization.sources.loader import make_source  # noqa: E402
-from pet_projection_data_visualization.view import stir_setup_dialog, window as window_module  # noqa: E402
-from pet_projection_data_visualization.view.stir_setup_dialog import StirSetupDialog  # noqa: E402
-from pet_projection_data_visualization.viewmodel import StirSetupViewModel, ViewerViewModel  # noqa: E402
+from pet_projection_data_visualization.model import StirCheck
+from pet_projection_data_visualization.sources.loader import make_source
+from pet_projection_data_visualization.view import stir_setup_dialog
+from pet_projection_data_visualization.view import window as window_module
+from pet_projection_data_visualization.view.stir_setup_dialog import StirSetupDialog
+from pet_projection_data_visualization.viewmodel import StirSetupViewModel, ViewerViewModel
 
 
 class FakeService:
@@ -118,7 +120,7 @@ def test_no_text_is_cut_off(dialog):
 # ---- the main window opens it ---------------------------------------------------------------
 class RecordingDialog:
     """Stands in for the modal dialog: records what it was given and 'saves' a path."""
-    shown = []
+    shown: ClassVar[list[str]] = []
     save_path = None
 
     def __init__(self, setup, parent=None):
@@ -148,7 +150,7 @@ def harness(app, monkeypatch, tmp_path):
 
 
 def test_the_window_opens_the_setup_for_a_hs_file_without_stir(harness):
-    win, vm, svc, tmp = harness
+    _win, vm, svc, tmp = harness
     (tmp / "scan.hs").write_text("")
     vm.load(str(tmp / "scan.hs"))
     assert RecordingDialog.shown == []                          # not from inside the load command
@@ -158,7 +160,7 @@ def test_the_window_opens_the_setup_for_a_hs_file_without_stir(harness):
 
 
 def test_the_window_never_opens_the_setup_for_numpy_files(harness):
-    win, vm, _, tmp = harness
+    _win, vm, _, tmp = harness
     np.save(tmp / "x.npy", np.zeros((4, 3, 5), dtype=np.float32))
     vm.load(str(tmp / "x.npy"))
     QtWidgets.QApplication.processEvents()
@@ -166,7 +168,7 @@ def test_the_window_never_opens_the_setup_for_numpy_files(harness):
 
 
 def test_save_in_the_setup_applies_the_path_and_retries(harness):
-    win, vm, svc, tmp = harness
+    _win, vm, svc, tmp = harness
     (tmp / "scan.hs").write_text("")
     RecordingDialog.save_path = "/good"
     vm.load(str(tmp / "scan.hs"))
@@ -180,7 +182,7 @@ def test_save_in_the_setup_applies_the_path_and_retries(harness):
 
 
 def test_two_failures_before_the_event_loop_open_one_window(harness):
-    win, vm, _, tmp = harness
+    _win, vm, _, tmp = harness
     (tmp / "scan.hs").write_text("")
     vm.load(str(tmp / "scan.hs"))
     vm.load(str(tmp / "scan.hs"))
