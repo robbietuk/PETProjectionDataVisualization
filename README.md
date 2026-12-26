@@ -143,7 +143,8 @@ After saving, the file opens. Some source builds also need `<prefix>/lib` on the
 (`LD_LIBRARY_PATH` on Linux, `DYLD_LIBRARY_PATH` on macOS), which is read only when a process starts. **Test** finds
 out whether yours does. If so, a viewer started from the command line restarts itself with that path, after saving and at
 every later start. A viewer opened with `launch()` tells you what to set instead. On Windows, STIR's `bin` and `lib`
-folders are registered with `os.add_dll_directory`. `PET_PDV_CONFIG_DIR` overrides the config folder.
+folders are registered with `os.add_dll_directory`. `PET_PDV_CONFIG_DIR` overrides the
+config folder, which also holds the settings remembered between sessions (`viewer.ini`).
 
 If `STIR_CONFIG_DIR` does not point at STIR's own tables, the viewer sets it to `share/STIR-<version>/config` of the
 STIR it uses. conda-forge's STIR needs this to read `.hs` files.

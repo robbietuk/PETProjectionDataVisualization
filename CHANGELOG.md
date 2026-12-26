@@ -83,6 +83,7 @@ under Unreleased below is the work since the viewer was split out of STIR's `exa
   axis played last, and the toolbar says which. The TOF row holds Bin | Sum | Mean | Max; its play
   button is disabled while TOF is collapsed, with a tooltip saying why. *Settings* chooses whether
   playback loops round or bounces back at the end of an axis.
+  With TOF data the window now needs a width of about 1040 px (780 px before).
 - **Profiles (#36, phase 5).** A *line profile* plot under the TOF profile, with a *Row | Column |
   Free* toggle. Row and Column read the exact bins of the image row or column through the cursor,
   named for the image type ("along tangential" on a sinogram or viewgram, the default), and a dashed

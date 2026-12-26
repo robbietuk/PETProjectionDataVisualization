@@ -81,6 +81,7 @@ def window_module(monkeypatch):
     pane_module = importlib.import_module("pet_projection_data_visualization.view.pane")
     pane_module.fit_graphics_width = lambda widget: None    # real Qt geometry arithmetic; test_window_real_qt covers it
     pane_module.coloured = lambda *args: None                # indexes a real colour table; the real-Qt tests cover it
+    pane_module.set_elided_title = lambda plot, title: plot.setTitle(title)   # likewise
     pane_module.style_line_roi = lambda roi, palette: None   # iterates real ROI handles; the real-Qt tests cover it
     yield module
     for name in _view_modules():

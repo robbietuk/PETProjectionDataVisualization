@@ -188,3 +188,18 @@ def test_settings_are_saved_before_the_stir_setup_may_restart_the_viewer(app, in
         win.set_palette(DARK)
         _dispose(win)
     assert seen == ["light"]
+
+
+def test_the_config_folder_variable_also_holds_the_viewer_settings(app, monkeypatch, tmp_path):
+    from pathlib import Path
+
+    from pet_projection_data_visualization import app as app_module
+    folder = tmp_path / "portable"                          # made on the first save
+    monkeypatch.setenv("PET_PDV_CONFIG_DIR", str(folder))
+    settings = app_module.open_settings()
+    settings.setValue("window/theme", "light")
+    settings.sync()
+    assert Path(settings.fileName()) == folder / "viewer.ini" and (folder / "viewer.ini").is_file()
+    monkeypatch.delenv("PET_PDV_CONFIG_DIR")
+    assert Path(app_module.open_settings().fileName()).name == "viewer.ini"
+    assert app_module.open_settings().value("window/theme") is None
