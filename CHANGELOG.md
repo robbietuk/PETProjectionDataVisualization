@@ -109,6 +109,8 @@ These came out of two independent code reviews, before the split from STIR:
   included). The mouse wheel and dragging zoom and pan only the counts axis, which cannot be panned
   below 0 when all counts are ≥ 0. A double-click or the "A" button fits the counts again. The
   plot's right-click menu is gone.
+- Memory grew with every segment or sinogram read from a STIR file, because the arrays from STIR's
+  `as_array()` (6.4.0 and 6.5.0) are never freed. The viewer now frees them.
 - The viewer warns when it can't check the axis order of STIR data, instead of skipping the check in silence.
 
 ### Changed

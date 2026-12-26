@@ -10,6 +10,7 @@
 
 import os
 import pathlib
+import weakref
 
 import numpy as np
 import pytest
@@ -98,6 +99,23 @@ def test_view_model_loads_a_real_file(projdata: str):
 
     vm = ViewerViewModel(make_source)
     assert vm.load(projdata) and vm.image is not None and vm.error is None
+
+
+def test_arrays_read_from_stir_are_freed(projdata):
+    """STIR's as_array() keeps a reference that nobody owns; without the workaround nothing is freed."""
+    handle = SwigStirGateway(stir_module=stir).open(projdata)
+    lay = handle.layout()
+    for _ in range(3):
+        for read in (
+            lambda: handle.read_segment(0, lay.min_tof),
+            lambda: handle.read_sinogram(0, lay.axial_ranges[0][0], lay.min_tof),
+        ):
+            arr = read()
+            total = float(arr.sum())
+            assert float(arr.sum()) == total  # still alive and intact while in use
+            freed = weakref.ref(arr)
+            del arr
+            assert freed() is None
 
 
 # ---- TOF only ------------------------------------------------------------------------------------------
