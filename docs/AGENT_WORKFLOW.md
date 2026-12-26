@@ -26,6 +26,7 @@ flowchart LR
 | [`agent-implement.yml`](../.github/workflows/agent-implement.yml) | Implement | `/approve` on an issue, the label `agent:approved`, or a manual run | the branch `agent/issue-N`, the pull request, comments |
 | [`agent-pr.yml`](../.github/workflows/agent-pr.yml) | Review | every non-draft pull request from this repository (opened, pushed to, reopened, ready); `/review` | inline review comments only. The workflow posts one "Agent review" comment, a label and the `agent/review` status |
 | [`agent-pr.yml`](../.github/workflows/agent-pr.yml) | Fix | a review that asks for changes on an `agent/` branch or a pull request labelled `agent:autofix`; `/fix` | that pull request's branch, comments |
+| [`agent-readme.yml`](../.github/workflows/agent-readme.yml) | README | a release published from `main` (not a pre-release); a manual run | the branch `docs/readme-<version>`, a pull request that corrects `README.md` and `docs/`. No pull request if nothing is out of date |
 | [`claude.yml`](../.github/workflows/claude.yml) | On demand | `@claude` in a comment or review | a `claude/...` branch, or the pull request's branch |
 
 ### Commands (owner, members and collaborators only)
@@ -73,7 +74,7 @@ in [CLAUDE.md](../CLAUDE.md#agent-labels). `scripts/agent_labels.sh` creates the
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `AGENT_MODEL` | `claude-opus-5-5` | Model for the implement, review, fix and `@claude` agents |
+| `AGENT_MODEL` | `claude-opus-5-5` | Model for the implement, review, fix, README and `@claude` agents |
 | `AGENT_TRIAGE_MODEL` | `claude-sonnet-5-5` | Model for triage |
 | `AGENT_MAX_FIX_ROUNDS` | `3` | Automatic fix rounds per pull request before `agent:needs-human` |
 
@@ -137,4 +138,5 @@ This is a public repository, so anyone can open an issue or a pull request.
   minutes) before it reviews, so that it can see the results.
 - Claude usage is billed to the credential in step 2: the plan's usage limits, or API tokens. Opus
   reviews and implementations cost the most. Set `AGENT_MODEL` to a Sonnet model to spend less.
+- The README agent runs once per release. If it opens a pull request, the review agent reviews that one like any other.
 - Each pull request gets at most `AGENT_MAX_FIX_ROUNDS` automatic fix rounds. `/fix` always runs.
