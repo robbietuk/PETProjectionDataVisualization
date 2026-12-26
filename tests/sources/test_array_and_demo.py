@@ -136,3 +136,19 @@ def test_a_demo_with_one_tof_bin_has_no_tof_positions():
 def test_shifted_tof_bins_keep_their_positions():
     g = shifted_tof_source(-2).info.geometry
     np.testing.assert_allclose(g.tof_part(0, 0, 0, 0, -2), small_demo().info.geometry.tof_part(0, 0, 0, 0, 0))
+
+
+def test_geometry_fits_only_the_data_it_was_made_for():
+    info = make_demo_source().info
+    g = info.geometry
+    assert info.geometry_fits()
+    for wrong in (dict(phi=g.phi[:3]), dict(min_view=5), dict(min_tangential=0), dict(s=g.s[1:]), dict(k=None),
+                  dict(min_tof=2), dict(min_axial={seg: 1 for seg in g.m})):
+        assert not dataclasses.replace(info, geometry=dataclasses.replace(g, **wrong)).geometry_fits(), wrong
+    assert not dataclasses.replace(info, geometry=None).geometry_fits()
+
+
+@pytest.mark.parametrize("size", [{}, dict(axial_base=4), dict(num_segments=13)])
+def test_every_demo_lor_ends_inside_the_invented_scanner(size):
+    g = make_demo_source(**size).info.geometry
+    assert max(abs(m) + abs(g.h[seg]) for seg, row in g.m.items() for m in row) < g.axial_length / 2
