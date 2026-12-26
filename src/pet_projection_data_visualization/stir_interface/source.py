@@ -5,13 +5,16 @@
 from __future__ import annotations
 
 import os
+from dataclasses import replace
 
 import numpy as np
 import numpy.typing as npt
 
 from ..model.geometry import NO_GEOMETRY, ScannerGeometry
+from ..model.header import HeaderMismatchError
 from ..model.info import ProjDataInfo
 from .gateway import StirGateway, StirProjDataHandle
+from .interfile_header import InterfileHeader
 
 
 class StirProjDataSource:
@@ -45,10 +48,24 @@ class StirProjDataSource:
 def open_stir_source(
     obj: object, stir_path: str | None = None, gateway: StirGateway | None = None
 ) -> StirProjDataSource:
-    """``obj`` is a filename or a ``stir.ProjData``. ``gateway`` defaults to the real SWIG one."""
+    """``obj`` is a filename or a ``stir.ProjData``. ``gateway`` defaults to the real SWIG one.
+
+    The header of an Interfile file is checked against its data file (see ``interfile_header``)."""
     if gateway is None:
         from .swig_gateway import SwigStirGateway  # imported here so the module can be loaded without stir
 
         gateway = SwigStirGateway(stir_path=stir_path)
-    handle = gateway.open(os.fspath(obj)) if isinstance(obj, (str, os.PathLike)) else gateway.wrap(obj)
-    return StirProjDataSource(handle)
+    if not isinstance(obj, (str, os.PathLike)):
+        return StirProjDataSource(gateway.wrap(obj))
+    filename = os.fspath(obj)
+    header = InterfileHeader.read(filename)
+    try:
+        source = StirProjDataSource(gateway.open(filename))
+    except OSError as exc:
+        why = None if header is None else header.why_not_opened()
+        if why is None:
+            raise
+        raise HeaderMismatchError(why) from exc
+    if header is not None:
+        source.info = replace(source.info, header=header.check(source.info.total_bins))
+    return source

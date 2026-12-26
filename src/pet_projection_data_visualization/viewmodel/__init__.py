@@ -21,7 +21,7 @@ from .playback import PlayMode, next_play_value
 from .profiles import LineMode, LineProfile, TofProfile
 from .readout import Corner, readout_corner
 from .stir_setup import StirSetupService, StirSetupViewModel
-from .viewer_viewmodel import ViewerViewModel
+from .viewer_viewmodel import LoadMessage, ViewerViewModel
 
 __all__ = [
     "COLORMAPS",
@@ -40,6 +40,7 @@ __all__ = [
     "LevelMode",
     "LineMode",
     "LineProfile",
+    "LoadMessage",
     "ObservableObject",
     "Observed",
     "PlayMode",
