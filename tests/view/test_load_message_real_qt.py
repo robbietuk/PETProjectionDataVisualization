@@ -69,11 +69,12 @@ def test_a_good_file_opens_none_and_closes_the_one_about_the_previous_file(windo
 def test_the_pop_up_shows_the_path_and_opens_the_log(app: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch):
     opened: list[str] = []
     monkeypatch.setattr(QtGui.QDesktopServices, "openUrl", lambda url: opened.append(url.toLocalFile()))
-    dialog = LoadMessageDialog(LoadMessage("Error loading data", "Error loading data", "/data/scan.hs", "/logs/v.log"))
+    dialog = LoadMessageDialog(LoadMessage("Error loading data", "/data/scan.hs", "/logs/v.log", "3% short"))
     assert dialog.path_box.text() == "/data/scan.hs" and dialog.path_box.isReadOnly()
+    assert dialog.detail.text() == "3% short" and not dialog.detail.isHidden()
     dialog.log_button.click()
     assert opened == ["/logs/v.log"]
-    without = LoadMessageDialog(LoadMessage("t", "t", "/data/scan.hs", ""))
-    assert without.log_button.isHidden()
+    without = LoadMessageDialog(LoadMessage("t", "/data/scan.hs", ""))
+    assert without.log_button.isHidden() and without.detail.isHidden()
     dialog.close()
     without.close()

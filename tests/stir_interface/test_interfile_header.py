@@ -46,15 +46,15 @@ def test_a_matching_header_has_nothing_to_report(tmp_path: Path):
 
 
 @pytest.mark.parametrize("percent", [-5, -3, 3, 5])
-def test_within_five_percent_passes_and_is_reported(tmp_path: Path, percent: int):
+def test_within_five_percent_opens_and_is_reported(tmp_path: Path, percent: int):
     report = header(write(tmp_path, size=40 * (100 + percent))).check(BINS)
-    assert report.size_difference == pytest.approx(percent / 100) and not report.too_long
+    assert report.size_difference == pytest.approx(percent / 100)
 
 
 @pytest.mark.parametrize("percent", [6, 100])
 def test_a_longer_file_opens_and_is_reported(tmp_path: Path, percent: int):
     report = header(write(tmp_path, size=40 * (100 + percent))).check(BINS)
-    assert report.size_difference == pytest.approx(percent / 100) and report.too_long
+    assert report.size_difference == pytest.approx(percent / 100)
 
 
 @pytest.mark.parametrize("percent", [-6, -50, -100])
@@ -84,14 +84,14 @@ def test_the_data_offset_does_not_count_as_data(tmp_path: Path, keyword: str):
 def test_several_data_sets_in_one_file_may_be_longer(tmp_path: Path, line: str):
     path = write(tmp_path, size=8 * BINS)
     Path(path).write_text(Path(path).read_text("utf-8").replace("!END", f"{line}\n!END"), "utf-8")
-    assert header(path).check(BINS).too_long == line.endswith("1")  # only one data set
+    assert bool(header(path).check(BINS).size_difference) == line.endswith("1")  # only one data set
 
 
-@pytest.mark.parametrize(("bins", "too_long"), [(BINS, False), (BINS // 2, True)])
-def test_the_first_data_set_ends_where_the_second_starts(tmp_path: Path, bins: int, too_long: bool):
+@pytest.mark.parametrize(("bins", "difference"), [(BINS, 0), (BINS // 2, 1)])
+def test_the_first_data_set_ends_where_the_second_starts(tmp_path: Path, bins: int, difference: float):
     offsets = {"data offset in bytes[1]": "100", "data offset in bytes[2]": str(100 + 4 * BINS)}
     path = write(tmp_path, size=100 + 8 * BINS, **offsets)
-    assert header(path).check(bins).too_long is too_long
+    assert header(path).check(bins).size_difference == difference
     with pytest.raises(HeaderMismatchError, match="too short"):
         header(path).check(2 * BINS)  # the file is long enough, the first data set is not
 
@@ -112,7 +112,7 @@ def test_numbers_are_read_as_stir_reads_them(tmp_path: Path, value: str):
 
 def test_a_size_that_cannot_be_checked_is_unknown_not_equal(tmp_path: Path):
     report = header(write(tmp_path, **{"data offset in bytes": "none"})).check(BINS)
-    assert report.size_difference is None and not report.too_long
+    assert report.size_difference is None
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="other systems do not store file names as UTF-8 bytes")

@@ -47,10 +47,10 @@ _R = TypeVar("_R")
 class LoadMessage:
     """A pop-up about a file. It is short on purpose: the log has the explanation."""
 
-    title: str
     text: str
     path: str
     log_path: str  # "" when there is no log file
+    detail: str = ""  # one line at most
 
 
 def _why_stir_failed(exc: Exception) -> str | None:
@@ -150,7 +150,7 @@ class ViewerViewModel(ObservableObject):
         except Exception as exc:  # noqa: BLE001 - any loader failure is reported, not raised
             _log.error("Could not load %s: %s", path or type(obj).__name__, exc)
             if isinstance(exc, HeaderMismatchError):
-                self._show_load_message("Error loading data", "Error loading data", path)
+                self._show_load_message("Error loading data", path)
                 why = "The log says why." if self._log_path else str(exc)
                 self._report_error(f"Could not load {Path(path).name}. {why}")
                 return False
@@ -187,7 +187,8 @@ class ViewerViewModel(ObservableObject):
         if notes := formatting.describe_header_check(dataset.info.header, misread):
             _log.warning("%s may be shown wrongly.\n%s", path or dataset.info.name, notes)
             if formatting.needs_attention(dataset.info.header, misread):
-                self._show_load_message("Data opened with warnings", "Data opened with warnings", path)
+                detail = f"The data file is {size}." if size else ""
+                self._show_load_message("Data opened with warnings", path, detail)
         return True
 
     @_command
@@ -259,8 +260,8 @@ class ViewerViewModel(ObservableObject):
         self._report_error(message)
 
     # ---- internals ---------------------------------------------------------------------
-    def _show_load_message(self, title: str, text: str, path: str) -> None:
-        self.load_message = LoadMessage(title, text, path, self._log_path)
+    def _show_load_message(self, text: str, path: str, detail: str = "") -> None:
+        self.load_message = LoadMessage(text, path, self._log_path, detail)
         self._mark_changed("load_message")  # show it again when the same file is opened again
 
     def _remember(self, path: str) -> None:

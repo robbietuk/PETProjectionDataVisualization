@@ -39,7 +39,7 @@ def test_guessed_lines_open_with_a_short_message_and_are_explained_in_the_log(ca
     assert vm.load("scan.hs") and vm.loaded and vm.error is None
     path = str(Path("scan.hs").absolute())
     text = "Data opened with warnings"
-    assert vm.load_message == LoadMessage(text, text, path, "/logs/viewer.log")
+    assert vm.load_message == LoadMessage(text, path, "/logs/viewer.log")
     assert path in caplog.text
     assert "'number format' is missing: STIR read the data as unsigned integer" in caplog.text
     assert "'imagedata byte order' has the value 'small'" in caplog.text
@@ -67,7 +67,7 @@ def test_impossible_values_warn(caplog: pytest.LogCaptureFixture):
 
 
 def test_a_much_longer_file_warns(caplog: pytest.LogCaptureFixture):
-    vm = vm_opening(with_header(small_demo(), HeaderReport(size_difference=1.0, too_long=True)))
+    vm = vm_opening(with_header(small_demo(), HeaderReport(size_difference=1.0)))
     assert vm.load("scan.hs") and vm.load_message is not None
     assert "2.0 times as long as the header says" in caplog.text
 
@@ -87,13 +87,16 @@ def test_the_message_is_dismissed_replaced_and_repeated():
     assert vm.load_message is None
 
 
-def test_a_small_size_difference_is_named_without_a_pop_up(caplog: pytest.LogCaptureFixture):
+def test_any_size_difference_shows_the_message(caplog: pytest.LogCaptureFixture):
     vm = ViewerViewModel(as_is)
     vm.load(with_header(small_demo(), HeaderReport(size_difference=-0.028)))
-    assert vm.load_message is None and "2.8% shorter" in caplog.text
+    message = need(vm.load_message)
+    assert message.detail == "The data file is 2.8% shorter than the header says." and "2.8% shorter" in caplog.text
     assert "Data file:   2.8% shorter than the header says" in vm.pane.info_text
     assert "2.8% shorter than the header says" in vm.status
     vm.load(with_header(small_demo(), HeaderReport(size_difference=None)))
     assert "size not checked against the header" in vm.pane.info_text and "header" not in vm.status
+    assert vm.load_message is None  # not known to be wrong
     vm.load(with_header(small_demo(), HeaderReport(size_difference=1e-6)))
+    assert vm.load_message is not None
     assert "less than 0.1% longer" in vm.status

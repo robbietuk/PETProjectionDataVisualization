@@ -37,7 +37,6 @@ class HeaderReport:
     guesses: tuple[HeaderGuess, ...] = ()
     # (actual - expected) / expected size of the data; None when the size could not be checked
     size_difference: float | None = 0.0
-    too_long: bool = False  # so much longer that the header may be wrong
     integer_bytes: int | None = None  # bytes per value if the header says integers
 
 

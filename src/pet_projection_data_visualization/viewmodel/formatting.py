@@ -43,7 +43,7 @@ def describe_size_difference(header: HeaderReport | None) -> str:
 
 def needs_attention(header: HeaderReport | None, misread: bool) -> bool:
     """Is it likely enough that the data is shown wrongly to interrupt the user?"""
-    return misread or (header is not None and (bool(header.guesses) or header.too_long))
+    return misread or (header is not None and (bool(header.guesses) or bool(header.size_difference)))
 
 
 def describe_header_check(header: HeaderReport | None, misread: bool) -> str:

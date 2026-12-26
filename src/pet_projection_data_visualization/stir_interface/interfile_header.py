@@ -19,7 +19,7 @@ from pathlib import Path
 
 from ..model.header import HeaderGuess, HeaderMismatchError, HeaderReport
 
-SIZE_TOLERANCE = 0.05  # a data file this much shorter or longer than expected passes
+SIZE_TOLERANCE = 0.05  # a data file this much shorter than expected still opens, with a warning
 _MAX_HEADER_BYTES = 4 << 20  # real headers are a few kB
 
 _DATA_FILE = "name of data file"
@@ -141,18 +141,16 @@ class InterfileHeader:
 
     def check(self, total_bins: int) -> HeaderReport:
         """Compare with the data file, for data of ``total_bins`` values. Raises ``HeaderMismatchError`` when
-        the file is compressed, or shorter by more than ``SIZE_TOLERANCE``. A longer file is only reported: a
+        the file is compressed, or shorter by more than ``SIZE_TOLERANCE``. A smaller difference and a longer file are only reported: a
         header may describe the first part of a file on purpose (as in STIR's own SPECT test data)."""
         if self.values.get("%compression", "").lower() == "on":
             raise HeaderMismatchError(
                 f"the data file {_shown(self._data_path.name)} is compressed, which STIR cannot read. Uncompress "
                 "it first with the scanner's software"
             )
-        difference = self._size_difference(total_bins)
         return HeaderReport(
             self._guesses(),
-            difference,
-            too_long=difference is not None and difference > SIZE_TOLERANCE,
+            self._size_difference(total_bins),
             integer_bytes=self._bytes_per_value if self._number_format.endswith("integer") else None,
         )
 

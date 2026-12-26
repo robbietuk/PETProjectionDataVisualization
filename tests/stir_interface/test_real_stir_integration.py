@@ -215,10 +215,26 @@ def test_a_wrong_number_size_is_noticed(tof_file, tmp_path):
         .replace("number format := float", "number format := signed integer")
     )
     pathlib.Path(path).write_text(text, encoding="latin-1")
-    assert need(open_stir_source(path).info.header).too_long
+    assert need(open_stir_source(path).info.header).size_difference == 1
     text = text.replace("bytes per pixel := 2", "bytes per pixel := 4").replace("signed integer", "float")
     pathlib.Path(path).write_text(text, encoding="latin-1")
     data = next(tmp_path.glob("*.s"))
     data.write_bytes(data.read_bytes()[: data.stat().st_size // 2])
     with pytest.raises(OSError, match="too short"):
         open_stir_source(path)
+
+
+def test_small_mismatches_open_and_show_the_message(tof_file, tmp_path):
+    """The commonest slips are far below 5%: a header one column off, a forgotten offset, an interrupted copy."""
+    columns = open_stir_source(tof_file[0]).info.num_tangential
+    column = _edited(tof_file, tmp_path, f"!matrix size [1] := {columns}", f"!matrix size [1] := {columns - 1}")
+    vm = ViewerViewModel(open_stir_source)
+    assert vm.load(column) and "longer than the header says" in need(vm.load_message).detail
+    path = _edited(tof_file, tmp_path, "number format", "number format")
+    data = next(tmp_path.glob("*.s"))
+    whole = data.read_bytes()
+    assert vm.load(path) and vm.load_message is None
+    data.write_bytes(bytes(512) + whole)
+    assert vm.load(path) and "longer than the header says" in need(vm.load_message).detail
+    data.write_bytes(whole[: int(len(whole) * 0.97)])
+    assert vm.load(path) and "3.0% shorter than the header says" in need(vm.load_message).detail
