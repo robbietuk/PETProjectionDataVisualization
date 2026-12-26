@@ -60,6 +60,16 @@ def test_a_release_waits_for_every_check():
         assert "contents: write" not in _read(name), name
 
 
+@needs_workflows
+def test_only_a_job_without_the_agent_records_the_fix_rounds():
+    """Labels and comments on a pull request need `pull-requests: write`, which the fix agent must not have."""
+    fix, record = re.split(r"^  record:$", _read("agent-pr.yml").split("\n  fix:\n")[1], flags=re.MULTILINE)
+    assert "claude-code-action" in fix and "pull-requests: read" in fix and "pull-requests: write" not in fix
+    assert "claude-code-action" not in record and "actions/checkout" not in record and "pull-requests: write" in record
+    for call in ("addLabels", "removeLabel", "createComment"):
+        assert call not in fix and call in record, call
+
+
 # A stand-in for `curl`: fails the first $FAKE_FAILURES calls (as a crash would), then writes the URL it was given.
 FAKE_CURL = """#!/usr/bin/env bash
 echo x >> "$FAKE_LOG"
