@@ -64,8 +64,16 @@ def test_a_release_waits_for_every_check():
 def test_only_a_job_without_the_agent_records_the_fix_rounds():
     """Labels and comments on a pull request need `pull-requests: write`, which the fix agent must not have."""
     fix, record = re.split(r"^  record:$", _read("agent-pr.yml").split("\n  fix:\n")[1], flags=re.MULTILINE)
-    assert "claude-code-action" in fix and "pull-requests: read" in fix and "pull-requests: write" not in fix
-    assert "claude-code-action" not in record and "actions/checkout" not in record and "pull-requests: write" in record
+    assert (
+        "claude-code-action" in fix
+        and "\n      pull-requests: read\n" in fix
+        and "\n      pull-requests: write" not in fix
+    )
+    assert (
+        "claude-code-action" not in record
+        and "actions/checkout" not in record
+        and "\n      pull-requests: write\n" in record
+    )
     for call in ("addLabels", "removeLabel", "createComment"):
         assert call not in fix and call in record, call
 
