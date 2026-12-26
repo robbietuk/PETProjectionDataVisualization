@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Every control of the window, used as a person would, and checked against what is behind it.
+"""The controls of the window, used as a person would, and checked against what is behind them.
 
 Qt's own test tool, QTest, sends the clicks, drags and keys inside Qt (offscreen, like the other view tests):
 nothing touches a real mouse, keyboard or screen. Each test uses a control where it is on the window, then asks the
 view model whether its value changed and, for anything that picks a slice, whether the image now holds that slice of
 the source data. So a control that is hidden, covered, disabled or not connected fails its test.
+
+Other files cover the keyboard shortcuts, the theme switch, the recent files, the error banner, the free profile line,
+the folded profiles and the mouse on the TOF plot.
 """
 
 from __future__ import annotations
@@ -27,6 +30,8 @@ from fakes import small_demo
 from helpers import need
 from pet_projection_data_visualization.model import SliceMode, TofMode
 from pet_projection_data_visualization.sources import ArraySource
+from pet_projection_data_visualization.view.styling import apply_theme
+from pet_projection_data_visualization.view.theme import DARK
 from pet_projection_data_visualization.view.window import ViewerWindow
 from pet_projection_data_visualization.viewmodel import LevelMode, LineMode, PlayMode, ViewerViewModel
 
@@ -65,7 +70,8 @@ def files():
 
 @pytest.fixture
 def empty_win(app: QtWidgets.QApplication, files: Files):
-    """The window before any data is loaded."""
+    """The window before any data is loaded, in the theme the viewer starts with."""
+    apply_theme(app, DARK)
     w = ViewerWindow(ViewerViewModel(files.as_source, demo_factory=files.demo))
     w.resize(1320, 840)
     w.show()
@@ -160,6 +166,46 @@ def _on_image(win: ViewerWindow, fx: float, fy: float) -> QtCore.QPoint:
     return win.pane.glw.mapFromScene(QtCore.QPointF(box.x() + fx * box.width(), box.y() + fy * box.height()))
 
 
+def _drawn(win: ViewerWindow) -> list[list[QtGui.QColor]]:
+    """The colour on the window in the middle of every pixel of the data, by row and column."""
+    picture = win.pane.glw.grab().toImage()
+    rows, cols = need(win.vm.pane.image).data.shape
+    ratio = picture.devicePixelRatio()
+    return [
+        [picture.pixelColor(_on_image(win, (c + 0.5) / cols, (r + 0.5) / rows) * ratio) for c in range(cols)]
+        for r in range(rows)
+    ]
+
+
+def _assert_drawn(win: ViewerWindow, data: np.ndarray) -> None:
+    """The picture on the window is light where ``data`` is high."""
+    __tracebackhide__ = True
+    lightness = [colour.lightnessF() for row in _drawn(win) for colour in row]
+    # every colour map used here gets lighter with the value, though not evenly
+    assert np.corrcoef(lightness, data.ravel())[0, 1] > 0.8, "the picture does not look like the data"
+
+
+def _brightest(win: ViewerWindow) -> tuple[int, int]:
+    """The row and column of the highest value of the image."""
+    row, col = np.unravel_index(int(need(win.vm.pane.image).data.argmax()), need(win.vm.pane.image).data.shape)
+    return int(row), int(col)
+
+
+def _at_pixel(win: ViewerWindow, row: int, col: int) -> QtCore.QPoint:
+    rows, cols = need(win.vm.pane.image).data.shape
+    return _on_image(win, (col + 0.5) / cols, (row + 0.5) / rows)
+
+
+def _choose_from_menu(win: ViewerWindow, menu_name: str, entry: str) -> None:
+    bar = win.menu_bar
+    title = next(a for a in bar.actions() if a.text() == menu_name)
+    _click(bar, bar.actionGeometry(title).center())
+    menu = QtWidgets.QApplication.activePopupWidget()
+    assert isinstance(menu, QtWidgets.QMenu)
+    action = next(a for a in menu.actions() if a.text() == entry)
+    QTest.mouseClick(menu, LEFT, pos=menu.actionGeometry(action).center())
+
+
 def _assert_shows_the_selected_slice(win: ViewerWindow) -> None:
     """The view model's image, and the pixels drawn on the window, are the selected slice of the source data."""
     __tracebackhide__ = True
@@ -173,14 +219,7 @@ def _assert_shows_the_selected_slice(win: ViewerWindow) -> None:
         SliceMode.TANGENTIAL: lambda: segment[:, :, sel.tangential - source.info.min_tangential],
     }[sel.slice_mode]()
     np.testing.assert_allclose(image.data, expected)
-
-    picture = win.pane.glw.grab().toImage()
-    rows, cols = image.data.shape
-    drawn = np.empty((rows, cols))
-    for row, col in np.ndindex(rows, cols):
-        drawn[row, col] = picture.pixelColor(_on_image(win, (col + 0.5) / cols, (row + 0.5) / rows)).lightnessF()
-    # every colour map used here gets lighter with the value, though not evenly
-    assert np.corrcoef(drawn.ravel(), expected.ravel())[0, 1] > 0.8, "the picture does not look like the data"
+    _assert_drawn(win, expected)
 
 
 # ---- choosing the slice ----------------------------------------------------------------------------------------
@@ -255,15 +294,16 @@ def test_clicking_a_tof_mode_reduces_the_tof_bins(win: ViewerWindow, mode):
     bins = np.stack([source.get_segment(sel.segment, k)[:, axial, :] for k in source.info.tof_bins])
     reduce = {TofMode.SUM: bins.sum, TofMode.MEAN: bins.mean, TofMode.MAX: bins.max}[mode]
     np.testing.assert_allclose(need(pane.image).data, reduce(axis=0), rtol=1e-5)
+    _assert_drawn(win, reduce(axis=0))
 
 
 # ---- the image and its colours ---------------------------------------------------------------------------------
 def test_moving_over_the_image_reads_the_value_there(win: ViewerWindow):
     pane, image = win.vm.pane, need(win.vm.pane.image)
-    rows, cols = image.data.shape
-    row, col = np.unravel_index(int(image.data.argmax()), image.data.shape)
+    row, col = _brightest(win)
     port = win.pane.glw.viewport()
-    pos = _on_image(win, (col + 0.5) / cols, (row + 0.5) / rows)
+    pos = _at_pixel(win, row, col)
+    QTest.mouseMove(port, pos + QtCore.QPoint(9, 9))  # Qt sends no move to where the mouse was last
     _reach(port, pos)
     QTest.mouseMove(port, pos)
     assert _wait_for(lambda: pane.readout != ()), "no value under the mouse"
@@ -307,15 +347,21 @@ def test_the_display_flyout_changes_the_colours(win: ViewerWindow):
     assert combo is not None
     _click(combo)  # opens the list
     names = combo.view()
-    entry = names.visualRect(names.model().index(combo.findText("magma"), 0)).center()
-    QTest.mouseMove(names.viewport(), entry)
-    QTest.qWait(QtWidgets.QApplication.doubleClickInterval() + 20)  # the list ignores a click right after it opens
-    QTest.mouseClick(names.viewport(), LEFT, pos=entry)
-    assert pane.colormap == "magma"
+    assert _wait_for(names.isVisible)
+    for _ in range(combo.findText("magma") - combo.currentIndex()):
+        QTest.keyClick(names, Key.Key_Down)
+    QTest.keyClick(names, Key.Key_Return)
+    assert _wait_for(lambda: pane.colormap == "magma")
+    row, col = _brightest(win)
+    shown = _drawn(win)[row][col]
+    assert (shown.red(), shown.green(), shown.blue()) == pytest.approx((252, 253, 191), abs=3)  # the top of magma
     data = need(pane.image).data
     _click_switch(win.log_switch)
     assert pane.log_display
     np.testing.assert_allclose(need(pane.image).data, np.log1p(np.maximum(data, 0)), rtol=1e-5)
+    _click_switch(win.log_switch)
+    assert not pane.log_display
+    np.testing.assert_allclose(need(pane.image).data, data)
 
 
 # ---- profiles and animation ------------------------------------------------------------------------------------
@@ -326,26 +372,39 @@ def test_the_settings_flyout_changes_the_profiles_and_the_animation(win: ViewerW
     assert pane.fps == 12
     _click_button(win.play_mode_control, "Bounce")
     assert pane.play_mode is PlayMode.BOUNCE
-    _click_switch(win.tof_profile_switch)
-    assert not pane.show_tof_profile
-    _click_switch(win.line_profile_switch)
-    assert not pane.show_line_profile
+    for switch, plot, shown in (
+        (win.tof_profile_switch, win.pane.tof_dock, lambda: pane.show_tof_profile),
+        (win.line_profile_switch, win.pane.line_dock, lambda: pane.show_line_profile),
+    ):
+        _click_switch(switch)
+        assert not shown() and not plot.isVisible()
+        _click_switch(switch)
+        assert shown() and plot.isVisible()
 
 
 def test_the_line_profile_controls_change_what_it_reads(win: ViewerWindow):
-    pane = win.vm.pane
-    for mode in (LineMode.COLUMN, LineMode.FREE, LineMode.ROW):
+    pane, data = win.vm.pane, need(win.vm.pane.image).data
+    row, col = _brightest(win)
+    _click(win.pane.glw.viewport(), _at_pixel(win, row, col))  # the profile reads through here
+    for mode, line in ((LineMode.COLUMN, data[:, col]), (LineMode.ROW, data[row, :])):
         _click_button(win.pane.line_mode_control, mode.name.capitalize())
         assert pane.line_mode is mode
+        np.testing.assert_allclose(need(pane.line_profile).y, line, rtol=1e-5)
     _click_switch(win.pane.overlay_switch)
-    assert pane.show_tof_overlay
+    sel, source = need(pane.selection), small_demo()
+    axial = sel.axial - source.info.axial_range(sel.segment)[0]
+    per_bin = [source.get_segment(sel.segment, k)[row, axial, :] for k in source.info.tof_bins]
+    np.testing.assert_allclose(need(pane.line_profile).overlay, per_bin, rtol=1e-5)
+    _click_switch(win.pane.overlay_switch)
+    assert need(pane.line_profile).overlay == ()
+    _click_button(win.pane.line_mode_control, "Free")
+    assert pane.line_mode is LineMode.FREE and win.pane.free_roi.isVisible()
 
 
 def test_clicking_the_image_freezes_the_profile_of_that_line_of_response(win: ViewerWindow):
-    pane, image = win.vm.pane, need(win.vm.pane.image)
-    rows, cols = image.data.shape
-    row, col = np.unravel_index(int(image.data.argmax()), image.data.shape)
-    _click(win.pane.glw.viewport(), _on_image(win, (col + 0.5) / cols, (row + 0.5) / rows))
+    pane = win.vm.pane
+    row, col = _brightest(win)
+    _click(win.pane.glw.viewport(), _at_pixel(win, row, col))
     assert pane.frozen_at is not None
     sel, source = need(pane.selection), small_demo()
     axial = sel.axial - source.info.axial_range(sel.segment)[0]
@@ -374,23 +433,29 @@ def test_the_data_flyout_opens_the_typed_path_and_the_demo(win: ViewerWindow, fi
     assert files.opened == ["demo"]
 
 
-def test_browse_opens_the_chosen_file(win: ViewerWindow, files: Files, monkeypatch):
+@pytest.mark.parametrize("control", ["Browse...", "File > Open", "empty page"])
+def test_the_file_dialog_opens_the_chosen_file(empty_win: ViewerWindow, files: Files, monkeypatch, control):
     monkeypatch.setattr(QtWidgets.QFileDialog, "getOpenFileName", lambda *_args: ("chosen.npy", ""))
-    _click(win.rail.buttons["data"])
-    files.opened.clear()
-    _click_button(win.rail.pages["data"], "Browse...")
-    assert files.opened == ["chosen.npy"]
+    if control == "Browse...":
+        _click(empty_win.rail.buttons["data"])
+        _click_button(empty_win.rail.pages["data"], "Browse...")
+    elif control == "File > Open":
+        _choose_from_menu(empty_win, "&File", "&Open...")
+    else:
+        _click_button(empty_win.empty, "Open file...")
+    assert files.opened == ["chosen.npy"] and empty_win.vm.loaded
 
 
 def test_the_file_menu_opens_the_demo(empty_win: ViewerWindow, files: Files):
-    bar = empty_win.menu_bar
-    file_menu = next(a for a in bar.actions() if a.text() == "&File")
-    _click(bar, bar.actionGeometry(file_menu).center())
-    menu = need(QtWidgets.QApplication.activePopupWidget())
-    assert isinstance(menu, QtWidgets.QMenu)
-    demo = next(a for a in menu.actions() if "Demo" in a.text())
-    QTest.mouseClick(menu, LEFT, pos=menu.actionGeometry(demo).center())
+    _choose_from_menu(empty_win, "&File", "&Demo data (synthetic TOF)")
     assert files.opened == ["demo"] and empty_win.vm.loaded
+
+
+def test_the_file_menu_saves_the_image(win: ViewerWindow, tmp_path, monkeypatch):
+    target = tmp_path / "slice.png"
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *_args: (str(target), ""))
+    _choose_from_menu(win, "&File", "&Save image...")
+    assert not QtGui.QImage(str(target)).isNull(), win.vm.error
 
 
 def test_the_empty_page_opens_the_demo(empty_win: ViewerWindow, files: Files):

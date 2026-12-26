@@ -192,6 +192,8 @@ def main() -> None:
     p.add_argument("--dist", type=Path, default=ROOT / "dist")
     p.add_argument("--work", type=Path, default=ROOT / "build" / "pyinstaller")
     args = p.parse_args()
+    if args.x11 and not sys.platform.startswith("linux"):
+        p.error("--x11 is for Linux")
     if args.x11 and not args.installer:
         p.error("--x11 tests the installed app: add --installer")
 

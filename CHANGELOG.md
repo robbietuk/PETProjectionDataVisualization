@@ -121,6 +121,9 @@ first release, everything under Unreleased below is the work since the viewer wa
 
 ### Fixed
 
+- The number boxes for the segment, axial position, view, tangential position and TOF bin show their number
+  again with PySide6 6.11.3 and 6.12.0, where they were empty (#214).
+
 These came out of two independent code reviews, before the split from STIR:
 
 - A failed load or slice read leaves the previous data, selection and widgets exactly as they were.
