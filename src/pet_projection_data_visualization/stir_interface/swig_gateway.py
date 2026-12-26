@@ -244,6 +244,24 @@ def _ring_differences(info: StirObject, h: dict[int, float]) -> dict[int, tuple[
     return result
 
 
+def _axial_positions(
+    info: StirObject, new_bin: Callable[..., StirObject], ranges: dict[int, tuple[int, int]], ring_spacing: float
+) -> dict[int, tuple[float, ...]] | None:
+    """``get_m`` of every axial position, by segment, worked out as STIR does: each segment is centred in the
+    scanner. None if that puts positions where no pair of rings is.
+
+    ``get_m`` itself must not be called for such data, for example compressed data with one axial position
+    trimmed off: STIR then throws where Python cannot catch it, which ends the process."""
+    result: dict[int, tuple[float, ...]] = {}
+    for seg, (first, last) in ranges.items():
+        step = float(info.get_sampling_in_m(new_bin(seg, 0, first, 0)))
+        two_per_ring = step < 0.75 * ring_spacing
+        if two_per_ring and (first + last) % 2:
+            return None
+        result[seg] = tuple((axial - (first + last) / 2) * step for axial in range(first, last + 1))
+    return result
+
+
 class SwigProjData:
     """Handle for one ``stir.ProjData``."""
 
@@ -300,9 +318,12 @@ class SwigProjData:
         """Read the position of every bin. On a cylindrical scanner phi, s, m and h each depend only on the
         bin numbers they are read for here, which is not so for the other scanner types.
 
-        ``get_proj_data_info`` returns STIR's base class in Python, so the methods for detector and ring pairs
-        do not exist on it. Do not ask the scanner for ``get_num_transaxial_blocks``: for an unknown scanner
-        it divides by zero, which ends the process and cannot be caught."""
+        Depending on the version of STIR and on where the data came from, ``get_proj_data_info`` may return
+        STIR's base class in Python, which has no methods for detector and ring pairs.
+
+        Two STIR methods can end the process, which cannot be caught, so do not call them: ``get_m`` (see
+        ``_axial_positions``) and the scanner's ``get_num_transaxial_blocks``, which divides by zero for an
+        unknown scanner."""
         info = self._pd.get_proj_data_info()
         scanner = info.get_scanner()
         try:
@@ -321,6 +342,9 @@ class SwigProjData:
         segments = range(lay.min_segment, lay.max_segment + 1)
         view, segment = lay.min_view, 0 if 0 in segments else lay.min_segment
         axial = lay.axial_ranges[segment][0]
+        m = _axial_positions(info, new_bin, {seg: lay.axial_ranges[seg] for seg in segments}, spacing)
+        if m is None:
+            return UNREADABLE_GEOMETRY
         tangentials = range(lay.min_tangential, lay.max_tangential + 1)
         centre = min(tangentials, key=abs)
         s = tuple(float(info.get_s(new_bin(segment, view, axial, t))) for t in tangentials)
@@ -351,13 +375,7 @@ class SwigProjData:
             min_tangential=lay.min_tangential,
             s=s,
             min_axial={seg: lay.axial_ranges[seg][0] for seg in segments},
-            m={
-                seg: tuple(
-                    float(info.get_m(new_bin(seg, view, a, centre)))
-                    for a in range(lay.axial_ranges[seg][0], lay.axial_ranges[seg][1] + 1)
-                )
-                for seg in segments
-            },
+            m=m,
             h=h,
             min_tof=lay.min_tof,
             k=k,

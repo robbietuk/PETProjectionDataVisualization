@@ -49,7 +49,9 @@ class ScannerGeometry:
     ring_spacing: float
     num_rings: int
     detectors_per_ring: int
-    tilt: float  # angle of the first detector, in radians
+    # detector d is at (radius sin(psi), -radius cos(psi)) with psi = tilt + 2 pi d / detectors_per_ring, in
+    # radians: without tilt the first one is at -y, a quarter turn away from where phi starts
+    tilt: float
     crystals_per_block: tuple[int, int]  # (around the ring, along the axis); 0 = unknown
     min_view: int
     phi: tuple[float, ...]  # radians, by view

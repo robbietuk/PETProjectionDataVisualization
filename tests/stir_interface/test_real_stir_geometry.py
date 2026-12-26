@@ -16,7 +16,11 @@ import pytest
 stir = pytest.importorskip("stir")
 
 from helpers import need  # noqa: E402 - only with stir
-from pet_projection_data_visualization.model import CYLINDRICAL_ONLY, ScannerGeometry  # noqa: E402 - only with stir
+from pet_projection_data_visualization.model import (  # noqa: E402 - only with stir
+    CYLINDRICAL_ONLY,
+    UNREADABLE_GEOMETRY,
+    ScannerGeometry,
+)
 from pet_projection_data_visualization.stir_interface.swig_gateway import SwigStirGateway  # noqa: E402 - only with stir
 
 SRC = pathlib.Path(__file__).resolve().parents[2] / "src"
@@ -132,6 +136,46 @@ print("note:", handle.geometry())
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
     assert done.returncode == 0, done.stderr[-2000:]
     assert "note: No scanner geometry in this data" in done.stdout
+
+
+def test_compressed_data_with_one_axial_position_trimmed_opens_without_geometry():
+    """In its own process: STIR's ``get_m`` ends the whole process for such data."""
+    code = f"""
+import sys
+sys.path.insert(0, {str(SRC)!r})
+import stir
+from pet_projection_data_visualization.stir_interface import open_stir_source
+scanner = stir.Scanner.get_scanner_from_name("Siemens mMR")
+for segment in (0, 1):
+    info = stir.ProjDataInfo.construct_proj_data_info(scanner, 11, 60, 63, 21, False)
+    info.set_max_axial_pos_num(info.get_max_axial_pos_num(segment) - 1, segment)
+    source = open_stir_source(stir.ProjDataInMemory(stir.ExamInfo(), info))
+    print(source.info.geometry, source.info.geometry_note, source.get_segment(segment, 0).shape)
+"""
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr[-2000:]
+    note = f"None {UNREADABLE_GEOMETRY}"
+    assert f"{note} (63, 126, 21)" in done.stdout and f"{note} (63, 114, 21)" in done.stdout
+
+
+@pytest.mark.parametrize(
+    ("name", "span", "max_ring_difference"), [("Siemens mMR", 11, 60), ("Siemens mMR", 1, 3), ("Discovery 690", 2, 23)]
+)
+def test_axial_positions_and_h_are_stirs_own_for_trimmed_data(name, span, max_ring_difference):
+    """Axial positions that start above 0 and no segment 0. STIR's ``get_m`` is safe here: an even number is cut."""
+    info = make_projdata(name, max_ring_difference, 63 if "mMR" in name else 72, 11, span=span)[1]
+    info.set_min_axial_pos_num(3, 1)
+    info.set_max_axial_pos_num(info.get_max_axial_pos_num(1) - 1, 1)
+    info.reduce_segment_range(1, 2)
+    g = SwigStirGateway(stir_module=stir).wrap(stir.ProjDataInMemory(stir.ExamInfo(), info)).geometry()
+    assert isinstance(g, ScannerGeometry)
+    assert g.min_axial == {1: 3, 2: 0}
+    for segment, m in g.m.items():
+        first = g.min_axial[segment]
+        assert first + len(m) - 1 == info.get_max_axial_pos_num(segment)
+        assert m == pytest.approx([info.get_m(stir.Bin(segment, 0, first + i, 0)) for i in range(len(m))], abs=1e-4)
+        half_chord = math.sqrt(g.radius**2 - info.get_s(stir.Bin(segment, 0, first, 0)) ** 2)
+        assert g.h[segment] == pytest.approx(info.get_tantheta(stir.Bin(segment, 0, first, 0)) * half_chord)
 
 
 def test_default_arc_corrected_data_reaches_beyond_the_ring_and_still_has_a_geometry():
