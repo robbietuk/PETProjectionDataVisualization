@@ -11,7 +11,8 @@ Results, in dist/:
     Linux    PETProjectionDataVisualization/      (one folder)        archive: .tar.gz
 
 ``--installer`` also makes the one-file installer for this system (see make_installer.py), installs it, runs the
-self-test on the installed app and uninstalls it.
+self-test on the installed app and uninstalls it. ``--x11`` (Linux) also starts the installed app in a real window,
+through Qt's xcb plugin, which fails when the app lacks one of the libraries that plugin needs.
 
 The self-test runs the frozen executable headless (QT_QPA_PLATFORM=offscreen) on the demo data, and on
 ``--sample`` (or $STIR_TEST_PROJDATA) when given. It fails unless STIR's extension module and every
@@ -130,12 +131,12 @@ def check_bundle_isolation(report: str, bundle: Path, tag: str) -> None:
     print(f"== {tag}: stir._stir and all {len(libs)} loaded libraries are bundled or system ones", flush=True)
 
 
-def self_test(bundle: Path, args: list[str], tag: str, out_dir: Path) -> None:
+def self_test(bundle: Path, args: list[str], tag: str, out_dir: Path, platform: str = "offscreen") -> None:
     log = out_dir / f"selftest_{tag}.txt"
     png = out_dir / f"selftest_{tag}.png"
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PETPDV_SELF_TEST="1", PETPDV_SELF_TEST_LOG=str(log))
+    env = dict(os.environ, QT_QPA_PLATFORM=platform, PETPDV_SELF_TEST="1", PETPDV_SELF_TEST_LOG=str(log))
     env.pop("STIR_CONFIG_DIR", None)  # test the bundle's own config, not the build machine's
-    print(f"== self-test ({tag})", flush=True)
+    print(f"== self-test ({tag}, {platform})", flush=True)
     proc = subprocess.run([str(executable(bundle)), *args, "--out", str(png)], check=False, env=env, timeout=300)
     report = log.read_text(encoding="utf-8", errors="replace") if log.exists() else "(no report)"
     print(report, flush=True)
@@ -183,9 +184,18 @@ def main() -> None:
     )
     p.add_argument("--archive", action="store_true", help="also write the zip/tar.gz next to the build")
     p.add_argument("--installer", action="store_true", help="also make the installer, and test installing it")
+    p.add_argument(
+        "--x11",
+        action="store_true",
+        help="with --installer: also start the installed app in a real X11 window (Linux; needs a display, e.g. xvfb-run)",
+    )
     p.add_argument("--dist", type=Path, default=ROOT / "dist")
     p.add_argument("--work", type=Path, default=ROOT / "build" / "pyinstaller")
     args = p.parse_args()
+    if args.x11 and not sys.platform.startswith("linux"):
+        p.error("--x11 is for Linux")
+    if args.x11 and not args.installer:
+        p.error("--x11 tests the installed app: add --installer")
 
     import stir  # fail early, with a clear message, in an environment without STIR
 
@@ -206,6 +216,8 @@ def main() -> None:
         out = make_installer.build(bundle, app_version(), args.dist)
         with make_installer.installed(out) as app:
             self_test(app, ["--demo"], "installed", out_dir)
+            if args.x11:
+                self_test(app, ["--demo"], "x11", out_dir, platform="xcb")
         print(f"== installer {out} ({out.stat().st_size / 1e6:.0f} MB)", flush=True)
 
 
