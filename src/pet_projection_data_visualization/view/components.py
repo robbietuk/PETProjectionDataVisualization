@@ -660,6 +660,61 @@ class AxisRowControl(QtWidgets.QWidget):
         self._play.setAccessibleName(f"{label}: {'pause' if playing else 'play'}")
 
 
+class StackingRow(QtWidgets.QWidget):
+    """Two groups of controls side by side, or, where there is no room for that, the first above the second.
+    ``first`` is a layout whose own items turn from a column into a row when it is on top, to save height."""
+
+    def __init__(
+        self,
+        first: QtWidgets.QBoxLayout,
+        second: QtWidgets.QLayout,
+        spacing: int,
+        parent: QtWidgets.QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._first = first
+        self._side_by_side, self._stacked_spacing = spacing, 6
+        self._row = QtWidgets.QHBoxLayout(self)
+        self._row.setContentsMargins(0, 0, 0, 0)
+        self._row.setSpacing(spacing)
+        self._row.addLayout(first)
+        self._row.addLayout(second, 1)
+        self._second = second
+
+    @property
+    def stacked(self) -> bool:
+        return self._row.direction() == QtWidgets.QBoxLayout.Direction.TopToBottom
+
+    def _needed(self) -> int:
+        """The least width for the two groups side by side."""
+        return self._first_width() + self._side_by_side + self._second.minimumSize().width()
+
+    def _first_width(self) -> int:
+        """The least width of the first group as a column."""
+        items = (self._first.itemAt(i) for i in range(self._first.count()))
+        return max((item.minimumSize().width() for item in items if item is not None), default=0)
+
+    def _fit(self) -> None:
+        stack = self.width() < self._needed()
+        if stack == self.stacked:
+            return
+        way = QtWidgets.QBoxLayout.Direction
+        self._row.setDirection(way.TopToBottom if stack else way.LeftToRight)
+        self._row.setSpacing(self._stacked_spacing if stack else self._side_by_side)
+        self._first.setDirection(way.LeftToRight if stack else way.TopToBottom)
+        self.updateGeometry()
+
+    @override
+    def minimumSizeHint(self) -> QtCore.QSize:
+        hint = super().minimumSizeHint()  # the height as it is now; the width it can shrink to by stacking
+        return QtCore.QSize(max(self._first_width(), self._second.minimumSize().width()), hint.height())
+
+    @override
+    def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self._fit()
+
+
 class SidePanel(QtWidgets.QScrollArea):
     """Vertically scrolling side panel whose width moves between the content's minimum and ``max_width``.
 

@@ -25,6 +25,7 @@ def apply_theme(app: QtWidgets.QApplication, palette: Palette = DEFAULT_PALETTE)
         (role.Base, palette.raised),
         (role.AlternateBase, palette.surface),
         (role.Button, palette.raised),
+        (role.Mid, palette.border),
         (role.Text, palette.text),
         (role.WindowText, palette.text),
         (role.ButtonText, palette.text),

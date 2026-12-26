@@ -367,8 +367,6 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.toolbar.setObjectName("Toolbar")
         self.toolbar.setAccessibleName("Slice toolbar")
         self.toolbar.set_vertical_padding(TOOLBAR_PAD)  # up to three rows: every pixel goes to the image
-        row = QtWidgets.QHBoxLayout()
-        row.setSpacing(2 * GAP)
         left = QtWidgets.QVBoxLayout()
         left.setSpacing(6)
         self.mode_control = ui.SegmentedControl(SLICE_MODE_OPTIONS)
@@ -383,7 +381,6 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.space_hint.setObjectName("Muted")
         left.addWidget(self.space_hint)
         left.addStretch(1)
-        row.addLayout(left)
 
         rows = QtWidgets.QVBoxLayout()
         rows.setSpacing(TOOLBAR_ROW_SPACING)
@@ -403,8 +400,8 @@ class ViewerWindow(QtWidgets.QMainWindow):
             ctrl.setVisible(False)
             self.dim_controls[dim] = ctrl
             rows.addWidget(ctrl)
-        row.addLayout(rows, 1)
-        self.toolbar.body.addLayout(row)
+        self.toolbar_row = ui.StackingRow(left, rows, spacing=2 * GAP)  # stacked in a narrow window
+        self.toolbar.body.addWidget(self.toolbar_row)
         return self.toolbar
 
     def _axis_slot(self, dim: str, command: Callable[[], Callable[[str, int], object]]) -> Callable[[int], None]:
@@ -436,9 +433,11 @@ class ViewerWindow(QtWidgets.QMainWindow):
 
     def _on_escape(self) -> None:
         """Esc closes the open flyout (giving the focus back to its rail button); otherwise it releases
-        frozen profiles."""
+        frozen profiles; otherwise it puts the popped-out profile plots away."""
         if self.rail.open_flyout is not None:
             self.rail.open(None)
+        elif self.vm.pane.frozen_at is None and self.pane.plot_panel.popped_out:
+            self.pane.plot_panel.set_open(False)
         else:
             self._run(self.vm.pane.release_freeze)
 

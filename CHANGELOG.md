@@ -13,6 +13,9 @@ under Unreleased below is the work since the viewer was split out of STIR's `exa
 
 ### Added
 
+- **Narrow windows.** The window can now be about 770 px wide with TOF data, so it fits half of a 1920 px
+  screen. When there is no room for them, the profile plots fold into a *Profiles* tab at the right edge, which
+  pops them out over the window, and the image type tabs move above the sliders.
 - **Light and dark switch.** A sun and moon switch at the right of the top bar changes between the two themes,
   with or without data loaded. It replaces the theme choice in the *Display* flyout; *View > Light theme* and
   `--theme` still work.

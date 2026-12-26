@@ -33,6 +33,7 @@ from ..viewmodel import (
 from . import components as ui
 from ._compat import override
 from .elevation import ShadowedSplitter
+from .folding import FoldingPanel
 from .styling import (
     fit_graphics_width,
     let_title_shrink,
@@ -50,6 +51,7 @@ pg.setConfigOptions(imageAxisOrder="row-major", antialias=True)  # numpy rows ->
 PLOT_COLUMN_WIDTH = (
     300 + 2 * GUTTER
 )  # fixed width of the profile plot column, with room for the shadows of its cards: what the plots show never resizes the image
+FOLD_BELOW = 1000  # a pane narrower than this folds the plot column away, so that the image keeps its room
 NO_PROFILE = "hover over the image"
 NO_LINE_PROFILE = "hover over the image, or choose Free and drag the line"
 FROZEN_ELSEWHERE = "the frozen LOR is not on this image (Esc releases it)"
@@ -163,6 +165,29 @@ class ProjectionDataPane(QtWidgets.QWidget):
         body.addWidget(self._build_plot_column())
         col.addLayout(body, 1)
 
+    def _fit_body(self) -> None:
+        """Dock the plot column, or fold it away in a narrow pane."""
+        panel = self.plot_panel
+        docked = self.minimumSizeHint().width() + panel.width_saved  # what the pane needs with the column docked
+        panel.set_folded(self.width() < max(FOLD_BELOW, docked))
+        own_margin = panel.isVisibleTo(self) and not panel.folded  # the docked column brings its own
+        self._body.setContentsMargins(0, 0, 0 if own_margin else GUTTER, 0)
+        self._body.setSpacing(GAP if panel.folded else 0)
+
+    @override
+    def minimumSizeHint(self) -> QtCore.QSize:
+        """The least size with the plot column folded, or the window could never get narrow enough to fold it."""
+        hint = super().minimumSizeHint()
+        if self.plot_panel.isVisibleTo(self) and not self.plot_panel.folded:
+            hint.setWidth(hint.width() - self.plot_panel.width_saved + GUTTER + GAP)
+        return hint
+
+    @override
+    def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
+        super().resizeEvent(event)
+        if event.size().width() != event.oldSize().width():
+            self._fit_body()
+
     def _build_image_area(self) -> QtWidgets.QWidget:
         area = QtWidgets.QWidget()
         col = QtWidgets.QVBoxLayout(area)
@@ -274,7 +299,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         for card in (self.tof_dock, self.line_dock):
             self.plot_splitter.shadows.add(card)
         # the width is set on a plain widget around the splitter: a QSplitter resets its maximum size when shown
-        self.plot_column = QtWidgets.QWidget()
+        self.plot_column = QtWidgets.QFrame()
         self.plot_column.setObjectName("PlotColumn")
         self.plot_column.setFixedWidth(PLOT_COLUMN_WIDTH)
         holder = QtWidgets.QVBoxLayout(self.plot_column)
@@ -288,7 +313,9 @@ class ProjectionDataPane(QtWidgets.QWidget):
         for see_through in (scroll.viewport(), self.plot_splitter):  # the sheet shows between the cards
             see_through.setAutoFillBackground(False)
         holder.addWidget(scroll)
-        return self.plot_column
+        self.plot_panel = FoldingPanel(self.plot_column, "Profiles")
+        self.plot_panel.openChanged.connect(self._on_plots_popped)
+        return self.plot_panel
 
     @staticmethod
     def _caption(text: str) -> QtWidgets.QLabel:
@@ -517,16 +544,28 @@ class ProjectionDataPane(QtWidgets.QWidget):
         """The part of the image the readout covers, with its margin: (width, height) as fractions."""
         box, size = self.plot.vb.sceneBoundingRect(), self.readout.sizeHint()
         return (
-            (size.width() + 2 * READOUT_MARGIN) / max(box.width(), 1.0),
+            (size.width() + 2 * READOUT_MARGIN + self._covered_by_plots()) / max(box.width(), 1.0),
             (size.height() + 2 * READOUT_MARGIN) / max(box.height(), 1.0),
         )
+
+    def _on_plots_popped(self, _open: bool) -> None:
+        self._place_readout()
+
+    def _covered_by_plots(self) -> int:
+        """How much of the image's right side lies under the popped-out profile plots (px)."""
+        if not self.plot_panel.popped_out:
+            return 0
+        image_right = self.glw.mapFromScene(self.plot.vb.sceneBoundingRect()).boundingRect().right()
+        plots_left = self.glw.mapFromGlobal(self.plot_column.mapToGlobal(QtCore.QPoint(0, 0))).x()
+        return max(0, image_right - plots_left)
 
     def _place_readout(self) -> None:
         """Put the readout in ``readout_corner`` of the image (the plot's view box, inside the axes)."""
         box = self.glw.mapFromScene(self.plot.vb.sceneBoundingRect()).boundingRect()
         corner: Corner = self.vm.readout_corner
         size = self.readout.sizeHint()
-        x = box.right() - size.width() - READOUT_MARGIN if corner.right else box.left() + READOUT_MARGIN
+        right = box.right() - self._covered_by_plots()  # beside the popped-out plots, not under them
+        x = right - size.width() - READOUT_MARGIN if corner.right else box.left() + READOUT_MARGIN
         y = box.bottom() - size.height() - READOUT_MARGIN if corner.bottom else box.top() + READOUT_MARGIN
         self.readout.setGeometry(max(0, x), max(0, y), size.width(), size.height())
 
@@ -557,8 +596,8 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.overlay_switch.setVisible(self.vm.tof_available)
         tof_shown = self.vm.tof_available and self.vm.show_tof_profile
         shown = tof_shown or self.vm.show_line_profile
-        self.plot_column.setVisible(shown)  # no plots: the image takes the room
-        self._body.setContentsMargins(0, 0, 0 if shown else GUTTER, 0)  # the column has its own margin
+        self.plot_panel.set_in_use(shown)  # no plots: the image takes the room
+        self._fit_body()
 
     def _paint_line_axis_names(self) -> None:
         row, column = self.vm.line_axis_names

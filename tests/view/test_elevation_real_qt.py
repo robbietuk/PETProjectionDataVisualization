@@ -11,6 +11,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
+from helpers import need
 from pet_projection_data_visualization.sources import make_demo_source
 from pet_projection_data_visualization.view import elevation
 from pet_projection_data_visualization.view.elevation import FloatingShadow, ShadowedWidget, shadow_tile
@@ -68,6 +69,17 @@ def test_a_shadow_lies_around_its_surface_and_follows_it(app: QtWidgets.QApplica
     assert _shade(host, 150, 185) > 0 and _shade(host, 150, 42) == 0
     card.hide()
     assert _shade(host, 150, 185) == 0
+    host.close()
+
+
+def test_a_moved_surface_leaves_no_shadow_behind_on_the_screen(app: QtWidgets.QApplication):
+    """What the window shows after Qt's own partial repaints is what a full repaint would show."""
+    host, card = _card_on_white(app)
+    for change in (lambda: card.move(20, 60), lambda: card.resize(90, 60), card.hide, card.show):
+        change()
+        QtTest.QTest.qWait(60)  # Qt gathers repaints for a few ms
+        shown = need(host.screen()).grabWindow(host.winId()).toImage()
+        assert shown == host.grab().toImage().convertToFormat(shown.format())
     host.close()
 
 

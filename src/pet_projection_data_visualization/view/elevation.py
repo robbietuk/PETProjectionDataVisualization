@@ -47,33 +47,37 @@ def corner_size(level: Elevation, ratio: float) -> int:
     return round(level.blur * ratio) + round(level.radius * ratio)
 
 
-class Shadows(QtCore.QObject):
-    """The shadows of some surfaces inside ``host``, which calls ``paint`` from its paint event."""
+class Shadows:
+    """The shadows of some surfaces inside ``host``, which calls ``paint`` from its paint event.
+
+    Not an event filter on the surfaces: Python filters still run while Qt tears a window down at exit."""
 
     def __init__(self, host: QtWidgets.QWidget) -> None:
-        super().__init__(host)
         self._host = host
         self._surfaces: list[tuple[QtWidgets.QWidget, Elevation]] = []
+        self._painted: list[QtCore.QRect] = []  # where the surfaces were at the last paint
         self._tiles: dict[tuple[Elevation, int, float], QtGui.QImage] = {}
 
     def add(self, surface: QtWidgets.QWidget, level: Elevation = CARD) -> None:
         self._surfaces.append((surface, level))
-        surface.installEventFilter(self)
 
-    @override
-    def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
-        kind = QtCore.QEvent.Type
-        if event.type() in (kind.Move, kind.Resize, kind.Show, kind.Hide):
-            self._host.update()
-        return False
+    def _place_of(self, surface: QtWidgets.QWidget) -> QtCore.QRect:
+        if not surface.isVisible():
+            return QtCore.QRect()
+        return QtCore.QRect(self._host.mapFromGlobal(surface.mapToGlobal(QtCore.QPoint(0, 0))), surface.size())
 
     def paint(self) -> None:
+        places = [self._place_of(surface) for surface, _ in self._surfaces]
+        if places != self._painted:
+            # Qt repaints only the area that a moved, resized or hidden surface covers or uncovers, not the
+            # shadow around it: paint all of the host once more
+            self._painted = places
+            self._host.update()
         painter = QtGui.QPainter(self._host)
         try:
-            for surface, level in self._surfaces:
-                if surface.isVisible():
-                    at = self._host.mapFromGlobal(surface.mapToGlobal(QtCore.QPoint(0, 0)))  # it may be a sibling
-                    self._paint_one(painter, QtCore.QRect(at, surface.size()), level)
+            for place, (_, level) in zip(places, self._surfaces, strict=True):
+                if not place.isEmpty():
+                    self._paint_one(painter, place, level)
         finally:
             painter.end()
 
@@ -145,9 +149,11 @@ class FloatingShadow(QtWidgets.QWidget):
         self._shadows = Shadows(self)
         self._shadows.add(panel, level)
 
-    def follow(self) -> None:
-        """Take the panel's place on the screen; call it after moving, showing or hiding the panel."""
-        host, shown = self._panel.parentWidget(), not self._panel.isHidden()
+    def follow(self, shown: bool | None = None) -> None:
+        """Take the panel's place on the screen; call it after moving, showing or hiding the panel. ``shown``
+        overrides whether there is a shadow: None means whenever the panel is not hidden."""
+        host = self._panel.parentWidget()
+        shown = not self._panel.isHidden() if shown is None else shown
         if host is None:
             return
         if self.parentWidget() is not host:

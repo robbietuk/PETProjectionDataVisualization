@@ -227,7 +227,10 @@ Beside the colour bar are the colour levels: Max at the top, Min at the bottom, 
 *Global range* (see below). Hovering shows a readout in a corner of the image (segment, view, axial and
 tangential position, TOF bin and value); when the cursor comes close to it, it moves to another corner.
 The plot column on the right has a fixed width, so what it shows never resizes the image (drag the edge
-between the plots to share its height). It shows:
+between the plots to share its height). In a narrow window, such as
+half a screen, the column folds into a *Profiles* tab at the right edge, and the slice toolbar puts the image
+type tabs above the sliders. Click the tab to pop the plots out over the window; they stay open and keep
+following the cursor until you click the tab again or press Esc. The plots are:
 
 * the **TOF profile** of the LOR under the cursor (TOF data only), with the current bin marked. While
   TOF is collapsed (Sum, Mean or Max) it is still shown, as context: "TOF bins at this LOR (the image
@@ -247,7 +250,7 @@ theme, the recent files and the display, profile and animation settings for the 
 Keys: Space plays or pauses the axis played last (TOF at first for TOF data, otherwise the fixed axis;
 the toolbar says which), Left/Right step the fixed axis, PgUp/PgDn change segment, L lock/unlock the colour
 levels, F freezes or releases the profiles (at the cursor, or the centre of the image), Esc closes the
-open flyout or else releases frozen profiles (*Settings* lists these keys). When a slider, spin box or
+open flyout, or else releases frozen profiles, or else puts the popped-out plots away (*Settings* lists these keys). When a slider, spin box or
 text field has the keyboard focus, these keys go to it instead (e.g. Right on the segment slider moves
 the segment, L typed in the path box is just a letter). Space also presses a button or check box reached with
 Tab, and Left/Right choose another option of a switch such as *Sinogram | Viewgram* reached with Tab.

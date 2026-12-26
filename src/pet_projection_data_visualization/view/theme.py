@@ -209,6 +209,7 @@ QStatusBar::item {{ border: none; }}
 QFrame#Card, QFrame#Toolbar {{ background: {p.surface}; border: 1px solid {p.edge}; border-radius: {RADIUS}px; }}
 QFrame#Toolbar {{ border-radius: {RADIUS_TOOLBAR}px; }}
 QFrame#Card QLabel, QFrame#Toolbar QLabel {{ background: transparent; }}
+QFrame#PlotColumn[popout="true"] {{ background: {p.sheet}; border: 1px solid {p.edge}; border-radius: {RADIUS_SHEET}px; }}
 QFrame#Sidebar {{ background: transparent; border: none; }}
 QLabel#CardTitle {{ color: {p.text_muted}; font-size: {FONT_SIZE_SMALL}px; font-weight: 600; }}
 QLabel#Muted {{ color: {p.text_muted}; }}
