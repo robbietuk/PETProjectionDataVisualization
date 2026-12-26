@@ -17,20 +17,19 @@ logic, no data access, no formatting; colours come from the active ``Palette``.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import ParamSpec, TypeVar, cast
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from ..model import DIMENSIONS
 from ..viewmodel import (
     COLORMAP_OPTIONS,
     KEYBOARD_SHORTCUTS,
     PLAY_MODE_OPTIONS,
     SLICE_MODE_OPTIONS,
     TOF_MODE_OPTIONS,
+    TOOLBAR_DIMENSIONS,
     BindingRegistry,
     ViewerViewModel,
 )
@@ -48,7 +47,7 @@ from .theme_switch import ThemeSwitch
 TOOLBAR_PAD = 8  # above and below the toolbar's content (a card has PAD)
 TOOLBAR_ROW_SPACING = 2  # between the toolbar's axis rows
 # QSettings keys
-KEY_STATE = "viewer/state"  # ViewerViewModel.settings(), as JSON
+KEY_STATE = "viewer/state"  # ViewerViewModel.settings_text()
 KEY_THEME = "window/theme"
 KEY_GEOMETRY = "window/geometry"
 KEY_PLOT_COLUMN = "window/plot_column"  # the heights of the profile plots (the column's width is fixed)
@@ -394,7 +393,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
             QtWidgets.QSizePolicy.Policy.Preferred,
         )
         self.dim_controls: dict[str, ui.AxisRowControl] = {}
-        for dim in DIMENSIONS:  # shown in this order; _paint_rows hides the image's axes
+        for dim in TOOLBAR_DIMENSIONS:  # shown in this order; _paint_rows hides the image's axes
             ctrl = ui.AxisRowControl(self.tof_mode_control if dim == "tof" else None)
             ctrl.userChanged.connect(self._axis_slot(dim, lambda: self.vm.pane.set_value))
             ctrl.stepRequested.connect(self._axis_slot(dim, lambda: self.vm.pane.step))
@@ -467,13 +466,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
             return
         state = settings.value(KEY_STATE)
         if isinstance(state, str):
-            try:
-                saved = json.loads(state)
-            # guardlint: ignore[exceptions/no-silent-fallback] a damaged settings file must not stop the viewer
-            except ValueError:
-                saved = None  # start from the defaults
-            if isinstance(saved, dict):
-                self.vm.restore_settings({str(k): v for k, v in cast(dict[object, object], saved).items()})
+            self.vm.restore_settings_text(state)
         geometry = settings.value(KEY_GEOMETRY)
         if isinstance(geometry, QtCore.QByteArray):
             self.restoreGeometry(geometry)
@@ -491,7 +484,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         settings = self._settings
         if settings is None:
             return
-        settings.setValue(KEY_STATE, json.dumps(self.vm.settings()))
+        settings.setValue(KEY_STATE, self.vm.settings_text())
         settings.setValue(KEY_THEME, self.palette_tokens.name)
         settings.setValue(KEY_GEOMETRY, self.saveGeometry())
         if (

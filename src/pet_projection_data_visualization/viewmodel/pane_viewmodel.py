@@ -19,7 +19,7 @@ from __future__ import annotations
 import functools
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from typing import Concatenate, ParamSpec, TypeVar
+from typing import Concatenate, Final, ParamSpec, TypeVar
 
 import numpy as np
 import numpy.typing as npt
@@ -53,6 +53,7 @@ DIM_LABELS = {
     "tangential": "Tangential position",
     "tof": "TOF bin",
 }
+TOOLBAR_DIMENSIONS: Final = tuple(DIM_LABELS)  # every axis that can have a toolbar row, from top to bottom
 DIM_NOUNS = {dim: label if label.startswith("TOF") else label.lower() for dim, label in DIM_LABELS.items()}
 MIN_FPS, MAX_FPS = 1, 30
 
@@ -229,11 +230,13 @@ class ProjectionPaneViewModel(ObservableObject):
         self._play_axial: int | None = None  # the axial position to keep while the segments play
         self._play_direction = 1  # +1 or -1; turns round at the ends in BOUNCE mode
 
-    # ---- read access for tests and views --------------------------------------------
+    # ---- read access ------------------------------------------------------------------
+    # guardlint: ignore[python/no-model-through-viewmodel] for ViewerViewModel and the tests; the view may not use it
     @property
     def selection(self) -> Selection | None:
         return self._selection
 
+    # guardlint: ignore[python/no-model-through-viewmodel] for the tests; the view may not use it
     @property
     def dataset(self) -> ProjDataset | None:
         return self._dataset
@@ -706,7 +709,7 @@ class ProjectionPaneViewModel(ObservableObject):
             float(rows),
             image.row_axis,
             image.col_axis,
-            image.title,
+            formatting.slice_title(info, sel),
         )
         self.image = new
         if self._cursor is not None and old is not None:
@@ -720,7 +723,9 @@ class ProjectionPaneViewModel(ObservableObject):
             if self.log_display
             else ()
         )
-        self.info_text = formatting.describe_dataset(info) + "\n\n" + formatting.describe_slice(image, rendered.stats)
+        self.info_text = (
+            formatting.describe_dataset(info) + "\n\n" + formatting.describe_slice(new.title, image, rendered.stats)
+        )
         self.line_axis_names = line_axis_names(image)
         self._update_free_line()
         self.frozen_at = image_position(image, self._frozen) if self._frozen is not None else None

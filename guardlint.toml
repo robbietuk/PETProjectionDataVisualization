@@ -1,4 +1,57 @@
-# guardlint: its default rules, and this project's own in lint/rules.py. Run by pre-commit (see CONTRIBUTING.md, "guardlint").
+# guardlint: its default rules, and this project's own in lint/. Run by pre-commit (see CONTRIBUTING.md, "guardlint").
 # guardlint-baseline.json records the findings from before guardlint was added, so only new ones fail.
 [python-plugins]
-paths = ["lint/rules.py"]
+paths = ["lint/rules.py", "lint/mvvm_rules.py"]
+
+# The MVVM boundary: which layer each rule of lint/mvvm_rules.py is for. guardlint stops with an error if one of these
+# folders is renamed, so a rule cannot silently stop checking.
+
+# ---- who may import whom
+[rules."python/no-upward-import"]
+only-in = [
+    "src/pet_projection_data_visualization/model/**",
+    "src/pet_projection_data_visualization/sources/**",
+    "src/pet_projection_data_visualization/stir_interface/**",
+]
+[rules."python/viewmodel-imports-model-only"]
+only-in = ["src/pet_projection_data_visualization/viewmodel/**"]
+[rules."python/no-data-source-in-view"]
+only-in = ["src/pet_projection_data_visualization/view/**"]
+[rules."python/no-model-in-view"]
+only-in = ["src/pet_projection_data_visualization/view/**"]
+[rules."python/no-qt-outside-view"]
+only-in = ["src/**"]
+allow-in = ["src/pet_projection_data_visualization/view/**", "src/pet_projection_data_visualization/app.py"]
+[rules."python/stir-only-in-gateway"]
+only-in = ["src/**"]
+allow-in = ["src/pet_projection_data_visualization/stir_interface/swig_gateway.py"]
+[rules."python/stir-import-is-lazy"]
+only-in = ["src/pet_projection_data_visualization/stir_interface/swig_gateway.py"]
+[rules."python/only-stdlib-and-numpy"]
+only-in = ["src/pet_projection_data_visualization/model/**", "src/pet_projection_data_visualization/viewmodel/**"]
+
+# ---- the view and its view model
+[rules."python/no-model-member-in-view"]
+only-in = ["src/pet_projection_data_visualization/view/**"]
+[rules."python/view-calls-commands"]
+only-in = ["src/pet_projection_data_visualization/view/**"]
+[rules."python/view-is-given-its-view-model"]
+only-in = ["src/pet_projection_data_visualization/view/**"]
+[rules."python/no-foreign-private"]
+only-in = ["src/**"]
+
+# ---- what each layer does
+[rules."python/no-io-in-view"]
+only-in = ["src/pet_projection_data_visualization/view/**"]
+[rules."python/no-numpy-maths-in-view"]
+only-in = ["src/pet_projection_data_visualization/view/**"]
+[rules."python/no-number-format-in-view"]
+only-in = ["src/pet_projection_data_visualization/view/**"]
+[rules."python/no-io-in-viewmodel"]
+only-in = ["src/pet_projection_data_visualization/viewmodel/**"]
+[rules."python/no-look-in-viewmodel"]
+only-in = ["src/pet_projection_data_visualization/viewmodel/**"]
+[rules."python/no-model-through-viewmodel"]
+only-in = ["src/pet_projection_data_visualization/viewmodel/**"]
+[rules."python/no-display-text-in-model"]
+only-in = ["src/pet_projection_data_visualization/model/**"]

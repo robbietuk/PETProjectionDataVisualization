@@ -16,7 +16,14 @@ from .options import (
     ChoiceOptions,
     LevelMode,
 )
-from .pane_viewmodel import AxisRow, DisplayImage, ProjectionPaneViewModel, play_blocker, toolbar_axes
+from .pane_viewmodel import (
+    TOOLBAR_DIMENSIONS,
+    AxisRow,
+    DisplayImage,
+    ProjectionPaneViewModel,
+    play_blocker,
+    toolbar_axes,
+)
 from .playback import PlayMode, next_play_value
 from .profiles import LineMode, LineProfile, TofProfile
 from .readout import Corner, readout_corner
@@ -32,6 +39,7 @@ __all__ = [
     "PLAY_MODE_OPTIONS",
     "SLICE_MODE_OPTIONS",
     "TOF_MODE_OPTIONS",
+    "TOOLBAR_DIMENSIONS",
     "AxisRow",
     "BindingRegistry",
     "ChoiceOptions",

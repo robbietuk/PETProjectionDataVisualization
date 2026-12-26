@@ -291,7 +291,9 @@ stir module ─▶ stir_interface ─▶ model ◀─ viewmodel ◀─ view (PyS
 | `view/` | viewmodel, Qt | `ViewerWindow` arranges the icon rail (`rail.py`), the self-contained `ProjectionDataPane` (`pane.py`: image, colour bar, readout, profile plots) and the slice toolbar, built from reusable `components`; `theme` (colour scheme) is Qt-free; knows nothing about sources or STIR |
 | `app.py` | everything | composition root: wires loader, demo data, the STIR probe, view model, window and the `QSettings` file |
 
-`tests/test_architecture.py` enforces these import rules, and checks in a clean interpreter that the
+The guardlint rules in `lint/mvvm_rules.py` and `tests/test_architecture.py` enforce these import rules, and the rules
+also keep each layer to its role: the view may not change view-model state, compute or read files, and the model writes
+no text for the screen. The tests check in a clean interpreter that the
 Qt-free layers never load PySide6, pyqtgraph, matplotlib or `stir`.
 
 ## Look and feel

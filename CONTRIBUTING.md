@@ -114,7 +114,7 @@ fixture returns, so it checks nothing that is done with a parameter that has no 
 
 [guardlint](https://github.com/robbietuk/guardlint) checks what Ruff and Pyrefly can't, such as an `except` that
 hides an error, or a suppression with no reason. It runs as a pre-commit hook with its default rules and this project's
-own, which are in `lint/rules.py`. The settings are in `guardlint.toml`.
+own, which are in `lint/`: `rules.py`, and `mvvm_rules.py` for the boundary between model, view model and view. The settings are in `guardlint.toml`.
 
 ```sh
 pre-commit run guardlint --all-files                # the check, and each rule on its own examples
@@ -128,6 +128,8 @@ guardlint baseline                                  # take fixed findings out of
 - `guardlint-baseline.json` records the findings from before guardlint was added. They do not fail the check until
   their code changes. Then fix them, or write an exception. Do not record new ones; only a new rule may add to it,
   with `guardlint baseline --allow-more <plugin/rule>`.
+- `guardlint.toml` says which folder each MVVM rule is for. guardlint stops with an error if one of those folders is
+  renamed, so update the settings with it. The rules read the names of the model and view-model members from the code.
 - A review comment that keeps coming back can become a rule in `lint/rules.py`, with a bad and a good example.
 
 ## Pull requests

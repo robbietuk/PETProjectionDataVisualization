@@ -103,11 +103,29 @@ def dataset_summary(info: ProjDataInfo) -> str:
     )
 
 
-def describe_slice(image: SliceImage, stats: SliceStats) -> str:
+_SLICE_NAME = {
+    SliceMode.SINOGRAM: "Sinogram",
+    SliceMode.VIEWGRAM: "Viewgram",
+    SliceMode.TANGENTIAL: "Tangential slice",
+}
+
+
+def slice_title(info: ProjDataInfo, sel: Selection) -> str:
+    """The title over the image, e.g. ``Sinogram  segment 0, axial 3, TOF bin 2``."""
+    fixed = sel.active_dimension
+    title = f"{_SLICE_NAME[sel.slice_mode]}  segment {sel.segment}, {fixed} {sel.get(fixed)}"
+    if not info.is_tof:
+        return title
+    if sel.tof_mode is TofMode.BIN:
+        return f"{title}, TOF bin {sel.tof}"
+    return f"{title}, {sel.tof_mode.name.lower()} over tof bins"
+
+
+def describe_slice(title: str, image: SliceImage, stats: SliceStats) -> str:
     rows, cols = image.shape
     return "\n".join(
         [
-            f"Current slice  ({image.title})",
+            f"Current slice  ({title})",
             f"shape:       {rows} x {cols}  ({image.row_axis} x {image.col_axis})",
             f"min / max:   {stats.minimum:.6g} / {stats.maximum:.6g}",
             f"mean / std:  {stats.mean:.6g} / {stats.std:.6g}",

@@ -5,8 +5,13 @@ import pytest
 
 from fakes import non_tof_source, small_demo
 from helpers import as_is, need
-from pet_projection_data_visualization.model import ProjDataset, SliceMode
-from pet_projection_data_visualization.viewmodel import LevelMode, ProjectionPaneViewModel, ViewerViewModel
+from pet_projection_data_visualization.model import DIMENSIONS, ProjDataset, SliceMode
+from pet_projection_data_visualization.viewmodel import (
+    TOOLBAR_DIMENSIONS,
+    LevelMode,
+    ProjectionPaneViewModel,
+    ViewerViewModel,
+)
 
 
 class Broken:
@@ -93,3 +98,7 @@ def test_window_state_is_separate_from_the_pane():
     assert vm.source_label == vm.pane.title and vm.loaded
     # guardlint: ignore[attributes/no-dynamic-access] the test is that these attributes do not exist
     assert not hasattr(vm, "levels") and not hasattr(vm.pane, "load")
+
+
+def test_every_dimension_of_the_model_has_a_place_in_the_toolbar():
+    assert TOOLBAR_DIMENSIONS == DIMENSIONS
