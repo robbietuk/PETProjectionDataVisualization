@@ -173,3 +173,27 @@ def test_loading_a_new_data_set_stops_playback_and_forgets_the_last_axis():
     vm.pane.toggle_play_axis("segment")
     vm.load(small_demo())
     assert not vm.pane.playing and vm.pane.play_target == "tof"
+
+
+def test_choosing_loop_on_the_way_back_plays_forwards():
+    vm = make_vm()
+    vm.pane.set_play_mode(PlayMode.BOUNCE)
+    vm.pane.toggle_play_axis("tof")
+    assert ticks(vm, 3, "tof") == [3, 4, 3]
+    vm.pane.set_play_mode(PlayMode.LOOP)
+    assert ticks(vm, 3, "tof") == [4, 0, 1]
+
+
+def test_playing_the_segments_gives_the_axial_position_back():
+    """Review finding: the shorter segments clamp the axial position; it stayed clamped in the longer ones."""
+    vm = make_vm()
+    pane = vm.pane
+    pane.set_value("segment", 0)
+    last = pane.dimension("axial").hi
+    pane.set_value("axial", last)
+    pane.toggle_play_axis("segment")
+    count = pane.dimension("segment").hi - pane.dimension("segment").lo + 1
+    assert ticks(vm, count, "segment")[-1] == 0 and pane.selection.axial == last
+    pane.set_value("axial", 1)                                     # the user moves it while the segments play
+    ticks(vm, count, "segment")
+    assert pane.selection.axial == 1

@@ -73,3 +73,10 @@ def test_a_diagonal_free_line_interpolates_and_leaves_the_image_as_nan():
     assert values[0] == 0.0 and values[-1] == pytest.approx(18.0)
     _, values = line_profile(image, (3.0, -2.0), (20.0, -2.0))
     assert values[0] == 0.0 and np.isnan(values[-1])
+
+
+def test_a_nan_bin_does_not_spread_to_samples_on_its_finite_neighbours():
+    """Review finding: NaN times a weight of 0 is NaN, so good bins beside a bad one disappeared."""
+    image = SliceImage(np.array([[1, np.nan], [2, 3], [np.inf, 4]], dtype=np.float32), "t", "view", "tangential", 0, 0)
+    assert sample_bilinear(image, [0.0, 0.0, 1.0, 1.0], [0.0, 1.0, 1.0, 2.0]).tolist() == [1.0, 2.0, 3.0, 4.0]
+    assert np.isnan(sample_bilinear(image, [0.5], [0.0])[0])          # between a good and a bad bin

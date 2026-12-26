@@ -190,6 +190,7 @@ class ProjectionPaneViewModel(ObservableObject):
         self._bin_images: tuple[SliceImage, ...] | None = None   # the image in every TOF bin, once the overlay needed it
         self._free_line_axes: tuple[str, str] | None = None   # the image axes the free line was drawn on
         self._last_play_axis: str | None = None   # the axis whose play button was pressed last
+        self._play_axial: int | None = None       # the axial position to keep while the segments play
         self._play_direction = 1                  # +1 or -1; turns round at the ends in BOUNCE mode
 
     # ---- read access for tests and views --------------------------------------------
@@ -342,6 +343,8 @@ class ProjectionPaneViewModel(ObservableObject):
     def set_play_mode(self, mode: PlayMode) -> None:
         """LOOP wraps round at the ends of the axis, BOUNCE turns round."""
         self.play_mode = PlayMode(mode)
+        if self.play_mode is PlayMode.LOOP:
+            self._play_direction = 1          # Loop always runs forwards, also when chosen on Bounce's way back
 
     @_command
     def set_show_tof_profile(self, shown: bool) -> None:
@@ -429,7 +432,15 @@ class ProjectionPaneViewModel(ObservableObject):
             return
         lo, hi = sel.range(info, dim)
         value, direction = next_play_value(sel.get(dim), lo, hi, self._play_direction, self.play_mode)
-        if self._show(sel.with_value(info, dim, value)):
+        new = sel.with_value(info, dim, value)
+        if dim == "segment":
+            # segments differ in length: a short one clamps the axial position, a longer one gives it back
+            wanted = self._play_axial
+            if wanted is None or sel.with_value(info, "axial", wanted).axial != sel.axial:
+                wanted = sel.axial            # playback starts, or the user moved it meanwhile
+            self._play_axial = wanted
+            new = new.with_value(info, "axial", wanted)
+        if self._show(new):
             self._play_direction = direction
 
     @_command
@@ -640,6 +651,7 @@ class ProjectionPaneViewModel(ObservableObject):
         if current is None or play_blocker(current[0].info, current[1], dim) is not None:
             return
         self._last_play_axis = dim
+        self._play_axial = None
         self._play_direction = 1
         self._set_play_axis(dim)
 

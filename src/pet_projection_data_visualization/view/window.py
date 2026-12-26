@@ -361,7 +361,9 @@ class ViewerWindow(QtWidgets.QMainWindow):
 
     def _on_shortcut(self, key: QtCore.Qt.Key) -> None:
         focus = self.focusWidget()       # this window's focus child (also right when the window is not active)
-        if focus is not None and _uses_key(focus, key):
+        in_flyout = (key == QtCore.Qt.Key.Key_Space and isinstance(focus, QtWidgets.QAbstractButton)
+                     and self.rail.flyouts.isAncestorOf(focus))     # its check boxes and buttons have no other key
+        if focus is not None and (in_flyout or _uses_key(focus, key)):
             sc = self._shortcuts[key]
             sc.setEnabled(False)          # or the re-sent key would trigger this shortcut again
             code = int(getattr(key, "value", key))

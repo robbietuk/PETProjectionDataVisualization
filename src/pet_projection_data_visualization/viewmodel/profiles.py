@@ -41,7 +41,7 @@ class TofProfile:
     y: tuple[float, ...]
     title: str
     context: str = ""                    # set while TOF is collapsed: what the plot shows next to the image
-    reference: float | None = None       # the collapsed value the image shows for this LOR (Sum, Mean or Max)
+    reference: float | None = None       # the collapsed value (Sum, Mean or Max) of this LOR
 
 
 @dataclass(frozen=True)
@@ -119,7 +119,11 @@ def tof_profile(dataset: ProjDataset, sel: Selection, lor: Lor) -> TofProfile:
     context = ""
     if reference is not None:
         how = sel.tof_mode.name.capitalize()
-        context = f"TOF bins at this LOR (the image shows their {how}: {reference:.6g})"
+        fixed = ("segment", sel.slice_mode.fixed_dimension)
+        if all(lor[axis] == sel.get(axis) for axis in fixed):
+            context = f"TOF bins at this LOR (the image shows their {how}: {reference:.6g})"
+        else:                            # frozen, and the image has moved on to another slice
+            context = f"TOF bins at the frozen LOR, which is on another slice (their {how}: {reference:.6g})"
     return TofProfile(tuple(dataset.info.tof_bins), tuple(float(v) for v in values), title, context, reference)
 
 

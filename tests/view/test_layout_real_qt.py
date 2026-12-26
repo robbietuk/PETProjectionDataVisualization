@@ -228,3 +228,30 @@ def test_space_plays_right_after_start_up_and_no_peek_covers_the_title(win, app)
     QtTest.QTest.keyClick(win.focusWidget(), QtCore.Qt.Key.Key_Space)
     app.processEvents()
     assert win.vm.pane.playing and win.rail.open_flyout is None
+
+
+def test_the_window_fits_a_short_screen_and_does_not_grow_with_the_plots(win, app):
+    """Review finding: the two stacked plots made the window at least 761 px high, and a caption made it grow."""
+    win.resize(1100, 640)
+    app.processEvents()
+    assert win.height() == 640
+    im = win.vm.pane.image
+    win.vm.pane.hover_at(im.x0 + im.width / 2, im.y0 + im.height / 2)
+    win.tof_mode_control._buttons[1].click()                 # Sum: the context caption appears
+    app.processEvents()
+    assert win.height() == 640
+
+
+def test_space_works_the_controls_of_a_flyout(win, app):
+    from PySide6 import QtTest
+    win.rail.open("settings", focus=True)
+    box = win.focusWidget()
+    assert box is win.tof_profile_switch and box.isChecked()
+    QtTest.QTest.keyClick(box, QtCore.Qt.Key.Key_Space)
+    app.processEvents()
+    assert not win.vm.pane.show_tof_profile and not win.vm.pane.playing
+    loop, bounce = win.play_mode_control._buttons
+    bounce.setFocus()
+    QtTest.QTest.keyClick(bounce, QtCore.Qt.Key.Key_Space)
+    app.processEvents()
+    assert bounce.isChecked() and not win.vm.pane.playing

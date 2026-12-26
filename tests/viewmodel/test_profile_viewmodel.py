@@ -350,3 +350,15 @@ def test_the_overlay_follows_a_new_data_set_of_the_same_shape():
     other._data = {segment: 2 * data for segment, data in other._data.items()}
     pane.show_dataset(ProjDataset(other))
     assert np.allclose(pane.line_profile.overlay, 2 * np.asarray(before), equal_nan=True)
+
+
+def test_the_context_does_not_claim_the_image_shows_a_frozen_lor_of_another_slice():
+    pane, _ = _pane()
+    pane.set_tof_mode(TofMode.SUM)
+    (x, y), _ = _centre(pane)
+    pane.click_at(x, y)
+    assert "the image shows their Sum" in pane.tof_profile.context
+    pane.set_value("axial", pane.selection.axial + 1)
+    assert "the image shows" not in pane.tof_profile.context and "another slice" in pane.tof_profile.context
+    pane.set_value("axial", pane.selection.axial - 1)
+    assert "the image shows their Sum" in pane.tof_profile.context

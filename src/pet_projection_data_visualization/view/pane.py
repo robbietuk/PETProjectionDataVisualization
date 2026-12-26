@@ -70,6 +70,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self._levels_from_histogram = False     # set while a histogram drag is handed to the view model
         self._painted_levels: tuple[float, float] | None = None
         self._painting_free_line = False        # set while the view model's free line is drawn (no echo)
+        self._line_extent: tuple[object, ...] | None = None    # what the line plot's x axis was last fitted to
         self._ignore_press = False              # the press about to reach the image closed a flyout
         self._ignore_click = False              # ... so the click it starts is not a freeze or a release
         self._build()
@@ -207,7 +208,13 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.plot_column.setFixedWidth(PLOT_COLUMN_WIDTH)
         holder = QtWidgets.QVBoxLayout(self.plot_column)
         holder.setContentsMargins(0, 0, 0, 0)
-        holder.addWidget(self.plot_splitter)
+        scroll = QtWidgets.QScrollArea()          # in a short window the plots scroll; the window need not grow
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
+        scroll.setWidget(self.plot_splitter)
+        holder.addWidget(scroll)
         return self.plot_column
 
     @staticmethod
@@ -465,6 +472,10 @@ class ProjectionDataPane(QtWidgets.QWidget):
             self._set_overlay(())
             self.line_title.setText(NO_LINE_PROFILE)
             return
+        extent = (prof.x_label, prof.x[0], prof.x[-1])
+        if extent != self._line_extent:          # another axis or length: a zoom made for the old one would hide the curve
+            self._line_extent = extent
+            self.line_plot.getPlotItem().vb.enableAutoRange()
         self.line_curve.setData(list(prof.x), list(prof.y))
         self._set_overlay(tuple((prof.x, y) for y in prof.overlay))
         self.line_plot.setLabel("bottom", prof.x_label)

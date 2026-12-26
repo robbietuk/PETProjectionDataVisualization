@@ -55,6 +55,8 @@ def sample_bilinear(image: SliceImage, x: npt.ArrayLike, y: npt.ArrayLike) -> Fl
     r1 = np.minimum(r0 + 1, rows - 1)
     c1 = np.minimum(c0 + 1, cols - 1)
     fr, fc = r - r0, c - c0
+    r1 = np.where(fr == 0, r0, r1)      # a neighbour that does not count must not turn the sample into NaN
+    c1 = np.where(fc == 0, c0, c1)
     top = data[r0, c0] * (1 - fc) + data[r0, c1] * fc
     bottom = data[r1, c0] * (1 - fc) + data[r1, c1] * fc
     values = top * (1 - fr) + bottom * fr

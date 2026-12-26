@@ -209,9 +209,9 @@ def test_data_flyout_lists_recent_files_and_opens_them(win):
     win.vm.load("/scans/first.hs")
     win.vm.load("/scans/second.npz")
     assert [b.text() for b in win.recent_buttons] == ["second.npz", "first.hs"]
-    assert win.recent_buttons[1].toolTip() == "/scans/first.hs" and win.no_recent_label.isHidden()
+    assert win.recent_buttons[1].toolTip() == os.path.abspath("/scans/first.hs") and win.no_recent_label.isHidden()
     win.recent_buttons[1].click()
-    assert win.vm.source_path == "/scans/first.hs"
+    assert win.vm.source_path == os.path.abspath("/scans/first.hs")
     assert [b.text() for b in win.recent_buttons] == ["first.hs", "second.npz"]
 
 

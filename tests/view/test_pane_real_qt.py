@@ -351,3 +351,19 @@ def test_no_segment_is_narrower_than_its_label(win, app, theme):
             button.click()
             app.processEvents()
             assert all(b.width() >= b.sizeHint().width() for b in control._buttons), button.text()
+
+
+def test_the_line_plot_refits_when_it_reads_another_axis(win, app):
+    pane = win.pane
+    _cursor_at(win, 0.5, 0.4)
+    app.processEvents()
+    view = pane.line_plot.getPlotItem().vb
+    view.setXRange(-1, 1, padding=0)                            # the user zooms in ...
+    _cursor_at(win, 0.5, 0.6)
+    app.processEvents()
+    assert view.viewRange()[0] == pytest.approx([-1, 1])       # ... and keeps the zoom along the same axis
+    pane.line_mode_control._buttons[1].click()                 # Column: another axis
+    app.processEvents()
+    lo, hi = view.viewRange()[0]
+    xs = win.vm.pane.line_profile.x
+    assert lo <= xs[0] and hi >= xs[-1]
