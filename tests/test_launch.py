@@ -21,6 +21,7 @@ from PySide6 import QtCore, QtWidgets
 from fakes import small_demo
 from pet_projection_data_visualization import app as app_module
 from pet_projection_data_visualization.view.window import ViewerWindow
+from pet_projection_data_visualization.viewmodel import LoadMessage
 
 GIVE_UP_MS = 5000  # a launch that does not return by itself is ended, so that the test fails instead of hanging
 
@@ -57,7 +58,7 @@ def opened(app: QtWidgets.QApplication, monkeypatch):
     return refs
 
 
-@pytest.fixture
+@pytest.fixture(autouse=True)
 def gave_up(app: QtWidgets.QApplication):
     """Ends a launch that hangs, and records that it had to."""
     calls: list[bool] = []
@@ -191,9 +192,11 @@ def test_launch_inside_a_running_event_loop_blocks_until_the_window_is_closed(op
     outer, results = QtCore.QEventLoop(), []
 
     def slot():
-        results.append(app_module.launch(small_demo()))
-        results.append(len(opened))  # 1: the window was open and has been closed
-        outer.quit()
+        try:
+            results.append(app_module.launch(small_demo()))
+            results.append(len(opened))  # 1: the window was open and has been closed
+        finally:
+            outer.quit()
 
     QtCore.QTimer.singleShot(0, slot)
     outer.exec()
@@ -221,3 +224,47 @@ def test_launch_returns_where_closing_the_last_window_does_not_quit(app: QtWidge
         assert not gave_up
     finally:
         app.setQuitOnLastWindowClosed(True)
+
+
+def test_a_message_still_to_appear_does_not_keep_the_window(opened):
+    """The pop-up about a data file is put off a moment; the window may be gone by then."""
+    refs = []
+
+    def close():
+        window = _shown_window()
+        refs.append([weakref.ref(o) for o in (window, window.vm)])
+        window.vm.load_message = LoadMessage("text", "scan.hs", "")
+        window.close()
+
+    QtCore.QTimer.singleShot(20, close)
+    app_module.launch(small_demo())
+    assert _all_freed(refs)
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_launch_returns_when_the_caller_deletes_the_window(opened, gave_up, nested):
+    outer, results = QtCore.QEventLoop(), []
+
+    def delete():
+        _shown_window().deleteLater()
+
+    def slot():
+        QtCore.QTimer.singleShot(20, delete)
+        try:
+            results.append(app_module.launch(small_demo()))
+        finally:
+            outer.quit()
+
+    if nested:
+        QtCore.QTimer.singleShot(0, slot)
+        outer.exec()
+    else:
+        slot()
+    assert results == [0] and not gave_up
+
+
+def test_an_event_loop_of_the_caller_works_after_launch(opened):
+    app_module.launch(small_demo())
+    loop = QtCore.QEventLoop()
+    QtCore.QTimer.singleShot(0, lambda: loop.exit(7))
+    assert loop.exec() == 7

@@ -13,6 +13,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import cast
 
+import shiboken6
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ._refcount_guard import protect_singletons
@@ -157,20 +158,35 @@ def install_file_open_handler(
 
 def _destroy(obj: QtCore.QObject) -> None:
     """Delete a Qt object and its children now, and no other object that waits for its deletion."""
-    obj.deleteLater()
-    QtCore.QCoreApplication.sendPostedEvents(obj, QtCore.QEvent.Type.DeferredDelete)
+    if shiboken6.isValid(obj):  # else the caller's program has deleted it
+        obj.deleteLater()
+        QtCore.QCoreApplication.sendPostedEvents(obj, QtCore.QEvent.Type.DeferredDelete)
+    # PySide6 before 6.8 lets go of the slots of deleted objects only when the next signal is connected
+    other = QtCore.QObject()
+    other.destroyed.connect(lambda: None)
 
 
 def _run_until_closed(app: QtWidgets.QApplication, window: ViewerWindow) -> int:
-    """Handle events until ``window`` is closed, whatever other windows the caller has open; the exit code."""
-    if QtCore.QThread.currentThread().loopLevel() > 0:
-        # called from the caller's running event loop (e.g. a button of their program), where app.exec()
-        # would return at once
-        loop = QtCore.QEventLoop()
-        window.closed.connect(loop.quit)
-        return loop.exec()
-    window.closed.connect(lambda: app.exit(0))
-    return app.exec()
+    """Handle events until ``window`` is closed (or deleted), whatever other windows the caller has open; the
+    exit code."""
+    nested = QtCore.QThread.currentThread().loopLevel() > 0
+    loop = QtCore.QEventLoop()
+
+    def leave() -> None:
+        if nested:
+            loop.quit()
+        else:
+            app.exit(0)
+
+    window.closed.connect(leave)
+    window.destroyed.connect(leave)
+    try:
+        # called from the caller's running event loop (e.g. a button of their program), app.exec() would return
+        # at once; without one it is needed, because app.quit() does nothing outside it
+        return loop.exec() if nested else app.exec()
+    finally:
+        if shiboken6.isValid(window):  # destroyed soon; an exit() then would end the caller's next event loop
+            window.destroyed.disconnect(leave)
 
 
 def _show_viewer(
@@ -209,6 +225,8 @@ def launch(
 
     Blocks until the window is closed, also when the caller's Qt event loop is already running; returns the Qt
     exit code. The window, its cache and the open file are then freed. A load failure is shown in the window.
+    Closing it also ends event loops started meanwhile, such as an open dialog of the caller. Of several viewers
+    opened from a running event loop, the last one opened returns, and is freed, first.
     ``restart_on_save`` is for the command line, see ``build``.
     """
     protect_singletons()  # Python 3.11 + PySide6 6.12 would otherwise abort mid-session (see the module)
