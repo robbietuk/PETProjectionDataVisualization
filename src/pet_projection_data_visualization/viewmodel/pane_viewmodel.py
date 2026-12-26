@@ -214,6 +214,14 @@ class ProjectionPaneViewModel(ObservableObject):
     def dataset(self) -> ProjDataset | None:
         return self._dataset
 
+    @property
+    def view_angle(self) -> float | None:
+        """The angle phi of the current view, in radians, or None if the geometry is not known. Not the view
+        number times a step: mashed views can start at an angle other than 0."""
+        current = self._current()
+        geometry = current[0].info.geometry if current is not None else None
+        return geometry.phi[current[1].view - geometry.min_view] if current is not None and geometry is not None else None
+
     def dimension(self, name: str) -> AxisRow:
         """The toolbar row of axis ``name``; KeyError if it has none (an axis of the image, or no TOF)."""
         for row in self.axis_rows:
@@ -762,7 +770,7 @@ class ProjectionPaneViewModel(ObservableObject):
         try:
             if self._scanner_slice is None or self._scanner_slice[0] != key:
                 self._scanner_slice = key, build_slice(geometry, boxes, sel)
-            self.scanner_scene = with_lor(self._scanner_slice[1], geometry, self._profile_lor)
+            self.scanner_scene = with_lor(self._scanner_slice[1], geometry, sel, self._profile_lor)
         except Exception:  # noqa: BLE001 - as in _load_scanner; not an error banner for every slice
             self.scanner_boxes = None
             self.scanner_scene = None

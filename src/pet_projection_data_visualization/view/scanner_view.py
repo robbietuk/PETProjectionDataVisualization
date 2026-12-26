@@ -227,18 +227,21 @@ class ScannerView(QtWidgets.QWidget):
         if scene.panel is not None:           # which side of the image panel is towards the eye
             view = EYE_DISTANCE * extent * eye - scene.panel.corners.mean(axis=0)
             front = 1 if view @ scene.panel.normal > 0 else -1
-        lines = [line for line in scene.lines if line.role is not Role.MARKER]
+        marks = (Role.MARKER, Role.TOF)
+        lines = [line for line in scene.lines if line.role not in marks]
         self._draw_lines(painter, [line for line in lines if line.side != front or front == 0], extent)
         if scene.panel is not None:
             self._draw_panel(painter, scene, extent)
             self._draw_lines(painter, [line for line in lines if line.side == front], extent)
-        self._draw_lines(painter, [line for line in scene.lines if line.role is Role.MARKER], extent)
+        self._draw_lines(painter, [line for line in scene.lines if line.role in marks], extent)
 
     def _draw_lines(self, painter: QtGui.QPainter, lines: list[SceneLine], extent: float) -> None:
         p = self._palette
         pens = {Role.LOR: QtGui.QPen(_faded(p.accent, 150), 1.0),
                 Role.OUTLINE: QtGui.QPen(QtGui.QColor(p.accent), 2.0),
-                Role.MARKER: QtGui.QPen(QtGui.QColor(p.marker), 2.4)}
+                Role.MARKER: QtGui.QPen(QtGui.QColor(p.marker), 2.4),
+                Role.TOF: QtGui.QPen(QtGui.QColor(p.marker), 7.0, QtCore.Qt.PenStyle.SolidLine,
+                                     QtCore.Qt.PenCapStyle.FlatCap)}      # flat: it ends where the bin does
         if not lines:
             return
         # projected together: a tangential slice has dozens of lines, and most of the time went into numpy calls

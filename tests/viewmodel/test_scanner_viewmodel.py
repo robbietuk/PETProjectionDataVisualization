@@ -144,3 +144,26 @@ def test_the_choice_is_saved_and_a_bad_value_is_skipped(vm):
     assert other.show_scanner_view is False
     other.restore_settings({"show_scanner_view": "yes"})
     assert other.show_scanner_view is False
+
+
+def test_the_tof_part_follows_the_tof_bin(vm):
+    def part():
+        return [line.points for line in vm.scanner_scene.lines if line.role is Role.TOF]
+    vm.hover_at(2, 4)
+    first = part()
+    vm.step("tof", 1)
+    assert len(first) == len(part()) == 1 and not np.array_equal(first, part())
+    vm.set_tof_mode(TofMode.SUM)
+    assert not part()
+
+
+def test_view_angle_comes_from_the_geometry_not_the_view_number():
+    vm = ProjectionPaneViewModel()
+    assert vm.view_angle is None
+    source = small_demo()
+    geometry = source.info.geometry
+    shifted = dataclasses.replace(geometry, phi=tuple(phi - 0.07 for phi in geometry.phi))
+    source.info = dataclasses.replace(source.info, geometry=shifted)
+    pane_with(source, vm).set_value("view", 3)
+    assert vm.view_angle == pytest.approx(3 * np.pi / 12 - 0.07)
+    assert pane_with(non_tof_source(), vm).view_angle is None

@@ -22,7 +22,7 @@ from enum import Enum
 import numpy as np
 import numpy.typing as npt
 
-from ..model import ScannerGeometry, Selection, SliceMode
+from ..model import ScannerGeometry, Selection, SliceMode, TofMode
 from .profiles import Lor
 from .scanner_boxes import DetectorBoxes
 
@@ -41,6 +41,7 @@ class Role(Enum):
     LOR = 0                           # one of a few LORs drawn as examples of the slice
     OUTLINE = 1                       # the edge of the slice
     MARKER = 2                        # the LOR the profiles read
+    TOF = 3                           # the part of that LOR the TOF bin on screen covers
 
 
 @dataclass(frozen=True, eq=False)
@@ -69,15 +70,20 @@ class ScannerScene:
 
 def build_scene(geometry: ScannerGeometry, boxes: DetectorBoxes, sel: Selection, lor: Lor | None) -> ScannerScene:
     """The shapes of the slice ``sel`` shows, and ``lor`` if there is one (it may be from another slice)."""
-    return with_lor(build_slice(geometry, boxes, sel), geometry, lor)
+    return with_lor(build_slice(geometry, boxes, sel), geometry, sel, lor)
 
 
-def with_lor(scene: ScannerScene, geometry: ScannerGeometry, lor: Lor | None) -> ScannerScene:
-    """``scene`` (from ``build_slice``) with ``lor`` marked."""
+def with_lor(scene: ScannerScene, geometry: ScannerGeometry, sel: Selection, lor: Lor | None) -> ScannerScene:
+    """``scene`` (from ``build_slice``) with ``lor`` marked and, if ``sel`` shows a single TOF bin, the part
+    of it that bin covers."""
     if lor is None:
         return scene
-    ends = geometry.lor_ends(lor["segment"], lor["view"], lor["axial"], lor["tangential"])
-    return replace(scene, lines=(*scene.lines, SceneLine(ends, Role.MARKER)))
+    where = lor["segment"], lor["view"], lor["axial"], lor["tangential"]
+    lines = [SceneLine(geometry.lor_ends(*where), Role.MARKER)]
+    part = geometry.tof_part(*where, sel.tof) if sel.tof_mode is TofMode.BIN else None
+    if part is not None:
+        lines.append(SceneLine(part, Role.TOF))
+    return replace(scene, lines=(*scene.lines, *lines))
 
 
 def build_slice(geometry: ScannerGeometry, boxes: DetectorBoxes, sel: Selection) -> ScannerScene:

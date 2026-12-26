@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 """What the 3D scanner view draws for each slice type."""
+import dataclasses
 import itertools
 
 import numpy as np
 import pytest
 
-from pet_projection_data_visualization.model import Selection, SliceMode
+from pet_projection_data_visualization.model import Selection, SliceMode, TofMode
 from pet_projection_data_visualization.viewmodel.scanner_boxes import build_boxes
 from pet_projection_data_visualization.viewmodel.scanner_scene import RING_REACH, Role, build_scene
 from scanner_geometries import geometry, total_body
@@ -148,3 +149,31 @@ def test_total_body_scanner_builds():
     g = total_body()
     for mode in SliceMode:
         assert scene_of(g, select(mode, 1)).lit.any()
+
+
+LOR = dict(segment=1, view=5, axial=2, tangential=3)
+
+
+@pytest.mark.parametrize("mode", list(SliceMode))
+def test_one_tof_bin_adds_its_part_of_the_lor(mode):
+    parts = []
+    for tof in (-1, 0, 1):
+        scene = scene_of(SMALL, dataclasses.replace(select(mode, 1), tof=tof), LOR)
+        (part,) = lines(scene, Role.TOF)
+        np.testing.assert_array_equal(part, SMALL.tof_part(1, 5, 2, 3, tof))
+        parts.append(part)
+    np.testing.assert_allclose(sorted(p[0, 1] for p in parts)[1:], sorted(p[1, 1] for p in parts)[:-1])  # no gaps
+
+
+@pytest.mark.parametrize("tof_mode", [TofMode.SUM, TofMode.MEAN, TofMode.MAX])
+def test_no_tof_part_for_sum_mean_or_max(tof_mode):
+    assert not lines(scene_of(SMALL, dataclasses.replace(select(SliceMode.VIEWGRAM), tof_mode=tof_mode), LOR), Role.TOF)
+
+
+def test_no_tof_part_without_tof_an_lor_or_when_the_bin_is_outside():
+    sel = select(SliceMode.VIEWGRAM)
+    assert not lines(scene_of(geometry(k=None), sel, LOR), Role.TOF)
+    assert not lines(scene_of(SMALL, sel), Role.TOF)
+    outside = geometry(k=(-900.0, 0.0, 900.0))
+    assert not lines(scene_of(outside, dataclasses.replace(sel, tof=1), LOR), Role.TOF)
+    assert lines(scene_of(outside, dataclasses.replace(sel, tof=1), LOR), Role.MARKER)

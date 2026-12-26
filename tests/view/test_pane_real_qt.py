@@ -13,9 +13,10 @@ from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
 
 from fakes import non_tof_source, small_demo  # noqa: E402
 from pet_projection_data_visualization.model import NO_GEOMETRY, SliceMode  # noqa: E402
+from pet_projection_data_visualization.view.styling import apply_theme  # noqa: E402
 from pet_projection_data_visualization.view.theme import LIGHT  # noqa: E402
 from pet_projection_data_visualization.view.window import ViewerWindow  # noqa: E402
-from pet_projection_data_visualization.viewmodel import Corner, LevelMode, LineMode, ViewerViewModel  # noqa: E402
+from pet_projection_data_visualization.viewmodel import Camera, Corner, LevelMode, LineMode, ViewerViewModel  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -493,3 +494,50 @@ def test_the_scanner_view_shows_the_viewgram_in_the_images_colours(win):
 def test_theme_reaches_the_scanner_view(win):
     win.set_palette(LIGHT)
     assert win.pane.scanner_view._palette is LIGHT
+
+
+def test_presets_turn_the_camera_and_keep_the_zoom(win):
+    view, buttons = win.pane.scanner_view, win.pane.preset_buttons
+    view.set_camera(view.camera.zoomed(2))
+    buttons["Along axis"].click()
+    assert view.camera == Camera(0, 0, 2)
+    buttons["Side"].click()
+    assert view.camera == Camera(-90, 0, 2)
+
+
+def test_face_view_looks_along_the_lors_once(win):
+    vm, view = win.vm.pane, win.pane.scanner_view
+    vm.set_slice_mode(SliceMode.VIEWGRAM)
+    vm.set_value("view", 2)
+    win.pane.preset_buttons["Face view"].click()
+    camera = view.camera
+    assert abs(camera.eye_direction() @ vm.scanner_scene.panel.normal) > 0.999
+    vm.set_value("view", 7)
+    assert view.camera == camera
+
+
+@pytest.fixture
+def themed(app):
+    old = app.styleSheet(), app.palette(), app.font()
+    apply_theme(app, LIGHT)
+    yield
+    app.setStyleSheet(old[0])
+    app.setPalette(old[1])
+    app.setFont(old[2])
+
+
+def test_preset_labels_are_not_cut_off_with_the_applications_stylesheet(themed, win, app):
+    app.processEvents()
+    for button in win.pane.preset_buttons.values():
+        option = QtWidgets.QStyleOptionButton()
+        button.initStyleOption(option)
+        room = button.style().subElementRect(QtWidgets.QStyle.SubElement.SE_PushButtonContents, option, button)
+        assert room.width() >= button.fontMetrics().horizontalAdvance(button.text()), button.text()
+
+
+def test_presets_are_reachable_with_tab_and_hidden_with_the_note(win, app):
+    for button in win.pane.preset_buttons.values():
+        assert button.focusPolicy() & QtCore.Qt.FocusPolicy.TabFocus and button.toolTip()
+    assert not win.pane.scanner_presets.isHidden()
+    win.vm.load(non_tof_source())
+    assert win.pane.scanner_presets.isHidden()

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import contextlib
 import math
+from dataclasses import replace
 from typing import Callable, Generator, ParamSpec
 
 import numpy as np
@@ -22,8 +23,8 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..model import SliceMode
-from ..viewmodel import (LEVEL_MODE_OPTIONS, LINE_MODE_OPTIONS, BindingRegistry, Corner, LevelMode, LineMode,
-                         ProjectionPaneViewModel)
+from ..viewmodel import (ALONG_AXIS, LEVEL_MODE_OPTIONS, LINE_MODE_OPTIONS, SIDE, BindingRegistry, Camera, Corner,
+                         LevelMode, LineMode, ProjectionPaneViewModel, facing_view)
 from ..viewmodel.pane_viewmodel import SCANNER_TITLE
 from . import components as ui
 from ._compat import override
@@ -282,8 +283,34 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.scanner_note = self._caption("")          # instead of the view: why there is none
         self.scanner_note.setVisible(False)
         self.scanner_dock.body.addWidget(self.scanner_view, 1)
+        self.scanner_presets = QtWidgets.QWidget()
+        presets = QtWidgets.QHBoxLayout(self.scanner_presets)
+        presets.setContentsMargins(0, 0, 0, 0)
+        presets.setSpacing(6)
+        self.preset_buttons: dict[str, ui.CompactButton] = {}
+        for label, tip, choose in (
+                ("Along axis", "Look along the scanner's axis, from the bed", lambda: ALONG_AXIS),
+                ("Side", "Look at the scanner from the side", lambda: SIDE),
+                ("Face view", "Look along the lines of response of the current view: a viewgram is seen face on. "
+                              "The camera does not follow later views", self._facing_current_view)):
+            button = ui.CompactButton(label)
+            button.setProperty("compact", "true")       # the stylesheet's usual padding would cut off the labels
+            button.setToolTip(tip)
+            button.clicked.connect(self._preset_slot(choose))
+            self.preset_buttons[label] = button
+            presets.addWidget(button)
+        presets.addStretch(1)
+        self.scanner_dock.body.addWidget(self.scanner_presets)
         self.scanner_dock.body.addWidget(self.scanner_note)
         return self.scanner_dock
+
+    def _facing_current_view(self) -> Camera:
+        angle = self.vm.view_angle
+        return self.scanner_view.camera if angle is None else facing_view(angle)
+
+    def _preset_slot(self, choose: Callable[[], Camera]) -> Callable[[], None]:
+        """Turn the camera to an angle and keep the zoom."""
+        return lambda: self.scanner_view.set_camera(replace(choose(), zoom=self.scanner_view.camera.zoom))
 
     def _build_tof_dock(self) -> QtWidgets.QWidget:
         self.tof_dock = _PlotCard("TOF profile of the LOR under the cursor")
@@ -508,6 +535,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         note = self.vm.scanner_note
         self.scanner_dock.setVisible(self.vm.show_scanner_view)
         self.scanner_view.setVisible(not note)
+        self.scanner_presets.setVisible(not note)
         self.scanner_note.setText(note)
         self.scanner_note.setVisible(bool(note))
         # a one-line note takes no more height than it needs: the plots get the rest

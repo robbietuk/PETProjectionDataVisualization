@@ -104,6 +104,8 @@ under Unreleased below is the work since the viewer was split out of STIR's `exa
   double-click, or the arrow keys, `+` / `-` and Home, rotate, zoom and reset it; it never changes the
   slice. It needs STIR data from a cylindrical scanner; other data shows a note, and the demo has an invented scanner.
   *Settings* hides it, and the choice is remembered. The saved heights of the plots start afresh once.
+  Buttons turn it *Along axis*, to the *Side*, or to *Face view* (along the lines of the current view), and while
+  a single TOF bin is shown, the part of the line it covers is drawn thicker.
 
 ### Fixed
 
