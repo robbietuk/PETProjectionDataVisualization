@@ -1,0 +1,84 @@
+# SPDX-License-Identifier: Apache-2.0
+"""``ScannerGeometry``: where a bin's line of response runs, in mm (see the class for the formula)."""
+import numpy as np
+import pytest
+
+from pet_projection_data_visualization.model import ScannerGeometry
+
+
+def ring(**changes) -> ScannerGeometry:
+    """A small ring: radius 100, 4 views, 3 tangential and 3 axial positions, segments -1..1, 3 TOF bins."""
+    args = dict(radius=100.0, ring_spacing=5.0, num_rings=4, detectors_per_ring=32, tilt=0.0,
+                crystals_per_block=(4, 2), min_view=0, phi=tuple(i * np.pi / 4 for i in range(4)),
+                min_tangential=-1, s=(-60.0, 0.0, 60.0), min_axial={-1: 0, 0: 0, 1: 0},
+                m={seg: (-5.0, 0.0, 5.0) for seg in (-1, 0, 1)}, h={-1: -10.0, 0: 0.0, 1: 10.0},
+                min_tof=-1, k=(-40.0, 0.0, 40.0))
+    args.update(changes)
+    return ScannerGeometry(**args)
+
+
+def test_lor_ends_follow_the_formula():
+    a, b = ring().lor_ends(1, 0, 2, 1)                 # phi 0, s 60, m 5, h 10, so U = 80
+    np.testing.assert_allclose(a, (60, -80, -5), atol=1e-9)
+    np.testing.assert_allclose(b, (60, 80, 15), atol=1e-9)
+
+
+def test_lor_ends_lie_on_the_ring_in_every_view():
+    g = ring()
+    for view in range(4):
+        for tangential in (-1, 0, 1):
+            ends = g.lor_ends(0, view, 1, tangential)
+            np.testing.assert_allclose(np.hypot(ends[:, 0], ends[:, 1]), 100)
+
+
+def test_opposite_segments_tilt_opposite_ways():
+    g = ring()
+    assert np.diff(g.lor_ends(1, 1, 1, 0)[:, 2]) == pytest.approx(20)
+    assert np.diff(g.lor_ends(-1, 1, 1, 0)[:, 2]) == pytest.approx(-20)
+
+
+def test_a_positive_tof_position_lies_towards_the_first_end():
+    part = ring().tof_part(0, 0, 1, 0, 1)              # k = 40, bins 40 apart: u from -60 to -20
+    assert sorted(part[:, 1]) == pytest.approx([-60, -20])
+
+
+def test_tof_part_follows_an_oblique_lor():
+    g = ring()
+    (a, b), part = g.lor_ends(1, 2, 1, 1), g.tof_part(1, 2, 1, 1, 1)
+    for p in part:                                     # on the straight line from a to b
+        np.testing.assert_allclose(np.cross(p - a, b - a), 0, atol=1e-6)
+
+
+def test_tof_part_is_clipped_and_can_be_missing():
+    assert max(abs(ring(k=(-90.0, 0.0, 90.0)).tof_part(0, 0, 1, 0, 1)[:, 1])) == pytest.approx(100)
+    assert ring(k=(-300.0, 0.0, 300.0)).tof_part(0, 0, 1, 0, 1) is None
+    assert ring(k=None).tof_part(0, 0, 1, 0, 0) is None
+
+
+def test_falling_k_gives_the_same_parts():
+    part = ring(k=(40.0, 0.0, -40.0)).tof_part(0, 0, 1, 0, -1)
+    assert sorted(part[:, 1]) == pytest.approx([-60, -20])
+
+
+def test_bins_are_looked_up_by_number_and_do_not_wrap():
+    g = ring(min_axial={-1: 1, 0: 1, 1: 1})
+    assert g.lor_ends(0, 0, 1, 0)[0, 2] == -5
+    for bad in ((0, 0, 0, 0), (0, 0, 4, 0), (0, -1, 1, 0), (0, 4, 1, 0), (0, 0, 1, 2), (0, 0, 1, -2), (5, 0, 1, 0)):
+        with pytest.raises((KeyError, IndexError)):
+            g.lor_ends(*bad)
+    with pytest.raises(IndexError):
+        g.tof_part(0, 0, 1, 0, 2)
+
+
+def test_axial_length():
+    assert ring().axial_length == 20
+
+
+@pytest.mark.parametrize("change", [
+    dict(radius=0.0), dict(ring_spacing=-1.0), dict(num_rings=0), dict(detectors_per_ring=0),
+    dict(s=(-100.0, 0.0, 60.0)), dict(phi=(0.0, float("nan"), 1.0, 2.0)), dict(radius=float("inf")),
+    dict(h={0: 0.0}), dict(k=(0.0, float("nan"), 1.0)), dict(k=(0.0,)), dict(phi=()),
+    dict(m={-1: (0.0,), 0: (), 1: (0.0,)})])
+def test_impossible_geometry_is_refused(change):
+    with pytest.raises(ValueError):
+        ring(**change)
