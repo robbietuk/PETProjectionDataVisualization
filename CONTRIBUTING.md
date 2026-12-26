@@ -14,6 +14,11 @@ QT_QPA_PLATFORM=offscreen pytest                    # the same command CI runs
 The real-STIR tests run only where `import stir` works. Use a conda environment with conda-forge
 `stir` and point the tests at a file with `STIR_TEST_PROJDATA=/path/to/file.hs`.
 
+The tests in `tests/real_window` open the viewer in a real X11 window and use it with a real mouse and keyboard. They
+are skipped unless you run them with `scripts/ci_real_window.sh` (Linux), which puts them on a virtual screen, so
+nothing appears on yours. It needs `xvfb`, `openbox` and `xdotool`. `PET_PDV_SCREENSHOTS=<folder>` keeps pictures of
+the screen; in CI they are in the `real-window` artifact.
+
 Once a week (and on demand) the `STIR master` workflow builds UCL/STIR `master` from source with the
 Python bindings, cached with ccache, and runs the same tests against it. This catches STIR API
 changes before they reach a conda-forge release. A failure comments on the one open issue labelled

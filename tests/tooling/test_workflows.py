@@ -60,6 +60,13 @@ def test_a_release_waits_for_every_check():
         assert "contents: write" not in _read(name), name
 
 
+@needs_workflows
+def test_ci_runs_the_real_window_tests():
+    """They skip themselves on any other platform, so without this job nobody would notice that they never run."""
+    assert "scripts/ci_real_window.sh" in _read("test.yml")
+    assert "QT_QPA_PLATFORM=xcb" in (ROOT / "scripts" / "ci_real_window.sh").read_text(encoding="utf-8")
+
+
 # A stand-in for `curl`: fails the first $FAKE_FAILURES calls (as a crash would), then writes the URL it was given.
 FAKE_CURL = """#!/usr/bin/env bash
 echo x >> "$FAKE_LOG"
