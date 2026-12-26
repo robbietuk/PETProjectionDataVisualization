@@ -33,6 +33,8 @@ jobs:
       stir_sha: ${{ steps.stir.outputs.sha }}
     env:
       QT_QPA_PLATFORM: offscreen
+      # the test files are tiny: STIR's threads gain nothing, and slow each other down a lot on a busy machine
+      OMP_NUM_THREADS: "1"
       # the dispatch input reaches the scripts only through this variable, never pasted into them
       STIR_REF: ${{ inputs.stir_ref || 'master' }}
       CCACHE_COMPILERCHECK: content

@@ -1,0 +1,97 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Linux installer. packaging/make_installer.py fills in the @...@ values and appends the app as a tar.gz after the
+# last line, so the result is one file:  sh PETProjectionDataVisualization-...-linux-x86_64.run
+set -eu
+
+NAME="@NAME@"
+TITLE="@TITLE@"
+VERSION="@VERSION@"
+APP_ID="@APP_ID@"
+COMMAND="@COMMAND@"
+PAYLOAD_LINE="@PAYLOAD_LINE@"
+
+usage() {
+  cat <<EOF
+$TITLE $VERSION installer
+
+  sh $(basename "$0") [--prefix DIR]    install (default DIR: ~/.local, needs no root)
+  sh $(basename "$0") --uninstall [--prefix DIR]
+EOF
+}
+
+prefix="$HOME/.local"
+action=install
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --prefix) [ $# -ge 2 ] || { usage >&2; exit 2; }; prefix=$2; shift ;;
+    --uninstall) action=uninstall ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "unknown option: $1" >&2; usage >&2; exit 2 ;;
+  esac
+  shift
+done
+case "$prefix" in /*) ;; *) prefix="$PWD/$prefix" ;; esac
+
+app="$prefix/opt/$NAME"
+link="$prefix/bin/$COMMAND"
+desktop="$prefix/share/applications/$APP_ID.desktop"
+
+remove() {
+  # only a folder that holds this app
+  if [ -e "$app" ]; then
+    [ -x "$app/$NAME" ] || { echo "$app is not an installation of $TITLE; nothing was changed" >&2; exit 1; }
+    rm -rf "$app"
+  fi
+}
+
+if [ "$action" = uninstall ]; then
+  [ -e "$app" ] || { echo "$TITLE is not installed in $prefix" >&2; exit 1; }
+  remove
+  [ ! -L "$link" ] || rm -f "$link"
+  rm -f "$desktop"
+  echo "Removed $TITLE from $prefix"
+  exit 0
+fi
+
+if [ "$(uname -m)" != "@MACHINE@" ]; then
+  echo "This installer is for @MACHINE@ computers; this one is $(uname -m)." >&2
+  exit 1
+fi
+if [ -e "$link" ] && [ ! -L "$link" ]; then
+  echo "$link exists and is not a link; move it away first" >&2
+  exit 1
+fi
+
+mkdir -p "$prefix/opt" "$prefix/bin" "$prefix/share/applications"
+new=$(mktemp -d "$prefix/opt/.$NAME.XXXXXX")
+trap 'rm -rf "$new"' EXIT
+trap 'exit 1' HUP INT TERM
+echo "Installing $TITLE $VERSION in $app"
+tail -n "+$PAYLOAD_LINE" "$0" | tar -xzf - -C "$new"
+[ -x "$new/$NAME/$NAME" ] || { echo "The installer is damaged; download it again" >&2; exit 1; }
+# unpacked completely: now replace an older version
+remove
+mv "$new/$NAME" "$app"
+ln -sfn "$app/$NAME" "$link"
+cat > "$desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=$TITLE
+Comment=Viewer for STIR projection data
+Exec="$app/$NAME" %f
+Terminal=false
+Categories=Science;MedicalSoftware;
+EOF
+
+echo "Done. Start it from your applications menu, or with: $link"
+case ":$PATH:" in *":$prefix/bin:"*) ;; *) echo "($prefix/bin is not on your PATH, so type the whole path)" ;; esac
+missing=
+for lib in libEGL.so.1 libGL.so.1 libOpenGL.so.0 libxkbcommon.so.0 libfontconfig.so.1 libdbus-1.so.3 libxcb-cursor.so.0; do
+  { PATH="$PATH:/sbin:/usr/sbin" ldconfig -p 2>/dev/null || true; } | grep -q "$lib" || missing="$missing $lib"
+done
+if [ -n "$missing" ]; then
+  echo "These system libraries seem to be missing:$missing"
+  echo "On Debian or Ubuntu: sudo apt-get install libegl1 libgl1 libopengl0 libglx0 libxkbcommon0 libfontconfig1 libdbus-1-3 libxcb-cursor0"
+fi
+exit 0
