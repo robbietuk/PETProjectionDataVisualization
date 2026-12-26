@@ -55,10 +55,11 @@ pre-commit run --all-files                          # everything CI's pre-commit
 pre-commit run ruff-check --all-files               # only Ruff
 ```
 
-Ruff's rules are listed one by one in `pyproject.toml` under `[tool.ruff.lint]`, so updating Ruff does not change
-them. The hook runs with `--fix`: when it can fix a finding it edits the file and the commit stops, so look at the
+Ruff's rule groups are named in `pyproject.toml` under `[tool.ruff.lint]`, so a change in Ruff's defaults does not
+affect them; an update can still add or drop rules inside a group. The hook runs with `--fix`: when it can fix a finding it edits the file and the commit stops, so look at the
 change, `git add` it and commit again. Say why after a `# noqa: RULE` unless the rule makes it obvious;
-Ruff reports the ones that are no longer needed.
+the hook
+deletes the ones that are no longer needed, with their reasons.
 
 ## Type checking
 

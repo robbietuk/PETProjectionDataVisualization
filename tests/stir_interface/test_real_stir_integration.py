@@ -16,12 +16,11 @@ import pytest
 
 stir = pytest.importorskip("stir")
 
-from test_gateway_contract import check_handle_contract  # noqa: E402
-
 from pet_projection_data_visualization.model import ProjDataset, Selection, SliceMode, TofMode  # noqa: E402
 from pet_projection_data_visualization.stir_interface import open_stir_source  # noqa: E402
 from pet_projection_data_visualization.stir_interface.swig_gateway import SwigStirGateway  # noqa: E402
 from pet_projection_data_visualization.viewmodel import ViewerViewModel  # noqa: E402
+from test_gateway_contract import check_handle_contract  # noqa: E402
 
 SCRIPT = pathlib.Path(__file__).resolve().parents[2] / "scripts" / "make_tof_projdata.py"
 
