@@ -93,6 +93,20 @@ def test_the_tab_pops_the_profiles_out_over_the_window(win: ViewerWindow, app: Q
     assert not column.isVisible() and not panel._shadow.isVisible()
 
 
+def test_the_pop_out_does_not_come_back_without_a_click(win: ViewerWindow, app: QtWidgets.QApplication):
+    _resize(app, win, HALF_SCREEN)
+    panel = win.pane.plot_panel
+    _click(panel.tab)
+    told: list[bool] = []
+    panel.openChanged.connect(told.append)
+    _resize(app, win, WIDE)  # docked
+    assert told == [False] and win.pane.plot_column.isVisible()
+    _resize(app, win, HALF_SCREEN)
+    assert not panel.popped_out and not panel.tab.isChecked() and not win.pane.plot_column.isVisible()
+    _click(panel.tab)
+    assert panel.popped_out and win.pane.plot_column.isVisible()
+
+
 def test_the_pop_out_stays_open_and_follows_the_cursor_on_the_image(win: ViewerWindow, app: QtWidgets.QApplication):
     _resize(app, win, HALF_SCREEN)
     pane = win.pane

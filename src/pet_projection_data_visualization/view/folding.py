@@ -97,9 +97,13 @@ class FoldingPanel(QtWidgets.QWidget):
         return self._full_width - TAB_WIDTH
 
     def set_folded(self, folded: bool) -> None:
+        """Docking also puts the pop-out away, so the content floats only after a click on the tab."""
         if folded != self._folded:
             self._folded = folded
+            was_open, self._open = self._open, False
             self._arrange()
+            if was_open:
+                self.openChanged.emit(False)
 
     def set_open(self, shown: bool) -> None:
         """Pop the content out, or put it away (it is always shown while docked)."""
