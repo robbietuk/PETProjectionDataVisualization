@@ -359,7 +359,7 @@ class ProjectionPaneViewModel(ObservableObject):
     def set_playing(self, playing: bool) -> None:
         """Play the axis Space plays (``play_target``), or pause whatever plays."""
         if not playing:
-            self._set_play_axis(None)
+            self._pause()
         elif (target := self.play_target) is not None:
             self._start_playing(target)
 
@@ -372,7 +372,7 @@ class ProjectionPaneViewModel(ObservableObject):
     def toggle_play_axis(self, dim: str) -> None:
         """A row's play button: pause ``dim`` if it plays, otherwise play it instead of any other axis."""
         if self.play_axis == dim:
-            self._set_play_axis(None)
+            self._pause()
         else:
             self._start_playing(dim)
 
@@ -496,6 +496,8 @@ class ProjectionPaneViewModel(ObservableObject):
             new = new.with_value(info, "axial", wanted)
         if self._show(new):
             self._play_direction = direction
+            if dim == "axial":
+                self._play_axial = None           # moved on: the segments start from here
 
     @_command
     def set_colormap(self, name: str) -> None:
@@ -719,6 +721,11 @@ class ProjectionPaneViewModel(ObservableObject):
         if self._current() is not None:
             self._refresh_rows()          # each row shows whether it plays
 
+    def _pause(self) -> None:
+        self._set_play_axis(None)
+        if self._ready() and self.show_tof_overlay and self._bin_images is None:
+            self._update_line_profile()       # with the curves per TOF bin that playback left out
+
     def _start_playing(self, dim: str) -> None:
         """Play ``dim`` (instead of any other axis) if it can be played; remember it for Space."""
         current = self._current()
@@ -787,6 +794,7 @@ class ProjectionPaneViewModel(ObservableObject):
             try:
                 self.tof_profile = tof_profile(dataset, sel, lor)
             except Exception as exc:  # noqa: BLE001
+                self.tof_profile = None           # not the previous LOR's counts
                 self._report_error(f"TOF profile unavailable: {exc}")
 
     def _load_scanner(self, info: ProjDataInfo) -> None:
@@ -834,6 +842,9 @@ class ProjectionPaneViewModel(ObservableObject):
         try:
             reads = self.free_line if self.line_mode is LineMode.FREE else self._profile_lor
             overlay = self.show_tof_overlay and dataset.info.is_tof and reads is not None
+            if overlay and self._bin_images is None and self.play_axis is not None:
+                # playback leaves the curves out if each step would read every TOF bin's segment from the source
+                overlay = dataset.tof_slices_are_cheap(sel, all_segments=self.play_axis == "segment")
             if overlay and self._bin_images is None:
                 self._bin_images = self._read_bin_images(dataset, sel, image)
             self.line_profile = line_profile_for(dataset, image, self.line_mode, self._profile_lor, self.free_line,

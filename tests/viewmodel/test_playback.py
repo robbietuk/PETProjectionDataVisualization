@@ -234,3 +234,19 @@ def test_playing_again_does_not_bring_back_an_axial_position_the_user_replaced()
     while pane.selection.segment != 0:
         pane.tick()
     assert pane.selection.axial == clamped
+
+
+def test_playing_the_axial_positions_moves_where_the_segments_start_from():
+    vm = make_vm()
+    pane = vm.pane
+    pane.set_value("segment", 0)
+    pane.set_value("axial", pane.dimension("axial").hi)
+    pane.toggle_play_axis("segment")
+    ticks(vm, 1, "segment")
+    clamped, axial = pane.selection.axial, pane.dimension("axial")
+    pane.toggle_play_axis("axial")
+    assert ticks(vm, axial.hi - axial.lo + 1, "axial")[-1] == clamped      # once round, back at the same position
+    pane.toggle_play_axis("segment")
+    while pane.selection.segment != 0:
+        pane.tick()
+    assert pane.selection.axial == clamped

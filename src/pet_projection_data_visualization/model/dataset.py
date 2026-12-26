@@ -101,6 +101,16 @@ class ProjDataset:
             slices.append(replace(image, data=plane.copy()))      # copied now: the cache may drop the segment
         return tuple(slices)
 
+    def tof_slices_are_cheap(self, sel: Selection, all_segments: bool = False) -> bool:
+        """Can ``tof_slices`` be asked for one slice after another (of every segment: ``all_segments``) without
+        reading a lot again and again? Not if the TOF bins are too large for the cache together."""
+        if sel.slice_mode is SliceMode.SINOGRAM and getattr(self.source, "get_sinogram", None) is not None:
+            return True
+        segments = list(self.info.axial_ranges) if all_segments else [sel.segment]
+        nbytes = sum(int(np.prod(self.info.expected_shape(s))) for s in segments) * self.info.num_tof_bins * 4   # float32
+        limit = self._raw.max_bytes
+        return limit is None or nbytes <= limit
+
     def _tof_title(self, sel: Selection) -> str:
         if not self.info.is_tof:
             return ""

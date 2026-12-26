@@ -7,8 +7,8 @@ import types
 
 import pytest
 
-from pet_projection_data_visualization.stir_interface import probe_stir
-from pet_projection_data_visualization.stir_interface.swig_gateway import ENV_VAR
+from pet_projection_data_visualization.stir_interface import StirNotFoundError, probe_stir
+from pet_projection_data_visualization.stir_interface.swig_gateway import ENV_VAR, import_stir
 
 
 @pytest.fixture
@@ -71,3 +71,17 @@ def test_an_imported_stir_is_reported_where_it_was_loaded_from(monkeypatch, tmp_
     monkeypatch.setitem(sys.modules, "stir", module)
     ok, text = probe_stir(str(tmp_path / "other"))
     assert ok and f"loaded from {tmp_path / 'python'}" in text
+
+
+def test_a_folder_named_stir_is_not_stir(tmp_path, monkeypatch):
+    """Python finds any folder of that name as an empty namespace package."""
+    monkeypatch.delenv(ENV_VAR, raising=False)
+    monkeypatch.delitem(sys.modules, "stir", raising=False)
+    (tmp_path / "stir").mkdir()
+    monkeypatch.setattr(sys, "path", [str(tmp_path)])
+    for extra in (None, str(tmp_path)):
+        ok, text = probe_stir(extra)
+        assert not ok and "not found" in text
+        with pytest.raises(StirNotFoundError, match="only a folder"):
+            import_stir(extra)
+        assert "stir" not in sys.modules

@@ -353,7 +353,8 @@ class ProjectionDataPane(QtWidgets.QWidget):
                                                  "or along a free line")
         self.line_mode_control.choiceChanged.connect(self._on_line_mode)
         self.overlay_switch = QtWidgets.QCheckBox("per TOF bin")
-        self.overlay_switch.setToolTip("Also draw one faint curve per TOF bin along the same line")
+        self.overlay_switch.setToolTip("Also draw one faint curve per TOF bin along the same line.\n"
+                                       "On very large data they are left out while the slices play.")
         self.overlay_switch.toggled.connect(self._on_overlay_toggled)
         header.addWidget(self.line_mode_control)
         header.addStretch(1)
