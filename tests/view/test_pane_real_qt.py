@@ -12,6 +12,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
 
 from fakes import small_demo  # noqa: E402
+from pet_projection_data_visualization.model import SliceMode  # noqa: E402
 from pet_projection_data_visualization.view.window import ViewerWindow  # noqa: E402
 from pet_projection_data_visualization.viewmodel import Corner, LevelMode, LineMode, ViewerViewModel  # noqa: E402
 
@@ -410,6 +411,30 @@ def test_the_captions_never_cut_off_a_plot(win, app, height):
         app.processEvents()
     for card, plot in ((win.pane.tof_dock, win.pane.tof_plot), (win.pane.line_dock, win.pane.line_plot)):
         assert plot.geometry().bottom() <= card.contentsRect().bottom()
+
+
+def test_the_line_plot_says_when_the_frozen_lor_is_not_on_the_image(win, app):
+    pane = win.vm.pane
+    pane.set_slice_mode(SliceMode.VIEWGRAM)
+    pane.set_value("segment", 0)
+    _cursor_at(win, 0.5, 0.97)
+    pane.toggle_freeze()
+    pane.set_value("segment", 1)                               # fewer axial positions
+    assert pane.line_profile is None and "Esc releases it" in win.pane.line_title.text()
+    pane.hover_leave()
+    pane.release_freeze()
+    assert win.pane.line_title.text().startswith("hover over the image")
+
+
+def test_new_data_of_the_same_size_is_not_drawn_with_the_old_zoom(win, app):
+    view = win.pane.line_plot.getPlotItem().vb
+    for scale in (1.0, 1000.0):
+        assert win.vm.load(_tof_source([scale, 2 * scale]))
+        _cursor_at(win, 0.5, 0.5)
+        app.processEvents()
+        peak = max(win.vm.pane.line_profile.y)
+        assert view.viewRange()[1][0] <= peak <= view.viewRange()[1][1]
+        view.setYRange(0, scale / 100)                         # the user zooms in
 
 
 # ---- the mouse over the image ----

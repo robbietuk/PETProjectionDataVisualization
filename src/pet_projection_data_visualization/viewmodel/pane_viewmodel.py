@@ -195,11 +195,12 @@ class ProjectionPaneViewModel(ObservableObject):
         self._last_pixel: tuple[int, int] | None = None
         self._cursor: tuple[float, float] | None = None     # last hover position in axis coordinates
         self._frozen: Lor | None = None           # the LOR the profiles keep while frozen (a click)
+        self.data_number = 0                       # counts the data sets shown: tells the view one from the next
         self._profile_lor: Lor | None = None      # the LOR the profiles on screen read
         self._bin_images: tuple[SliceImage, ...] | None = None   # the image in every TOF bin, once the overlay needed it
         self._free_line_axes: tuple[str, str] | None = None   # the image axes the free line was drawn on
         self._free_line_drawn: FreeLine | None = None         # the free line as drawn, before a smaller image cut it
-        self._free_line_shape: tuple[int, int] | None = None  # the image size ``free_line`` was fitted to
+        self._free_line_extent: tuple[int, int, int, int] | None = None  # the image extent it was fitted to
         self._last_play_axis: str | None = None   # the axis whose play button was pressed last
         self._play_axial: int | None = None       # the axial position to keep while the segments play
         self._play_direction = 1                  # +1 or -1; turns round at the ends in BOUNCE mode
@@ -285,6 +286,7 @@ class ProjectionPaneViewModel(ObservableObject):
         self._set_play_axis(None)
         self._last_play_axis = None
         self._play_axial = None
+        self.data_number += 1
         self.title = dataset.info.name
         self.summary = formatting.dataset_summary(dataset.info)
         self.tof_available = dataset.info.is_tof
@@ -360,8 +362,11 @@ class ProjectionPaneViewModel(ObservableObject):
 
     @_command
     def set_show_tof_profile(self, shown: bool) -> None:
-        """Show or hide the TOF profile plot (it is never shown for non-TOF data)."""
+        """Show or hide the TOF profile plot (it is never shown for non-TOF data). While it is hidden
+        nothing is read for it."""
         self.show_tof_profile = bool(shown)
+        if self._ready():
+            self._update_tof_profile()
 
     @_command
     def set_show_line_profile(self, shown: bool) -> None:
@@ -649,7 +654,8 @@ class ProjectionPaneViewModel(ObservableObject):
         self.levels = rendered.levels
         self.metrics = formatting.format_metrics(rendered.stats)
         self.context = formatting.context_chips(info, sel) + (
-            (formatting.format_level_lock(*rendered.levels, self.log_display),) if self._lock is not None else ())
+            (formatting.format_level_lock(*rendered.levels, self.log_display),) if self._lock is not None
+            else (formatting.LOG_CHIP,) if self.log_display else ())
         self.info_text = (formatting.describe_dataset(info) + "\n\n"
                           + formatting.describe_slice(image, rendered.stats))
         self.line_axis_names = line_axis_names(image)
@@ -722,16 +728,20 @@ class ProjectionPaneViewModel(ObservableObject):
         return lor_at(sel, image, row, col) if image.value_at(row, col) is not None else None
 
     def _update_profiles(self) -> None:
+        self._profile_lor = self._probe()
+        self._update_tof_profile()
+        self._update_line_profile()
+
+    def _update_tof_profile(self) -> None:
         dataset, sel = self._loaded()
-        lor = self._profile_lor = self._probe()
-        if not dataset.info.is_tof or lor is None:
+        lor = self._profile_lor
+        if not dataset.info.is_tof or lor is None or not self.show_tof_profile:
             self.tof_profile = None
         else:
             try:
                 self.tof_profile = tof_profile(dataset, sel, lor)
             except Exception as exc:  # noqa: BLE001
                 self._report_error(f"TOF profile unavailable: {exc}")
-        self._update_line_profile()
 
     def _update_line_profile(self) -> None:
         if not self.show_line_profile:
@@ -769,12 +779,13 @@ class ProjectionPaneViewModel(ObservableObject):
             self._free_line_axes = None
             return
         axes = (image.row_axis, image.col_axis)
+        extent = (*image.shape, image.row_origin, image.col_origin)
         if self.free_line is None or self._free_line_axes != axes:
             self.free_line = self._free_line_drawn = default_free_line(image)
             self._free_line_axes = axes
-        elif image.shape != self._free_line_shape and self._free_line_drawn is not None:
+        elif extent != self._free_line_extent and self._free_line_drawn is not None:
             self.free_line = fit_free_line(self._free_line_drawn, image)
-        self._free_line_shape = image.shape
+        self._free_line_extent = extent
 
     def _freeze(self, lor: Lor) -> None:
         image = self._slice
