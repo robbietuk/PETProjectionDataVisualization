@@ -16,7 +16,7 @@ the ``on_status``/``on_error`` callbacks. Several panes can later share one wind
 from __future__ import annotations
 
 import functools
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable, Concatenate, Mapping, ParamSpec, TypeVar
 
 import numpy as np
@@ -186,6 +186,8 @@ class ProjectionPaneViewModel(ObservableObject):
         self._last_pixel: tuple[int, int] | None = None
         self._cursor: tuple[float, float] | None = None     # last hover position in axis coordinates
         self._frozen: Lor | None = None           # the LOR the profiles keep while frozen (a click)
+        self._profile_lor: Lor | None = None      # the LOR the profiles on screen read
+        self._bin_images: tuple[SliceImage, ...] | None = None   # the image in every TOF bin, once the overlay needed it
         self._free_line_axes: tuple[str, str] | None = None   # the image axes the free line was drawn on
         self._last_play_axis: str | None = None   # the axis whose play button was pressed last
         self._play_direction = 1                  # +1 or -1; turns round at the ends in BOUNCE mode
@@ -348,12 +350,15 @@ class ProjectionPaneViewModel(ObservableObject):
 
     @_command
     def set_show_line_profile(self, shown: bool) -> None:
-        """Show or hide the line profile plot."""
+        """Show or hide the line profile plot. While it is hidden nothing is read for it."""
         self.show_line_profile = bool(shown)
+        if self._ready():
+            self._update_line_profile()
 
     @_command
     def set_line_mode(self, mode: LineMode) -> None:
-        """ROW or COLUMN through the cursor (or the frozen LOR), or FREE along a line drawn on the image."""
+        """ROW or COLUMN through the LOR the profiles show (the last one under the cursor, or the frozen
+        one), or FREE along a line drawn on the image."""
         self.line_mode = LineMode(mode)
         if self._ready():
             self._update_free_line()
@@ -591,6 +596,9 @@ class ProjectionPaneViewModel(ObservableObject):
 
     def _commit(self, dataset: ProjDataset, sel: Selection, rendered: "_Rendered") -> None:
         """Make ``dataset``/``sel`` current and publish everything derived from them (cannot fail)."""
+        if self._bin_images is not None and (dataset is not self._dataset or self._selection is None
+                                             or replace(self._selection, tof=sel.tof, tof_mode=sel.tof_mode) != sel):
+            self._bin_images = None       # another slice; another TOF bin or reduction shows the same one
         self._dataset, self._selection = dataset, sel
         info = dataset.info
         self.slice_mode = sel.slice_mode
@@ -617,7 +625,7 @@ class ProjectionPaneViewModel(ObservableObject):
         self._last_pixel = None
         if self._cursor is not None:
             self._hover(*self._cursor)
-        if self._last_pixel is None:          # no cursor on the image, or frozen: not updated by _hover
+        if self._frozen is not None or self._last_pixel is None:      # frozen, or no cursor on the image: not updated by _hover
             self._update_profiles()
 
     def _set_play_axis(self, dim: str | None) -> None:
@@ -681,7 +689,7 @@ class ProjectionPaneViewModel(ObservableObject):
 
     def _update_profiles(self) -> None:
         dataset, sel = self._loaded()
-        lor = self._probe()
+        lor = self._profile_lor = self._probe()
         if not dataset.info.is_tof or lor is None:
             self.tof_profile = None
         else:
@@ -689,15 +697,22 @@ class ProjectionPaneViewModel(ObservableObject):
                 self.tof_profile = tof_profile(dataset, sel, lor)
             except Exception as exc:  # noqa: BLE001
                 self._report_error(f"TOF profile unavailable: {exc}")
-        self._update_line_profile(lor)
+        self._update_line_profile()
 
-    def _update_line_profile(self, lor: Lor | None = None) -> None:
+    def _update_line_profile(self) -> None:
+        if not self.show_line_profile:
+            self.line_profile = None
+            return
         dataset, sel = self._loaded()
         image = self._slice
         assert image is not None, "a slice is shown whenever data is loaded"
         try:
-            self.line_profile = line_profile_for(dataset, sel, image, self.line_mode, lor or self._probe(),
-                                                 self.free_line, self.show_tof_overlay)
+            reads = self.free_line if self.line_mode is LineMode.FREE else self._profile_lor
+            overlay = self.show_tof_overlay and dataset.info.is_tof and reads is not None
+            if overlay and self._bin_images is None:
+                self._bin_images = dataset.tof_slices(sel, image)
+            self.line_profile = line_profile_for(dataset, image, self.line_mode, self._profile_lor, self.free_line,
+                                                 (self._bin_images or ()) if overlay else ())
         except Exception as exc:  # noqa: BLE001
             self.line_profile = None
             self._report_error(f"Line profile unavailable: {exc}")

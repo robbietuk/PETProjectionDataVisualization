@@ -7,7 +7,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from fakes import non_tof_source, small_demo
+from fakes import SinogramCountingSource, non_tof_source, small_demo
 from pet_projection_data_visualization.model import ProjDataset, SliceMode, TofMode
 from pet_projection_data_visualization.viewmodel import LineMode, ProjectionPaneViewModel
 from pet_projection_data_visualization.viewmodel.profiles import default_free_line, line_axis_names
@@ -283,3 +283,70 @@ def test_a_new_data_set_releases_the_freeze_and_the_free_line():
     pane.show_dataset(ProjDataset(small_demo()))
     assert pane.frozen_at is None and pane.line_mode is LineMode.FREE
     assert pane.free_line == default_free_line(pane.dataset.slice(pane.selection))
+
+
+def test_frozen_profiles_follow_the_slice_with_the_cursor_on_the_image():
+    """Review finding: a cursor resting on the image kept the previous slice's line profile on screen."""
+    pane, _ = _pane()
+    (x, y), (row, _col) = _centre(pane)
+    pane.hover_at(x, y)
+    pane.click_at(x, y)
+    pane.set_value("axial", pane.selection.axial + 1)
+    assert np.allclose(pane.line_profile.y, pane.dataset.slice(pane.selection).data[row, :])
+    pane.toggle_play_axis("axial")
+    pane.tick()
+    assert np.allclose(pane.line_profile.y, pane.dataset.slice(pane.selection).data[row, :])
+    pane.set_tof_mode(TofMode.SUM)
+    assert "Sum" in pane.tof_profile.context and pane.tof_profile.reference is not None
+    assert np.allclose(pane.line_profile.y, pane.dataset.slice(pane.selection).data[row, :])
+
+
+# ---- the plot's controls are off the image: the cursor has left it when they are used -------------------------
+def test_changing_the_line_or_overlay_after_the_cursor_left_keeps_the_lor():
+    pane, _ = _pane()
+    (x, y), (_row, col) = _centre(pane)
+    pane.hover_at(x, y)
+    pane.hover_leave()
+    pane.set_line_mode(LineMode.COLUMN)
+    assert np.allclose(pane.line_profile.y, pane.dataset.slice(pane.selection).data[:, col])
+    pane.set_show_tof_overlay(True)
+    assert len(pane.line_profile.overlay) == 5
+    pane.set_value("axial", pane.selection.axial + 1)      # no cursor and nothing frozen: no LOR in the new slice
+    assert pane.line_profile is None and pane.tof_profile is None
+
+
+# ---- what the overlay reads -----------------------------------------------------------------------------------
+@pytest.mark.parametrize("slice_mode", MODES)
+def test_the_overlay_reads_each_bin_once_per_image(slice_mode):
+    source = SinogramCountingSource(small_demo())
+    pane = ProjectionPaneViewModel()
+    pane.show_dataset(ProjDataset(source, cache_segments=1, cache_bytes=1))      # nothing stays cached
+    pane.set_slice_mode(slice_mode)
+    pane.set_show_line_profile(False)
+    pane.set_show_tof_overlay(True)
+    (x, y), _ = _centre(pane)
+    reads = source.reads
+    pane.hover_at(x, y)
+    assert source.reads == reads and pane.line_profile is None       # hidden: nothing is read for it
+    pane.set_show_line_profile(True)
+    assert len(pane.line_profile.overlay) == 5
+    if slice_mode is SliceMode.SINOGRAM:
+        assert source.reads == reads                                 # single sinograms, not whole segments
+    reads = source.reads
+    for dx in (1, 2, 3):
+        pane.hover_at(x + dx, y + 1)
+    assert source.reads == reads and len(pane.line_profile.overlay) == 5
+    before = pane.line_profile.overlay
+    pane.set_value(pane.selection.active_dimension, pane.selection.get(pane.selection.active_dimension) + 1)
+    assert pane.line_profile.overlay != before                       # another image: its own curves
+
+
+def test_the_overlay_follows_a_new_data_set_of_the_same_shape():
+    pane, _ = _pane()
+    pane.set_line_mode(LineMode.FREE)
+    pane.set_show_tof_overlay(True)
+    before = pane.line_profile.overlay
+    other = small_demo()
+    other._data = {segment: 2 * data for segment, data in other._data.items()}
+    pane.show_dataset(ProjDataset(other))
+    assert np.allclose(pane.line_profile.overlay, 2 * np.asarray(before), equal_nan=True)

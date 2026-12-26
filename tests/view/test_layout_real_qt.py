@@ -203,3 +203,28 @@ def test_a_pane_can_be_built_on_its_own(app):
     vm.hover_at(0.0, 3.0)
     assert pane.readout.text()
     pane.close()
+
+
+def test_the_tests_have_fonts(app):
+    """Without fonts Qt draws every character as the same wide box, and every width checked here is wrong
+    (tests/conftest.py points Qt at the system's fonts on Windows)."""
+    from PySide6 import QtGui
+    metrics = QtGui.QFontMetrics(app.font())
+    assert metrics.horizontalAdvance("iiii") < metrics.horizontalAdvance("WWWW"), "Qt found no fonts"
+
+
+def test_space_plays_right_after_start_up_and_no_peek_covers_the_title(win, app):
+    """Review finding: the Data button had the focus at start-up, so Space opened its flyout."""
+    from PySide6 import QtTest
+    assert win.focusWidget() is not None and win.focusWidget() not in win.rail.buttons.values()
+    assert win.rail.peeking is None and not win.rail.peek.isVisible()
+    QtTest.QTest.keyClick(win.focusWidget(), QtCore.Qt.Key.Key_Space)
+    app.processEvents()
+    assert win.vm.pane.playing and win.rail.open_flyout is None
+    win.vm.pane.set_playing(False)
+    button = win.rail.buttons["display"]                      # a mouse click does not take the focus either
+    for _ in range(2):
+        QtTest.QTest.mouseClick(button, QtCore.Qt.MouseButton.LeftButton)
+    QtTest.QTest.keyClick(win.focusWidget(), QtCore.Qt.Key.Key_Space)
+    app.processEvents()
+    assert win.vm.pane.playing and win.rail.open_flyout is None

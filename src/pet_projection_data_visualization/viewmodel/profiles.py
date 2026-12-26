@@ -14,7 +14,7 @@ An LOR is a dict with the ``segment``, ``view``, ``axial`` and ``tangential`` bi
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from enum import Enum
 
 import numpy as np
@@ -123,11 +123,11 @@ def tof_profile(dataset: ProjDataset, sel: Selection, lor: Lor) -> TofProfile:
     return TofProfile(tuple(dataset.info.tof_bins), tuple(float(v) for v in values), title, context, reference)
 
 
-def line_profile_for(dataset: ProjDataset, sel: Selection, image: SliceImage, mode: LineMode, lor: Lor | None,
-                     free_line: FreeLine | None, overlay: bool) -> LineProfile | None:
-    """The line profile of ``image`` (the current slice of ``sel``): ``ROW``/``COLUMN`` through ``lor``
-    (None if there is no LOR or it lies outside the image), ``FREE`` along ``free_line``. With ``overlay``
-    (TOF data only) also one curve per TOF bin, read from that bin's slice along the same line."""
+def line_profile_for(dataset: ProjDataset, image: SliceImage, mode: LineMode, lor: Lor | None,
+                     free_line: FreeLine | None, bin_images: tuple[SliceImage, ...] = ()) -> LineProfile | None:
+    """The line profile of ``image`` (the current slice): ``ROW``/``COLUMN`` through ``lor``
+    (None if there is no LOR or it lies outside the image), ``FREE`` along ``free_line``. ``bin_images``
+    (``image`` in every TOF bin, or none) add one curve per TOF bin along the same line."""
     def read(img: SliceImage) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
         if mode is LineMode.FREE:
             assert free_line is not None
@@ -157,10 +157,10 @@ def line_profile_for(dataset: ProjDataset, sel: Selection, image: SliceImage, mo
     x, y = read(image)
     curves: list[tuple[float, ...]] = []
     bins: tuple[int, ...] = ()
-    if overlay and dataset.info.is_tof:
+    if bin_images:
         bins = tuple(dataset.info.tof_bins)
-        for k in bins:
-            _, values = read(dataset.slice(replace(sel, tof_mode=TofMode.BIN, tof=k)))
+        for bin_image in bin_images:
+            _, values = read(bin_image)
             curves.append(tuple(float(v) for v in values))
     return LineProfile(tuple(float(v) for v in x), tuple(float(v) for v in y), x_label, title, tuple(curves), bins,
                        path)

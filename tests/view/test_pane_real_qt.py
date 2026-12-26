@@ -13,7 +13,7 @@ from PySide6 import QtCore, QtWidgets  # noqa: E402
 
 from fakes import small_demo  # noqa: E402
 from pet_projection_data_visualization.view.window import ViewerWindow  # noqa: E402
-from pet_projection_data_visualization.viewmodel import Corner, LevelMode, ViewerViewModel  # noqa: E402
+from pet_projection_data_visualization.viewmodel import Corner, LevelMode, LineMode, ViewerViewModel  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -257,3 +257,97 @@ def test_the_readout_has_its_own_background_in_both_themes(win, theme):
     image = win.pane.readout.grab().toImage()
     inside = image.pixelColor(image.width() // 2, 3)       # inside the border, above the text
     assert inside.name() == QtGui.QColor(PALETTES[theme].surface).name()
+
+
+# ---- review findings ----------------------------------------------------------------------------------------
+def _press_image(win, x, y):
+    """A real left click on the image, press and release, through Qt's event delivery."""
+    from PySide6 import QtTest
+    view = win.pane.glw
+    pos = view.mapFromScene(win.pane.plot.vb.mapViewToScene(QtCore.QPointF(x, y)))
+    QtTest.QTest.mouseClick(view.viewport(), QtCore.Qt.MouseButton.LeftButton,
+                            QtCore.Qt.KeyboardModifier.NoModifier, pos)
+    QtWidgets.QApplication.processEvents()
+
+
+def test_the_click_that_closes_a_flyout_does_not_freeze_or_release(win):
+    vm = win.vm.pane
+    win.rail.open("display")
+    _press_image(win, 4.0, 6.0)
+    assert win.rail.open_flyout is None and vm.frozen_at is None
+    _press_image(win, 4.0, 6.0)                                 # the next click is an ordinary one
+    assert vm.frozen_at == (4.0, 6.0)
+    win.rail.open("display")
+    _press_image(win, 2.0, 3.0)
+    assert win.rail.open_flyout is None and vm.frozen_at == (4.0, 6.0)
+    _press_image(win, 2.0, 3.0)
+    assert vm.frozen_at is None
+
+
+def test_a_click_elsewhere_that_closes_a_flyout_does_not_disable_the_next_image_click(win):
+    from PySide6 import QtTest
+    win.rail.open("display")
+    QtTest.QTest.mouseClick(win.pane.metrics, QtCore.Qt.MouseButton.LeftButton)
+    assert win.rail.open_flyout is None
+    _press_image(win, 4.0, 6.0)
+    assert win.vm.pane.frozen_at == (4.0, 6.0)
+
+
+def test_the_saved_image_has_no_guides(win, tmp_path, monkeypatch):
+    from PySide6 import QtGui
+    pane, vm = win.pane, win.vm.pane
+
+    def saved(name):
+        out = tmp_path / name
+        monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *a, **k: (str(out), ""))
+        win._save_image()
+        QtWidgets.QApplication.processEvents()
+        return QtGui.QImage(str(out))
+
+    saved("settle.png")                        # the first export settles the plot's layout: the axes get their width
+    clean = saved("clean.png")
+    assert not clean.isNull()
+    _cursor_at(win, 0.5, 0.4)
+    vm.toggle_freeze()
+    assert saved("row.png") == clean
+    assert pane.line_path.isVisible() and pane.freeze_marker.isVisible()       # back on screen
+    pane.line_mode_control._buttons[2].click()                                 # Free
+    assert saved("free.png") == clean and pane.free_roi.isVisible()
+    with pytest.raises(OSError), pane.guides_hidden():                         # also after a failed export
+        raise OSError("disk full")
+    assert pane.free_roi.isVisible()
+
+
+def test_hiding_the_line_profile_hides_the_free_line_and_showing_it_brings_it_back(win):
+    pane, vm = win.pane, win.vm.pane
+    vm.set_line_mode(LineMode.FREE)
+    vm.set_free_line(-2.0, 1.0, 3.0, 5.0)
+    win.line_profile_switch.setChecked(False)
+    assert not pane.free_roi.isVisible()
+    vm.step_active(1)                                                          # still hidden in another slice
+    assert not pane.free_roi.isVisible()
+    win.line_profile_switch.setChecked(True)
+    assert pane.free_roi.isVisible() and vm.free_line == (-2.0, 1.0, 3.0, 5.0) and vm.line_profile is not None
+
+
+def test_a_level_that_could_not_be_applied_does_not_stay_in_its_box(win, monkeypatch):
+    def gone(sel):
+        raise OSError("drive gone")
+
+    edit = win.pane.level_edits["high"]
+    before = edit.text()
+    monkeypatch.setattr(win.vm.pane.dataset, "slice", gone)
+    edit.setText("777")
+    edit.editingFinished.emit()
+    assert "drive gone" in win.vm.error and edit.text() == before
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_no_segment_is_narrower_than_its_label(win, app, theme):
+    from pet_projection_data_visualization.view.theme import PALETTES
+    win.set_palette(PALETTES[theme])
+    for control in (win.tof_mode_control, win.mode_control, win.pane.level_control, win.pane.line_mode_control):
+        for button in control._buttons:
+            button.click()
+            app.processEvents()
+            assert all(b.width() >= b.sizeHint().width() for b in control._buttons), button.text()

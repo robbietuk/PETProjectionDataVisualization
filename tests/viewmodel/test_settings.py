@@ -68,3 +68,20 @@ def test_malformed_viewer_settings_are_ignored():
     assert vm.recent_files == () and vm.pane.settings() == ProjectionPaneViewModel().settings()
     vm.restore_settings({"recent_files": ["/a.hs", 3, "", None] + [f"/f{i}.hs" for i in range(20)]})
     assert vm.recent_files[0] == "/a.hs" and len(vm.recent_files) == 8
+
+
+def test_a_profile_error_while_loading_stays_visible(monkeypatch):
+    """Review finding: with Free and the overlay remembered, an unreadable TOF bin left an empty plot and no message."""
+    from pet_projection_data_visualization.model import ProjDataset
+
+    def unreadable(self, sel, image):
+        raise OSError("bad TOF bin")
+
+    vm = ViewerViewModel(lambda o: o)
+    vm.report_error("an older error")
+    assert vm.load(small_demo()) and vm.error is None              # a clean load clears an older error
+    vm.pane.set_line_mode(LineMode.FREE)
+    vm.pane.set_show_tof_overlay(True)
+    monkeypatch.setattr(ProjDataset, "tof_slices", unreadable)
+    assert vm.load(small_demo())                                    # the image itself can be read
+    assert vm.pane.line_profile is None and "bad TOF bin" in (vm.error or "")

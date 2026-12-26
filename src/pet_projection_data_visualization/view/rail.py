@@ -46,6 +46,8 @@ class _DismissWatcher(QtCore.QObject):
         if self._rail.open_flyout is None or not self._rail.dismissed_by(watched, event):
             return False
         self._rail.open(None)
+        if kind == QtCore.QEvent.Type.MouseButtonPress:
+            self._rail.clickedAway.emit(watched)
         return kind == QtCore.QEvent.Type.KeyPress   # Esc is used up; the click still reaches what was clicked
 
 
@@ -54,6 +56,7 @@ class IconRail(QtWidgets.QFrame):
     beside the rail, in the rail's parent widget."""
 
     flyoutChanged = QtCore.Signal(object)       # the key of the open flyout, or None
+    clickedAway = QtCore.Signal(object)         # a mouse press on this widget closed the flyout; it still gets the press
 
     def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
         super().__init__(parent)
@@ -92,7 +95,7 @@ class IconRail(QtWidgets.QFrame):
         button.setToolTip(tooltip)
         button.setAccessibleName(title)
         button.setAccessibleDescription(tooltip)
-        button.setFocusPolicy(QtCore.Qt.FocusPolicy.StrongFocus)
+        button.setFocusPolicy(QtCore.Qt.FocusPolicy.TabFocus)    # a mouse click leaves the focus, and Space, where they were
         button.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
         button.clicked.connect(lambda _checked=False, k=key: self._on_clicked(k))
         button.installEventFilter(self)

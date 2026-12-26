@@ -73,7 +73,7 @@ def test_recent_files_are_most_recent_first_and_listed_once():
     vm = make_vm()
     for path in ("/d/a.hs", "/d/b.hs", "/d/a.hs"):
         vm.load(path)
-    assert vm.recent_files == ("/d/a.hs", "/d/b.hs")
+    assert vm.recent_files == (os.path.abspath("/d/a.hs"), os.path.abspath("/d/b.hs"))
 
 
 def test_the_same_file_typed_differently_is_listed_once():
@@ -83,12 +83,25 @@ def test_the_same_file_typed_differently_is_listed_once():
     assert len(vm.recent_files) == 1
 
 
+def test_a_relative_path_is_remembered_from_any_folder(tmp_path, monkeypatch):
+    """Review finding: the list outlives the session, so "scan.hs" meant another file the next time."""
+    vm = make_vm()
+    monkeypatch.chdir(tmp_path)
+    vm.load("scan.hs")
+    expected = os.path.abspath("scan.hs")
+    (tmp_path / "elsewhere").mkdir()
+    monkeypatch.chdir(tmp_path / "elsewhere")
+    assert os.path.isabs(expected) and vm.recent_files == (expected,)
+    vm.load(vm.recent_files[0])
+    assert vm.recent_files == (expected,)
+
+
 def test_recent_files_keep_only_the_latest():
     vm = make_vm()
     for i in range(MAX_RECENT_FILES + 3):
         vm.load(f"/d/f{i}.hs")
     assert len(vm.recent_files) == MAX_RECENT_FILES
-    assert vm.recent_files[0] == f"/d/f{MAX_RECENT_FILES + 2}.hs"
+    assert vm.recent_files[0] == os.path.abspath(f"/d/f{MAX_RECENT_FILES + 2}.hs")
 
 
 def test_demo_in_memory_and_failed_loads_are_not_recent_files():

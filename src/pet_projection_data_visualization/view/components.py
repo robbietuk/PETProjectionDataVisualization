@@ -154,7 +154,8 @@ class SegmentedControl(ChoiceControl[T]):
         """Draw the control as tall as a compact toolbar row (thinner frame, less padding)."""
         self._frame_row.setContentsMargins(1, 1, 1, 1)
         for b in self._buttons:
-            b.setProperty("compact", "true")
+            # not "true": that rule's min-width would let the layout squeeze a segment below its label
+            b.setProperty("compact", "segment")
 
 
 class ChoiceCombo(ChoiceControl[T]):

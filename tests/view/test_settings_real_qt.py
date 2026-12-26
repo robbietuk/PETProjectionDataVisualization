@@ -126,3 +126,17 @@ def test_launch_uses_the_saved_theme_unless_one_is_given(app, monkeypatch):
             if isinstance(window, ViewerWindow):
                 _dispose(window)
     assert themes == ["light", "dark"]
+
+
+def test_a_session_without_data_keeps_the_saved_plot_heights(app, ini):
+    """Review finding: closing before anything was loaded saved the splitter of plots that were never shown."""
+    key = "window/plot_column"
+    win = _window(ini)
+    win.pane.plot_splitter.setSizes([400, 250])
+    _dispose(win)
+    saved = QtCore.QSettings(ini, QtCore.QSettings.Format.IniFormat).value(key)
+    empty = ViewerWindow(ViewerViewModel(lambda o: o), DARK, QtCore.QSettings(ini, QtCore.QSettings.Format.IniFormat))
+    empty.show()
+    app.processEvents()
+    _dispose(empty)
+    assert saved is not None and QtCore.QSettings(ini, QtCore.QSettings.Format.IniFormat).value(key) == saved

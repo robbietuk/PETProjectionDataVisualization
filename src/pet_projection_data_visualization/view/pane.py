@@ -11,9 +11,11 @@ image freezes both profiles at that LOR, marked on the image; another click (or 
 """
 from __future__ import annotations
 
+import contextlib
+from typing import Callable, Generator, ParamSpec
+
 import numpy as np
 import pyqtgraph as pg
-from typing import Callable, ParamSpec
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -68,6 +70,8 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self._levels_from_histogram = False     # set while a histogram drag is handed to the view model
         self._painted_levels: tuple[float, float] | None = None
         self._painting_free_line = False        # set while the view model's free line is drawn (no echo)
+        self._ignore_press = False              # the press about to reach the image closed a flyout
+        self._ignore_click = False              # ... so the click it starts is not a freeze or a release
         self._build()
         self._restyle_plots()
         self.bindings = BindingRegistry(vm)
@@ -138,6 +142,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.readout.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents)   # the image still gets the mouse
         self.readout.setVisible(False)
         self.glw.installEventFilter(self)          # resizes move the readout with the image
+        self.glw.viewport().installEventFilter(self)       # presses: see ignore_press_on
         image_row = QtWidgets.QHBoxLayout()
         image_row.setSpacing(GAP)
         image_row.addWidget(self.glw, 1)
@@ -330,9 +335,27 @@ class ProjectionDataPane(QtWidgets.QWidget):
                               (self.free_roi.mapToParent(handle.pos()) for handle in self.free_roi.getHandles()))
         self.vm.set_free_line(x0, y0, x1, y1)
 
+    def ignore_press_on(self, widget: QtCore.QObject) -> None:
+        """The mouse press about to reach ``widget`` closed a flyout. On the image, the click it starts
+        must not freeze or release the profiles too."""
+        if widget is self.glw.viewport():
+            self._ignore_press = True
+
+    @contextlib.contextmanager
+    def guides_hidden(self) -> Generator[None, None, None]:
+        """Hide what is drawn over the image (profile line, free line, frozen LOR) while it is exported."""
+        guides = [item for item in (self.line_path, self.free_roi, self.freeze_marker) if item.isVisible()]
+        for item in guides:
+            item.setVisible(False)
+        try:
+            yield
+        finally:
+            for item in guides:
+                item.setVisible(True)
+
     def _on_mouse_clicked(self, event: pg.MouseClickEvent) -> None:
         """A left click on the image freezes the profiles there, or releases them."""
-        if event.button() != QtCore.Qt.MouseButton.LeftButton or event.double():
+        if event.button() != QtCore.Qt.MouseButton.LeftButton or event.double() or self._ignore_click:
             return
         vb = self.plot.vb
         scene_pos = event.scenePos()
@@ -357,7 +380,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         b("image", self._draw_image)
         b(("levels", "level_mode"), self._paint_levels)       # after the image, as before
         b("level_mode", lambda: self.level_control.set_choice(self.vm.level_mode))
-        b("levels", self._paint_level_edits)
+        b(("levels", "level_mode"), self._paint_level_edits)  # a failed read announces the mode: drop the typed value
         b(("readout", "readout_corner"), self._paint_readout)
         b("pixel_text", lambda: self.readout.setAccessibleDescription(self.vm.pixel_text))   # one line for screen readers
         b("tof_range", self._paint_tof_range)
@@ -367,7 +390,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         b("line_axis_names", self._paint_line_axis_names)
         b("show_tof_overlay", lambda: ui.silently(
             self.overlay_switch, lambda: self.overlay_switch.setChecked(self.vm.show_tof_overlay)))
-        b("free_line", self._paint_free_line)
+        b(("free_line", "show_line_profile"), self._paint_free_line)
         b("line_profile", self._paint_line_profile)
         b(("line_profile", "show_line_profile", "line_mode"), self._paint_line_path)
         b("frozen_at", self._paint_frozen)
@@ -401,6 +424,8 @@ class ProjectionDataPane(QtWidgets.QWidget):
 
     @override
     def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:  # noqa: N802 - Qt override
+        if watched is self.glw.viewport() and event.type() == QtCore.QEvent.Type.MouseButtonPress:
+            self._ignore_click, self._ignore_press = self._ignore_press, False
         if watched is self.glw and event.type() == QtCore.QEvent.Type.Resize:
             QtCore.QTimer.singleShot(0, self._place_readout)     # once the plot inside has been resized too
         return False
@@ -422,7 +447,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
 
     def _paint_free_line(self) -> None:
         line = self.vm.free_line
-        self.free_roi.setVisible(line is not None)
+        self.free_roi.setVisible(line is not None and self.vm.show_line_profile)
         if line is None:
             return
         x0, y0, x1, y1 = line

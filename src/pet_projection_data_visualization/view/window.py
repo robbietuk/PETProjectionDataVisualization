@@ -135,6 +135,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         main.addWidget(self.pages, 1)
         row.addLayout(main, 1)
         self.setCentralWidget(root)
+        self.pages.setFocus()              # not the first rail button: Space plays from the start, and no peek opens
 
     def _build_rail(self) -> IconRail:
         self.rail = IconRail()
@@ -154,6 +155,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
             peek=self._settings_peek))
         # STIR may have been installed meanwhile: check again whenever the Data flyout opens (cheap: no import)
         self.rail.flyoutChanged.connect(self._on_flyout_changed)
+        self.rail.clickedAway.connect(self._on_clicked_away)
         return self.rail
 
     def _display_peek(self) -> str:
@@ -406,7 +408,8 @@ class ViewerWindow(QtWidgets.QMainWindow):
         settings.setValue(KEY_STATE, json.dumps(self.vm.settings()))
         settings.setValue(KEY_THEME, self.palette_tokens.name)
         settings.setValue(KEY_GEOMETRY, self.saveGeometry())
-        settings.setValue(KEY_PLOT_COLUMN, self.pane.plot_splitter.saveState())
+        if self.vm.loaded and self._pending_plot_sizes is None:       # else the plots were never laid out: keep the stored heights
+            settings.setValue(KEY_PLOT_COLUMN, self.pane.plot_splitter.saveState())
         settings.sync()
 
     @override
@@ -446,6 +449,9 @@ class ViewerWindow(QtWidgets.QMainWindow):
         if key == "data":
             self.vm.refresh_stir_status()
 
+    def _on_clicked_away(self, widget: QtCore.QObject) -> None:
+        self.pane.ignore_press_on(widget)
+
     def _open_file(self) -> None:
         path, _ = QtWidgets.QFileDialog.getOpenFileName(
             self, "Open projection data", "", "Projection data (*.hs *.npy *.npz);;All files (*)")
@@ -463,7 +469,8 @@ class ViewerWindow(QtWidgets.QMainWindow):
             return
         try:
             from pyqtgraph.exporters import ImageExporter
-            ImageExporter(self.pane.plot).export(path)
+            with self.pane.guides_hidden():
+                ImageExporter(self.pane.plot).export(path)
         except Exception as exc:  # noqa: BLE001 - show it in the banner, don't crash the viewer
             self.vm.report_error(f"Could not save the image: {exc}")
 

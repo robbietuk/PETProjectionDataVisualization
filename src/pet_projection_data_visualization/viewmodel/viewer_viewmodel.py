@@ -62,7 +62,7 @@ class ViewerViewModel(ObservableObject):
     status: Observed[str] = Observed(DEFAULT_STATUS)
     error: Observed[str | None] = Observed(None)     # last error message; re-notified on every failure
     data_summary: Observed[str] = Observed(formatting.data_summary(None))   # where the data comes from, its format
-    recent_files: Observed[tuple[str, ...]] = Observed(())   # files loaded in this session, most recent first
+    recent_files: Observed[tuple[str, ...]] = Observed(())   # most recent first; remembered between sessions
     stir_available: Observed[bool] = Observed(False)
     stir_status: Observed[str] = Observed(NO_STIR_PROBE)
 
@@ -100,11 +100,11 @@ class ViewerViewModel(ObservableObject):
         On failure the previous data stays, ``error`` is set and False is returned."""
         try:
             dataset = ProjDataset(self._factory(obj))
+            self.error = None              # before showing it: a profile that cannot be read reports an error
             was_locked = self.pane.show_dataset(dataset)
         except Exception as exc:  # noqa: BLE001 - any loader failure is reported, not raised
             self._report_error(f"Could not load projection data: {exc}")   # the pane stays as it was
             return False
-        self.error = None
         self.loaded = True
         self.window_title = f"{DEFAULT_TITLE} - {dataset.info.name}"
         self.source_label = dataset.info.name
@@ -156,7 +156,10 @@ class ViewerViewModel(ObservableObject):
 
     # ---- internals ---------------------------------------------------------------------
     def _remember(self, path: str) -> None:
-        """Put ``path`` first in ``recent_files``; the same file (also typed differently) is listed once."""
+        """Put ``path`` first in ``recent_files``; the same file (also typed differently) is listed once.
+        A relative path is made absolute: the list outlives this session and its working folder."""
+        path = os.path.abspath(path)
+
         def same(p: str) -> str:
             return os.path.normcase(os.path.abspath(p))
         key = same(path)

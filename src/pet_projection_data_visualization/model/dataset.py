@@ -6,6 +6,8 @@ Holds no UI state; the same dataset can answer any number of different selection
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import numpy.typing as npt
 
@@ -86,6 +88,15 @@ class ProjDataset:
         return SliceImage(arr[:, :, sel.tangential - i.min_tangential],
                           f"Tangential slice  segment {sel.segment}, tangential {sel.tangential}{tof_txt}",
                           "view", "axial", i.min_view, a_lo)
+
+    def tof_slices(self, sel: Selection, image: SliceImage) -> tuple[SliceImage, ...]:
+        """``image`` (the slice of ``sel``) in every TOF bin. Copies, so keeping them keeps no segment in
+        memory. Sinograms are read one at a time where the source can, not as whole segments."""
+        if sel.slice_mode is SliceMode.SINOGRAM:
+            planes = [self._sinogram(sel.segment, sel.axial, k) for k in self.info.tof_bins]
+        else:
+            planes = [self.slice(replace(sel, tof_mode=TofMode.BIN, tof=k)).data for k in self.info.tof_bins]
+        return tuple(replace(image, data=plane.copy()) for plane in planes)
 
     def _tof_title(self, sel: Selection) -> str:
         if not self.info.is_tof:
