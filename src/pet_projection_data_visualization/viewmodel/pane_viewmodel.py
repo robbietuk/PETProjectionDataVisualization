@@ -766,7 +766,7 @@ class ProjectionPaneViewModel(ObservableObject):
                 self.tof_profile = tof_profile(dataset, sel, lor)
             except Exception as exc:  # noqa: BLE001
                 self.tof_profile = None           # not the previous LOR's counts
-                self._report_error(f"TOF profile unavailable: {exc}")
+                self._profile_failed(f"TOF profile unavailable: {exc}")
 
     def _update_line_profile(self) -> None:
         if not self.show_line_profile:
@@ -787,14 +787,19 @@ class ProjectionPaneViewModel(ObservableObject):
                                                  (self._bin_images or ()) if overlay else ())
         except Exception as exc:  # noqa: BLE001
             self.line_profile = None
-            self._report_error(f"Line profile unavailable: {exc}")
+            self._profile_failed(f"Line profile unavailable: {exc}")
+
+    def _profile_failed(self, message: str) -> None:
+        """The image can be read but a profile cannot: report it, once. Playback would repeat it at each step."""
+        self._set_play_axis(None)
+        self._report_error(message)
 
     def _read_bin_images(self, dataset: ProjDataset, sel: Selection, image: SliceImage) -> tuple[SliceImage, ...]:
         """The image in every TOF bin; none (so the profile is drawn without them) if one cannot be read."""
         try:
             return dataset.tof_slices(sel, image)
         except Exception as exc:  # noqa: BLE001
-            self._report_error(f"Profiles per TOF bin unavailable: {exc}")
+            self._profile_failed(f"Profiles per TOF bin unavailable: {exc}")
             return ()
 
     def _update_free_line(self) -> None:
