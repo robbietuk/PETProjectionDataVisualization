@@ -1,13 +1,12 @@
 # Changelog
 
 All notable changes to this project are recorded here. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions are dates:
+`YEAR.MONTH.N`, where `N` counts the releases of that month from 0. Incompatible changes are marked **Breaking:**.
 
-The version number lives only in git tags (`vMAJOR.MINOR.PATCH`). Every pull request adds its
-changes under **Unreleased**. Releasing renames that section to the new version, and the tag
-publishes it (see [CONTRIBUTING.md](CONTRIBUTING.md#releasing)). The first release will be 1.0.0: everything
-under Unreleased below is the work since the viewer was split out of STIR's `examples/python/projdata_viewer`.
+Every pull request adds its changes under **Unreleased**. The release pull request moves them under the next
+version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTING.md#releasing)). Until the
+first release, everything under Unreleased below is the work since the viewer was split out of STIR's `examples/python/projdata_viewer`.
 
 ## [Unreleased]
 
@@ -47,8 +46,8 @@ under Unreleased below is the work since the viewer was split out of STIR's `exa
 - **Cache budget.** `--cache-size MIB` (default 1024) and `launch(..., cache_bytes=...)` set one memory
   budget shared by the cached segments, Sum/Mean/Max results and hovered sinograms, with least recently
   used eviction. `scripts/measure_memory.py` measures peak memory on synthetic TOF data of realistic size.
-- **Versioning.** The version comes from the git tag through hatch-vcs: `v1.2.3` builds as `1.2.3`,
-  and commits after a tag build as `1.2.4.devN+g<hash>`.
+- **Versioning.** Versions are dates, `YEAR.MONTH.N`, taken from the git tag through hatch-vcs: `v2026.12.0`
+  builds as `2026.12.0`, and commits after a tag build as `2026.12.1.devN+g<hash>`.
 - **Continuous integration** on GitHub Actions, modelled on STIR's own CI and run only on standard
   free runners:
   - pre-commit, with STIR's generic hooks plus ruff and a strict Pyrefly type check
@@ -56,8 +55,10 @@ under Unreleased below is the work since the viewer was split out of STIR's `exa
   - a real-STIR job with conda-forge `stir` 6.4.0 and STIR's own test data
   - building the wheel and sdist and installing each into a clean environment on all three
     operating systems
-  - publishing to TestPyPI and then PyPI with trusted publishing, plus a GitHub Release whose notes
-    come from this file, when a version tag is pushed
+  - releases by merging one pull request that is kept up to date automatically: a GitHub Release with the
+    installers, whose notes come from this file
+- **Installers.** One file each for Windows, macOS (Apple silicon and Intel) and Linux, with Python, Qt and
+  STIR included. They need no administrator rights and can be uninstalled.
 - **Tests.** About 500 tests across the model, sources, STIR interface, view model and view, using
   stubbed and real Qt. They include architecture rules that keep the model and view model free of
   Qt and STIR, and checks that every source file carries the SPDX licence line.
@@ -109,6 +110,8 @@ These came out of two independent code reviews, before the split from STIR:
   included). The mouse wheel and dragging zoom and pan only the counts axis, which cannot be panned
   below 0 when all counts are ≥ 0. A double-click or the "A" button fits the counts again. The
   plot's right-click menu is gone.
+- Memory grew with every segment or sinogram read from a STIR file, because the arrays from STIR's
+  `as_array()` (6.4.0 and 6.5.0) are never freed. The viewer now frees them.
 - The viewer warns when it can't check the axis order of STIR data, instead of skipping the check in silence.
 
 ### Changed
@@ -123,7 +126,7 @@ These came out of two independent code reviews, before the split from STIR:
   *Locked* (`LevelMode.ADAPTIVE` / `LevelMode.LOCKED`). The global range is now the
   *Lock to global range* action, and editing a level locks it. Toggling the log display no longer
   drops edited levels: locked levels stay locked and are mapped through the same `log(1 + x)`.
-- The project was renamed from `stir-projdata-viewer`. The PyPI name is
+- The project was renamed from `stir-projdata-viewer`. The distribution name is
   `PETProjectionDataVisualization`, the import package is `pet_projection_data_visualization` and
   the command is `pet-projection-data-visualization`.
 

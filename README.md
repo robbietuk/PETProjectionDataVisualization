@@ -6,9 +6,7 @@
 [![build](https://github.com/robbietuk/PETProjectionDataVisualization/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/robbietuk/PETProjectionDataVisualization/actions/workflows/build.yml?query=branch%3Amain)
 [![app](https://github.com/robbietuk/PETProjectionDataVisualization/actions/workflows/app.yml/badge.svg?branch=main)](https://github.com/robbietuk/PETProjectionDataVisualization/actions/workflows/app.yml?query=branch%3Amain)
 
-<!-- The PyPI and conda-forge badges show "not found" until the first release is published. -->
-[![PyPI version](https://img.shields.io/pypi/v/PETProjectionDataVisualization)](https://pypi.org/project/PETProjectionDataVisualization/)
-[![Python versions](https://img.shields.io/pypi/pyversions/PETProjectionDataVisualization)](https://pypi.org/project/PETProjectionDataVisualization/)
+<!-- The conda-forge badge shows "not found" until the package is published. -->
 [![conda-forge version](https://img.shields.io/conda/vn/conda-forge/petprojectiondatavisualization)](https://anaconda.org/conda-forge/petprojectiondatavisualization)
 [![conda-forge platforms](https://img.shields.io/conda/pn/conda-forge/petprojectiondatavisualization)](https://anaconda.org/conda-forge/petprojectiondatavisualization)
 [![last commit](https://img.shields.io/github/last-commit/robbietuk/PETProjectionDataVisualization/main)](https://github.com/robbietuk/PETProjectionDataVisualization/commits/main)
@@ -29,22 +27,21 @@ New to Python or conda? The [step-by-step guide](https://github.com/robbietuk/PE
 covers Windows, macOS and Linux: installing Python 3.11 or newer, Miniforge and the viewer, checking it works,
 and common problems (such as macOS's built-in `/usr/bin/python3`, which is 3.9 and too old). In short:
 
-* **Desktop app, no Python needed:** download the app for your system from
+* **Installer, no Python needed:** download the one for Windows, macOS or Linux from
   [GitHub Releases](https://github.com/robbietuk/PETProjectionDataVisualization/releases). STIR is included.
 * **conda (recommended, includes STIR):** install [Miniforge](https://github.com/conda-forge/miniforge), then
   `conda create -n petpdv -c conda-forge petprojectiondatavisualization` and `conda activate petpdv`.
 * **pip (no STIR):** in a virtual environment with Python 3.11 or newer,
-  `pip install PETProjectionDataVisualization`. Numpy files and the demo work; `.hs` files need STIR from
-  elsewhere.
+  `pip install https://github.com/robbietuk/PETProjectionDataVisualization/archive/refs/heads/main.zip`. Numpy
+  files and the demo work; `.hs` files need STIR from elsewhere.
 
-Then run `pet-projection-data-visualization --demo`. Until the PyPI and conda-forge packages are published,
+Then run `pet-projection-data-visualization --demo`. Until the conda-forge package is published,
 the guide shows how to install from GitHub instead. Developer set-up (editable install, pre-commit, tests) is in
 [CONTRIBUTING.md](https://github.com/robbietuk/PETProjectionDataVisualization/blob/main/CONTRIBUTING.md).
 
 ## Versions and changes
 
-Releases follow [semantic versioning](https://semver.org/); the version comes only from the git tag
-(`vX.Y.Z`). `pet-projection-data-visualization --version` prints it. See [CHANGELOG.md](CHANGELOG.md) for what changed
+Versions are dates, `YEAR.MONTH.N`: `2026.12.0` is the first release of December 2026. `pet-projection-data-visualization --version` prints it. See [CHANGELOG.md](CHANGELOG.md) for what changed
 and [CONTRIBUTING.md](CONTRIBUTING.md) for pull requests and releasing.
 
 ## Install
@@ -298,8 +295,8 @@ the data summary is shown in the Information panel instead of the console.
 
 Dropped: the Qt style/palette selector; zoom/pan (the slice is always shown whole, as a fixed image).
 
-Installation: this is a separate package (`pip install PETProjectionDataVisualization`, or from conda-forge once
-the recipe is accepted). The old tool is still part of STIR as `stir.projdata_visualisation` and is unchanged.
+Installation: this is a separate package (an installer, or from conda-forge once the recipe is
+accepted). The old tool is still part of STIR as `stir.projdata_visualisation` and is unchanged.
 
 ## Known limitations
 

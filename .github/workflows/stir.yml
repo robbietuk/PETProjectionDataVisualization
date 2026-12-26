@@ -14,7 +14,7 @@ on:
     # pull requests into any branch (stacked PRs included): every PR is tested once, before merging
     paths-ignore: ['**.md', 'docs/**', '.vscode/**']
   workflow_dispatch:
-  # build.yml calls this before publishing a release
+  # release.yml calls this before publishing a release
   workflow_call:
 
 permissions:
@@ -52,6 +52,8 @@ jobs:
     name: stir-${{ matrix.os }}-py${{ matrix.python-version }}
     env:
       QT_QPA_PLATFORM: offscreen
+      # the test files are tiny: STIR's threads gain nothing, and slow each other down a lot on a busy machine
+      OMP_NUM_THREADS: "1"
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
@@ -91,7 +93,15 @@ jobs:
       # re-export it in each step that uses STIR (scripts/ci_stir_env.sh).
       run: |
         python -c "import glob,os,sys; c=sorted(glob.glob(os.path.join(sys.prefix,'Library','share','STIR-*','config'))+glob.glob(os.path.join(sys.prefix,'share','STIR-*','config'))); print(c[-1] if c else '')" > .stir_config_dir
-        echo "::notice title=STIR::$(micromamba list stir --json | python -c 'import json,sys; print([p["version"] for p in json.load(sys.stdin) if p["name"]=="stir"])') config in $(cat .stir_config_dir); activation set ${STIR_CONFIG_DIR:-nothing}"
+        echo "::notice title=STIR::$(micromamba list stir --json | python -c 'import json,sys; print([p["version"] for p in json.load(sys.stdin)["packages"] if p["name"]=="stir"])') config in $(cat .stir_config_dir); activation set ${STIR_CONFIG_DIR:-nothing}"
+
+    - name: Restore the STIR test data
+      # one stored copy for every job and operating system, so a GitHub download outage does not fail the tests
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: stir_data
+        key: stir-data-${{ env.STIR_DATA_TAG }}
+        enableCrossOsArchive: true
 
     - name: Fetch STIR test data
       run: >-
@@ -107,7 +117,7 @@ jobs:
         STIR_TEST_PROJDATA=stir_data/Utahscat600k_ca_seg4.hs python -m pytest -ra --junitxml=pytest-Utahscat600k_ca_seg4.xml \
           tests/stir_interface 2>&1 | tee -a pytest.log
         # -ra lists the skipped tests; the real-STIR tests must have run
-        grep -q "[1-9][0-9]* passed" pytest.log
+        if ! grep -q "[1-9][0-9]* passed" pytest.log; then echo "::error::no test ran"; exit 1; fi
         if grep -E "SKIPPED.*test_real_stir_integration" pytest.log; then echo "::error::real-STIR tests were skipped"; exit 1; fi
 
     - name: Report pytest failures as annotations

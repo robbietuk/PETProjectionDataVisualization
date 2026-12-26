@@ -6,6 +6,7 @@ Run by build_app.py with the python of a conda-forge env holding stir, PySide6, 
 pyinstaller (see environment-app.yml). Per-OS parts live in packaging/<os>/.
 """
 import os
+import re
 import sys
 import tomllib
 from pathlib import Path
@@ -27,7 +28,8 @@ def project_version() -> str:
         from pet_projection_data_visualization import __version__
     except ImportError:
         return "0.0.0"
-    return __version__.split("+")[0]   # CFBundleVersion takes plain dotted numbers
+    # CFBundleVersion takes plain dotted numbers: 2026.12.1.dev5+gabc -> 2026.12.1
+    return re.match(r"\d+(\.\d+)*", __version__).group()
 
 
 VERSION = project_version()
