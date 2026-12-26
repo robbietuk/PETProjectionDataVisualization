@@ -93,7 +93,15 @@ jobs:
       # re-export it in each step that uses STIR (scripts/ci_stir_env.sh).
       run: |
         python -c "import glob,os,sys; c=sorted(glob.glob(os.path.join(sys.prefix,'Library','share','STIR-*','config'))+glob.glob(os.path.join(sys.prefix,'share','STIR-*','config'))); print(c[-1] if c else '')" > .stir_config_dir
-        echo "::notice title=STIR::$(micromamba list stir --json | python -c 'import json,sys; print([p["version"] for p in json.load(sys.stdin) if p["name"]=="stir"])') config in $(cat .stir_config_dir); activation set ${STIR_CONFIG_DIR:-nothing}"
+        echo "::notice title=STIR::$(micromamba list stir --json | python -c 'import json,sys; print([p["version"] for p in json.load(sys.stdin)["packages"] if p["name"]=="stir"])') config in $(cat .stir_config_dir); activation set ${STIR_CONFIG_DIR:-nothing}"
+
+    - name: Restore the STIR test data
+      # one stored copy for every job and operating system, so a GitHub download outage does not fail the tests
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: stir_data
+        key: stir-data-${{ env.STIR_DATA_TAG }}
+        enableCrossOsArchive: true
 
     - name: Fetch STIR test data
       run: >-

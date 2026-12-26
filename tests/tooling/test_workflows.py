@@ -89,6 +89,15 @@ def test_fetch_retries_a_crashed_download(tmp_path):
 
 
 @needs_bash
+def test_fetch_keeps_files_from_the_cache(tmp_path):
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "b.hs").write_text("cached")
+    code, files, calls = _fetch(tmp_path, failures=0)
+    assert code == 0 and calls == 1
+    assert files == {"b.hs": "cached", "d.s": "https://x/rel_1/c/d.s"}
+
+
+@needs_bash
 def test_fetch_gives_up_without_leaving_a_partial_file(tmp_path):
     code, files, calls = _fetch(tmp_path, failures=99)
     assert code == 1 and files == {} and calls == 5
