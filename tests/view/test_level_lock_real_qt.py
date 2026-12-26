@@ -11,7 +11,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6 import QtCore, QtTest, QtWidgets
 
-from fakes import small_demo
+from fakes import one_value_at_axial_0, small_demo
 from helpers import as_is, need
 from pet_projection_data_visualization.model import SliceMode, TofMode
 from pet_projection_data_visualization.view.window import ViewerWindow
@@ -74,6 +74,17 @@ def test_toggle_drives_the_view_model_and_follows_it(win: ViewerWindow):
     assert win.level_control.choice() is LevelMode.ADAPTIVE and _button(win, LevelMode.ADAPTIVE).isChecked()
     win.vm.pane.set_manual_levels(1.0, 2.0)  # an edit locks: the toggle shows it
     assert win.level_control.choice() is LevelMode.LOCKED
+
+
+@pytest.mark.filterwarnings("error::RuntimeWarning")
+@pytest.mark.parametrize("value", [0.0, 5.0, 1e-30, 1e-37])
+def test_the_switch_goes_back_on_a_slice_of_one_value_which_draws_without_warnings(win: ViewerWindow, value):
+    assert win.vm.load(one_value_at_axial_0(value))
+    win.vm.pane.set_value("axial", 0)
+    win.grab()  # paints the image
+    _button(win, LevelMode.LOCKED).click()
+    assert win.vm.pane.level_mode is LevelMode.ADAPTIVE and win.level_control.choice() is LevelMode.ADAPTIVE
+    assert _button(win, LevelMode.ADAPTIVE).isChecked() and not _button(win, LevelMode.LOCKED).isChecked()
 
 
 def test_toggle_has_an_accessible_name_and_tooltip(win: ViewerWindow):

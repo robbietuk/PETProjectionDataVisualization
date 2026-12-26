@@ -308,7 +308,8 @@ Colour levels (beside the colour bar, *Adaptive | Locked*):
 
 Locking freezes what is on screen, including the colour bar's axis (locking by dragging the histogram does not
 rescale it under the mouse; typed levels and *Global range* fit the axis to the new limits). While locked
-the header shows a chip such as *Levels locked 0 – 3.86*.
+the header shows a chip such as *Levels locked 0 – 3.86*. A slice where every bin has the same value, such as an
+empty one, has no range to lock, so the switch stays on *Adaptive* there; type Min and Max instead.
 
 ## Architecture (MVVM)
 

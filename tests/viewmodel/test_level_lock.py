@@ -4,7 +4,7 @@
 import numpy as np
 import pytest
 
-from fakes import CountingSource, non_tof_source, small_demo
+from fakes import CountingSource, non_tof_source, one_value_at_axial_0, small_demo
 from helpers import as_is, need
 from pet_projection_data_visualization.model import SliceMode, TofMode
 from pet_projection_data_visualization.viewmodel import LEVEL_MODE_OPTIONS, LevelMode, ViewerViewModel
@@ -222,6 +222,46 @@ def test_negative_locked_levels_still_give_a_valid_log_range():
     vm.pane.set_log_display(True)
     lo, hi = need(vm.pane.levels)
     assert lo == 0.0 and hi > lo and vm.pane.level_mode is LevelMode.LOCKED
+
+
+# ---- slices without a range ----------------------------------------------------------------------------
+@pytest.mark.parametrize("log_display", [False, True])
+@pytest.mark.parametrize("value", [0.0, 5.0, -5.0, np.nan])
+def test_a_slice_of_one_value_has_no_range_to_lock(value, log_display):
+    vm = make_vm(one_value_at_axial_0(value))
+    vm.pane.set_log_display(log_display)
+    vm.pane.set_value("axial", 0)
+    notes = []
+    vm.pane.subscribe(notes.append)
+    vm.pane.toggle_level_lock()
+    assert vm.pane.level_mode is LevelMode.ADAPTIVE and "not locked" in vm.status
+    assert "level_mode" in notes[-1]  # the Adaptive | Locked switch goes back
+    vm.pane.set_value("axial", 1)
+    assert need(vm.pane.levels)[1] == slice_range(vm)[1]  # not saturated
+    vm.pane.toggle_level_lock()
+    assert vm.pane.level_mode is LevelMode.LOCKED
+
+
+def test_an_empty_slice_is_drawn_from_0_to_1():
+    vm = make_vm(one_value_at_axial_0(0.0))
+    vm.pane.set_value("axial", 0)
+    assert vm.pane.levels == (0.0, 1.0)
+
+
+def test_levels_can_still_be_typed_on_an_empty_slice_and_a_lock_survives_it():
+    vm = make_vm(one_value_at_axial_0(0.0))
+    vm.pane.set_value("axial", 0)
+    vm.pane.set_level_bounds(high=150.0)
+    assert vm.pane.level_mode is LevelMode.LOCKED and vm.pane.levels == (0.0, 150.0)
+    vm.pane.set_value("axial", 1)
+    vm.pane.set_value("axial", 0)
+    assert vm.pane.level_mode is LevelMode.LOCKED and vm.pane.levels == (0.0, 150.0)
+
+
+def test_global_range_of_empty_data_is_0_to_1():
+    vm = make_vm(one_value_at_axial_0(0.0, others=0.0))
+    vm.pane.lock_global_range()
+    assert vm.pane.level_mode is LevelMode.LOCKED and vm.pane.levels == (0.0, 1.0)
 
 
 # ---- unlocking -----------------------------------------------------------------------------------------

@@ -141,7 +141,15 @@ class _LevelLock:
 
 def _min_span(value: float) -> float:
     """Smallest usable width of a level range starting at ``value`` (for constant data)."""
-    return max(abs(value) * 1e-6, float(np.finfo(np.float32).tiny))
+    if value == 0:
+        return 1.0  # an empty slice
+    return max(abs(value) * 1e-6, 1e-30)  # a narrower range overflows float32 when it is drawn
+
+
+def _has_range(data: npt.NDArray[np.float32]) -> bool:
+    """Do the finite values in ``data`` differ?"""
+    lo, hi = finite_range(data) or (0.0, 0.0)
+    return lo < hi
 
 
 def same_place(cursor: tuple[float, float], old: DisplayImage, new: DisplayImage) -> tuple[float, float]:
@@ -511,11 +519,16 @@ class ProjectionPaneViewModel(ObservableObject):
     def set_level_mode(self, mode: LevelMode) -> None:
         """ADAPTIVE: levels follow every slice. LOCKED: freeze the levels shown now, so they stay constant
         across every navigation (index, slice mode, TOF bin or reduction, playback, log toggle) until
-        edited or unlocked. Ignored while nothing is loaded."""
+        edited or unlocked. Ignored while nothing is loaded, and refused on a slice of one value (an empty
+        one, say): it has no range, and any made-up one would show the other slices saturated or black."""
         mode = LevelMode(mode)
         if not self._ready() or mode is self.level_mode:
             return
         if mode is LevelMode.LOCKED:
+            if self.image is None or not _has_range(self.image.data):
+                self._on_status("Colour levels not locked: this slice has no range of values. Type Min and Max instead")
+                self._mark_changed("level_mode")  # snap the switch back
+                return
             lo, hi = self._shown_levels()
             self._lock_at(_LevelLock(lo, hi, self.log_display))
         else:
