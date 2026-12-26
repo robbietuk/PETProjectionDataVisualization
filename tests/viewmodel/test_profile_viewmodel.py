@@ -7,7 +7,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from fakes import SinogramCountingSource, non_tof_source, small_demo
+from fakes import CountingSource, SinogramCountingSource, non_tof_source, small_demo
 from pet_projection_data_visualization.model import ProjDataset, SliceMode, TofMode
 from pet_projection_data_visualization.viewmodel import LevelMode, LineMode, ProjectionPaneViewModel
 from pet_projection_data_visualization.viewmodel.profiles import (default_free_line, fit_free_line, keep_free_line_inside,
@@ -535,3 +535,25 @@ def test_changing_only_the_display_keeps_the_profiles(change):
     before = pane.tof_profile, pane.line_profile
     change(pane)
     assert None not in before and (pane.tof_profile, pane.line_profile) == before
+
+
+@pytest.mark.parametrize("bins_cached", [2, 100])
+def test_playback_does_not_read_every_tof_bin_for_the_overlay_at_each_step(bins_cached):
+    source = CountingSource(small_demo())
+    info = source.info
+    pane = ProjectionPaneViewModel()
+    dataset = ProjDataset(source, cache_bytes=bins_cached * 4 * int(np.prod(info.expected_shape(0))))
+    pane.show_dataset(dataset)
+    pane.set_slice_mode(SliceMode.VIEWGRAM)
+    pane.set_line_mode(LineMode.FREE)
+    pane.set_show_tof_overlay(True)
+    assert len(pane.line_profile.overlay) == info.num_tof_bins
+    pane.toggle_play_axis("view")
+    reads = source.reads
+    for _ in range(4):
+        pane.tick()
+        assert pane.line_profile is not None
+        assert len(pane.line_profile.overlay) == (0 if bins_cached == 2 else info.num_tof_bins)
+    assert source.reads <= reads + 1                              # at most the bin on screen
+    pane.toggle_play()
+    assert len(pane.line_profile.overlay) == info.num_tof_bins    # paused: all of them again
