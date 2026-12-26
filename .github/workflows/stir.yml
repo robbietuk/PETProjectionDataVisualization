@@ -109,7 +109,7 @@ jobs:
         STIR_TEST_PROJDATA=stir_data/Utahscat600k_ca_seg4.hs python -m pytest -ra --junitxml=pytest-Utahscat600k_ca_seg4.xml \
           tests/stir_interface 2>&1 | tee -a pytest.log
         # -ra lists the skipped tests; the real-STIR tests must have run
-        grep -q "[1-9][0-9]* passed" pytest.log
+        if ! grep -q "[1-9][0-9]* passed" pytest.log; then echo "::error::no test ran"; exit 1; fi
         if grep -E "SKIPPED.*test_real_stir_integration" pytest.log; then echo "::error::real-STIR tests were skipped"; exit 1; fi
 
     - name: Report pytest failures as annotations
