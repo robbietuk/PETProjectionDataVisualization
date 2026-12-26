@@ -1,0 +1,398 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Every control of the window, used as a person would, and checked against what is behind it.
+
+Qt's own test tool, QTest, sends the clicks, drags and keys inside Qt (offscreen, like the other view tests):
+nothing touches a real mouse, keyboard or screen. Each test uses a control where it is on the window, then asks the
+view model whether its value changed and, for anything that picks a slice, whether the image now holds that slice of
+the source data. So a control that is hidden, covered, disabled or not connected fails its test.
+"""
+
+from __future__ import annotations
+
+import os
+import time
+from collections.abc import Callable
+
+import numpy as np
+import pytest
+
+pytest.importorskip("PySide6")
+pytest.importorskip("pyqtgraph")
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6 import QtCore, QtGui, QtWidgets
+from PySide6.QtTest import QTest
+
+from fakes import small_demo
+from helpers import need
+from pet_projection_data_visualization.model import SliceMode, TofMode
+from pet_projection_data_visualization.sources import ArraySource
+from pet_projection_data_visualization.view.window import ViewerWindow
+from pet_projection_data_visualization.viewmodel import LevelMode, LineMode, PlayMode, ViewerViewModel
+
+LEFT = QtCore.Qt.MouseButton.LeftButton
+Key = QtCore.Qt.Key
+
+
+@pytest.fixture(scope="module")
+def app():
+    return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+
+
+class Files:
+    """Stands in for the disk: any path, and the demo, opens as the small demo data. Remembers what was asked for."""
+
+    def __init__(self) -> None:
+        self.opened: list[object] = []
+
+    def open(self, path: object) -> ArraySource:
+        self.opened.append(path)
+        return small_demo()
+
+    def demo(self) -> ArraySource:
+        self.opened.append("demo")
+        return small_demo()
+
+    def as_source(self, what: object) -> ArraySource:
+        """The view model's source factory: gets paths, and the source of the demo once it is made."""
+        return what if isinstance(what, ArraySource) else self.open(what)
+
+
+@pytest.fixture
+def files():
+    return Files()
+
+
+@pytest.fixture
+def empty_win(app: QtWidgets.QApplication, files: Files):
+    """The window before any data is loaded."""
+    w = ViewerWindow(ViewerViewModel(files.as_source, demo_factory=files.demo))
+    w.resize(1320, 840)
+    w.show()
+    app.processEvents()
+    yield w
+    w._timer.stop()
+    w.close()
+    w.deleteLater()  # gone now, not at some later test's processEvents()
+    QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+
+
+@pytest.fixture
+def win(empty_win: ViewerWindow, app: QtWidgets.QApplication):
+    assert empty_win.vm.load_demo()
+    app.processEvents()
+    return empty_win
+
+
+# ---- a person at the window ------------------------------------------------------------------------------------
+def _reach(widget: QtWidgets.QWidget, pos: QtCore.QPoint) -> None:
+    """A click at ``pos`` would really get to ``widget``: it is shown, enabled, and nothing lies over it."""
+    __tracebackhide__ = True
+    window = widget.window()
+    assert widget.isVisible() and widget.isEnabled(), f"{widget} is hidden or disabled"
+    hit = window.childAt(widget.mapTo(window, pos))
+    assert hit is widget, f"{hit} lies over {widget}"
+
+
+def _click(widget: QtWidgets.QWidget, pos: QtCore.QPoint | None = None) -> None:
+    pos = pos or widget.rect().center()
+    _reach(widget, pos)
+    QTest.mouseClick(widget, LEFT, pos=pos)
+    QtWidgets.QApplication.processEvents()
+
+
+def _click_button(parent: QtWidgets.QWidget, text: str) -> None:
+    _click(next(b for b in parent.findChildren(QtWidgets.QPushButton) if b.text() == text))
+
+
+def _click_switch(switch: QtWidgets.QAbstractButton) -> None:
+    _click(switch, QtCore.QPoint(10, switch.height() // 2))  # on the knob: the row is wider than the switch
+
+
+def _type(box: QtWidgets.QWidget, text: str) -> None:
+    """Click into a box, replace what is there, and press Enter."""
+    line = box.findChild(QtWidgets.QLineEdit) or box
+    _click(line)
+    QTest.keyClick(line, Key.Key_A, QtCore.Qt.KeyboardModifier.ControlModifier)
+    QTest.keyClicks(line, text)
+    QTest.keyClick(line, Key.Key_Return)
+    QtWidgets.QApplication.processEvents()
+
+
+def _drag(widget: QtWidgets.QWidget, start: QtCore.QPoint, stop: QtCore.QPoint) -> None:
+    _reach(widget, start)
+    QTest.mouseMove(widget, start)
+    QTest.mousePress(widget, LEFT, pos=start)
+    for i in range(1, 11):
+        pos = QtCore.QPointF(start + (stop - start) * i / 10)
+        move = QtCore.QEvent.Type.MouseMove
+        none = QtCore.Qt.KeyboardModifier.NoModifier
+        event = QtGui.QMouseEvent(move, pos, widget.mapToGlobal(pos), QtCore.Qt.MouseButton.NoButton, LEFT, none)
+        QtWidgets.QApplication.sendEvent(widget, event)
+        QTest.qWait(15)  # pyqtgraph drops moves that follow too soon
+    QTest.mouseRelease(widget, LEFT, pos=stop)
+    QtWidgets.QApplication.processEvents()
+
+
+def _wait_for(condition: Callable[[], bool]) -> bool:
+    """Run the event loop until ``condition()``, for at most 5 seconds. PySide6 has no ``QTest.qWaitFor``."""
+    deadline = time.monotonic() + 5
+    while not condition() and time.monotonic() < deadline:
+        QTest.qWait(10)
+    return condition()
+
+
+def _knob(slider: QtWidgets.QSlider) -> QtCore.QPoint:
+    option = QtWidgets.QStyleOptionSlider()
+    slider.initStyleOption(option)
+    style = QtWidgets.QStyle
+    part = style.SubControl.SC_SliderHandle
+    return slider.style().subControlRect(style.ComplexControl.CC_Slider, option, part, slider).center()
+
+
+def _slider(win: ViewerWindow, dim: str) -> QtWidgets.QSlider:
+    return need(win.dim_controls[dim].findChild(QtWidgets.QSlider))
+
+
+def _on_image(win: ViewerWindow, fx: float, fy: float) -> QtCore.QPoint:
+    """The point at the fractions ``(fx, fy)`` of the image, on the widget that gets its mouse events."""
+    box = win.pane.plot.vb.sceneBoundingRect()
+    return win.pane.glw.mapFromScene(QtCore.QPointF(box.x() + fx * box.width(), box.y() + fy * box.height()))
+
+
+def _assert_shows_the_selected_slice(win: ViewerWindow) -> None:
+    """The view model's image, and the pixels drawn on the window, are the selected slice of the source data."""
+    __tracebackhide__ = True
+    pane, source = win.vm.pane, small_demo()
+    sel, image = need(pane.selection), need(pane.image)
+    segment = source.get_segment(sel.segment, sel.tof)  # views x axial positions x tangential positions
+    first = source.info.axial_range(sel.segment)[0]
+    expected = {
+        SliceMode.SINOGRAM: lambda: segment[:, sel.axial - first, :],
+        SliceMode.VIEWGRAM: lambda: segment[sel.view - source.info.min_view, :, :],
+        SliceMode.TANGENTIAL: lambda: segment[:, :, sel.tangential - source.info.min_tangential],
+    }[sel.slice_mode]()
+    np.testing.assert_allclose(image.data, expected)
+
+    picture = win.pane.glw.grab().toImage()
+    rows, cols = image.data.shape
+    drawn = np.empty((rows, cols))
+    for row, col in np.ndindex(rows, cols):
+        drawn[row, col] = picture.pixelColor(_on_image(win, (col + 0.5) / cols, (row + 0.5) / rows)).lightnessF()
+    # every colour map used here gets lighter with the value, though not evenly
+    assert np.corrcoef(drawn.ravel(), expected.ravel())[0, 1] > 0.8, "the picture does not look like the data"
+
+
+# ---- choosing the slice ----------------------------------------------------------------------------------------
+IMAGE_OF = {"segment": SliceMode.SINOGRAM, "tof": SliceMode.SINOGRAM} | {m.fixed_dimension: m for m in SliceMode}
+DIMS = pytest.mark.parametrize("dim", sorted(IMAGE_OF))
+
+
+def _choose_image_with(win: ViewerWindow, dim: str) -> None:
+    """Show an image type whose toolbar has a row for ``dim``."""
+    win.vm.pane.set_slice_mode(IMAGE_OF[dim])
+    QtWidgets.QApplication.processEvents()
+
+
+@DIMS
+def test_dragging_a_slider_changes_the_value_and_the_slice(win: ViewerWindow, dim):
+    _choose_image_with(win, dim)
+    slider, row = _slider(win, dim), win.vm.pane.dimension(dim)
+    middle = slider.height() // 2
+    _drag(slider, _knob(slider), QtCore.QPoint(slider.width() - 1, middle))
+    assert need(win.vm.pane.selection).get(dim) == row.hi
+    _assert_shows_the_selected_slice(win)
+    _drag(slider, _knob(slider), QtCore.QPoint(0, middle))
+    assert need(win.vm.pane.selection).get(dim) == row.lo
+    _assert_shows_the_selected_slice(win)
+
+
+@DIMS
+def test_the_step_buttons_and_the_value_box_change_the_value_and_the_slice(win: ViewerWindow, dim):
+    _choose_image_with(win, dim)
+    row, pane = win.dim_controls[dim], win.vm.pane
+    start = pane.dimension(dim)
+    _click_button(row, "‹")
+    assert need(pane.selection).get(dim) == start.value - 1
+    _click_button(row, "›")
+    _assert_shows_the_selected_slice(win)
+    assert need(pane.selection).get(dim) == start.value
+    _type(need(row.findChild(QtWidgets.QSpinBox)), str(start.hi))
+    assert need(pane.selection).get(dim) == start.hi
+    _assert_shows_the_selected_slice(win)
+
+
+@DIMS
+def test_a_play_button_moves_through_the_slices(win: ViewerWindow, dim):
+    _choose_image_with(win, dim)
+    pane, play = win.vm.pane, win.dim_controls[dim].play_button
+    pane.set_fps(30)
+    start = need(pane.selection).get(dim)
+    _click(play)
+    assert pane.playing and pane.play_axis == dim
+    assert _wait_for(lambda: need(pane.selection).get(dim) != start), "nothing moved"
+    _click(play)
+    assert not pane.playing
+    _assert_shows_the_selected_slice(win)
+
+
+@pytest.mark.parametrize("mode", [SliceMode.VIEWGRAM, SliceMode.TANGENTIAL, SliceMode.SINOGRAM])
+def test_clicking_an_image_type_shows_that_slice(win: ViewerWindow, mode):
+    if mode is SliceMode.SINOGRAM:  # the one shown at the start
+        win.vm.pane.set_slice_mode(SliceMode.VIEWGRAM)
+    _click_button(win.mode_control, mode.name.capitalize())
+    assert win.vm.pane.slice_mode is mode
+    _assert_shows_the_selected_slice(win)
+
+
+@pytest.mark.parametrize("mode", [TofMode.SUM, TofMode.MEAN, TofMode.MAX])
+def test_clicking_a_tof_mode_reduces_the_tof_bins(win: ViewerWindow, mode):
+    _click_button(win.tof_mode_control, mode.name.capitalize())
+    pane, source = win.vm.pane, small_demo()
+    assert pane.tof_mode is mode
+    sel = need(pane.selection)
+    axial = sel.axial - source.info.axial_range(sel.segment)[0]
+    bins = np.stack([source.get_segment(sel.segment, k)[:, axial, :] for k in source.info.tof_bins])
+    reduce = {TofMode.SUM: bins.sum, TofMode.MEAN: bins.mean, TofMode.MAX: bins.max}[mode]
+    np.testing.assert_allclose(need(pane.image).data, reduce(axis=0), rtol=1e-5)
+
+
+# ---- the image and its colours ---------------------------------------------------------------------------------
+def test_moving_over_the_image_reads_the_value_there(win: ViewerWindow):
+    pane, image = win.vm.pane, need(win.vm.pane.image)
+    rows, cols = image.data.shape
+    row, col = np.unravel_index(int(image.data.argmax()), image.data.shape)
+    port = win.pane.glw.viewport()
+    pos = _on_image(win, (col + 0.5) / cols, (row + 0.5) / rows)
+    _reach(port, pos)
+    QTest.mouseMove(port, pos)
+    assert _wait_for(lambda: pane.readout != ()), "no value under the mouse"
+    assert float(dict(pane.readout)["Value"]) == pytest.approx(float(image.data[row, col]), rel=1e-3)
+    assert win.pane.readout.isVisible()
+
+
+def test_dragging_the_top_of_the_colour_bar_lowers_the_top_level(win: ViewerWindow):
+    pane, hist, glw = win.vm.pane, win.pane.hist, win.pane.glw
+    low, high = need(pane.levels)
+
+    def at(level: float) -> QtCore.QPoint:
+        x = hist.vb.sceneBoundingRect().center().x()
+        return glw.mapFromScene(QtCore.QPointF(x, hist.vb.mapViewToScene(QtCore.QPointF(0.0, level)).y()))
+
+    _drag(glw.viewport(), at(high), at((low + high) / 2))
+    assert pane.level_mode is LevelMode.LOCKED
+    assert need(pane.levels) == pytest.approx((low, (low + high) / 2), abs=(high - low) * 0.05)
+
+
+def test_the_level_controls_change_the_levels(win: ViewerWindow):
+    pane = win.vm.pane
+    _type(win.level_edits["high"], "50")
+    assert pane.level_mode is LevelMode.LOCKED and need(pane.levels)[1] == 50
+    _type(win.level_edits["low"], "5")
+    assert need(pane.levels) == (5, 50)
+    _click_button(win.level_control, "Adaptive")
+    assert pane.level_mode is LevelMode.ADAPTIVE and need(pane.levels) != (5, 50)
+    _click_button(win.level_control, "Locked")
+    assert pane.level_mode is LevelMode.LOCKED
+    _click(win.global_button)
+    source = small_demo()
+    bins = [source.get_segment(s, k) for s in source.info.segments for k in source.info.tof_bins]
+    assert need(pane.levels) == pytest.approx((min(b.min() for b in bins), max(b.max() for b in bins)))
+
+
+def test_the_display_flyout_changes_the_colours(win: ViewerWindow):
+    pane = win.vm.pane
+    _click(win.rail.buttons["display"])
+    combo = win.cmap_control.findChild(QtWidgets.QComboBox)
+    assert combo is not None
+    _click(combo)  # opens the list
+    names = combo.view()
+    entry = names.visualRect(names.model().index(combo.findText("magma"), 0)).center()
+    QTest.mouseMove(names.viewport(), entry)
+    QTest.qWait(QtWidgets.QApplication.doubleClickInterval() + 20)  # the list ignores a click right after it opens
+    QTest.mouseClick(names.viewport(), LEFT, pos=entry)
+    assert pane.colormap == "magma"
+    data = need(pane.image).data
+    _click_switch(win.log_switch)
+    assert pane.log_display
+    np.testing.assert_allclose(need(pane.image).data, np.log1p(np.maximum(data, 0)), rtol=1e-5)
+
+
+# ---- profiles and animation ------------------------------------------------------------------------------------
+def test_the_settings_flyout_changes_the_profiles_and_the_animation(win: ViewerWindow):
+    pane = win.vm.pane
+    _click(win.rail.buttons["settings"])
+    _type(win.fps_spin, "12")
+    assert pane.fps == 12
+    _click_button(win.play_mode_control, "Bounce")
+    assert pane.play_mode is PlayMode.BOUNCE
+    _click_switch(win.tof_profile_switch)
+    assert not pane.show_tof_profile
+    _click_switch(win.line_profile_switch)
+    assert not pane.show_line_profile
+
+
+def test_the_line_profile_controls_change_what_it_reads(win: ViewerWindow):
+    pane = win.vm.pane
+    for mode in (LineMode.COLUMN, LineMode.FREE, LineMode.ROW):
+        _click_button(win.pane.line_mode_control, mode.name.capitalize())
+        assert pane.line_mode is mode
+    _click_switch(win.pane.overlay_switch)
+    assert pane.show_tof_overlay
+
+
+def test_clicking_the_image_freezes_the_profile_of_that_line_of_response(win: ViewerWindow):
+    pane, image = win.vm.pane, need(win.vm.pane.image)
+    rows, cols = image.data.shape
+    row, col = np.unravel_index(int(image.data.argmax()), image.data.shape)
+    _click(win.pane.glw.viewport(), _on_image(win, (col + 0.5) / cols, (row + 0.5) / rows))
+    assert pane.frozen_at is not None
+    sel, source = need(pane.selection), small_demo()
+    axial = sel.axial - source.info.axial_range(sel.segment)[0]
+    counts = [source.get_segment(sel.segment, k)[row, axial, col] for k in source.info.tof_bins]
+    np.testing.assert_allclose(need(pane.tof_profile).y, counts)
+
+
+# ---- opening data ----------------------------------------------------------------------------------------------
+def test_the_data_flyout_opens_the_typed_path_and_the_demo(win: ViewerWindow, files: Files):
+    data = win.rail.pages["data"]
+    for text, press in (("a.npy", None), ("b.npy", "Load")):
+        _click(win.rail.buttons["data"])
+        files.opened.clear()
+        if press is None:
+            _type(win.path_edit, text)  # Enter opens it
+        else:
+            _click(win.path_edit)
+            win.path_edit.selectAll()
+            QTest.keyClicks(win.path_edit, text)
+            _click_button(data, press)
+        assert files.opened == [text]
+        win.rail.open(None)
+    _click(win.rail.buttons["data"])
+    files.opened.clear()
+    _click_button(data, "Load demo data")
+    assert files.opened == ["demo"]
+
+
+def test_browse_opens_the_chosen_file(win: ViewerWindow, files: Files, monkeypatch):
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getOpenFileName", lambda *_args: ("chosen.npy", ""))
+    _click(win.rail.buttons["data"])
+    files.opened.clear()
+    _click_button(win.rail.pages["data"], "Browse...")
+    assert files.opened == ["chosen.npy"]
+
+
+def test_the_file_menu_opens_the_demo(empty_win: ViewerWindow, files: Files):
+    bar = empty_win.menu_bar
+    file_menu = next(a for a in bar.actions() if a.text() == "&File")
+    _click(bar, bar.actionGeometry(file_menu).center())
+    menu = need(QtWidgets.QApplication.activePopupWidget())
+    assert isinstance(menu, QtWidgets.QMenu)
+    demo = next(a for a in menu.actions() if "Demo" in a.text())
+    QTest.mouseClick(menu, LEFT, pos=menu.actionGeometry(demo).center())
+    assert files.opened == ["demo"] and empty_win.vm.loaded
+
+
+def test_the_empty_page_opens_the_demo(empty_win: ViewerWindow, files: Files):
+    _click_button(empty_win.empty, "Load demo data")
+    assert files.opened == ["demo"] and empty_win.vm.loaded

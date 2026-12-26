@@ -61,15 +61,6 @@ def test_a_release_waits_for_every_check():
 
 
 @needs_workflows
-def test_ci_runs_the_real_window_tests():
-    """They skip themselves on any other platform, so without this job nobody would notice that they never run."""
-    assert "scripts/ci_real_window.sh" in _read("test.yml")
-    assert "export PET_PDV_REAL_WINDOW=1 QT_QPA_PLATFORM=xcb" in (ROOT / "scripts" / "ci_real_window.sh").read_text(
-        encoding="utf-8"
-    )
-
-
-@needs_workflows
 def test_only_a_job_without_the_agent_records_the_fix_rounds():
     """Labels and comments on a pull request need `pull-requests: write`, which the fix agent must not have."""
     fix, record = re.split(r"^  record:$", _read("agent-pr.yml").split("\n  fix:\n")[1], flags=re.MULTILINE)
