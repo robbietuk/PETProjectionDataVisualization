@@ -59,7 +59,7 @@ def test_wrong_axis_order_with_equal_dimensions_is_detected_by_sinogram_check():
         gw.wrap(pd).read_segment(0, 0)
 
 
-def test_layout_check_is_done_once_not_per_read():
+def test_layout_check_is_done_once_not_per_read(monkeypatch):
     gw, pd = gateway()
     h = gw.wrap(pd)
     calls = {"n": 0}
@@ -72,23 +72,24 @@ def test_layout_check_is_done_once_not_per_read():
         def counted(a):
             calls["n"] += 1
             return real(a)
-        seg.get_sinogram = counted
+        monkeypatch.setattr(seg, "get_sinogram", counted)
         return seg
-    pd.get_segment_by_view = spy
+    monkeypatch.setattr(pd, "get_segment_by_view", spy)
     h.read_segment(0, 0)
     h.read_segment(0, 1)
     h.read_segment(1, 1)
     assert calls["n"] == 1
 
 
-def test_metadata_failures_are_ignored():
+def test_metadata_failures_are_ignored(monkeypatch):
     pd = FakeProjData()
-    pd.get_proj_data_info = lambda: (_ for _ in ()).throw(RuntimeError("not in this version"))
+    monkeypatch.setattr(pd, "get_proj_data_info", lambda: (_ for _ in ()).throw(RuntimeError("not in this version")),
+                        raising=False)
     gw, _ = gateway(pd)
     assert gw.wrap(pd).metadata() == {}
 
 
-def test_metadata_is_collected_when_available():
+def test_metadata_is_collected_when_available(monkeypatch):
     pd = FakeProjData()
 
     class Scanner:
@@ -99,20 +100,20 @@ def test_metadata_is_collected_when_available():
         get_scanner = lambda self: Scanner()             # noqa: E731
         get_tof_mash_factor = lambda self: 2             # noqa: E731
 
-    pd.get_proj_data_info = lambda: PDI()
+    monkeypatch.setattr(pd, "get_proj_data_info", PDI, raising=False)
     gw, _ = gateway(pd)
     assert gw.wrap(pd).metadata() == {"scanner": "FakeScanner", "timing resolution (ps)": "250",
                                       "TOF mashing factor": "2"}
 
 
-def test_zero_timing_resolution_is_not_reported():
+def test_zero_timing_resolution_is_not_reported(monkeypatch):
     pd = FakeProjData()
 
     class Scanner:
         get_name = lambda self: "S"                      # noqa: E731
         get_timing_resolution = lambda self: 0.0         # noqa: E731
 
-    pd.get_proj_data_info = lambda: type("P", (), {"get_scanner": lambda s: Scanner()})()
+    monkeypatch.setattr(pd, "get_proj_data_info", type("P", (), {"get_scanner": lambda s: Scanner()}), raising=False)
     gw, _ = gateway(pd)
     assert "timing resolution (ps)" not in gw.wrap(pd).metadata()
 

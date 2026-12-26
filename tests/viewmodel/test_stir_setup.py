@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from fakes import small_demo
+from helpers import need
 from pet_projection_data_visualization.model import StirCheck, StirNotFoundError
 from pet_projection_data_visualization.sources import make_demo_source
 from pet_projection_data_visualization.sources.loader import make_source
@@ -54,7 +55,7 @@ def test_test_cleans_the_path_and_reports_the_result():
     notes = []
     s.subscribe(notes.append)
     s.set_path('  "~/stir"  ')
-    assert s.test().ok and s.result.message == "fine"
+    assert s.test().ok and need(s.result).message == "fine"
     assert svc.tested[-1].endswith("stir") and not svc.tested[-1].startswith(("~", '"'))
     s.test()                                   # same result: announced again
     assert notes[-1] == frozenset({"result"})
@@ -73,7 +74,7 @@ def test_save_refuses_a_path_that_does_not_work():
     s.set_path("/bad")
     assert not s.save()
     assert svc.saved == [] and s.saved_path is None
-    assert not s.result.ok and s.result.version_mismatch and "Not saved" in s.result.message
+    assert not need(s.result).ok and need(s.result).version_mismatch and "Not saved" in need(s.result).message
 
 
 def test_save_stores_a_working_path_and_apply_uses_it():
@@ -83,7 +84,7 @@ def test_save_stores_a_working_path_and_apply_uses_it():
     assert svc.applied == []
     s.set_path("/good")
     assert s.save()
-    assert svc.saved == ["/good"] and s.saved_path == "/good" and "/cfg/config.json" in s.result.message
+    assert svc.saved == ["/good"] and s.saved_path == "/good" and "/cfg/config.json" in need(s.result).message
     s.apply()
     assert svc.applied == [("/good", "a.hs")]
 
@@ -106,10 +107,10 @@ def test_opening_a_hs_file_without_stir_asks_for_setup(tmp_path, no_stir):
     notes = []
     vm.subscribe(notes.append)
     assert not vm.load(str(tmp_path / "scan.hs"))
-    assert vm.stir_setup_file == str(tmp_path / "scan.hs") and "scan.hs because STIR isn't set up" in vm.error
+    assert vm.stir_setup_file == str(tmp_path / "scan.hs") and "scan.hs because STIR isn't set up" in need(vm.error)
     vm.load(tmp_path / "scan.hs")                            # a second failure asks again
     assert "stir_setup_file" in notes[-1]
-    setup = vm.open_stir_setup()
+    setup = need(vm.open_stir_setup())
     assert setup.file == str(tmp_path / "scan.hs") and vm.open_stir_setup() is setup
 
 
@@ -159,7 +160,7 @@ def test_saved_setup_applies_the_path_and_opens_the_file_again():
         return small_demo()
     vm = ViewerViewModel(factory, stir_setup=svc)
     assert not vm.load("a.hs")
-    setup = vm.open_stir_setup()
+    setup = need(vm.open_stir_setup())
     setup.set_path("/good")
     assert setup.save()
     assert vm.finish_stir_setup()
@@ -172,7 +173,7 @@ def test_save_reports_a_settings_file_that_cannot_be_written(monkeypatch):
     s = StirSetupViewModel(svc, "a.hs")
     s.set_path("/good")
     assert not s.save()
-    assert s.saved_path is None and not s.result.ok and "read-only" in s.result.message
+    assert s.saved_path is None and not need(s.result).ok and "read-only" in need(s.result).message
 
 
 def test_a_path_that_cannot_take_effect_now_is_explained_instead_of_asking_again():
@@ -185,7 +186,7 @@ def test_a_path_that_cannot_take_effect_now_is_explained_instead_of_asking_again
         raise StirNotFoundError("no stir")
     vm = ViewerViewModel(factory, stir_setup=svc)
     vm.load("a.hs")
-    setup = vm.open_stir_setup()
+    setup = need(vm.open_stir_setup())
     setup.set_path("/good")
     assert setup.save() and not vm.finish_stir_setup()
     assert vm.error == svc.todo and vm.stir_setup_file is None and loads == ["a.hs"]
@@ -197,9 +198,9 @@ def test_the_setup_says_why_a_stir_that_was_found_did_not_load():
             raise StirNotFoundError("long help text") from cause
         vm = ViewerViewModel(factory, stir_setup=FakeService())
         vm.load("a.hs")
-        return vm.open_stir_setup()
+        return need(vm.open_stir_setup())
     setup = failing(ImportError("libstir.so: cannot open shared object file"))
-    assert not setup.result.ok and "libstir.so" in setup.result.message
+    assert not need(setup.result).ok and "libstir.so" in need(setup.result).message
     setup.set_path("/other")
     assert setup.result is None
     assert failing(ModuleNotFoundError("No module named 'stir'", name="stir")).result is None     # nothing to add

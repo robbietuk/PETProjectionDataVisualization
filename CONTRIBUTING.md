@@ -64,17 +64,20 @@ needed, with their reasons.
 ## Type checking
 
 `src/`, `scripts/` and `packaging/` are type-checked with [Pyrefly](https://pyrefly.org) in strict mode, as a
-pre-commit hook (so also in CI). The settings are in `pyproject.toml` under `[tool.pyrefly]`:
+pre-commit hook (so also in CI). The settings are in `pyproject.toml` under `[tool.pyrefly]`. A second hook checks
+`tests/` with Pyrefly's default checks, set in `tests/pyrefly.toml`:
 
 ```sh
-pre-commit run pyrefly-check --all-files            # the same check CI runs (pinned Pyrefly and dependencies)
-pip install pyrefly==1.4.1 && pyrefly check         # or directly, against the active environment
+pre-commit run pyrefly-check --all-files            # both checks, as CI runs them (pinned Pyrefly and dependencies)
+pre-commit run pyrefly-tests --all-files            # only the tests
+pip install pyrefly==1.5.3 && pyrefly check         # or directly, against the active environment
+pyrefly check -c tests/pyrefly.toml
 ```
 
-The hook checks against numpy 2.4 (the newest numpy that installs on Python 3.11); a direct run uses the
-numpy of the active environment, whose stubs can differ slightly. CI runs the hook.
+The hooks check against numpy 2.4 (the newest numpy that installs on Python 3.11); a direct run uses the
+numpy of the active environment, whose stubs can differ slightly. CI runs the hooks.
 
-What strict means here:
+What strict means here, for the package:
 
 - Every function and method annotates all parameters and its return type; generic classes get their type
   arguments (`frozenset[str]`, `npt.NDArray[np.float32]`, `ChoiceOptions[SliceMode]`), and overriding methods
@@ -83,12 +86,18 @@ What strict means here:
   `stir_interface/swig_gateway.py`: the SWIG `stir` module has no type information, and that file converts
   everything it returns to plain Python and numpy types.
 - pyqtgraph has no type information either. `typings/pyqtgraph/` holds stubs for the part of its API the
-  view uses; extend them when the view starts using more of pyqtgraph.
+  view and its tests use; extend them when more of pyqtgraph is used.
 - A suppression is narrow and says why: `# pyrefly: ignore[<error-kind>]  # <reason>`. Unused suppressions
   are errors.
 
-The tests are not type-checked: they read optional view-model state and monkeypatch fakes on purpose,
-which would need an `assert` or a suppression on most lines.
+In the tests, annotations are optional, with one exception: **annotate the parameters that take a fixture from this
+project** (`win: ViewerWindow`). Pyrefly does not look up what a fixture returns, so it checks nothing that is done
+with a parameter that has no type. Also:
+
+- `need(vm.image).data` (from `tests/helpers.py`) is for view-model state that is `None` until data is loaded: it
+  returns the value, or fails the test if it is `None`.
+- Replace a method with `monkeypatch.setattr(obj, "name", fake)` rather than by assigning to it.
+- Suppressions follow the same rule as in the package. A test that passes a wrong value on purpose needs one.
 
 ## Pull requests
 

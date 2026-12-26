@@ -11,6 +11,7 @@ import types
 import pytest
 
 from fakes import non_tof_source, small_demo
+from helpers import as_is, need
 from pet_projection_data_visualization.model import SliceMode, TofMode
 from pet_projection_data_visualization.viewmodel import LevelMode, ViewerViewModel
 
@@ -44,7 +45,7 @@ def _stub_module(name):
         if attr.startswith("__"):
             raise AttributeError(attr)
         return Dummy
-    m.__getattr__ = getattr_
+    m.__dict__["__getattr__"] = getattr_
     return m
 
 
@@ -75,7 +76,8 @@ def window_module(monkeypatch):
     for name in _view_modules():
         monkeypatch.delitem(sys.modules, name)
     module = importlib.import_module("pet_projection_data_visualization.view.window")
-    module.fit_graphics_width = lambda widget: None     # real Qt geometry arithmetic; test_window_real_qt covers it
+    # real Qt geometry arithmetic; test_window_real_qt covers it
+    monkeypatch.setattr(module, "fit_graphics_width", lambda widget: None)
     yield module
     for name in _view_modules():
         sys.modules.pop(name, None)       # never leave stub-bound modules behind for later tests
@@ -83,7 +85,7 @@ def window_module(monkeypatch):
 
 class Harness:
     def __init__(self, module, source=None):
-        self.vm = ViewerViewModel(lambda o: o)
+        self.vm = ViewerViewModel(as_is)
         self.win = module.ViewerWindow(self.vm)
         w = self.win
         self.timer, self.status = Recorder(), Recorder()
@@ -144,12 +146,12 @@ def test_timer_follows_playing_and_fps(window_module):
 def test_timer_callback_ticks_the_view_model(window_module):
     h = Harness(window_module, small_demo())
     h.win._on_timer()                                   # not playing: a stale timer event does nothing
-    assert h.vm.selection.tof == 2
+    assert need(h.vm.selection).tof == 2
     h.vm.set_playing(True)
-    before = h.vm.selection.tof
+    before = need(h.vm.selection).tof
     h.win._on_timer()
-    assert h.vm.selection.tof == (before + 1) % 5
-    assert h.marker[-1] == h.vm.selection.tof
+    assert need(h.vm.selection).tof == (before + 1) % 5
+    assert h.marker[-1] == need(h.vm.selection).tof
 
 
 def test_mouse_move_inside_the_plot_drives_hover_and_profile(window_module):
@@ -234,11 +236,11 @@ def test_level_mode_control_follows_the_view_model(window_module):
 
 def test_locked_levels_pin_the_colour_bar_range_and_adaptive_frees_it(window_module):
     h = Harness(window_module, small_demo())
-    ranges = []
+    ranges: list[object] = []
     h.win.hist.setHistogramRange = lambda lo, hi, padding=0.1: ranges.append((lo, hi, padding))
     h.win.hist.autoHistogramRange = lambda: ranges.append("auto")
     h.vm.set_level_mode(LevelMode.LOCKED)
-    locked = h.vm.levels
+    locked = need(h.vm.levels)
     on_screen = (min(-0.5, locked[0]), max(2.5, locked[1]), 0)
     assert ranges[-1] == on_screen                    # locked from the screen: the axis the user sees stays
     h.vm.set_slice_mode(SliceMode.VIEWGRAM)           # views are the stepped index in viewgram mode
@@ -261,11 +263,11 @@ def test_a_shortcut_toggles_the_level_lock(window_module):
     assert "toggle_level_lock" in called
 
 
-def test_typed_path_and_demo_go_through_view_model_commands(window_module):
+def test_typed_path_and_demo_go_through_view_model_commands(window_module, monkeypatch):
     h = Harness(window_module)
     loaded = []
-    h.vm.load = lambda obj: loaded.append(obj)
-    h.vm.load_demo = lambda: loaded.append("<demo>")
+    monkeypatch.setattr(h.vm, "load", loaded.append)
+    monkeypatch.setattr(h.vm, "load_demo", lambda: loaded.append("<demo>"))
     h.win.path_edit.text = lambda: "  /data/x.hs  "
     h.win._load_typed_path()
     h.win.path_edit.text = lambda: "   "

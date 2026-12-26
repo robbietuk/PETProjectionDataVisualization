@@ -27,7 +27,7 @@ def app():
     return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 
-def test_long_locked_playback_repaints_without_losing_none_true_or_false(app):
+def test_long_locked_playback_repaints_without_losing_none_true_or_false(app: QtWidgets.QApplication):
     vm, win = build()
     try:
         win.resize(1200, 800)

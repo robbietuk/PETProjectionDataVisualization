@@ -7,7 +7,6 @@
   session with ``scripts/make_tof_projdata.py`` (STIR's test data has no TOF file). Never skipped: if that
   fails, the tests fail.
 """
-import importlib.util
 import os
 import pathlib
 
@@ -16,20 +15,12 @@ import pytest
 
 stir = pytest.importorskip("stir")
 
+from helpers import load_script  # noqa: E402
 from pet_projection_data_visualization.model import ProjDataset, Selection, SliceMode, TofMode  # noqa: E402
 from pet_projection_data_visualization.stir_interface import open_stir_source  # noqa: E402
 from pet_projection_data_visualization.stir_interface.swig_gateway import SwigStirGateway  # noqa: E402
 from pet_projection_data_visualization.viewmodel import ViewerViewModel  # noqa: E402
 from test_gateway_contract import check_handle_contract  # noqa: E402
-
-SCRIPT = pathlib.Path(__file__).resolve().parents[2] / "scripts" / "make_tof_projdata.py"
-
-
-def _make_tof_module():
-    spec = importlib.util.spec_from_file_location("make_tof_projdata", SCRIPT)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
 
 
 def _non_tof_path() -> str:
@@ -49,7 +40,7 @@ def tof_file(tmp_path_factory) -> tuple[str, bool]:
     if env:
         return env, False
     path = str(tmp_path_factory.mktemp("tof") / "tof_small.hs")
-    _make_tof_module().make_tof_projdata(stir, path)
+    load_script("make_tof_projdata").make_tof_projdata(stir, path)
     return path, True
 
 
@@ -70,11 +61,11 @@ def _stir_segment(pd, segment: int, tof_bin: int):
         return pd.get_segment_by_view(stir.SegmentIndices(segment, tof_bin))
 
 
-def test_real_handle_satisfies_the_contract(projdata):
+def test_real_handle_satisfies_the_contract(projdata: str):
     check_handle_contract(SwigStirGateway(stir_module=stir).open(projdata))
 
 
-def test_axis_order_matches_stirs_own_accessors(projdata):
+def test_axis_order_matches_stirs_own_accessors(projdata: str):
     """The assumption the whole viewer rests on: as_array() is (view, axial, tangential), in every TOF bin."""
     pd = stir.ProjData.read_from_file(projdata)
     for tof in sorted({pd.get_min_tof_pos_num(), pd.get_max_tof_pos_num()}):
@@ -88,7 +79,7 @@ def test_axis_order_matches_stirs_own_accessors(projdata):
                                           np.asarray(seg.get_viewgram(view).as_array()))
 
 
-def test_viewer_stack_on_real_data(projdata):
+def test_viewer_stack_on_real_data(projdata: str):
     src = open_stir_source(projdata, gateway=SwigStirGateway(stir_module=stir))
     ds = ProjDataset(src)
     for mode in SliceMode:
@@ -98,14 +89,14 @@ def test_viewer_stack_on_real_data(projdata):
     assert summed.shape == ds.info.expected_shape(0)
 
 
-def test_view_model_loads_a_real_file(projdata):
+def test_view_model_loads_a_real_file(projdata: str):
     from pet_projection_data_visualization.sources.loader import make_source
     vm = ViewerViewModel(make_source)
     assert vm.load(projdata) and vm.image is not None and vm.error is None
 
 
 # ---- TOF only ------------------------------------------------------------------------------------------
-def test_tof_info_and_shapes_match_stir(tof_file):
+def test_tof_info_and_shapes_match_stir(tof_file: tuple[str, bool]):
     path, _ = tof_file
     pd = stir.ProjData.read_from_file(path)
     ds = ProjDataset(open_stir_source(path, gateway=SwigStirGateway(stir_module=stir)))
@@ -117,12 +108,12 @@ def test_tof_info_and_shapes_match_stir(tof_file):
         assert i.expected_shape(s) == (pd.get_num_views(), pd.get_num_axial_poss(s), pd.get_num_tangential_poss())
 
 
-def test_each_tof_bin_matches_stirs_own_segment(tof_file):
+def test_each_tof_bin_matches_stirs_own_segment(tof_file: tuple[str, bool]):
     path, generated = tof_file
     pd = stir.ProjData.read_from_file(path)
     handle = SwigStirGateway(stir_module=stir).open(path)
     lay = handle.layout()
-    fill_value = _make_tof_module().fill_value
+    fill_value = load_script("make_tof_projdata").fill_value
     for s in range(lay.min_segment, lay.max_segment + 1):
         for k in range(lay.min_tof, lay.max_tof + 1):
             ours = handle.read_segment(s, k)
@@ -131,7 +122,7 @@ def test_each_tof_bin_matches_stirs_own_segment(tof_file):
                 assert np.all(ours == np.float32(fill_value(s, k)))
 
 
-def test_tof_sum_is_the_sum_over_bins_and_the_profile_has_one_value_per_bin(tof_file):
+def test_tof_sum_is_the_sum_over_bins_and_the_profile_has_one_value_per_bin(tof_file: tuple[str, bool]):
     path, generated = tof_file
     ds = ProjDataset(open_stir_source(path, gateway=SwigStirGateway(stir_module=stir)))
     i = ds.info
@@ -143,5 +134,5 @@ def test_tof_sum_is_the_sum_over_bins_and_the_profile_has_one_value_per_bin(tof_
     prof = ds.tof_profile(0, view, axial, tang)
     assert prof.shape == (i.num_tof_bins,)
     if generated:
-        fill_value = _make_tof_module().fill_value
+        fill_value = load_script("make_tof_projdata").fill_value
         np.testing.assert_array_equal(prof, [fill_value(0, k) for k in i.tof_bins])

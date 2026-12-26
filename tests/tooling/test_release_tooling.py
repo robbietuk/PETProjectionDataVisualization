@@ -1,14 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 """scripts/release_notes.py: semantic version tags, tag == built version, changelog section."""
-import importlib.util
 import pathlib
 
 import pytest
 
+from helpers import load_script
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-_spec = importlib.util.spec_from_file_location("release_notes", ROOT / "scripts" / "release_notes.py")
-rn = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(rn)
+rn = load_script("release_notes")
 
 LOG = """# Changelog
 

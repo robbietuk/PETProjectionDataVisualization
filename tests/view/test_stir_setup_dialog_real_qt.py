@@ -2,6 +2,7 @@
 """The STIR setup window with real PySide6, offscreen, and stubbed Test/Save/restart."""
 import os
 import sys
+from pathlib import Path
 from typing import ClassVar
 
 import numpy as np
@@ -47,15 +48,18 @@ def app():
     return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 
+DialogAndService = tuple[StirSetupDialog, FakeService]
+
+
 @pytest.fixture
-def dialog(app):
+def dialog(app: QtWidgets.QApplication):
     svc = FakeService()
     d = StirSetupDialog(StirSetupViewModel(svc, "/data/scan.hs"))
     yield d, svc
     d.close()
 
 
-def test_the_window_explains_and_shows_the_how_to(dialog):
+def test_the_window_explains_and_shows_the_how_to(dialog: DialogAndService):
     d, _ = dialog
     assert "scan.hs" in d.explanation.text() and "couldn't load it" in d.explanation.text()
     assert "conda" in d.how_to.text() and "CMAKE_INSTALL_PREFIX" in d.how_to.text()
@@ -63,7 +67,7 @@ def test_the_window_explains_and_shows_the_how_to(dialog):
     assert [b.text() for b in (d.test_button, d.save_button)] == ["Test", "Save and open"] and d.browse_button.text()
 
 
-def test_typing_and_test_show_the_result(dialog):
+def test_typing_and_test_show_the_result(dialog: DialogAndService):
     d, _ = dialog
     d.path_edit.setText("/bad")
     d.path_edit.textEdited.emit("/bad")                       # what typing emits
@@ -76,7 +80,7 @@ def test_typing_and_test_show_the_result(dialog):
     assert "imports correctly" in d.result_label.text()
 
 
-def test_save_with_a_bad_path_keeps_the_window_open(dialog):
+def test_save_with_a_bad_path_keeps_the_window_open(dialog: DialogAndService):
     d, svc = dialog
     d.show()
     d.setup.set_path("/bad")
@@ -85,7 +89,7 @@ def test_save_with_a_bad_path_keeps_the_window_open(dialog):
     assert d.isVisible() and svc.saved == [] and "Not saved" in d.result_label.text()
 
 
-def test_save_with_a_good_path_closes_the_window(dialog):
+def test_save_with_a_good_path_closes_the_window(dialog: DialogAndService):
     d, svc = dialog
     d.show()
     d.setup.set_path("/good")
@@ -94,7 +98,7 @@ def test_save_with_a_good_path_closes_the_window(dialog):
     assert not d.save_button.isEnabled()
 
 
-def test_browse_puts_the_chosen_folder_in_the_box(dialog, monkeypatch):
+def test_browse_puts_the_chosen_folder_in_the_box(dialog: DialogAndService, monkeypatch):
     d, _ = dialog
     monkeypatch.setattr(stir_setup_dialog.QtWidgets.QFileDialog, "getExistingDirectory",
                         staticmethod(lambda *a, **k: "/chosen"))
@@ -106,7 +110,7 @@ def test_browse_puts_the_chosen_folder_in_the_box(dialog, monkeypatch):
     assert d.setup.path == "/chosen"
 
 
-def test_no_text_is_cut_off(dialog):
+def test_no_text_is_cut_off(dialog: DialogAndService):
     d, _ = dialog
     d.show()
     QtWidgets.QApplication.processEvents()
@@ -135,8 +139,11 @@ class RecordingDialog:
         return 0
 
 
+Harness = tuple[window_module.ViewerWindow, ViewerViewModel, FakeService, Path]
+
+
 @pytest.fixture
-def harness(app, monkeypatch, tmp_path):
+def harness(app: QtWidgets.QApplication, monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, "stir", None)            # makes `import stir` fail
     monkeypatch.delenv("STIR_PYTHON_PATH", raising=False)
     monkeypatch.setattr(window_module, "StirSetupDialog", RecordingDialog)
@@ -149,7 +156,7 @@ def harness(app, monkeypatch, tmp_path):
     win.close()
 
 
-def test_the_window_opens_the_setup_for_a_hs_file_without_stir(harness):
+def test_the_window_opens_the_setup_for_a_hs_file_without_stir(harness: Harness):
     _win, vm, svc, tmp = harness
     (tmp / "scan.hs").write_text("")
     vm.load(str(tmp / "scan.hs"))
@@ -159,7 +166,7 @@ def test_the_window_opens_the_setup_for_a_hs_file_without_stir(harness):
     assert vm.stir_setup_file is None and svc.applied == []     # cancelled: nothing applied
 
 
-def test_the_window_never_opens_the_setup_for_numpy_files(harness):
+def test_the_window_never_opens_the_setup_for_numpy_files(harness: Harness):
     _win, vm, _, tmp = harness
     np.save(tmp / "x.npy", np.zeros((4, 3, 5), dtype=np.float32))
     vm.load(str(tmp / "x.npy"))
@@ -167,7 +174,7 @@ def test_the_window_never_opens_the_setup_for_numpy_files(harness):
     assert RecordingDialog.shown == [] and vm.loaded
 
 
-def test_save_in_the_setup_applies_the_path_and_retries(harness):
+def test_save_in_the_setup_applies_the_path_and_retries(harness: Harness):
     _win, vm, svc, tmp = harness
     (tmp / "scan.hs").write_text("")
     RecordingDialog.save_path = "/good"
@@ -181,7 +188,7 @@ def test_save_in_the_setup_applies_the_path_and_retries(harness):
     assert len(RecordingDialog.shown) == 2 and vm.stir_setup_file is None    # cancelled the second time
 
 
-def test_two_failures_before_the_event_loop_open_one_window(harness):
+def test_two_failures_before_the_event_loop_open_one_window(harness: Harness):
     _win, vm, _, tmp = harness
     (tmp / "scan.hs").write_text("")
     vm.load(str(tmp / "scan.hs"))

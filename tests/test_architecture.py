@@ -11,6 +11,8 @@ import sys
 
 import pytest
 
+from helpers import need
+
 PKG = "pet_projection_data_visualization"
 SRC = pathlib.Path(__file__).resolve().parents[1] / "src"
 ROOT = SRC / PKG
@@ -64,7 +66,7 @@ def test_there_are_files_to_check():
 @pytest.mark.parametrize("path", [f for f in FILES if layer_of(f) in ALLOWED_INTERNAL],
                          ids=lambda p: str(p.relative_to(ROOT)))
 def test_internal_imports_respect_layers(path):
-    layer = layer_of(path)
+    layer = need(layer_of(path))
     for name, line in imports_of(path):
         if name.split(".")[0] != PKG:
             continue

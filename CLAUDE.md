@@ -29,13 +29,14 @@ Run all of these from the repository root. CI runs the same checks.
 
 ```sh
 pip install -e ".[test]" pre-commit          # once
-pre-commit run --all-files                   # ruff, Pyrefly strict, whitespace, YAML/TOML
+pre-commit run --all-files                   # ruff, Pyrefly, whitespace, YAML/TOML
 QT_QPA_PLATFORM=offscreen python -m pytest -q
 ```
 
 - Add tests with every behaviour change, in the `tests/` folder that mirrors the layer.
 - Every new Python file starts with `# SPDX-License-Identifier: Apache-2.0`.
-- Type hints everywhere. Pyrefly runs in strict mode; do not add `# pyrefly: ignore` without a reason in
+- Type hints everywhere in the package. Pyrefly checks it in strict mode, and the tests with its default checks
+  (CONTRIBUTING.md, "Type checking"); do not add `# pyrefly: ignore` without a reason in
   the same comment.
 
 ## Pull requests

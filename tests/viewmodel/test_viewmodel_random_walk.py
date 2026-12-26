@@ -6,11 +6,12 @@ import numpy as np
 import pytest
 
 from fakes import non_tof_source, small_demo
+from helpers import as_is, need
 from pet_projection_data_visualization.model import DIMENSIONS, SliceMode, TofMode
 from pet_projection_data_visualization.viewmodel import COLORMAPS, LevelMode, ViewerViewModel
 
 
-def named_random_command(vm, rng):
+def named_random_command(vm: ViewerViewModel, rng: random.Random):
     """(name of the view-model command, a call of it with random arguments)."""
     dim = rng.choice(DIMENSIONS)
     return rng.choice([
@@ -35,12 +36,12 @@ def named_random_command(vm, rng):
     ])
 
 
-def random_command(vm, rng):
+def random_command(vm: ViewerViewModel, rng: random.Random):
     return named_random_command(vm, rng)[1]
 
 
-def check_invariants(vm):
-    sel, info = vm.selection, vm.dataset.info
+def check_invariants(vm: ViewerViewModel):
+    sel, info = need(vm.selection), need(vm.dataset).info
     assert sel.is_valid_for(info)
     for d in vm.dimensions:
         assert d.lo <= d.value <= d.hi and d.value == sel.get(d.name)
@@ -50,10 +51,10 @@ def check_invariants(vm):
     assert not vm.playing or vm.can_play
     assert (vm.tof_marker is not None) == vm.can_play
     assert 1 <= vm.fps <= 30
-    lo, hi = vm.levels
+    lo, hi = need(vm.levels)
     assert hi > lo
-    assert vm.image.data.shape == (int(vm.image.height), int(vm.image.width))
-    assert vm.image.data.dtype.name == "float32" and vm.image.data.size > 0
+    assert need(vm.image).data.shape == (int(need(vm.image).height), int(need(vm.image).width))
+    assert need(vm.image).data.dtype.name == "float32" and need(vm.image).data.size > 0
     assert vm.slice_mode is sel.slice_mode and vm.tof_mode is sel.tof_mode
     assert vm.error is None
 
@@ -62,7 +63,7 @@ def check_invariants(vm):
 @pytest.mark.parametrize("source", [small_demo, non_tof_source], ids=["tof", "non-tof"])
 def test_invariants_hold_under_random_commands(seed, source):
     rng = random.Random(seed)
-    vm = ViewerViewModel(lambda o: o)
+    vm = ViewerViewModel(as_is)
     vm.load(source())
     for _ in range(250):
         random_command(vm, rng)()
@@ -78,7 +79,7 @@ def test_locked_levels_change_only_through_explicit_level_edits(seed, source):
     """While locked, no navigation (indices, slice/TOF mode, playback, hover, colour map) moves the levels;
     a log toggle maps them, and toggling back restores them exactly."""
     rng = random.Random(1000 + seed)
-    vm = ViewerViewModel(lambda o: o)
+    vm = ViewerViewModel(as_is)
     vm.load(source())
     vm.set_level_mode(LevelMode.LOCKED)
     checked = 0
@@ -97,7 +98,7 @@ def test_locked_levels_change_only_through_explicit_level_edits(seed, source):
     assert checked > 50
 
 
-def _adaptive_levels(vm):
-    finite = vm.image.data[np.isfinite(vm.image.data)]
+def _adaptive_levels(vm: ViewerViewModel):
+    finite = need(vm.image).data[np.isfinite(need(vm.image).data)]
     lo, hi = float(finite.min()), float(finite.max())
     return (lo, hi) if hi > lo else vm.levels
