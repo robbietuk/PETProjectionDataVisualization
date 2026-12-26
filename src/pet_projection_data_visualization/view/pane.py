@@ -12,6 +12,7 @@ image freezes both profiles at that LOR, marked on the image; another click (or 
 from __future__ import annotations
 
 import contextlib
+import math
 from typing import Callable, Generator, ParamSpec
 
 import numpy as np
@@ -32,6 +33,7 @@ pg.setConfigOptions(imageAxisOrder="row-major", antialias=True)  # numpy rows ->
 PLOT_COLUMN_WIDTH = 300       # fixed width of the profile plot column: what the plots show never resizes the image
 NO_PROFILE = "hover over the image"
 NO_LINE_PROFILE = "hover over the image, or choose Free and drag the line"
+REFERENCE_ROOM = 3.0          # the TOF plot shows its reference line up to this many times the highest bin
 OVERLAY_ALPHA = 70            # 0-255: the per-TOF-bin curves are faint, behind the profile of the image
 READOUT_MARGIN = 8            # between the readout and the edges of the image
 LEVEL_LOCK_TIP = ("Colour levels (L): Adaptive recomputes Min/Max for every slice; Locked keeps Min/Max and the "
@@ -54,6 +56,24 @@ def colormap(name: str) -> pg.ColorMap:
         except Exception:  # noqa: BLE001 - fall through to grey
             pass
     return pg.ColorMap([0.0, 1.0], [(0, 0, 0), (255, 255, 255)])
+
+
+class _PlotCard(ui.Card):
+    """A card whose minimum height has room for its wrapped captions: a splitter knows no height-for-width
+    and would cut off the bottom of the plot."""
+
+    @override
+    def minimumSizeHint(self) -> QtCore.QSize:  # noqa: N802 - Qt override
+        hint = super().minimumSizeHint()
+        layout = self.layout()
+        needed = layout.minimumHeightForWidth(self.width()) if layout is not None else 0
+        return QtCore.QSize(hint.width(), max(hint.height(), needed))
+
+    @override
+    def resizeEvent(self, event: QtGui.QResizeEvent) -> None:  # noqa: N802 - Qt override
+        super().resizeEvent(event)
+        if event.size().width() != event.oldSize().width():
+            self.updateGeometry()          # the captions wrap differently
 
 
 class ProjectionDataPane(QtWidgets.QWidget):
@@ -227,7 +247,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         return label
 
     def _build_tof_dock(self) -> QtWidgets.QWidget:
-        self.tof_dock = ui.Card("TOF profile of the LOR under the cursor")
+        self.tof_dock = _PlotCard("TOF profile of the LOR under the cursor")
         # x (TOF bin) is fixed to the data set's bins; wheel, drag, double-click and "A" act on y (counts)
         self.tof_view = TofViewBox()
         self.tof_plot = pg.PlotWidget(viewBox=self.tof_view)
@@ -243,6 +263,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.tof_plot.addItem(self.tof_marker_line)
         self.tof_reference_line = pg.InfiniteLine(angle=0, movable=False)   # the Sum/Mean/Max the image shows
         self.tof_reference_line.setVisible(False)
+        self._reference_fits = True            # whether the y-axis makes room for the reference line
         self.tof_plot.addItem(self.tof_reference_line)
         self.tof_dock.body.addWidget(self.tof_title)
         self.tof_dock.body.addWidget(self.tof_context)
@@ -250,7 +271,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         return self.tof_dock
 
     def _build_line_dock(self) -> QtWidgets.QWidget:
-        self.line_dock = ui.Card("Line profile")
+        self.line_dock = _PlotCard("Line profile")
         header = QtWidgets.QHBoxLayout()
         header.setSpacing(8)
         self.line_mode_control = ui.SegmentedControl(LINE_MODE_OPTIONS)
@@ -553,9 +574,17 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.tof_context.setText(context)
         self.tof_context.setVisible(bool(context))
         reference = prof.reference if prof is not None else None
-        self.tof_reference_line.setVisible(reference is not None)
-        if reference is not None:
+        shown = reference is not None and math.isfinite(reference)      # pyqtgraph cannot draw a line at NaN or inf
+        if prof is not None and reference is not None and shown:
+            # the Sum of many bins is far above each of them: do not flatten the profile to show its line
+            peak = max((abs(v) for v in prof.y if math.isfinite(v)), default=0.0)
+            fits = abs(reference) <= REFERENCE_ROOM * peak
+            if fits != self._reference_fits:
+                self._reference_fits = fits
+                self.tof_plot.removeItem(self.tof_reference_line)
+                self.tof_plot.addItem(self.tof_reference_line, ignoreBounds=not fits)
             self.tof_reference_line.setValue(reference)
+        self.tof_reference_line.setVisible(shown)
 
     def _paint_tof_marker(self) -> None:
         marker = self.vm.tof_marker

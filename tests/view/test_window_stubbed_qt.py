@@ -36,6 +36,9 @@ class Dummy(metaclass=_Meta):
     def __call__(self, *a, **k):
         return Dummy()
 
+    def __iter__(self):
+        return iter(())
+
 
 def _stub_module(name):
     m = types.ModuleType(name)

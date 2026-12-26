@@ -227,11 +227,14 @@ def test_arrow_keys_go_to_the_focused_slider_not_the_active_dimension(win, app):
     assert win.vm.pane.selection.axial == before[1] - 1 and win.vm.pane.selection.segment == before[0] - 1
     _press(button, QtCore.Qt.Key.Key_PageUp)
     assert win.vm.pane.selection.segment == before[0]
-    win.mode_control._buttons[0].setFocus()                       # Space must not re-click a focused button
-    _press(win.mode_control._buttons[0], QtCore.Qt.Key.Key_Space)
-    assert win.vm.pane.playing
-    _press(win.mode_control._buttons[0], QtCore.Qt.Key.Key_Space)
-    assert not win.vm.pane.playing
+    from PySide6 import QtTest
+    win.pages.setFocus()
+    for clicked in (win.mode_control._buttons[0], win.dim_controls["axial"]._prev):
+        QtTest.QTest.mouseClick(clicked, QtCore.Qt.MouseButton.LeftButton)     # Space must not re-click a clicked button
+        _press(win.focusWidget(), QtCore.Qt.Key.Key_Space)
+        assert win.vm.pane.playing
+        _press(win.focusWidget(), QtCore.Qt.Key.Key_Space)
+        assert not win.vm.pane.playing
     win.rail.open("data")
     win.path_edit.setFocus()                                      # ...but a text field gets its space
     _press(win.path_edit, QtCore.Qt.Key.Key_Space)

@@ -261,3 +261,62 @@ def test_space_works_the_controls_of_a_flyout(win, app):
     QtTest.QTest.keyClick(overlay, QtCore.Qt.Key.Key_Space)
     app.processEvents()
     assert win.vm.pane.show_tof_overlay and not win.vm.pane.playing
+
+
+def test_space_presses_the_button_reached_with_tab(win, app):
+    """Review finding: Space on the segment row's play button played the TOF bins, and Enter did nothing."""
+    from PySide6 import QtTest
+    row, vm = win.dim_controls["segment"], win.vm.pane
+
+    def space_on(widget):
+        widget.setFocus(QtCore.Qt.FocusReason.TabFocusReason)
+        QtTest.QTest.keyClick(widget, QtCore.Qt.Key.Key_Space)
+        app.processEvents()
+
+    space_on(row.play_button)
+    assert vm.play_axis == "segment"
+    space_on(row.play_button)
+    assert not vm.playing
+    before = vm.selection.segment
+    space_on(row._prev)
+    assert vm.selection.segment == before - 1 and not vm.playing
+    space_on(win.mode_control._buttons[1])
+    assert vm.slice_mode.fixed_dimension == "view" and not vm.playing
+
+
+def test_closing_a_flyout_with_the_mouse_leaves_space_to_play(win, app):
+    from PySide6 import QtTest
+
+    def close_by(widget):
+        win.rail.open("data")
+        win.path_edit.setFocus()
+        QtTest.QTest.mouseClick(widget, QtCore.Qt.MouseButton.LeftButton)
+        app.processEvents()
+        assert win.rail.open_flyout is None and win.rail.peeking is None
+        QtTest.QTest.keyClick(win.focusWidget(), QtCore.Qt.Key.Key_Space)
+        app.processEvents()
+        assert win.vm.pane.playing and win.rail.open_flyout is None
+        win.vm.pane.set_playing(False)
+
+    close_by(win.pane.metrics)                                # takes no focus itself
+    close_by(win.rail.buttons["data"])
+
+
+def test_space_plays_after_loading_from_the_empty_page(app):
+    from PySide6 import QtTest
+    w = ViewerWindow(ViewerViewModel(lambda o: o, demo_factory=small_demo))
+    try:
+        w.show()
+        app.processEvents()
+        button = next(b for b in w.empty.findChildren(QtWidgets.QPushButton) if "demo" in b.text())
+        button.setFocus()
+        QtTest.QTest.keyClick(button, QtCore.Qt.Key.Key_Space)
+        app.processEvents()
+        assert w.vm.loaded and not w.vm.pane.playing
+        QtTest.QTest.keyClick(w.focusWidget(), QtCore.Qt.Key.Key_Space)
+        assert w.vm.pane.playing
+    finally:
+        w._timer.stop()
+        w.close()
+        w.deleteLater()
+        QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)

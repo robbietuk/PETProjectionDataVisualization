@@ -362,3 +362,21 @@ def test_the_context_does_not_claim_the_image_shows_a_frozen_lor_of_another_slic
     assert "the image shows" not in pane.tof_profile.context and "another slice" in pane.tof_profile.context
     pane.set_value("axial", pane.selection.axial - 1)
     assert "the image shows their Sum" in pane.tof_profile.context
+
+
+def test_the_free_line_stays_within_a_shorter_segment_and_comes_back():
+    pane, _ = _pane()
+    pane.set_slice_mode(SliceMode.VIEWGRAM)                       # y is axial: segments differ in length
+    pane.set_value("segment", 0)
+    pane.set_line_mode(LineMode.FREE)
+    drawn = (-3.0, 0.0, 3.0, float(pane.dataset.info.axial_range(0)[1]))
+    pane.set_free_line(*drawn)
+    pane.set_value("segment", 1)
+    im = pane.image
+    _, y0, _, y1 = pane.free_line
+    assert im.y0 <= y0 <= im.y0 + im.height and y1 == im.y0 + im.height < drawn[3]
+    assert np.isfinite(pane.line_profile.y).all()
+    pane.set_value("view", pane.selection.view + 1)               # the same size: the line does not move
+    assert pane.free_line[3] == y1
+    pane.set_value("segment", 0)
+    assert pane.free_line == drawn

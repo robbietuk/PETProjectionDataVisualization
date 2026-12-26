@@ -87,6 +87,15 @@ def default_free_line(image: SliceImage) -> FreeLine:
     return x0 + dx, y0 + dy, x0 + cols - dx, y0 + rows - dy
 
 
+def fit_free_line(line: FreeLine, image: SliceImage) -> FreeLine:
+    """``line`` with each end moved to the nearest point of ``image``."""
+    rows, cols = image.shape
+    left, top = image.col_origin - 0.5, image.row_origin - 0.5
+    x0, y0, x1, y1 = line
+    return (min(max(x0, left), left + cols), min(max(y0, top), top + rows),
+            min(max(x1, left), left + cols), min(max(y1, top), top + rows))
+
+
 def row_or_column_path(image: SliceImage, mode: LineMode, lor: Lor) -> FreeLine:
     """Where the ``ROW`` or ``COLUMN`` profile through ``lor`` lies on ``image``: a line through the centre of
     its pixels, from one edge of the image to the other (axis coordinates, like ``FreeLine``)."""

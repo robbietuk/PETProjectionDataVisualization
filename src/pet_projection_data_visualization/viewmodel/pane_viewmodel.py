@@ -29,7 +29,7 @@ from .observable import Observed, ObservableObject
 from .options import COLORMAPS, LevelMode
 from .playback import PlayMode, next_play_value
 from .profiles import (FreeLine, LineMode, LineProfile, Lor, TofProfile, default_free_line, image_position,
-                       line_axis_names, line_profile_for, lor_at, tof_profile)
+                       fit_free_line, line_axis_names, line_profile_for, lor_at, tof_profile)
 from .readout import DEFAULT_CORNER, Corner, readout_corner
 
 DIM_LABELS = {
@@ -189,6 +189,8 @@ class ProjectionPaneViewModel(ObservableObject):
         self._profile_lor: Lor | None = None      # the LOR the profiles on screen read
         self._bin_images: tuple[SliceImage, ...] | None = None   # the image in every TOF bin, once the overlay needed it
         self._free_line_axes: tuple[str, str] | None = None   # the image axes the free line was drawn on
+        self._free_line_drawn: FreeLine | None = None         # the free line as drawn, before a smaller image cut it
+        self._free_line_shape: tuple[int, int] | None = None  # the image size ``free_line`` was fitted to
         self._last_play_axis: str | None = None   # the axis whose play button was pressed last
         self._play_axial: int | None = None       # the axial position to keep while the segments play
         self._play_direction = 1                  # +1 or -1; turns round at the ends in BOUNCE mode
@@ -373,7 +375,7 @@ class ProjectionPaneViewModel(ObservableObject):
         line = (float(x0), float(y0), float(x1), float(y1))
         if self.line_mode is not LineMode.FREE or not all(np.isfinite(line)) or not self._ready():
             return
-        self.free_line = line
+        self.free_line = self._free_line_drawn = line
         self._update_line_profile()
 
     @_command
@@ -731,7 +733,8 @@ class ProjectionPaneViewModel(ObservableObject):
 
     def _update_free_line(self) -> None:
         """A free line exists in FREE mode only; it starts across the image, and again when the image
-        axes change (a line drawn on a sinogram means nothing on a viewgram)."""
+        axes change (a line drawn on a sinogram means nothing on a viewgram). On a smaller image (a segment
+        with fewer axial positions) its ends move inside, within reach; a larger one gives them back."""
         image = self._slice
         if self.line_mode is not LineMode.FREE or image is None:
             self.free_line = None
@@ -739,8 +742,11 @@ class ProjectionPaneViewModel(ObservableObject):
             return
         axes = (image.row_axis, image.col_axis)
         if self.free_line is None or self._free_line_axes != axes:
-            self.free_line = default_free_line(image)
+            self.free_line = self._free_line_drawn = default_free_line(image)
             self._free_line_axes = axes
+        elif image.shape != self._free_line_shape and self._free_line_drawn is not None:
+            self.free_line = fit_free_line(self._free_line_drawn, image)
+        self._free_line_shape = image.shape
 
     def _freeze(self, lor: Lor) -> None:
         image = self._slice

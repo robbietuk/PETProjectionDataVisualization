@@ -209,7 +209,8 @@ the toolbar says which), Left/Right step the fixed axis, PgUp/PgDn change segmen
 levels, F freezes or releases the profiles (at the cursor, or the centre of the image), Esc closes the
 open flyout or else releases frozen profiles (*Settings* lists these keys). When a slider, spin box or
 text field has the keyboard focus, these keys go to it instead (e.g. Right on the segment slider moves
-the segment, L typed in the path box is just a letter). Min/Max level accept any number, including
+the segment, L typed in the path box is just a letter). Space also presses a button or check box reached with
+Tab. Min/Max level accept any number, including
 scientific notation such as `2.5e-8`.
 
 Colour levels (beside the colour bar, *Adaptive | Locked*):

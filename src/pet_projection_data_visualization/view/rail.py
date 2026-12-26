@@ -25,10 +25,6 @@ PEEK_WIDTH = 280
 PeekText = Callable[[], str]
 
 
-def is_rail_button(widget: QtWidgets.QWidget) -> bool:
-    return isinstance(widget, QtWidgets.QPushButton) and widget.property("rail") == "true"
-
-
 class _DismissWatcher(QtCore.QObject):
     """Application-wide event filter, installed while a flyout is open: Esc or a click elsewhere in the
     rail's window closes it. Separate from the rail, whose own filter watches its buttons, so no event
@@ -45,7 +41,7 @@ class _DismissWatcher(QtCore.QObject):
             return False
         if self._rail.open_flyout is None or not self._rail.dismissed_by(watched, event):
             return False
-        self._rail.open(None)
+        self._rail.open(None, by_mouse=kind == QtCore.QEvent.Type.MouseButtonPress)
         if kind == QtCore.QEvent.Type.MouseButtonPress:
             self._rail.clickedAway.emit(watched)
         return kind == QtCore.QEvent.Type.KeyPress   # Esc is used up; the click still reaches what was clicked
@@ -56,6 +52,7 @@ class IconRail(QtWidgets.QFrame):
     beside the rail, in the rail's parent widget."""
 
     flyoutChanged = QtCore.Signal(object)       # the key of the open flyout, or None
+    focusFreed = QtCore.Signal()                # the mouse closed the flyout that had the focus: put it elsewhere
     clickedAway = QtCore.Signal(object)         # a mouse press on this widget closed the flyout; it still gets the press
 
     def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
@@ -122,9 +119,10 @@ class IconRail(QtWidgets.QFrame):
         """The key whose peek is showing, or None."""
         return self._peeking
 
-    def open(self, key: str | None, focus: bool = False) -> None:
+    def open(self, key: str | None, focus: bool = False, by_mouse: bool = False) -> None:
         """Show the flyout ``key`` (None: close the open one). ``focus`` moves the keyboard focus to the
-        flyout's first control; closing a flyout that has the focus gives it back to its rail button."""
+        flyout's first control; closing a flyout that has the focus gives it back to its rail button,
+        or, ``by_mouse``, frees it (on the button it would open a peek, and Space would reopen the flyout)."""
         if key is not None and key not in self.pages:
             raise KeyError(key)
         closing = self._open
@@ -143,11 +141,14 @@ class IconRail(QtWidgets.QFrame):
         if key is not None and focus:
             self._focus_first_control(self.pages[key])
         elif key is None and closing is not None and had_focus:
-            self.buttons[closing].setFocus(QtCore.Qt.FocusReason.OtherFocusReason)
+            if by_mouse:
+                self.focusFreed.emit()
+            else:
+                self.buttons[closing].setFocus(QtCore.Qt.FocusReason.OtherFocusReason)
         self.flyoutChanged.emit(key)
 
-    def toggle(self, key: str, focus: bool = False) -> None:
-        self.open(None if self._open == key else key, focus)
+    def toggle(self, key: str, focus: bool = False, by_mouse: bool = False) -> None:
+        self.open(None if self._open == key else key, focus, by_mouse=by_mouse)
 
     def show_peek(self, key: str | None) -> None:
         """Show the read-only summary of ``key`` beside its button (None: hide it). No peek for the button
@@ -177,7 +178,7 @@ class IconRail(QtWidgets.QFrame):
     # ------------------------------------------------------------------ input
     def _on_clicked(self, key: str) -> None:
         from_keyboard, self._keyboard_press = self._keyboard_press, False
-        self.toggle(key, focus=from_keyboard)
+        self.toggle(key, focus=from_keyboard, by_mouse=not from_keyboard)
 
     def _flyout_has_focus(self) -> bool:
         focus = QtWidgets.QApplication.focusWidget()

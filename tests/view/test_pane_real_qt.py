@@ -367,3 +367,46 @@ def test_the_line_plot_refits_when_it_reads_another_axis(win, app):
     lo, hi = view.viewRange()[0]
     xs = win.vm.pane.line_profile.x
     assert lo <= xs[0] and hi >= xs[-1]
+
+
+def _tof_source(counts):
+    """One LOR's TOF bins ``counts`` everywhere, as a one-segment data set."""
+    import numpy as np
+    from pet_projection_data_visualization.sources import ArraySource
+    data = np.tile(np.asarray(counts, dtype=np.float32)[:, None, None, None], (1, 6, 4, 7))
+    return ArraySource({0: data}, name="tof")
+
+
+def test_the_reference_line_does_not_flatten_the_profile(win, app):
+    pane = win.pane
+    view = pane.tof_plot.getPlotItem().vb
+    for counts, fits in (([5.0] * 60, False), ([1.0, 5.0, 1.0], True), ([5.0] * 60, False)):
+        assert win.vm.load(_tof_source(counts))
+        win.tof_mode_control._buttons[1].click()               # Sum
+        _cursor_at(win, 0.5, 0.5)
+        app.processEvents()
+        assert win.vm.pane.tof_profile.reference == sum(counts) == pane.tof_reference_line.value()
+        assert (view.viewRange()[1][1] >= sum(counts)) is fits and view.viewRange()[1][1] < 10
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf")])
+def test_a_profile_with_a_bad_bin_has_no_reference_line(win, app, bad):
+    assert win.vm.load(_tof_source([1.0, bad, 2.0]))
+    win.tof_mode_control._buttons[1].click()                   # Sum: NaN or inf, which pyqtgraph cannot draw
+    _cursor_at(win, 0.5, 0.5)
+    app.processEvents()
+    assert not win.pane.tof_reference_line.isVisible()
+    win.pane.tof_plot.grab()
+
+
+@pytest.mark.parametrize("height", [600, 840])
+def test_the_captions_never_cut_off_a_plot(win, app, height):
+    win.resize(1100, height)
+    win.tof_mode_control._buttons[1].click()
+    _cursor_at(win, 0.5, 0.5)
+    win.vm.pane.toggle_freeze()
+    win.vm.pane.step_active(1)                                 # the longest captions
+    for _ in range(5):
+        app.processEvents()
+    for card, plot in ((win.pane.tof_dock, win.pane.tof_plot), (win.pane.line_dock, win.pane.line_plot)):
+        assert plot.geometry().bottom() <= card.contentsRect().bottom()

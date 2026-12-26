@@ -28,7 +28,7 @@ from ..viewmodel import (COLORMAP_OPTIONS, KEYBOARD_SHORTCUTS, PLAY_MODE_OPTIONS
 from . import components as ui
 from ._compat import override
 from .pane import ProjectionDataPane
-from .rail import IconRail, is_rail_button
+from .rail import IconRail
 from .styling import apply_theme
 from .theme import DARK, GAP, LIGHT, PALETTES, Palette
 
@@ -49,8 +49,8 @@ def _uses_key(widget: QtWidgets.QWidget, key: QtCore.Qt.Key) -> bool:
     """Does ``widget`` (the focused one) have its own meaning for ``key``?"""
     Key = QtCore.Qt.Key
     text_entry = (QtWidgets.QLineEdit, QtWidgets.QAbstractSpinBox, QtWidgets.QPlainTextEdit, QtWidgets.QTextEdit)
-    if key == Key.Key_Space:                # a check box toggles; a rail button opens its flyout
-        return isinstance(widget, text_entry + (QtWidgets.QCheckBox,)) or is_rail_button(widget)
+    if key == Key.Key_Space:                # presses a button reached with Tab (see _buttons_focus_by_tab_only)
+        return isinstance(widget, text_entry + (QtWidgets.QAbstractButton,))
     if key == Key.Key_Escape:              # closes the flyout or releases the profiles, wherever the focus is
         return False
     if key in (Key.Key_L, Key.Key_F):      # a letter: typed into text fields, type-ahead in combo boxes
@@ -135,7 +135,16 @@ class ViewerWindow(QtWidgets.QMainWindow):
         main.addWidget(self.pages, 1)
         row.addLayout(main, 1)
         self.setCentralWidget(root)
+        self._buttons_focus_by_tab_only(root)
         self.pages.setFocus()              # not the first rail button: Space plays from the start, and no peek opens
+
+    @staticmethod
+    def _buttons_focus_by_tab_only(parent: QtWidgets.QWidget) -> None:
+        """Space presses the focused button, so a mouse click must not focus one: after a click on
+        Sinogram or ›, Space still plays."""
+        for button in parent.findChildren(QtWidgets.QAbstractButton):
+            if button.focusPolicy() != QtCore.Qt.FocusPolicy.NoFocus:
+                button.setFocusPolicy(QtCore.Qt.FocusPolicy.TabFocus)
 
     def _build_rail(self) -> IconRail:
         self.rail = IconRail()
@@ -156,6 +165,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         # STIR may have been installed meanwhile: check again whenever the Data flyout opens (cheap: no import)
         self.rail.flyoutChanged.connect(self._on_flyout_changed)
         self.rail.clickedAway.connect(self._on_clicked_away)
+        self.rail.focusFreed.connect(lambda: self.pages.setFocus())
         return self.rail
 
     def _display_peek(self) -> str:
@@ -361,9 +371,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
 
     def _on_shortcut(self, key: QtCore.Qt.Key) -> None:
         focus = self.focusWidget()       # this window's focus child (also right when the window is not active)
-        in_flyout = (key == QtCore.Qt.Key.Key_Space and isinstance(focus, QtWidgets.QAbstractButton)
-                     and self.rail.flyouts.isAncestorOf(focus))     # its buttons have no other key
-        if focus is not None and (in_flyout or _uses_key(focus, key)):
+        if focus is not None and _uses_key(focus, key):
             sc = self._shortcuts[key]
             sc.setEnabled(False)          # or the re-sent key would trigger this shortcut again
             code = int(getattr(key, "value", key))
@@ -516,7 +524,11 @@ class ViewerWindow(QtWidgets.QMainWindow):
           self.rail.refresh_peek)
 
     def _show_page(self) -> None:
+        focus = self.focusWidget()
+        leaving = focus is not None and self.pages.isAncestorOf(focus)
         self.pages.setCurrentIndex(self.PAGE_VIEWER if self.vm.loaded else self.PAGE_EMPTY)
+        if leaving:                        # not to the new page's first button: Space plays
+            self.pages.setFocus()
         if self.vm.loaded and self._pending_plot_sizes is not None:
             QtCore.QTimer.singleShot(0, self._restore_panel_sizes)   # once the pane shows its plots
 
@@ -555,6 +567,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
             button.setProperty("align", "left")
             button.setToolTip(path)
             button.setAccessibleName(f"Open recent file {path}")
+            button.setFocusPolicy(QtCore.Qt.FocusPolicy.TabFocus)
             button.clicked.connect(lambda _checked=False, p=path: self._run(self.vm.load, p))
             self.recent_list.addWidget(button)
             self.recent_buttons.append(button)
