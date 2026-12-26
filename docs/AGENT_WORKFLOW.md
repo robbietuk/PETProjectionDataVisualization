@@ -49,7 +49,8 @@ gh workflow run agent-pr.yml -f pr=34 -f mode=fix
 gh workflow run agent-triage.yml -f issue=12
 ```
 
-A review started with `/review` or by hand waits for CI if it is still running.
+A review started with `/review` or by hand waits for CI if it is still running, and takes the place of the
+automatic one for that commit.
 
 ### What "ready to merge" means
 
@@ -62,7 +63,7 @@ passed. The workflow, not the model, makes this call: failing CI or a blocking f
 - the "Agent review" comment says so.
 
 The maintainer merges with a merge commit. Each new push starts CI and the review again and replaces
-the status.
+the status. A review that a push overtakes is not published.
 
 ### Labels
 
@@ -120,7 +121,8 @@ This is a public repository, so anyone can open an issue or a pull request.
   automatically. `/review` reviews them with the fork's files outside the checkout, stripped of agent
   configuration (`CLAUDE.md`, `.claude/`), read-only. The fix agent and `@claude` never run on them.
 - **Pull requests that change the agent workflows** are reviewed by `main`'s copy of them, so the change
-  itself is not in use yet. Look at those by hand as well.
+  itself is not in use yet. A draft made ready after CI has finished is the exception: the Claude action refuses
+  to run a changed copy, and the review says so. Look at all of those by hand as well.
 - **Agents cannot merge.** The review agent has read-only tools. `gh pr merge` and `gh api` are blocked
   for the agents that write, and the Claude GitHub App cannot change `.github/workflows/`. Branch
   protection on `main` is the hard limit: without it, an agent with a push token could reach `main`.

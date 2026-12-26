@@ -84,7 +84,11 @@ def test_the_review_starts_after_every_workflow_that_runs_on_pull_requests():
     texts = [path.read_text(encoding="utf-8") for path in WORKFLOWS.glob("*.yml")]
     names = {re.findall(r"^name: (.+)$", t, re.MULTILINE)[0] for t in texts if "\n  pull_request:" in t}
     listed = re.findall(r"^    workflows: \[(.+)\]$", _read("agent-pr.yml"), re.MULTILINE)
-    assert set(listed[0].split(", ")) == {name for name in names if not name.startswith(("agent", "claude"))}
+    expected = {name for name in names if not name.startswith(("agent", "claude"))}
+    assert set(listed[0].split(", ")) == expected
+    # the script waits for the same workflows, and for no other: only these start it again
+    waits = re.findall(r"^ +const ci = \[(.+)\];$", _read("agent-pr.yml"), re.MULTILINE)
+    assert set(waits[0].replace("'", "").split(", ")) == expected
 
 
 @needs_workflows
