@@ -14,17 +14,27 @@ Rules of this file: widgets send user input to view-model commands, and redraw f
 properties when told they changed (declaratively, through a ``BindingRegistry``). No selection
 logic, no data access, no formatting; colours come from the active ``Palette``.
 """
+
 from __future__ import annotations
 
 import json
-import os
-from typing import Callable, ParamSpec, TypeVar, cast
+from collections.abc import Callable
+from pathlib import Path
+from typing import ParamSpec, TypeVar, cast
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..model import DIMENSIONS
-from ..viewmodel import (COLORMAP_OPTIONS, KEYBOARD_SHORTCUTS, PLAY_MODE_OPTIONS,
-                         SLICE_MODE_OPTIONS, TOF_MODE_OPTIONS, BindingRegistry, ChoiceOptions, ViewerViewModel)
+from ..viewmodel import (
+    COLORMAP_OPTIONS,
+    KEYBOARD_SHORTCUTS,
+    PLAY_MODE_OPTIONS,
+    SLICE_MODE_OPTIONS,
+    TOF_MODE_OPTIONS,
+    BindingRegistry,
+    ChoiceOptions,
+    ViewerViewModel,
+)
 from . import components as ui
 from ._compat import override
 from .pane import ProjectionDataPane
@@ -34,13 +44,13 @@ from .styling import apply_theme
 from .theme import DARK, GAP, LIGHT, PALETTES, Palette
 
 THEME_OPTIONS = ChoiceOptions.from_values(tuple(PALETTES), tuple(name.capitalize() for name in PALETTES))
-TOOLBAR_PAD = 8             # above and below the toolbar's content (a card has PAD)
-TOOLBAR_ROW_SPACING = 2     # between the toolbar's axis rows
+TOOLBAR_PAD = 8  # above and below the toolbar's content (a card has PAD)
+TOOLBAR_ROW_SPACING = 2  # between the toolbar's axis rows
 # QSettings keys
-KEY_STATE = "viewer/state"              # ViewerViewModel.settings(), as JSON
+KEY_STATE = "viewer/state"  # ViewerViewModel.settings(), as JSON
 KEY_THEME = "window/theme"
 KEY_GEOMETRY = "window/geometry"
-KEY_PLOT_COLUMN = "window/plot_column"   # the heights of the profile plots (the column's width is fixed)
+KEY_PLOT_COLUMN = "window/plot_column"  # the heights of the profile plots (the column's width is fixed)
 
 _P = ParamSpec("_P")
 _T = TypeVar("_T")
@@ -50,15 +60,15 @@ def _uses_key(widget: QtWidgets.QWidget, key: QtCore.Qt.Key) -> bool:
     """Does ``widget`` (the focused one) have its own meaning for ``key``?"""
     Key = QtCore.Qt.Key
     text_entry = (QtWidgets.QLineEdit, QtWidgets.QAbstractSpinBox, QtWidgets.QPlainTextEdit, QtWidgets.QTextEdit)
-    if key == Key.Key_Space:                # presses a button reached with Tab (see _buttons_focus_by_tab_only)
-        return isinstance(widget, text_entry + (QtWidgets.QAbstractButton,))
-    if key == Key.Key_Escape:              # closes the flyout or releases the profiles, wherever the focus is
+    if key == Key.Key_Space:  # presses a button reached with Tab (see _buttons_focus_by_tab_only)
+        return isinstance(widget, (*text_entry, QtWidgets.QAbstractButton))
+    if key == Key.Key_Escape:  # closes the flyout or releases the profiles, wherever the focus is
         return False
-    if key in (Key.Key_L, Key.Key_F):      # a letter: typed into text fields, type-ahead in combo boxes
-        return isinstance(widget, (QtWidgets.QComboBox,) + text_entry)
+    if key in (Key.Key_L, Key.Key_F):  # a letter: typed into text fields, type-ahead in combo boxes
+        return isinstance(widget, (QtWidgets.QComboBox, *text_entry))
     if key in (Key.Key_Left, Key.Key_Right) and isinstance(widget, QtWidgets.QAbstractButton):
         return widget.group() is not None  # Tab reaches only the chosen segment; the arrows choose another
-    return isinstance(widget, (QtWidgets.QAbstractSlider, QtWidgets.QComboBox) + text_entry)
+    return isinstance(widget, (QtWidgets.QAbstractSlider, QtWidgets.QComboBox, *text_entry))
 
 
 def saved_theme(settings: QtCore.QSettings) -> str | None:
@@ -84,14 +94,14 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self._pending_plot_sizes: QtCore.QByteArray | None = None
         self.palette_tokens = palette
         self.resize(1320, 840)
-        self._stir_setup_pending = False         # the STIR setup window is scheduled or open
+        self._stir_setup_pending = False  # the STIR setup window is scheduled or open
         self._build_menu()
         self._build_layout()
         self._timer = QtCore.QTimer(self)
         self._timer.timeout.connect(self._on_timer)
         self._install_shortcuts()
-        self.bindings = BindingRegistry(vm)                 # window state
-        self.pane_bindings = BindingRegistry(vm.pane)       # the rail's and toolbar's controls of the pane
+        self.bindings = BindingRegistry(vm)  # window state
+        self.pane_bindings = BindingRegistry(vm.pane)  # the rail's and toolbar's controls of the pane
         self._declare_bindings()
         self.bindings.start()
         self.pane_bindings.start()
@@ -125,22 +135,24 @@ class ViewerWindow(QtWidgets.QMainWindow):
         row.setSpacing(GAP)
         row.addWidget(self._build_rail())
         self.pages = QtWidgets.QStackedWidget()
-        self.empty = ui.EmptyState("No projection data loaded",
-                                   "Open an Interfile header (.hs), a .npy/.npz array, or try the synthetic TOF demo.")
+        self.empty = ui.EmptyState(
+            "No projection data loaded",
+            "Open an Interfile header (.hs), a .npy/.npz array, or try the synthetic TOF demo.",
+        )
         self.empty.add_action("Open file...", self._open_file, primary=True)
         self.empty.add_action("Load demo data", lambda: self._run(self.vm.load_demo))
         self.pages.addWidget(self.empty)
         self.pages.addWidget(self._build_viewer_page())
         main = QtWidgets.QVBoxLayout()
         main.setSpacing(GAP)
-        self.banner = ui.Banner()          # outside the pages: visible even if the first load fails
+        self.banner = ui.Banner()  # outside the pages: visible even if the first load fails
         self.banner.dismissed.connect(lambda: self.vm.clear_error())
         main.addWidget(self.banner)
         main.addWidget(self.pages, 1)
         row.addLayout(main, 1)
         self.setCentralWidget(root)
         self._buttons_focus_by_tab_only(root)
-        self.pages.setFocus()              # not the first rail button: Space plays from the start, and no peek opens
+        self.pages.setFocus()  # not the first rail button: Space plays from the start, and no peek opens
 
     def _buttons_focus_by_tab_only(self, parent: QtWidgets.QWidget) -> None:
         """Space presses the focused button, so a mouse click must not focus one: after a click on
@@ -155,26 +167,45 @@ class ViewerWindow(QtWidgets.QMainWindow):
             button.installEventFilter(self)
 
     @override
-    def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:  # noqa: N802 - Qt override
+    def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
         if event.type() == QtCore.QEvent.Type.MouseButtonPress and isinstance(watched, QtWidgets.QAbstractButton):
             self.pages.setFocus()
         return False
 
     def _build_rail(self) -> IconRail:
         self.rail = IconRail()
-        self._build_data_flyout(self.rail.add_flyout(
-            "data", "Data", "Data", "Data: open a file, a recent file or the demo data; STIR status",
-            peek=lambda: self.vm.data_summary))
-        self._build_info_flyout(self.rail.add_flyout(
-            "info", "Info", "Data set", "Data set: scanner, dimensions and all metadata",
-            peek=lambda: self.vm.pane.summary if self.vm.loaded else "No data loaded"))
-        self._build_display_flyout(self.rail.add_flyout(
-            "display", "Display", "Display", "Display: colour map, log display and theme",
-            peek=self._display_peek))
-        self._build_settings_flyout(self.rail.add_flyout(
-            "settings", "Settings", "Profiles and settings",
-            "Profiles and settings: profile plots, animation speed and keyboard shortcuts",
-            peek=self._settings_peek))
+        self._build_data_flyout(
+            self.rail.add_flyout(
+                "data",
+                "Data",
+                "Data",
+                "Data: open a file, a recent file or the demo data; STIR status",
+                peek=lambda: self.vm.data_summary,
+            )
+        )
+        self._build_info_flyout(
+            self.rail.add_flyout(
+                "info",
+                "Info",
+                "Data set",
+                "Data set: scanner, dimensions and all metadata",
+                peek=lambda: self.vm.pane.summary if self.vm.loaded else "No data loaded",
+            )
+        )
+        self._build_display_flyout(
+            self.rail.add_flyout(
+                "display", "Display", "Display", "Display: colour map, log display and theme", peek=self._display_peek
+            )
+        )
+        self._build_settings_flyout(
+            self.rail.add_flyout(
+                "settings",
+                "Settings",
+                "Profiles and settings",
+                "Profiles and settings: profile plots, animation speed and keyboard shortcuts",
+                peek=self._settings_peek,
+            )
+        )
         # STIR may have been installed meanwhile: check again whenever the Data flyout opens (cheap: no import)
         self.rail.flyoutChanged.connect(self._on_flyout_changed)
         self.rail.clickedAway.connect(self._on_clicked_away)
@@ -183,17 +214,21 @@ class ViewerWindow(QtWidgets.QMainWindow):
 
     def _display_peek(self) -> str:
         pane = self.vm.pane
-        return (f"Colour map: {pane.colormap}\nLog display: {'on' if pane.log_display else 'off'}\n"
-                f"Theme: {THEME_OPTIONS.label_of(self.palette_tokens.name)}")
+        return (
+            f"Colour map: {pane.colormap}\nLog display: {'on' if pane.log_display else 'off'}\n"
+            f"Theme: {THEME_OPTIONS.label_of(self.palette_tokens.name)}"
+        )
 
     def _settings_peek(self) -> str:
         pane = self.vm.pane
-        return (f"TOF profile: {'shown' if pane.show_tof_profile else 'hidden'}\n"
-                f"Line profile: {'shown' if pane.show_line_profile else 'hidden'}\n"
-                f"Animation: {pane.fps} fps, {PLAY_MODE_OPTIONS.label_of(pane.play_mode).lower()}")
+        return (
+            f"TOF profile: {'shown' if pane.show_tof_profile else 'hidden'}\n"
+            f"Line profile: {'shown' if pane.show_line_profile else 'hidden'}\n"
+            f"Animation: {pane.fps} fps, {PLAY_MODE_OPTIONS.label_of(pane.play_mode).lower()}"
+        )
 
     def _build_data_flyout(self, card: ui.Card) -> None:
-        self.loaded_label = QtWidgets.QLabel("")          # name of the loaded data set
+        self.loaded_label = QtWidgets.QLabel("")  # name of the loaded data set
         self.loaded_label.setObjectName("Muted")
         self.loaded_label.setWordWrap(True)
         card.body.addWidget(self.loaded_label)
@@ -214,7 +249,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         card.body.addLayout(buttons)
         card.body.addWidget(demo)
         card.body.addWidget(_section("Recent files"))
-        self.recent_list = QtWidgets.QVBoxLayout()           # one button per file, rebuilt when the list changes
+        self.recent_list = QtWidgets.QVBoxLayout()  # one button per file, rebuilt when the list changes
         self.recent_list.setSpacing(2)
         self.recent_buttons: list[ui.ElidedButton] = []
         self.no_recent_label = QtWidgets.QLabel("No files opened yet")
@@ -234,7 +269,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.info_view = QtWidgets.QPlainTextEdit()
         self.info_view.setReadOnly(True)
         self.info_view.setLineWrapMode(QtWidgets.QPlainTextEdit.LineWrapMode.NoWrap)
-        self.info_view.setObjectName("Mono")             # monospace comes from the stylesheet
+        self.info_view.setObjectName("Mono")  # monospace comes from the stylesheet
         self.info_view.setMinimumHeight(360)
         card.body.addWidget(self.info_view)
 
@@ -259,7 +294,9 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.tof_profile_switch.toggled.connect(self._slot(lambda: self.vm.pane.set_show_tof_profile))
         card.body.addWidget(self.tof_profile_switch)
         self.line_profile_switch = QtWidgets.QCheckBox("Line profile")
-        self.line_profile_switch.setToolTip("Show the line profile: the row or column through the cursor, or a free line")
+        self.line_profile_switch.setToolTip(
+            "Show the line profile: the row or column through the cursor, or a free line"
+        )
         self.line_profile_switch.toggled.connect(self._slot(lambda: self.vm.pane.set_show_line_profile))
         card.body.addWidget(self.line_profile_switch)
         card.body.addWidget(_section("Animation"))
@@ -271,8 +308,9 @@ class ViewerWindow(QtWidgets.QMainWindow):
         card.body.addWidget(ui.LabeledRow("Speed", self.fps_spin))
         self.play_mode_control = ui.SegmentedControl(PLAY_MODE_OPTIONS)
         self.play_mode_control.setAccessibleName("At the end of an axis: loop round or bounce back")
-        self.play_mode_control.setToolTip("At the end of the axis, Loop starts again from the other end; "
-                                          "Bounce turns round and plays back")
+        self.play_mode_control.setToolTip(
+            "At the end of the axis, Loop starts again from the other end; Bounce turns round and plays back"
+        )
         self.play_mode_control.choiceChanged.connect(self._slot(lambda: self.vm.pane.set_play_mode))
         card.body.addWidget(ui.LabeledRow("At the end", self.play_mode_control))
         card.body.addWidget(_section("Keyboard shortcuts"))
@@ -311,7 +349,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         per axis not shown in the image (which rows, and their state, come from ``vm.pane.axis_rows``)."""
         self.toolbar = ui.Card()
         self.toolbar.setAccessibleName("Slice toolbar")
-        self.toolbar.set_vertical_padding(TOOLBAR_PAD)       # up to three rows: every pixel goes to the image
+        self.toolbar.set_vertical_padding(TOOLBAR_PAD)  # up to three rows: every pixel goes to the image
         row = QtWidgets.QHBoxLayout()
         row.setSpacing(2 * GAP)
         left = QtWidgets.QVBoxLayout()
@@ -319,8 +357,10 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.mode_control = ui.SegmentedControl(SLICE_MODE_OPTIONS)
         self.mode_control.setAccessibleName("Image type")
         self.mode_control.choiceChanged.connect(self._slot(lambda: self.vm.pane.set_slice_mode))
-        self.mode_control.setSizePolicy(QtWidgets.QSizePolicy.Policy.Minimum,    # never clip its labels
-                                        QtWidgets.QSizePolicy.Policy.Preferred)
+        self.mode_control.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Minimum,  # never clip its labels
+            QtWidgets.QSizePolicy.Policy.Preferred,
+        )
         left.addWidget(self.mode_control)
         self.space_hint = QtWidgets.QLabel("")
         self.space_hint.setObjectName("Muted")
@@ -333,10 +373,12 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.tof_mode_control = ui.SegmentedControl(TOF_MODE_OPTIONS)
         self.tof_mode_control.setAccessibleName("Time of flight: one bin, or the sum, mean or maximum over the bins")
         self.tof_mode_control.choiceChanged.connect(self._slot(lambda: self.vm.pane.set_tof_mode))
-        self.tof_mode_control.setSizePolicy(QtWidgets.QSizePolicy.Policy.Minimum,    # never clip its labels
-                                            QtWidgets.QSizePolicy.Policy.Preferred)
+        self.tof_mode_control.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Minimum,  # never clip its labels
+            QtWidgets.QSizePolicy.Policy.Preferred,
+        )
         self.dim_controls: dict[str, ui.AxisRowControl] = {}
-        for dim in DIMENSIONS:                  # shown in this order; _paint_rows hides the image's axes
+        for dim in DIMENSIONS:  # shown in this order; _paint_rows hides the image's axes
             ctrl = ui.AxisRowControl(self.tof_mode_control if dim == "tof" else None)
             ctrl.userChanged.connect(self._axis_slot(dim, lambda: self.vm.pane.set_value))
             ctrl.stepRequested.connect(self._axis_slot(dim, lambda: self.vm.pane.step))
@@ -384,16 +426,17 @@ class ViewerWindow(QtWidgets.QMainWindow):
             self._run(self.vm.pane.release_freeze)
 
     def _on_shortcut(self, key: QtCore.Qt.Key) -> None:
-        focus = self.focusWidget()       # this window's focus child (also right when the window is not active)
+        focus = self.focusWidget()  # this window's focus child (also right when the window is not active)
         if focus is not None and _uses_key(focus, key):
             sc = self._shortcuts[key]
-            sc.setEnabled(False)          # or the re-sent key would trigger this shortcut again
+            sc.setEnabled(False)  # or the re-sent key would trigger this shortcut again
             code = int(getattr(key, "value", key))
-            text = chr(code).lower() if 0x20 <= code < 0x7F else ""    # Space, letters: what the key types
+            text = chr(code).lower() if 0x20 <= code < 0x7F else ""  # Space, letters: what the key types
             try:
                 for kind in (QtCore.QEvent.Type.KeyPress, QtCore.QEvent.Type.KeyRelease):
                     QtWidgets.QApplication.sendEvent(
-                        focus, QtGui.QKeyEvent(kind, key, QtCore.Qt.KeyboardModifier.NoModifier, text))
+                        focus, QtGui.QKeyEvent(kind, key, QtCore.Qt.KeyboardModifier.NoModifier, text)
+                    )
             finally:
                 sc.setEnabled(True)
             return
@@ -408,8 +451,9 @@ class ViewerWindow(QtWidgets.QMainWindow):
         if isinstance(state, str):
             try:
                 saved = json.loads(state)
+            # guardlint: ignore[exceptions/no-silent-fallback] a damaged settings file must not stop the viewer
             except ValueError:
-                saved = None                         # a damaged file: start from the defaults
+                saved = None  # start from the defaults
             if isinstance(saved, dict):
                 self.vm.restore_settings({str(k): v for k, v in cast(dict[object, object], saved).items()})
         geometry = settings.value(KEY_GEOMETRY)
@@ -432,12 +476,14 @@ class ViewerWindow(QtWidgets.QMainWindow):
         settings.setValue(KEY_STATE, json.dumps(self.vm.settings()))
         settings.setValue(KEY_THEME, self.palette_tokens.name)
         settings.setValue(KEY_GEOMETRY, self.saveGeometry())
-        if self.vm.loaded and self._pending_plot_sizes is None:       # else the plots were never laid out: keep the stored heights
+        if (
+            self.vm.loaded and self._pending_plot_sizes is None
+        ):  # else the plots were never laid out: keep the stored heights
             settings.setValue(KEY_PLOT_COLUMN, self.pane.plot_splitter.saveState())
         settings.sync()
 
     @override
-    def closeEvent(self, event: QtGui.QCloseEvent) -> None:  # noqa: N802 - Qt override
+    def closeEvent(self, event: QtGui.QCloseEvent) -> None:
         self.save_settings()
         super().closeEvent(event)
 
@@ -478,7 +524,8 @@ class ViewerWindow(QtWidgets.QMainWindow):
 
     def _open_file(self) -> None:
         path, _ = QtWidgets.QFileDialog.getOpenFileName(
-            self, "Open projection data", "", "Projection data (*.hs *.npy *.npz);;All files (*)")
+            self, "Open projection data", "", "Projection data (*.hs *.npy *.npz);;All files (*)"
+        )
         if path:
             self._run(self.vm.load, path)
 
@@ -487,12 +534,14 @@ class ViewerWindow(QtWidgets.QMainWindow):
             self._run(self.vm.load_path, self.path_edit.text())
 
     def _save_image(self) -> None:
-        path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Save image", "slice.png",
-                                                        "PNG image (*.png);;All files (*)")
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(
+            self, "Save image", "slice.png", "PNG image (*.png);;All files (*)"
+        )
         if not path:
             return
         try:
             from pyqtgraph.exporters import ImageExporter
+
             with self.pane.guides_hidden():
                 ImageExporter(self.pane.plot).export(path)
         except Exception as exc:  # noqa: BLE001 - show it in the banner, don't crash the viewer
@@ -512,8 +561,8 @@ class ViewerWindow(QtWidgets.QMainWindow):
             StirSetupDialog(setup, self).exec()
         finally:
             self._stir_setup_pending = False
-        self.save_settings()                      # a restart ends this process without closing the window
-        self._run(self.vm.finish_stir_setup)      # after Save: restart, or load the file again
+        self.save_settings()  # a restart ends this process without closing the window
+        self._run(self.vm.finish_stir_setup)  # after Save: restart, or load the file again
 
     def _on_timer(self) -> None:
         self.vm.pane.tick()
@@ -523,7 +572,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         b = self.bindings.bind
         b("window_title", lambda: self.setWindowTitle(self.vm.window_title))
         b("status", lambda: self.statusBar().showMessage(self.vm.status))
-        b("source_path", lambda: self.path_edit.setText(self.vm.source_path))   # a real path or empty
+        b("source_path", lambda: self.path_edit.setText(self.vm.source_path))  # a real path or empty
         b("source_label", lambda: self.loaded_label.setText(ui.breakable(self.vm.source_label)))
         b("loaded", self._show_page)
         b("loaded", lambda: self.act_save.setEnabled(self.vm.loaded))
@@ -533,15 +582,23 @@ class ViewerWindow(QtWidgets.QMainWindow):
         b("stir_status", lambda: self.stir_label.setText(self.vm.stir_status))
         b("stir_available", self._paint_stir_available)
         b("stir_setup_file", self._on_stir_setup_requested)
-        b(("data_summary", "loaded"), self.rail.refresh_peek)     # a peek on screen follows the data
+        b(("data_summary", "loaded"), self.rail.refresh_peek)  # a peek on screen follows the data
 
         pane = self.vm.pane
         p = self.pane_bindings.bind
         p("tof_available", lambda: self.tof_profile_switch.setEnabled(pane.tof_available))
-        p("show_tof_profile", lambda: ui.silently(
-            self.tof_profile_switch, lambda: self.tof_profile_switch.setChecked(pane.show_tof_profile)))
-        p("show_line_profile", lambda: ui.silently(
-            self.line_profile_switch, lambda: self.line_profile_switch.setChecked(pane.show_line_profile)))
+        p(
+            "show_tof_profile",
+            lambda: ui.silently(
+                self.tof_profile_switch, lambda: self.tof_profile_switch.setChecked(pane.show_tof_profile)
+            ),
+        )
+        p(
+            "show_line_profile",
+            lambda: ui.silently(
+                self.line_profile_switch, lambda: self.line_profile_switch.setChecked(pane.show_line_profile)
+            ),
+        )
         p("axis_rows", self._paint_rows)
         p("slice_mode", lambda: self.mode_control.set_choice(pane.slice_mode))
         p("tof_mode", lambda: self.tof_mode_control.set_choice(pane.tof_mode))
@@ -552,20 +609,22 @@ class ViewerWindow(QtWidgets.QMainWindow):
         p("colormap", lambda: self.cmap_control.set_choice(pane.colormap))
         p("log_display", lambda: ui.silently(self.log_switch, lambda: self.log_switch.setChecked(pane.log_display)))
         p("info_text", lambda: self.info_view.setPlainText(pane.info_text))
-        p(("summary", "colormap", "log_display", "show_tof_profile", "show_line_profile", "fps", "play_mode"),
-          self.rail.refresh_peek)
+        p(
+            ("summary", "colormap", "log_display", "show_tof_profile", "show_line_profile", "fps", "play_mode"),
+            self.rail.refresh_peek,
+        )
 
     def _show_page(self) -> None:
         focus = self.focusWidget()
         leaving = focus is not None and self.pages.isAncestorOf(focus)
         self.pages.setCurrentIndex(self.PAGE_VIEWER if self.vm.loaded else self.PAGE_EMPTY)
-        if leaving:                        # not to the new page's first button: Space plays
+        if leaving:  # not to the new page's first button: Space plays
             self.pages.setFocus()
         if self.vm.loaded and self._pending_plot_sizes is not None:
-            QtCore.QTimer.singleShot(0, self._restore_panel_sizes)   # once the pane shows its plots
+            QtCore.QTimer.singleShot(0, self._restore_panel_sizes)  # once the pane shows its plots
 
     def _enable_controls(self) -> None:
-        for widget in (self.toolbar, self.cmap_row, self.log_switch):      # the theme needs no data
+        for widget in (self.toolbar, self.cmap_row, self.log_switch):  # the theme needs no data
             widget.setEnabled(self.vm.loaded)
 
     def _paint_rows(self) -> None:
@@ -573,8 +632,9 @@ class ViewerWindow(QtWidgets.QMainWindow):
         for name, ctrl in self.dim_controls.items():
             row = rows.get(name)
             if row is not None:
-                ctrl.show_row(row.label, row.lo, row.hi, row.value, row.enabled, row.can_play, row.play_tip,
-                              row.playing)
+                ctrl.show_row(
+                    row.label, row.lo, row.hi, row.value, row.enabled, row.can_play, row.play_tip, row.playing
+                )
             ctrl.setVisible(row is not None)
 
     def _paint_space_hint(self) -> None:
@@ -585,17 +645,17 @@ class ViewerWindow(QtWidgets.QMainWindow):
         available = self.vm.stir_available
         self.stir_state.setText("Available" if available else "Not available")
         self.stir_state.setProperty("tone", "ok" if available else "missing")
-        self.stir_state.style().unpolish(self.stir_state)         # re-read the stylesheet for the new tone
+        self.stir_state.style().unpolish(self.stir_state)  # re-read the stylesheet for the new tone
         self.stir_state.style().polish(self.stir_state)
 
     def _paint_recent_files(self) -> None:
         for button in self.recent_buttons:
             self.recent_list.removeWidget(button)
-            button.hide()                         # deleted later: until then it would lie over the new list
+            button.hide()  # deleted later: until then it would lie over the new list
             button.deleteLater()
         self.recent_buttons = []
         for path in self.vm.recent_files:
-            button = ui.ElidedButton(os.path.basename(path) or path)
+            button = ui.ElidedButton(Path(path).name or path)
             button.setProperty("variant", "ghost")
             button.setProperty("align", "left")
             button.setToolTip(path)

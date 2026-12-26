@@ -4,6 +4,7 @@
 Positions are in *axis coordinates*: bin numbers of the image's column axis (x) and row axis (y), where
 an integer is a pixel centre (as in ``SliceImage.pixel_from_axes``).
 """
+
 from __future__ import annotations
 
 import math
@@ -55,7 +56,7 @@ def sample_bilinear(image: SliceImage, x: npt.ArrayLike, y: npt.ArrayLike) -> Fl
     r1 = np.minimum(r0 + 1, rows - 1)
     c1 = np.minimum(c0 + 1, cols - 1)
     fr, fc = r - r0, c - c0
-    r1 = np.where(fr == 0, r0, r1)      # a neighbour that does not count must not turn the sample into NaN
+    r1 = np.where(fr == 0, r0, r1)  # a neighbour that does not count must not turn the sample into NaN
     c1 = np.where(fc == 0, c0, c1)
     top = data[r0, c0] * (1 - fc) + data[r0, c1] * fc
     bottom = data[r1, c0] * (1 - fc) + data[r1, c1] * fc
@@ -63,7 +64,9 @@ def sample_bilinear(image: SliceImage, x: npt.ArrayLike, y: npt.ArrayLike) -> Fl
     return np.where(inside, values, np.nan)
 
 
-def line_profile(image: SliceImage, start: tuple[float, float], end: tuple[float, float]) -> tuple[FloatArray, FloatArray]:
+def line_profile(
+    image: SliceImage, start: tuple[float, float], end: tuple[float, float]
+) -> tuple[FloatArray, FloatArray]:
     """Values along the line ``start`` -> ``end`` (axis coordinates), interpolated (``sample_bilinear``).
     Returns (distance from ``start`` in bins, values); NaN where the line leaves the image."""
     distance, x, y = line_positions(start, end)

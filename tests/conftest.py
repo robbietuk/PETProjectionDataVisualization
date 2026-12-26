@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Session-wide test hooks."""
+
 import os
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -12,7 +14,7 @@ _exit_status = 0
 # Qt's offscreen platform finds no fonts on Windows and draws every character as a wide box, so every label
 # and button is far wider than in the application. Point it at the system's fonts before Qt starts.
 if sys.platform == "win32" and os.environ.get("QT_QPA_PLATFORM", "offscreen") == "offscreen":
-    os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"))
+    os.environ.setdefault("QT_QPA_FONTDIR", str(Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"))
 # a hung test fails with a traceback instead of running into the CI job's timeout (see the module)
 pytest_plugins = ["_test_watchdog"]
 
@@ -26,13 +28,16 @@ def _private_settings_folder(tmp_path_factory):
     """``app.launch`` remembers settings in the user's configuration folder: never touch the real one."""
     try:
         from PySide6 import QtCore
-    except ImportError:          # no Qt: nothing can write settings
+    # guardlint: ignore[exceptions/no-silent-fallback] these tests run without Qt too
+    except ImportError:  # no Qt: nothing can write settings
         yield
         return
     folder = tmp_path_factory.mktemp("settings")
     for scope in (QtCore.QSettings.Scope.UserScope, QtCore.QSettings.Scope.SystemScope):
         QtCore.QSettings.setPath(QtCore.QSettings.Format.IniFormat, scope, str(folder))
     yield
+
+
 @pytest.fixture(autouse=True)
 def _private_config_dir(tmp_path_factory, monkeypatch):
     """Never read or write the real per-user settings (the saved STIR path) from a test."""
@@ -58,7 +63,7 @@ def _skip_interpreter_shutdown(config) -> bool:
         bool(os.environ.get("CI"))
         and sys.platform.startswith("linux")
         and "PySide6.QtCore" in sys.modules
-        and os.path.basename(sys.argv[0] or "") in ("pytest", "py.test", "__main__.py")
+        and Path(sys.argv[0] or "").name in ("pytest", "py.test", "__main__.py")
     )
 
 

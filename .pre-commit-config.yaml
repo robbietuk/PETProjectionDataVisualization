@@ -1,4 +1,5 @@
-# Same generic hooks as STIR's .pre-commit-config.yaml, plus ruff and a strict Pyrefly type check for the Python code.
+# Same generic hooks as STIR's .pre-commit-config.yaml, plus ruff, Pyrefly type checks (strict for the package,
+# with the default checks for the tests) and guardlint.
 # Run locally with:  pip install pre-commit && pre-commit run --all-files
 repos:
 - repo: https://github.com/pre-commit/pre-commit-hooks
@@ -12,14 +13,36 @@ repos:
   - id: end-of-file-fixer
   - id: trailing-whitespace
 - repo: https://github.com/astral-sh/ruff-pre-commit
-  rev: v0.12.7
+  rev: v0.17.8
   hooks:
-  - id: ruff-check
+  - id: ruff-check  # the rules are in pyproject.toml, [tool.ruff]
+    args: [--fix]
+  - id: ruff-format  # after ruff-check, so that what it fixes is formatted too
 - repo: https://github.com/facebook/pyrefly-pre-commit
-  rev: 1.4.1  # the Pyrefly version; settings are in pyproject.toml, [tool.pyrefly]
+  rev: 1.5.3  # the Pyrefly version; settings are in pyproject.toml, [tool.pyrefly], and tests/pyrefly.toml
   hooks:
   - id: pyrefly-check
     name: pyrefly (strict type check)
+    types_or: [python, pyi, toml]  # toml: also when only the settings change
     # the runtime dependencies whose types are checked against; pyqtgraph comes from the stubs in typings/.
+    # pytest is only for the tests, in the same list so that both hooks share one environment.
     # numpy 2.4 (not 2.5) because it still installs on Python 3.11, the oldest version the package supports.
-    additional_dependencies: [numpy==2.4.6, PySide6-Essentials==6.12.0]
+    additional_dependencies: &pyrefly-deps [numpy==2.4.6, PySide6-Essentials==6.12.0, pytest==9.1.1]
+  - id: pyrefly-check
+    alias: pyrefly-tests
+    name: pyrefly (tests, default checks)
+    types_or: [python, pyi, toml]
+    args: [--config, tests/pyrefly.toml]
+    additional_dependencies: *pyrefly-deps
+- repo: https://github.com/robbietuk/guardlint-pre-commit
+  rev: v0.3.0  # the guardlint version; settings are in guardlint.toml, this project's own rules in lint/rules.py
+  hooks:
+  - id: guardlint
+  - id: guardlint
+    alias: guardlint-rules
+    name: guardlint (the rules on their own examples)
+    entry: guardlint test
+    files: ^(guardlint\.toml|lint/.*\.py|\.pre-commit-config\.yaml)$
+    types_or: [python, toml, yaml]
+    pass_filenames: false
+    verbose: false

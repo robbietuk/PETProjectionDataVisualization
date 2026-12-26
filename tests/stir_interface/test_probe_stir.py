@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """``probe_stir``: the STIR status shown in the Data flyout (#36, phase 2). It finds ``stir`` the way
 ``import_stir`` would, without importing it."""
+
 import importlib.util
 import sys
 import types
@@ -23,7 +24,7 @@ def no_stir(monkeypatch):
 
 def fake_stir_install(tmp_path):
     (tmp_path / "stir").mkdir()
-    (tmp_path / "stir" / "__init__.py").write_text("raise RuntimeError('must not be imported')\n")
+    (tmp_path / "stir" / "__init__.py").write_text("raise RuntimeError('must not be imported')\n", encoding="utf-8")
     return tmp_path
 
 
@@ -63,7 +64,7 @@ def test_an_explicit_path_without_stir_is_final_but_the_variable_falls_back(tmp_
     real = importlib.util.find_spec
     monkeypatch.setattr(importlib.util, "find_spec", lambda name, *a: spec if name == "stir" else real(name, *a))
     ok, text = probe_stir(str(tmp_path))
-    assert not ok and "--stir-path" in text                      # import_stir looks nowhere else either
+    assert not ok and "--stir-path" in text  # import_stir looks nowhere else either
     monkeypatch.setenv(ENV_VAR, str(tmp_path))
     ok, text = probe_stir()
     assert ok and str(package) in text

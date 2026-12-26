@@ -7,18 +7,21 @@ status line and the error banner. Everything about the data set on screen lives 
 data pane (``ProjectionPaneViewModel``), reached as ``pane``. The data source comes from an injected
 ``source_factory``, so this never imports Qt, pyqtgraph or STIR.
 """
+
 from __future__ import annotations
 
 import contextlib
 import functools
 import os
-from typing import Callable, Concatenate, Mapping, ParamSpec, TypeVar, cast
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import Concatenate, ParamSpec, TypeVar, cast
 
 from ..model import ProjDataset, ProjDataSource, StirNotFoundError
 from ..model.dataset import DEFAULT_CACHE_BYTES
 from . import formatting
 from .formatting import clean_path
-from .observable import Observed, ObservableObject
+from .observable import ObservableObject, Observed
 from .pane_viewmodel import ProjectionPaneViewModel
 from .stir_setup import StirSetupService, StirSetupViewModel
 
@@ -47,12 +50,14 @@ def _why_stir_failed(exc: Exception) -> str | None:
 def _command(fn: Callable[Concatenate[ViewerViewModel, _P], _R]) -> Callable[Concatenate[ViewerViewModel, _P], _R]:
     """Run a window command as one transaction of the window and its pane: subscribers of each are
     notified once at the end."""
+
     @functools.wraps(fn)
     def wrapper(self: ViewerViewModel, *args: _P.args, **kwargs: _P.kwargs) -> _R:
         with contextlib.ExitStack() as stack:
             stack.enter_context(self.transaction())
             stack.enter_context(self.pane.transaction())
             return fn(self, *args, **kwargs)
+
     return wrapper
 
 
@@ -60,20 +65,25 @@ class ViewerViewModel(ObservableObject):
     # ---- observable state (read-only for the view) --------------------------------
     loaded: Observed[bool] = Observed(False)
     window_title: Observed[str] = Observed(DEFAULT_TITLE)
-    source_label: Observed[str] = Observed("")       # name of the loaded data set (file name for files)
-    source_path: Observed[str] = Observed("")        # path of the loaded file, "" for in-memory or demo data
+    source_label: Observed[str] = Observed("")  # name of the loaded data set (file name for files)
+    source_path: Observed[str] = Observed("")  # path of the loaded file, "" for in-memory or demo data
     status: Observed[str] = Observed(DEFAULT_STATUS)
-    error: Observed[str | None] = Observed(None)     # last error message; re-notified on every failure
-    data_summary: Observed[str] = Observed(formatting.data_summary(None))   # where the data comes from, its format
-    recent_files: Observed[tuple[str, ...]] = Observed(())   # most recent first; remembered between sessions
+    error: Observed[str | None] = Observed(None)  # last error message; re-notified on every failure
+    data_summary: Observed[str] = Observed(formatting.data_summary(None))  # where the data comes from, its format
+    recent_files: Observed[tuple[str, ...]] = Observed(())  # most recent first; remembered between sessions
     stir_available: Observed[bool] = Observed(False)
     stir_status: Observed[str] = Observed(NO_STIR_PROBE)
     # a STIR file that could not be opened because ``stir`` is missing: the view opens the setup window
     stir_setup_file: Observed[str | None] = Observed(None)
 
-    def __init__(self, source_factory: SourceFactory, demo_factory: Callable[[], ProjDataSource] | None = None,
-                 stir_probe: StirProbe | None = None, stir_setup: StirSetupService | None = None,
-                 cache_bytes: int | None = DEFAULT_CACHE_BYTES) -> None:
+    def __init__(
+        self,
+        source_factory: SourceFactory,
+        demo_factory: Callable[[], ProjDataSource] | None = None,
+        stir_probe: StirProbe | None = None,
+        stir_setup: StirSetupService | None = None,
+        cache_bytes: int | None = DEFAULT_CACHE_BYTES,
+    ) -> None:
         """``stir_probe`` reports whether STIR can be used and where it is (see ``refresh_stir_status``);
         ``stir_setup`` is what the STIR setup window works with (None: no such window). ``cache_bytes`` is
         the memory budget of each loaded data set's caches (None: unlimited)."""
@@ -102,7 +112,7 @@ class ViewerViewModel(ObservableObject):
         skipped. Recent files are listed again even if they have gone (opening one then says so)."""
         files = saved.get("recent_files")
         if isinstance(files, list):
-            names = cast(list[object], files)       # parsed JSON: anything may be in it
+            names = cast(list[object], files)  # parsed JSON: anything may be in it
             self.recent_files = tuple(f for f in names if isinstance(f, str) and f)[:MAX_RECENT_FILES]
         pane = saved.get("pane")
         if isinstance(pane, dict):
@@ -114,19 +124,25 @@ class ViewerViewModel(ObservableObject):
         On failure the previous data stays, ``error`` is set and False is returned."""
         try:
             dataset = ProjDataset(self._factory(obj), cache_bytes=self._cache_bytes)
-            self.error = None              # before showing it: a profile that cannot be read reports an error
+            self.error = None  # before showing it: a profile that cannot be read reports an error
             was_locked = self.pane.show_dataset(dataset)
         except Exception as exc:  # noqa: BLE001 - any loader failure is reported, not raised
-            ask_for_stir = (isinstance(exc, StirNotFoundError) and isinstance(obj, (str, os.PathLike))
-                            and self._stir_service is not None)
+            ask_for_stir = (
+                isinstance(exc, StirNotFoundError)
+                and isinstance(obj, (str, os.PathLike))
+                and self._stir_service is not None
+            )
             # the pane stays as it was. The setup window says why STIR did not load
-            self._report_error(f"Couldn't open {os.path.basename(os.fspath(obj))} because STIR isn't set up yet. Open "
-                               "the file again to choose where STIR is installed."
-                               if ask_for_stir else f"Could not load projection data: {exc}")
+            self._report_error(
+                f"Couldn't open {Path(obj).name} because STIR isn't set up yet. Open "
+                "the file again to choose where STIR is installed."
+                if ask_for_stir
+                else f"Could not load projection data: {exc}"
+            )
             if ask_for_stir:
                 self._stir_problem = _why_stir_failed(exc)
                 self.stir_setup_file = os.fspath(obj)
-                self._mark_changed("stir_setup_file")      # ask again after every such failure
+                self._mark_changed("stir_setup_file")  # ask again after every such failure
             return False
         self.loaded = True
         self.window_title = f"{DEFAULT_TITLE} - {dataset.info.name}"
@@ -185,7 +201,7 @@ class ViewerViewModel(ObservableObject):
             return False
         todo = setup.apply()
         self.refresh_stir_status()
-        if todo is not None:                 # opening the file now would only ask for the setup again
+        if todo is not None:  # opening the file now would only ask for the setup again
             self._report_error(todo)
             return False
         return self.load(setup.file)
@@ -205,17 +221,19 @@ class ViewerViewModel(ObservableObject):
     def _remember(self, path: str) -> None:
         """Put ``path`` first in ``recent_files``; the same file (also typed differently) is listed once.
         A relative path is made absolute: the list outlives this session and its working folder."""
-        path = os.path.abspath(path)
+        # not Path.resolve(), which follows links: the list shows the path as it was opened
+        path = os.path.abspath(path)  # noqa: PTH100 - see above
 
         def same(p: str) -> str:
-            return os.path.normcase(os.path.abspath(p))
+            return os.path.normcase(os.path.abspath(p))  # noqa: PTH100 - see above
+
         key = same(path)
-        self.recent_files = ((path,) + tuple(p for p in self.recent_files if same(p) != key))[:MAX_RECENT_FILES]
+        self.recent_files = (path, *(p for p in self.recent_files if same(p) != key))[:MAX_RECENT_FILES]
 
     def _set_status(self, message: str) -> None:
         self.status = message
 
     def _report_error(self, message: str) -> None:
         self.error = message
-        self._mark_changed("error")      # notify even if the text repeats
+        self._mark_changed("error")  # notify even if the text repeats
         self.status = message

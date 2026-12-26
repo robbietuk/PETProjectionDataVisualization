@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """The icon rail of #36 (phase 2): hover peeks, click pins, Esc and clicks elsewhere close, keyboard
 access, and the four flyouts' content. Real PySide6 + pyqtgraph, offscreen."""
+
 import os
+from pathlib import Path
 
 import pytest
 
@@ -9,13 +11,13 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6 import QtCore, QtTest, QtWidgets  # noqa: E402
+from PySide6 import QtCore, QtTest, QtWidgets
 
-from fakes import non_tof_source, small_demo  # noqa: E402
-from pet_projection_data_visualization.view.rail import IconRail  # noqa: E402
-from pet_projection_data_visualization.view.theme import DARK, LIGHT  # noqa: E402
-from pet_projection_data_visualization.view.window import ViewerWindow  # noqa: E402
-from pet_projection_data_visualization.viewmodel import KEYBOARD_SHORTCUTS, ViewerViewModel  # noqa: E402
+from fakes import non_tof_source, small_demo
+from pet_projection_data_visualization.view.rail import IconRail
+from pet_projection_data_visualization.view.theme import DARK, LIGHT
+from pet_projection_data_visualization.view.window import ViewerWindow
+from pet_projection_data_visualization.viewmodel import KEYBOARD_SHORTCUTS, ViewerViewModel
 
 Key = QtCore.Qt.Key
 
@@ -42,8 +44,8 @@ def win(app):
     w._timer.stop()
     w.close()
     if w.palette_tokens is not DARK:
-        w.set_palette(DARK)                    # the theme is application-wide: leave it as it was
-    w.deleteLater()                            # gone now, not at some later test's processEvents()
+        w.set_palette(DARK)  # the theme is application-wide: leave it as it was
+    w.deleteLater()  # gone now, not at some later test's processEvents()
     QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
 
 
@@ -59,8 +61,12 @@ def _press(widget, key):
 
 
 def _click(widget, pos=None):
-    QtTest.QTest.mouseClick(widget, QtCore.Qt.MouseButton.LeftButton, QtCore.Qt.KeyboardModifier.NoModifier,
-                            pos if pos is not None else widget.rect().center())
+    QtTest.QTest.mouseClick(
+        widget,
+        QtCore.Qt.MouseButton.LeftButton,
+        QtCore.Qt.KeyboardModifier.NoModifier,
+        pos if pos is not None else widget.rect().center(),
+    )
     QtWidgets.QApplication.processEvents()
 
 
@@ -117,7 +123,7 @@ def test_no_peek_for_the_pinned_flyout(win):
     win.rail.buttons["display"].click()
     _hover(win.rail.buttons["display"])
     assert win.rail.peeking is None and not win.rail.peek.isVisible()
-    _hover(win.rail.buttons["data"])                      # the other buttons still peek
+    _hover(win.rail.buttons["data"])  # the other buttons still peek
     assert win.rail.peeking == "data"
 
 
@@ -152,7 +158,7 @@ def test_clicks_inside_the_flyout_keep_it_open(win):
     win.rail.buttons["display"].click()
     _click_checkbox(win.log_switch)
     assert win.rail.open_flyout == "display" and win.vm.pane.log_display
-    _click(win.rail.pages["display"])                    # on the card's background
+    _click(win.rail.pages["display"])  # on the card's background
     assert win.rail.open_flyout == "display"
 
 
@@ -184,7 +190,7 @@ def test_enter_or_space_on_a_focused_rail_button_opens_its_flyout_and_focuses_it
     button.setFocus()
     _press(button, key)
     assert win.rail.open_flyout == "data"
-    assert not win.vm.pane.playing                        # Space went to the button, not to Play
+    assert not win.vm.pane.playing  # Space went to the button, not to Play
     assert win.rail.flyouts.isAncestorOf(QtWidgets.QApplication.focusWidget())
 
 
@@ -211,9 +217,9 @@ def test_data_flyout_lists_recent_files_and_opens_them(win):
     win.vm.load("/scans/second.npz")
     assert replaced.isHidden()
     assert [b.text() for b in win.recent_buttons] == ["second.npz", "first.hs"]
-    assert win.recent_buttons[1].toolTip() == os.path.abspath("/scans/first.hs") and win.no_recent_label.isHidden()
+    assert win.recent_buttons[1].toolTip() == str(Path("/scans/first.hs").absolute()) and win.no_recent_label.isHidden()
     win.recent_buttons[1].click()
-    assert win.vm.source_path == os.path.abspath("/scans/first.hs")
+    assert win.vm.source_path == str(Path("/scans/first.hs").absolute())
     assert [b.text() for b in win.recent_buttons] == ["first.hs", "second.npz"]
 
 
@@ -247,7 +253,7 @@ def test_settings_flyout_hides_and_shows_the_profile_plots(win):
     win.line_profile_switch.setChecked(False)
     QtWidgets.QApplication.processEvents()
     assert not win.vm.pane.show_line_profile and win.pane.plot_column.isHidden()
-    assert win.pane.glw.width() > width                      # the image takes the room
+    assert win.pane.glw.width() > width  # the image takes the room
     win.tof_profile_switch.setChecked(True)
     win.line_profile_switch.setChecked(True)
     assert not win.pane.plot_column.isHidden() and not win.pane.tof_dock.isHidden()
@@ -277,9 +283,9 @@ def test_a_flyout_is_tall_enough_for_its_wrapped_text(win, key):
 def test_a_rail_on_its_own_peeks_only_once_placed(app):
     rail = IconRail()
     rail.add_flyout("a", "A", "Alpha", "tip", peek=lambda: "alpha")
-    rail.add_flyout("b", "B", "Beta", "tip")                  # no peek
+    rail.add_flyout("b", "B", "Beta", "tip")  # no peek
     rail.show_peek("a")
-    assert rail.peeking is None                             # no window to float in yet
+    assert rail.peeking is None  # no window to float in yet
     host = QtWidgets.QWidget()
     QtWidgets.QHBoxLayout(host).addWidget(rail)
     host.show()
@@ -301,13 +307,13 @@ def test_a_hidden_window_does_not_leave_its_watcher_on_the_application(app):
     rail.open("a")
     assert rail.watching_app
     host.close()
-    assert not rail.watching_app and rail.open_flyout == "a"      # the flyout comes back with the window
+    assert not rail.watching_app and rail.open_flyout == "a"  # the flyout comes back with the window
     host.show()
     assert rail.watching_app
     rail.open(None)
     assert not rail.watching_app
     host.close()
-    rail.open("a")                                                  # opened while hidden: nothing to watch
+    rail.open("a")  # opened while hidden: nothing to watch
     assert not rail.watching_app
     host.deleteLater()
     QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)

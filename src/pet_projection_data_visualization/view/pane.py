@@ -9,37 +9,55 @@ Free, with an optional curve per TOF bin, and the line it reads drawn on the ima
 image freezes both profiles at that LOR, marked on the image; another click (or the view model's
 ``release_freeze``) releases them. It binds only to its own view model and knows nothing about the window, the rail or the toolbar, so a window can later hold several panes (#20).
 """
+
 from __future__ import annotations
 
 import contextlib
 import math
-from typing import Callable, Generator, ParamSpec
+from collections.abc import Callable, Generator
+from typing import ParamSpec
 
 import numpy as np
 import pyqtgraph as pg
-
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from ..viewmodel import (LEVEL_MODE_OPTIONS, LINE_MODE_OPTIONS, BindingRegistry, Corner, LevelMode, LineMode,
-                         ProjectionPaneViewModel)
+from ..viewmodel import (
+    LEVEL_MODE_OPTIONS,
+    LINE_MODE_OPTIONS,
+    BindingRegistry,
+    Corner,
+    LevelMode,
+    LineMode,
+    ProjectionPaneViewModel,
+)
 from . import components as ui
 from ._compat import override
-from .styling import fit_graphics_width, let_title_shrink, set_elided_title, style_graphics_widget, style_histogram, style_line_roi, style_plot
+from .styling import (
+    fit_graphics_width,
+    let_title_shrink,
+    set_elided_title,
+    style_graphics_widget,
+    style_histogram,
+    style_line_roi,
+    style_plot,
+)
 from .theme import DARK, GAP, Palette
 from .tof_plot import TofViewBox
 
 pg.setConfigOptions(imageAxisOrder="row-major", antialias=True)  # numpy rows -> screen rows
 
-PLOT_COLUMN_WIDTH = 300       # fixed width of the profile plot column: what the plots show never resizes the image
+PLOT_COLUMN_WIDTH = 300  # fixed width of the profile plot column: what the plots show never resizes the image
 NO_PROFILE = "hover over the image"
 NO_LINE_PROFILE = "hover over the image, or choose Free and drag the line"
 FROZEN_ELSEWHERE = "the frozen LOR is not on this image (Esc releases it)"
-REFERENCE_ROOM = 3.0          # the TOF plot shows its reference line up to this many times the highest bin
-OVERLAY_ALPHA = 70            # 0-255: the per-TOF-bin curves are faint, behind the profile of the image
-READOUT_MARGIN = 8            # between the readout and the edges of the image
-LEVEL_LOCK_TIP = ("Colour levels (L): Adaptive recomputes Min/Max for every slice; Locked keeps Min/Max and the "
-                  "colour bar constant while you change view, axial position, segment, TOF bin, slice mode or "
-                  "log display. Typing a level or dragging the histogram locks at the new values.")
+REFERENCE_ROOM = 3.0  # the TOF plot shows its reference line up to this many times the highest bin
+OVERLAY_ALPHA = 70  # 0-255: the per-TOF-bin curves are faint, behind the profile of the image
+READOUT_MARGIN = 8  # between the readout and the edges of the image
+LEVEL_LOCK_TIP = (
+    "Colour levels (L): Adaptive recomputes Min/Max for every slice; Locked keeps Min/Max and the "
+    "colour bar constant while you change view, axial position, segment, TOF bin, slice mode or "
+    "log display. Typing a level or dragging the histogram locks at the new values."
+)
 
 _P = ParamSpec("_P")
 
@@ -66,15 +84,15 @@ class _ImageArea(pg.GraphicsLayoutWidget):
     crashed at exit with PySide6 6.12 on Python 3.11."""
 
     pressed = QtCore.Signal()
-    left = QtCore.Signal()              # the mouse left the widget, which no mouse move announces
+    left = QtCore.Signal()  # the mouse left the widget, which no mouse move announces
 
     @override
-    def mousePressEvent(self, ev: QtGui.QMouseEvent) -> None:  # noqa: N802 - Qt override
+    def mousePressEvent(self, ev: QtGui.QMouseEvent) -> None:
         self.pressed.emit()
         super().mousePressEvent(ev)
 
     @override
-    def leaveEvent(self, ev: QtCore.QEvent) -> None:  # noqa: N802 - Qt override
+    def leaveEvent(self, ev: QtCore.QEvent) -> None:
         super().leaveEvent(ev)
         self.left.emit()
 
@@ -84,36 +102,37 @@ class _PlotCard(ui.Card):
     and would cut off the bottom of the plot."""
 
     @override
-    def minimumSizeHint(self) -> QtCore.QSize:  # noqa: N802 - Qt override
+    def minimumSizeHint(self) -> QtCore.QSize:
         hint = super().minimumSizeHint()
         layout = self.layout()
         needed = layout.minimumHeightForWidth(self.width()) if layout is not None else 0
         return QtCore.QSize(hint.width(), max(hint.height(), needed))
 
     @override
-    def resizeEvent(self, event: QtGui.QResizeEvent) -> None:  # noqa: N802 - Qt override
+    def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
         super().resizeEvent(event)
         if event.size().width() != event.oldSize().width():
-            self.updateGeometry()          # the captions wrap differently
+            self.updateGeometry()  # the captions wrap differently
 
 
 class ProjectionDataPane(QtWidgets.QWidget):
     """Image, colour bar, readout, metrics and profile plots of one ``ProjectionPaneViewModel``."""
 
-    def __init__(self, vm: ProjectionPaneViewModel, palette: Palette = DARK,
-                 parent: QtWidgets.QWidget | None = None) -> None:
+    def __init__(
+        self, vm: ProjectionPaneViewModel, palette: Palette = DARK, parent: QtWidgets.QWidget | None = None
+    ) -> None:
         super().__init__(parent)
         self.setObjectName("ProjectionDataPane")
         self.vm = vm
         self.palette_tokens = palette
         self._geometry_key: tuple[object, ...] | None = None
         self._applying_levels = False
-        self._levels_from_histogram = False     # set while a histogram drag is handed to the view model
+        self._levels_from_histogram = False  # set while a histogram drag is handed to the view model
         self._painted_levels: tuple[float, float] | None = None
-        self._painting_free_line = False        # set while the view model's free line is drawn (no echo)
-        self._line_extent: tuple[object, ...] | None = None    # what the line plot's x axis was last fitted to
-        self._ignore_press = False              # the press about to reach the image closed a flyout
-        self._ignore_click = False              # ... so the click it starts is not a freeze or a release
+        self._painting_free_line = False  # set while the view model's free line is drawn (no echo)
+        self._line_extent: tuple[object, ...] | None = None  # what the line plot's x axis was last fitted to
+        self._ignore_press = False  # the press about to reach the image closed a flyout
+        self._ignore_click = False  # ... so the click it starts is not a freeze or a release
         self._build()
         self._restyle_plots()
         self.bindings = BindingRegistry(vm)
@@ -127,7 +146,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         col.setSpacing(8)
         header = QtWidgets.QHBoxLayout()
         header.setSpacing(GAP)
-        self.title_label = ui.ElidedLabel("")     # a long title is elided; the chips keep their size
+        self.title_label = ui.ElidedLabel("")  # a long title is elided; the chips keep their size
         self.title_label.setObjectName("Title")
         self.chips = ui.ChipRow()
         header.addWidget(self.title_label, 1)
@@ -136,7 +155,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
 
         body = QtWidgets.QHBoxLayout()
         body.setSpacing(GAP)
-        body.addWidget(self._build_image_area(), 1)       # the image takes the extra space
+        body.addWidget(self._build_image_area(), 1)  # the image takes the extra space
         body.addWidget(self._build_plot_column())
         col.addLayout(body, 1)
 
@@ -150,7 +169,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.plot = self.glw.addPlot(row=0, col=0)
         self.plot.setAspectLocked(False)
         let_title_shrink(self.plot)
-        self.plot.invertY(True)          # like imshow: row 0 on top
+        self.plot.invertY(True)  # like imshow: row 0 on top
         # Shown as a fixed image (axes and ticks kept): no wheel/drag zoom or pan, no context menu,
         # no auto-range button. The range is set to the image extent in _draw_image.
         self.plot.setMouseEnabled(x=False, y=False)
@@ -158,7 +177,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.plot.hideButtons()
         self.img = pg.ImageItem()
         self.plot.addItem(self.img)
-        self.hist = pg.HistogramLUTItem()          # the colour bar
+        self.hist = pg.HistogramLUTItem()  # the colour bar
         self.hist.setImageItem(self.img)
         self.glw.addItem(self.hist, row=0, col=1)
         self.hist.sigLevelChangeFinished.connect(self._on_user_levels)
@@ -183,9 +202,11 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.readout = QtWidgets.QLabel("", self.glw)
         self.readout.setObjectName("PixelReadout")
         self.readout.setAccessibleName("Value under the cursor")
-        self.readout.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents)   # the image still gets the mouse
+        self.readout.setAttribute(
+            QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents
+        )  # the image still gets the mouse
         self.readout.setVisible(False)
-        self.plot.vb.installEventFilter(self)      # the readout and the title follow the size of the image
+        self.plot.vb.installEventFilter(self)  # the readout and the title follow the size of the image
         self.glw.pressed.connect(self._on_image_pressed)
         image_row = QtWidgets.QHBoxLayout()
         image_row.setSpacing(GAP)
@@ -209,20 +230,21 @@ class ProjectionDataPane(QtWidgets.QWidget):
         col.setSpacing(6)
         self.level_edits: dict[str, ui.NumberEdit] = {}
         for key, label in (("high", "Max level"), ("low", "Min level")):
-            edit = ui.NumberEdit()                   # any magnitude, e.g. 1e-8; commits on Enter/focus-out
+            edit = ui.NumberEdit()  # any magnitude, e.g. 1e-8; commits on Enter/focus-out
             edit.setMinimumWidth(96)
             edit.setAccessibleName(label)
             edit.setToolTip(f"{label}: type a value and press Enter to lock the colour levels there")
             edit.valueEdited.connect(self._level_bound_slot(key))
             self.level_edits[key] = edit
-        self.level_control = ui.SegmentedControl(LEVEL_MODE_OPTIONS)      # Adaptive | Locked
+        self.level_control = ui.SegmentedControl(LEVEL_MODE_OPTIONS)  # Adaptive | Locked
         self.level_control.setAccessibleName("Colour levels: adaptive or locked")
         self.level_control.setToolTip(LEVEL_LOCK_TIP)
         self.level_control.choiceChanged.connect(self._on_level_mode)
         self.global_button = QtWidgets.QPushButton("Global range")
         self.global_button.setAccessibleName("Lock colour levels to the global range of the data set")
-        self.global_button.setToolTip("Lock Min/Max at the range of the whole data set in the current TOF mode "
-                                      "(reads every segment once).")
+        self.global_button.setToolTip(
+            "Lock Min/Max at the range of the whole data set in the current TOF mode (reads every segment once)."
+        )
         self.global_button.clicked.connect(lambda _=False: self._run(self.vm.lock_global_range))
         caption = QtWidgets.QLabel("Max")
         caption.setObjectName("Section")
@@ -251,7 +273,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.plot_column.setFixedWidth(PLOT_COLUMN_WIDTH)
         holder = QtWidgets.QVBoxLayout(self.plot_column)
         holder.setContentsMargins(0, 0, 0, 0)
-        scroll = QtWidgets.QScrollArea()          # in a short window the plots scroll; the window need not grow
+        scroll = QtWidgets.QScrollArea()  # in a short window the plots scroll; the window need not grow
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -274,19 +296,19 @@ class ProjectionDataPane(QtWidgets.QWidget):
         # x (TOF bin) is fixed to the data set's bins; wheel, drag, double-click and "A" act on y (counts)
         self.tof_view = TofViewBox()
         self.tof_plot = pg.PlotWidget(viewBox=self.tof_view)
-        self.tof_plot.getPlotItem().setMenuEnabled(False)    # its x-axis entries would move the TOF bins out of view
+        self.tof_plot.getPlotItem().setMenuEnabled(False)  # its x-axis entries would move the TOF bins out of view
         self.tof_plot.setLabel("bottom", "TOF bin")
         self.tof_plot.setLabel("left", "counts")
         self.tof_plot.setMinimumHeight(150)
         self.tof_title = self._caption(NO_PROFILE)
-        self.tof_context = self._caption("")           # while TOF is collapsed: the plot is context
+        self.tof_context = self._caption("")  # while TOF is collapsed: the plot is context
         self.tof_context.setVisible(False)
         self.tof_curve = self.tof_plot.plot([], [], symbol="o", symbolSize=7)
         self.tof_marker_line = pg.InfiniteLine(angle=90, movable=False)
         self.tof_plot.addItem(self.tof_marker_line)
-        self.tof_reference_line = pg.InfiniteLine(angle=0, movable=False)   # the Sum/Mean/Max the image shows
+        self.tof_reference_line = pg.InfiniteLine(angle=0, movable=False)  # the Sum/Mean/Max the image shows
         self.tof_reference_line.setVisible(False)
-        self._reference_fits = True            # whether the y-axis makes room for the reference line
+        self._reference_fits = True  # whether the y-axis makes room for the reference line
         self.tof_plot.addItem(self.tof_reference_line)
         self.tof_dock.body.addWidget(self.tof_title)
         self.tof_dock.body.addWidget(self.tof_context)
@@ -298,17 +320,20 @@ class ProjectionDataPane(QtWidgets.QWidget):
         header = QtWidgets.QHBoxLayout()
         header.setSpacing(8)
         self.line_mode_control = ui.SegmentedControl(LINE_MODE_OPTIONS)
-        self.line_mode_control.setAccessibleName("Line profile: along the row or column through the cursor, "
-                                                 "or along a free line")
+        self.line_mode_control.setAccessibleName(
+            "Line profile: along the row or column through the cursor, or along a free line"
+        )
         self.line_mode_control.choiceChanged.connect(self._on_line_mode)
         self.overlay_switch = QtWidgets.QCheckBox("per TOF bin")
-        self.overlay_switch.setToolTip("Also draw one faint curve per TOF bin along the same line.\n"
-                                       "On very large data they are left out while the slices play.")
+        self.overlay_switch.setToolTip(
+            "Also draw one faint curve per TOF bin along the same line.\n"
+            "On very large data they are left out while the slices play."
+        )
         self.overlay_switch.toggled.connect(self._on_overlay_toggled)
         header.addWidget(self.line_mode_control)
         header.addStretch(1)
         self.line_dock.body.addLayout(header)
-        self.line_dock.body.addWidget(self.overlay_switch)       # its own line: the column stays narrow
+        self.line_dock.body.addWidget(self.overlay_switch)  # its own line: the column stays narrow
         self.line_title = self._caption(NO_LINE_PROFILE)
         self.line_dock.body.addWidget(self.line_title)
         self.line_plot = pg.PlotWidget()
@@ -316,7 +341,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.line_plot.setLabel("left", "value")
         self.line_plot.setMinimumHeight(150)
         self.line_curve = self.line_plot.plot([], [], connect="finite")
-        self.line_curve.setZValue(5)                  # above the per-TOF-bin curves
+        self.line_curve.setZValue(5)  # above the per-TOF-bin curves
         self.overlay_curves: list[pg.PlotDataItem] = []
         self.line_dock.body.addWidget(self.line_plot, 1)
         return self.line_dock
@@ -346,7 +371,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.freeze_marker.setPen(pg.mkPen(p.marker, width=3))
         self.line_path.setPen(pg.mkPen(p.marker, width=1.5, style=QtCore.Qt.PenStyle.DashLine))
         style_line_roi(self.free_roi, p)
-        fit_graphics_width(self.glw)       # the plot title or the axes may have changed
+        fit_graphics_width(self.glw)  # the plot title or the axes may have changed
 
     # ------------------------------------------------------------------ user input -> commands
     def _run(self, command: Callable[_P, object], *args: _P.args, **kwargs: _P.kwargs) -> None:
@@ -383,8 +408,9 @@ class ProjectionDataPane(QtWidgets.QWidget):
     def _on_free_line_moved(self) -> None:
         if self._painting_free_line:
             return
-        (x0, y0), (x1, y1) = ((q.x(), q.y()) for q in
-                              (self.free_roi.mapToParent(handle.pos()) for handle in self.free_roi.getHandles()))
+        (x0, y0), (x1, y1) = (
+            (q.x(), q.y()) for q in (self.free_roi.mapToParent(handle.pos()) for handle in self.free_roi.getHandles())
+        )
         self.vm.set_free_line(x0, y0, x1, y1)
 
     def ignore_press_on(self, widget: QtCore.QObject) -> None:
@@ -416,7 +442,8 @@ class ProjectionDataPane(QtWidgets.QWidget):
         scene_pos = event.scenePos()
         # asked of the shapes: the scene's own items() finds the line anywhere in its bounding box
         on_free_line = self.free_roi.isVisible() and any(
-            item.shape().contains(item.mapFromScene(scene_pos)) for item in (self.free_roi, *self.free_roi.getHandles()))
+            item.shape().contains(item.mapFromScene(scene_pos)) for item in (self.free_roi, *self.free_roi.getHandles())
+        )
         if vb.sceneBoundingRect().contains(scene_pos) and not on_free_line:
             p = vb.mapSceneToView(scene_pos)
             self.vm.click_at(p.x(), p.y())
@@ -439,18 +466,22 @@ class ProjectionDataPane(QtWidgets.QWidget):
         b(("tof_available", "show_tof_profile"), self._paint_tof_available)
         b("colormap", lambda: self.hist.gradient.setColorMap(colormap(self.vm.colormap)))
         b("image", self._draw_image)
-        b(("levels", "level_mode"), self._paint_levels)       # after the image, as before
+        b(("levels", "level_mode"), self._paint_levels)  # after the image, as before
         b("level_mode", lambda: self.level_control.set_choice(self.vm.level_mode))
         b(("levels", "level_mode"), self._paint_level_edits)  # a failed read announces the mode: drop the typed value
         b(("readout", "readout_corner"), self._paint_readout)
-        b("pixel_text", lambda: self.readout.setAccessibleDescription(self.vm.pixel_text))   # one line for screen readers
+        b(
+            "pixel_text", lambda: self.readout.setAccessibleDescription(self.vm.pixel_text)
+        )  # one line for screen readers
         b("tof_range", self._paint_tof_range)
         b("tof_profile", self._paint_tof_profile)
         b(("show_line_profile", "tof_available", "show_tof_profile"), self._paint_line_available)
         b("line_mode", lambda: self.line_mode_control.set_choice(self.vm.line_mode))
         b("line_axis_names", self._paint_line_axis_names)
-        b("show_tof_overlay", lambda: ui.silently(
-            self.overlay_switch, lambda: self.overlay_switch.setChecked(self.vm.show_tof_overlay)))
+        b(
+            "show_tof_overlay",
+            lambda: ui.silently(self.overlay_switch, lambda: self.overlay_switch.setChecked(self.vm.show_tof_overlay)),
+        )
         b(("free_line", "show_line_profile"), self._paint_free_line)
         b(("line_profile", "frozen_at"), self._paint_line_profile)
         b(("line_profile", "show_line_profile", "line_mode"), self._paint_line_path)
@@ -463,7 +494,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         levels = self.vm.levels
         if levels is None:
             return
-        for key, value in zip(("low", "high"), levels):
+        for key, value in zip(("low", "high"), levels, strict=True):
             self.level_edits[key].set_value(value)
 
     def _paint_readout(self) -> None:
@@ -477,8 +508,10 @@ class ProjectionDataPane(QtWidgets.QWidget):
     def _readout_share(self) -> tuple[float, float]:
         """The part of the image the readout covers, with its margin: (width, height) as fractions."""
         box, size = self.plot.vb.sceneBoundingRect(), self.readout.sizeHint()
-        return ((size.width() + 2 * READOUT_MARGIN) / max(box.width(), 1.0),
-                (size.height() + 2 * READOUT_MARGIN) / max(box.height(), 1.0))
+        return (
+            (size.width() + 2 * READOUT_MARGIN) / max(box.width(), 1.0),
+            (size.height() + 2 * READOUT_MARGIN) / max(box.height(), 1.0),
+        )
 
     def _place_readout(self) -> None:
         """Put the readout in ``readout_corner`` of the image (the plot's view box, inside the axes)."""
@@ -490,10 +523,10 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.readout.setGeometry(max(0, x), max(0, y), size.width(), size.height())
 
     @override
-    def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:  # noqa: N802 - Qt override
+    def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
         # the plot area, not the widget: wider tick labels take room from it without a resize of the widget
         if watched is self.plot.vb and event.type() == QtCore.QEvent.Type.GraphicsSceneResize:
-            QtCore.QTimer.singleShot(0, self._on_image_resized)     # once the layout has settled
+            QtCore.QTimer.singleShot(0, self._on_image_resized)  # once the layout has settled
         return False
 
     def _on_image_resized(self) -> None:
@@ -511,12 +544,15 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.line_dock.setVisible(self.vm.show_line_profile)
         self.overlay_switch.setVisible(self.vm.tof_available)
         tof_shown = self.vm.tof_available and self.vm.show_tof_profile
-        self.plot_column.setVisible(tof_shown or self.vm.show_line_profile)   # no plots: the image takes the room
+        self.plot_column.setVisible(tof_shown or self.vm.show_line_profile)  # no plots: the image takes the room
 
     def _paint_line_axis_names(self) -> None:
         row, column = self.vm.line_axis_names
-        for mode, tip in ((LineMode.ROW, row), (LineMode.COLUMN, column),
-                          (LineMode.FREE, "along a line you drag on the image")):
+        for mode, tip in (
+            (LineMode.ROW, row),
+            (LineMode.COLUMN, column),
+            (LineMode.FREE, "along a line you drag on the image"),
+        ):
             self.line_mode_control.set_choice_tooltip(mode, tip.capitalize())
 
     def _paint_free_line(self) -> None:
@@ -527,8 +563,8 @@ class ProjectionDataPane(QtWidgets.QWidget):
         x0, y0, x1, y1 = line
         self._painting_free_line = True
         try:
-            for handle, (x, y) in zip(self.free_roi.getHandles(), ((x0, y0), (x1, y1))):
-                self.free_roi.movePoint(handle, QtCore.QPointF(x, y), finish=False)   # view coordinates
+            for handle, (x, y) in zip(self.free_roi.getHandles(), ((x0, y0), (x1, y1)), strict=True):
+                self.free_roi.movePoint(handle, QtCore.QPointF(x, y), finish=False)  # view coordinates
         finally:
             self._painting_free_line = False
 
@@ -540,7 +576,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
             self.line_title.setText(NO_LINE_PROFILE if self.vm.frozen_at is None else FROZEN_ELSEWHERE)
             return
         extent = (self.vm.data_number, prof.x_label, prof.x[0], prof.x[-1])
-        if extent != self._line_extent:          # other data, axis or length: a zoom made for the old one would hide the curve
+        if extent != self._line_extent:  # other data, axis or length: a zoom made for the old one would hide the curve
             self._line_extent = extent
             self.line_plot.getPlotItem().vb.enableAutoRange()
         self.line_curve.setData(list(prof.x), list(prof.y))
@@ -566,14 +602,17 @@ class ProjectionDataPane(QtWidgets.QWidget):
         while len(self.overlay_curves) < len(curves):
             curve = self.line_plot.plot([], [], connect="finite", pen=self._overlay_pen())
             self.overlay_curves.append(curve)
-        for curve, (x, y) in zip(self.overlay_curves, curves):
+        for curve, (x, y) in zip(self.overlay_curves, curves, strict=True):
             curve.setData(list(x), list(y))
 
     def _paint_frozen(self) -> None:
         at = self.vm.frozen_at
         self.freeze_marker.setData([] if at is None else [at[0]], [] if at is None else [at[1]])
-        self.tof_dock.set_title("TOF profile of the frozen LOR (click or Esc releases)" if at is not None
-                                else "TOF profile of the LOR under the cursor")
+        self.tof_dock.set_title(
+            "TOF profile of the frozen LOR (click or Esc releases)"
+            if at is not None
+            else "TOF profile of the LOR under the cursor"
+        )
 
     def _paint_levels(self) -> None:
         """Levels into the colour bar. While locked its axis is pinned too, so it stays exactly the same
@@ -590,7 +629,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
             self.hist.setLevels(*levels)
             if self.vm.level_mode is LevelMode.LOCKED:
                 if self._levels_from_histogram or levels == self._painted_levels:
-                    self.hist.vb.updateAutoRange()       # settle a pending adaptive range before reading it
+                    self.hist.vb.updateAutoRange()  # settle a pending adaptive range before reading it
                     lo, hi = self.hist.getHistogramRange()
                     self.hist.setHistogramRange(min(lo, levels[0]), max(hi, levels[1]), padding=0)
                 else:
@@ -603,7 +642,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
 
     def _paint_tof_range(self) -> None:
         r = self.vm.tof_range
-        if r is not None:                         # non-TOF data hides the plot
+        if r is not None:  # non-TOF data hides the plot
             self.tof_view.set_tof_range(*r)
 
     def _paint_tof_profile(self) -> None:
@@ -620,7 +659,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.tof_context.setText(context)
         self.tof_context.setVisible(bool(context))
         reference = prof.reference if prof is not None else None
-        shown = reference is not None and math.isfinite(reference)      # pyqtgraph cannot draw a line at NaN or inf
+        shown = reference is not None and math.isfinite(reference)  # pyqtgraph cannot draw a line at NaN or inf
         if prof is not None and reference is not None and shown:
             # the Sum of many bins is far above each of them: do not flatten the profile to show its line
             peak = max((abs(v) for v in prof.y if math.isfinite(v)), default=0.0)
@@ -647,9 +686,8 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.plot.setLabel("bottom", im.col_label)
         self.plot.setLabel("left", im.row_label)
         self._paint_title()
-        fit_graphics_width(self.glw)       # the plot title or the axes may have changed
+        fit_graphics_width(self.glw)  # the plot title or the axes may have changed
         key = (im.data.shape, im.row_label, im.col_label, im.x0, im.y0, im.width, im.height)
         if key != self._geometry_key:
             self._geometry_key = key
-            self.plot.setRange(xRange=(im.x0, im.x0 + im.width), yRange=(im.y0, im.y0 + im.height),
-                               padding=0)
+            self.plot.setRange(xRange=(im.x0, im.x0 + im.width), yRange=(im.y0, im.y0 + im.height), padding=0)

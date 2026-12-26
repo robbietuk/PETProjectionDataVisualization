@@ -6,9 +6,17 @@
 
 ``gateway`` and ``source`` import nothing from STIR; only ``swig_gateway`` does, lazily.
 """
+
 from .gateway import ProjDataLayout, StirGateway, StirNotFoundError, StirProjDataHandle
 from .source import StirProjDataSource, open_stir_source
 from .swig_gateway import probe_stir
 
-__all__ = ["ProjDataLayout", "StirGateway", "StirNotFoundError", "StirProjDataHandle",
-           "StirProjDataSource", "open_stir_source", "probe_stir"]
+__all__ = [
+    "ProjDataLayout",
+    "StirGateway",
+    "StirNotFoundError",
+    "StirProjDataHandle",
+    "StirProjDataSource",
+    "open_stir_source",
+    "probe_stir",
+]

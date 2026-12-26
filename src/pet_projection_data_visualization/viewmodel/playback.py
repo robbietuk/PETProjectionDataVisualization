@@ -4,14 +4,15 @@
 Playback steps one axis (segment, axial, view, tangential or TOF bin) through its range. At an end
 it either wraps to the other end (``LOOP``) or turns round (``BOUNCE``).
 """
+
 from __future__ import annotations
 
 from enum import Enum
 
 
 class PlayMode(Enum):
-    LOOP = "Loop"        # ... hi-1, hi, lo, lo+1 ...
-    BOUNCE = "Bounce"    # ... hi-1, hi, hi-1 ...
+    LOOP = "Loop"  # ... hi-1, hi, lo, lo+1 ...
+    BOUNCE = "Bounce"  # ... hi-1, hi, hi-1 ...
 
 
 def next_play_value(value: int, lo: int, hi: int, direction: int, mode: PlayMode) -> tuple[int, int]:
@@ -25,7 +26,7 @@ def next_play_value(value: int, lo: int, hi: int, direction: int, mode: PlayMode
     if mode is PlayMode.LOOP:
         return lo + (value - lo + direction) % (hi - lo + 1), direction
     nxt = value + direction
-    if nxt > hi or nxt < lo:            # turn round at an end
+    if nxt > hi or nxt < lo:  # turn round at an end
         direction = -direction
         nxt = value + direction
     return nxt, direction

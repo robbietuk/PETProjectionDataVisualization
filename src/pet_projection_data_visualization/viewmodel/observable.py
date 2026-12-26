@@ -7,10 +7,12 @@
   ``frozenset`` of property names, when the outermost transaction ends. Every view-model command
   runs in a transaction, so a view redraws once per command, not once per property.
 """
+
 from __future__ import annotations
 
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
-from typing import Callable, Generator, Generic, Self, TypeVar, cast, overload
+from typing import Generic, Self, TypeVar, cast, overload
 
 T = TypeVar("T")
 
@@ -21,9 +23,10 @@ def _same(old: object, new: object) -> bool:
     if old is new:
         return True
     try:
-        if hasattr(old, "shape") or hasattr(new, "shape"):   # numpy arrays: only identity counts
+        if hasattr(old, "shape") or hasattr(new, "shape"):  # numpy arrays: only identity counts
             return False
         return bool(old == new) and type(old) is type(new)
+    # guardlint: ignore[exceptions/no-silent-fallback] counting as changed only costs a redraw
     except Exception:  # noqa: BLE001 - incomparable values count as changed
         return False
 
@@ -69,6 +72,7 @@ class ObservableObject:
         def unsubscribe() -> None:
             if callback in self._subscribers:
                 self._subscribers.remove(callback)
+
         return unsubscribe
 
     @contextmanager
