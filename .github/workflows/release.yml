@@ -1,0 +1,196 @@
+# Continuous delivery. Nothing is versioned, tagged or uploaded by hand (CONTRIBUTING.md, "Releasing").
+#
+# After every push to main, scripts/release_plan.py decides what to do:
+# - CHANGELOG.md has Unreleased entries: open or update the pull request "Release YEAR.MONTH.N", which moves
+#   them under the next version;
+# - that pull request was just merged: test and build this commit on every platform, publish to TestPyPI and
+#   PyPI, then create the tag and the GitHub Release with the packages and the desktop apps;
+# - otherwise nothing.
+# The tag comes last, so a failed release leaves none: fix the cause and re-run the failed jobs.
+# Pushing a tag by hand (v2026.12.0rc1 for a pre-release) releases that commit in the same way.
+#
+# Everything happens in one run because a tag or pull request made with GITHUB_TOKEN starts no other workflow;
+# this way no personal token or GitHub App is needed. For the same reason the release pull request itself has
+# no checks: the release run tests the merged commit before anything is published.
+name: release
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v20*'
+  schedule:
+    - cron: "17 0 1 * *"        # a new month changes the next version
+  workflow_dispatch:            # on main: refresh the release pull request, or retry an unfinished release
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      action: ${{ steps.plan.outputs.action }}
+      version: ${{ steps.plan.outputs.version }}
+      prerelease: ${{ steps.plan.outputs.prerelease }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+        fetch-depth: 0          # the tags, and the commit before this push
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.12"
+    - name: Decide what to do
+      id: plan
+      env:
+        EVENT: ${{ github.event_name }}
+        BEFORE: ${{ github.event.before }}
+      run: |
+        tag=
+        if [ "$GITHUB_REF_TYPE" = tag ]; then
+          tag=$GITHUB_REF_NAME
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::tag $tag points at a commit that is not on main"; exit 1
+          fi
+        fi
+        before="$RUNNER_TEMP/before.md"
+        if [ "$EVENT" = workflow_dispatch ]; then
+          : > "$before"                       # by hand: an unfinished release counts as new
+        elif ! { [ "$EVENT" = push ] && git show "$BEFORE:CHANGELOG.md" > "$before" 2>/dev/null; }; then
+          cp CHANGELOG.md "$before"           # nothing to compare with: never release by accident
+        fi
+        python scripts/release_plan.py decide --tag "$tag" --before "$before" | tee -a "$GITHUB_OUTPUT"
+
+  release-pr:
+    needs: plan
+    if: needs.plan.outputs.action == 'pr'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: release-pr
+      cancel-in-progress: true
+    permissions:
+      contents: write           # the branch release/next
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        ref: main
+        fetch-depth: 1
+        persist-credentials: true # zizmor: ignore[artipacked] pushes release/next; no artifact is uploaded
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.12"
+    - name: Push the release branch
+      run: |
+        python scripts/release_plan.py cut "$VERSION"
+        # the maintainer who merged the last change is the author
+        git config user.name "$(git log -1 --format=%an)"
+        git config user.email "$(git log -1 --format=%ae)"
+        git switch -c release/next
+        git commit -m "Release $VERSION" CHANGELOG.md
+        # this workflow owns the branch and rebuilds it from main every time
+        git push --force origin release/next
+    - name: Open or update the pull request
+      run: |
+        python scripts/release_notes.py "v$VERSION" --out notes.md
+        {
+          printf '%s\n' "Merging this releases **$VERSION**: the merged commit is tested on every platform, published to" \
+            "TestPyPI and PyPI, tagged, and gets a GitHub Release with the desktop apps." "" \
+            "It is updated after every merge to \`main\`. To change the notes, edit \`## [Unreleased]\` on \`main\`:" \
+            "commits on this branch are overwritten. It has no checks of its own; the release run tests everything first." "" "---" ""
+          head -c 60000 notes.md
+        } > body.md
+        number=$(gh pr list --head release/next --base main --state open --json number --jq '.[0].number // empty')
+        if [ -n "$number" ]; then
+          gh pr edit "$number" --title "Release $VERSION" --body-file body.md
+        elif ! gh pr create --head release/next --base main --title "Release $VERSION" --body-file body.md; then
+          echo "::error::The branch release/next is ready, but GitHub Actions may not open pull requests. Turn on Settings > Actions > General > Allow GitHub Actions to create and approve pull requests, or open it yourself: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...release/next"
+          exit 1
+        fi
+
+  # ---- a release: all of these must pass before anything is published -----------------------------------------
+  build:
+    needs: plan
+    if: needs.plan.outputs.action == 'release'
+    uses: ./.github/workflows/build.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}
+
+  tests:
+    needs: plan
+    if: needs.plan.outputs.action == 'release'
+    uses: ./.github/workflows/test.yml
+
+  real-stir:
+    needs: plan
+    if: needs.plan.outputs.action == 'release'
+    uses: ./.github/workflows/stir.yml
+
+  app:
+    needs: plan
+    if: needs.plan.outputs.action == 'release'
+    uses: ./.github/workflows/app.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}
+
+  publish-testpypi:
+    needs: [build, tests, real-stir, app]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: testpypi
+    permissions:
+      id-token: write           # PyPI trusted publishing
+    steps:
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: dist
+        path: dist
+    - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+      with:
+        repository-url: https://test.pypi.org/legacy/
+        # a re-run after a later failure must not be blocked by files already on TestPyPI
+        skip-existing: true
+
+  publish-pypi:
+    needs: publish-testpypi
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: dist
+        path: dist
+    - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  github-release:
+    needs: [plan, publish-pypi]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write           # the tag and the release
+    steps:
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        path: assets            # one folder per artifact
+    - name: Create the tag and the GitHub Release
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+        TAG: v${{ needs.plan.outputs.version }}
+        PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+      run: |
+        # --target is ignored when the tag was pushed by hand and exists already
+        gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --prerelease="$PRERELEASE" \
+          --notes-file assets/release-notes/dist-notes.md \
+          assets/dist/* assets/PETProjectionDataVisualization-*/*

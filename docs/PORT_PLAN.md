@@ -39,7 +39,7 @@ to the branch below it. #5 is merged after the first release (step 10). #6 is do
 | 7. Desktop apps (double-click) | `feature/macos-app` (#4) | Done in PR: app builds pass on macOS, Windows and Linux |
 | 8. Docs cleanup | `port/docs` | Not started |
 | 9. STIR setup window and `--check-stir` | `feature/stir-setup` | Not started |
-| 10. First release, 1.0.0 | tag `v1.0.0` | Not started |
+| 10. First release | the release pull request | Not started |
 | 11. conda-forge recipe | `recipe/conda-forge` (#5, draft) | Draft; submitted after 10 |
 | 12. STIR side | branch on `robbietuk/STIR` | After 10 |
 
@@ -96,11 +96,11 @@ Done when: CI is green and `grep -r "Part of STIR"` finds nothing. Done; the cop
 
 ### 5. Versioning, changelog, release automation (`feature/versioning`, #3)
 
-- Semantic versioning with hatch-vcs: the git tag `vMAJOR.MINOR.PATCH` is the only source of truth, and no
+- Versioning with hatch-vcs: the git tag (`vYEAR.MONTH.N`; semantic versions were planned at first) is the only source of truth, and no
   file holds a version number. `--version` and `__version__` read the generated `_version.py`.
 - `CHANGELOG.md` (Keep a Changelog, everything so far under Unreleased) and `CONTRIBUTING.md` (setup,
   pull-request rules, how to pick MAJOR/MINOR/PATCH, release steps). README links to both.
-- On a `v*` tag, `build.yml` checks that the tag is a valid version, that every wheel and sdist carries it
+- On a release, `release.yml` checks that the version is valid, that every wheel and sdist carries it
   and that CHANGELOG.md has its section; then publishes to TestPyPI and PyPI and creates a GitHub Release
   with those notes.
 
@@ -149,18 +149,18 @@ From Step 4 and Appendix C of the release plan:
 
 Done when: CI is green, including `stir.yml`, which checks that `--check-stir` finds conda-forge's `stir`.
 
-### 10. First release, 1.0.0
+### 10. First release
 
-1. On test.pypi.org and pypi.org, add a trusted publisher for this repository: workflow `build.yml`,
+1. On test.pypi.org and pypi.org, add a trusted publisher for this repository: workflow `release.yml`,
    environments `testpypi` and `pypi`. Create both environments in the repository settings, with a
    required reviewer on `pypi`.
-2. Rename CHANGELOG.md's Unreleased section to `[1.0.0]`, then tag `v1.0.0` on `main`. `build.yml` runs
-   the release checks, publishes to TestPyPI, then PyPI, and creates the GitHub Release.
+2. Merge the pull request **Release YEAR.MONTH.N** that `release.yml` keeps open. It tests, builds, publishes,
+   tags and creates the GitHub Release (CONTRIBUTING.md, "Releasing").
 3. Check `pip install PETProjectionDataVisualization` in a clean venv on each OS and run `--demo`.
 
 ### 11. conda-forge recipe (`recipe/conda-forge`, #5)
 
-- `recipe/recipe.yaml` (noarch: python), with the PyPI 1.0.0 sdist as the source and its sha256 filled in
+- `recipe/recipe.yaml` (noarch: python), with the PyPI sdist as the source and its sha256 filled in
   after step 10. Host requirements need `hatch-vcs` as well as `hatchling` (step 5); the sdist carries its
   version in PKG-INFO, so no git metadata is needed. Run requirements `python >=3.11`, `numpy`, `pyside6`,
   `pyqtgraph >=0.13.7` and `stir`. Tests: import and `--help`; add `--check-stir` once step 9 adds it

@@ -2,7 +2,7 @@ schema_version: 1
 
 context:
   name: petprojectiondatavisualization
-  version: "1.0.0"
+  version: "2026.12.0"
 
 package:
   name: ${{ name }}
@@ -10,7 +10,7 @@ package:
 
 source:
   url: https://pypi.org/packages/source/${{ name[0] }}/${{ name }}/${{ name }}-${{ version }}.tar.gz
-  # Placeholder: replace with the sha256 of the sdist once 1.0.0 is on PyPI
+  # Placeholder: replace with the sha256 of the sdist once the first release is on PyPI
   # (see recipe/README.md, "Fill in the sha256").
   sha256: 0000000000000000000000000000000000000000000000000000000000000000
 

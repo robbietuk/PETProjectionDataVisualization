@@ -23,7 +23,7 @@ def _read(name: str) -> str:
 
 
 @needs_workflows
-@pytest.mark.parametrize("name", [*CI, "stir-master.yml"])
+@pytest.mark.parametrize("name", [*CI, "release.yml", "stir-master.yml"])
 def test_actions_are_pinned_to_a_commit(name):
     """A tag can be moved to other code; a commit can't. Dependabot updates both the commit and the comment."""
     for used in re.findall(r"uses: (.+)", _read(name)):
@@ -43,10 +43,20 @@ def test_only_outdated_pull_request_runs_are_cancelled():
 
 
 @needs_workflows
-@pytest.mark.parametrize("name", CI)
+@pytest.mark.parametrize("name", [*CI, "release.yml"])
 def test_every_job_that_runs_steps_has_a_time_limit(name):
     text = _read(name)
     assert text.count("\n    timeout-minutes: ") == text.count("\n    runs-on: ")
+
+
+@needs_workflows
+def test_nothing_is_published_before_every_check_passed():
+    text = _read("release.yml")
+    assert "  publish-testpypi:\n    needs: [build, tests, real-stir, app]\n" in text
+    assert "  publish-pypi:\n    needs: publish-testpypi\n" in text
+    assert "  github-release:\n    needs: [plan, publish-pypi]\n" in text       # the tag comes last
+    for name in CI:
+        assert "id-token: write" not in _read(name) and "contents: write" not in _read(name), name
 
 
 # A stand-in for `curl`: fails the first $FAKE_FAILURES calls (as a crash would), then writes the URL it was given.

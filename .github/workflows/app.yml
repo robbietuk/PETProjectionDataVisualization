@@ -8,8 +8,6 @@ on:
   push:
     branches:
       - main
-    tags:
-      - 'v*'
     paths:
       - 'packaging/**'
       - 'src/**'
@@ -24,6 +22,13 @@ on:
       - 'scripts/ci_smoke.py'
       - 'pyproject.toml'
       - '.github/workflows/app.yml'
+  # release.yml calls this and attaches the apps to the GitHub Release
+  workflow_call:
+    inputs:
+      version:
+        description: Build this version (2026.12.0) instead of a development version
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -49,10 +54,14 @@ jobs:
         os: [ubuntu-24.04, windows-latest, macos-latest]
       fail-fast: false
     name: app-${{ matrix.os }}
+    env:
+      # when set, hatch-vcs uses this version instead of the git tag, which a release only gets at the end
+      SETUPTOOLS_SCM_PRETEND_VERSION: ${{ inputs.version }}
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
+        fetch-depth: 0          # tags, for the version (hatch-vcs)
 
     - name: Setup conda environment
       uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3.2.1
@@ -71,6 +80,11 @@ jobs:
       run: >-
         bash scripts/ci_fetch_stir_data.sh build/sample
         examples/recon_demo/smalllong.hs examples/recon_demo/smalllong.s
+
+    - name: Write the version into the package
+      run: |
+        python -m pip install --no-deps -e .
+        python -c "import pet_projection_data_visualization as p; print('::notice title=App version::' + p.__version__)"
 
     - name: Build, self-test and archive the app
       env:

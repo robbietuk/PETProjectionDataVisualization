@@ -43,8 +43,7 @@ the guide shows how to install from GitHub instead. Developer set-up (editable i
 
 ## Versions and changes
 
-Releases follow [semantic versioning](https://semver.org/); the version comes only from the git tag
-(`vX.Y.Z`). `pet-projection-data-visualization --version` prints it. See [CHANGELOG.md](CHANGELOG.md) for what changed
+Versions are dates, `YEAR.MONTH.N`: `2026.12.0` is the first release of December 2026. `pet-projection-data-visualization --version` prints it. See [CHANGELOG.md](CHANGELOG.md) for what changed
 and [CONTRIBUTING.md](CONTRIBUTING.md) for pull requests and releasing.
 
 ## Install

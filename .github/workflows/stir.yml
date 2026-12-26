@@ -14,7 +14,7 @@ on:
     # pull requests into any branch (stacked PRs included): every PR is tested once, before merging
     paths-ignore: ['**.md', 'docs/**', '.vscode/**']
   workflow_dispatch:
-  # build.yml calls this before publishing a release
+  # release.yml calls this before publishing a release
   workflow_call:
 
 permissions:

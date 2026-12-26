@@ -1,13 +1,12 @@
 # Changelog
 
 All notable changes to this project are recorded here. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions are dates:
+`YEAR.MONTH.N`, where `N` counts the releases of that month from 0. Incompatible changes are marked **Breaking:**.
 
-The version number lives only in git tags (`vMAJOR.MINOR.PATCH`). Every pull request adds its
-changes under **Unreleased**. Releasing renames that section to the new version, and the tag
-publishes it (see [CONTRIBUTING.md](CONTRIBUTING.md#releasing)). The first release will be 1.0.0: everything
-under Unreleased below is the work since the viewer was split out of STIR's `examples/python/projdata_viewer`.
+Every pull request adds its changes under **Unreleased**. The release pull request moves them under the next
+version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTING.md#releasing)). Until the
+first release, everything under Unreleased below is the work since the viewer was split out of STIR's `examples/python/projdata_viewer`.
 
 ## [Unreleased]
 
@@ -44,8 +43,8 @@ under Unreleased below is the work since the viewer was split out of STIR's `exa
   `python -m pet_projection_data_visualization`, with `--version`, `--demo`, `--theme`,
   `--stir-path` and the old tool's `-f FILE`.
 - **Python API.** `launch(path | stir.ProjData | source)`, with `launch_GUI` kept as an alias.
-- **Versioning.** The version comes from the git tag through hatch-vcs: `v1.2.3` builds as `1.2.3`,
-  and commits after a tag build as `1.2.4.devN+g<hash>`.
+- **Versioning.** Versions are dates, `YEAR.MONTH.N`, taken from the git tag through hatch-vcs: `v2026.12.0`
+  builds as `2026.12.0`, and commits after a tag build as `2026.12.1.devN+g<hash>`.
 - **Continuous integration** on GitHub Actions, modelled on STIR's own CI and run only on standard
   free runners:
   - pre-commit, with STIR's generic hooks plus ruff and a strict Pyrefly type check
@@ -53,8 +52,9 @@ under Unreleased below is the work since the viewer was split out of STIR's `exa
   - a real-STIR job with conda-forge `stir` 6.4.0 and STIR's own test data
   - building the wheel and sdist and installing each into a clean environment on all three
     operating systems
-  - publishing to TestPyPI and then PyPI with trusted publishing, plus a GitHub Release whose notes
-    come from this file, when a version tag is pushed
+  - releases by merging one pull request that is kept up to date automatically: publishing to TestPyPI and
+    then PyPI with trusted publishing, plus a GitHub Release with the desktop apps, whose notes come from
+    this file
 - **Tests.** About 500 tests across the model, sources, STIR interface, view model and view, using
   stubbed and real Qt. They include architecture rules that keep the model and view model free of
   Qt and STIR, and checks that every source file carries the SPDX licence line.

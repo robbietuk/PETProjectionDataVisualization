@@ -15,7 +15,7 @@ the feedstock exists; after that, change the recipe in the feedstock instead.
 
 ## How the recipe builds
 
-- The version is dynamic: `pyproject.toml` takes it from the git tag `vX.Y.Z` with
+- The version is dynamic: `pyproject.toml` takes it from the git tag `vYEAR.MONTH.N` with
   [hatch-vcs](https://github.com/ofek/hatch-vcs). The PyPI sdist has no git metadata,
   so the version comes from its `PKG-INFO`, but hatchling still loads the `vcs` hook;
   `hatch-vcs` is therefore a host requirement (without it the build fails with
@@ -34,9 +34,9 @@ the feedstock exists; after that, change the recipe in the feedstock instead.
 
 1. The recipe's base branches must be merged to `main`: `feature/versioning` (hatch-vcs
    versioning, release workflow) and, through it, `port/rename` (`LICENSE`, `NOTICE`).
-2. Version 1.0.0 must be on PyPI as an sdist named
-   `petprojectiondatavisualization-1.0.0.tar.gz` (hatchling's normalised name), built
-   from the `v1.0.0` tag.
+2. Version 2026.12.0 must be on PyPI as an sdist named
+   `petprojectiondatavisualization-2026.12.0.tar.gz` (hatchling's normalised name), built
+   from the `v2026.12.0` tag.
 
 ## Submit to staged-recipes
 
@@ -67,7 +67,7 @@ the feedstock exists; after that, change the recipe in the feedstock instead.
    next to the `.tar.gz`), or compute it from the published file:
 
    ```bash
-   curl -sL https://pypi.org/packages/source/p/petprojectiondatavisualization/petprojectiondatavisualization-1.0.0.tar.gz | shasum -a 256
+   curl -sL https://pypi.org/packages/source/p/petprojectiondatavisualization/petprojectiondatavisualization-2026.12.0.tar.gz | shasum -a 256
    ```
 
    Replace the all-zero `sha256:` and delete the placeholder comment above it.
