@@ -230,7 +230,7 @@ def set_stir_tables(location: StirLocation) -> None:
     """Point ``$STIR_CONFIG_DIR`` at the tables of the STIR in ``location``, unless it already names a folder
     that has them."""
     current = os.environ.get(STIR_CONFIG_ENV_VAR)
-    if current and os.path.isfile(Path(current) / _STIR_CONFIG_TABLE):  # noqa: PTH113 - see is_dir
+    if current and os.path.isfile(Path(current) / _STIR_CONFIG_TABLE):  # noqa: PTH113 - see absolute_path
         return
     tables = find_stir_tables(location.prefix)
     if tables is not None:

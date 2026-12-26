@@ -28,7 +28,6 @@ from .stir_config import (
     ENV_VAR,
     ResolvedStirPath,
     StirLocation,
-    absolute_path,
     has_stir,
     is_dir,
     is_frozen,
@@ -65,7 +64,7 @@ def _module_dir(module: ModuleType) -> str | None:
     f = getattr(module, "__file__", None)
     if not f:
         return None
-    file = Path(absolute_path(f))
+    file = Path(os.path.abspath(f))  # noqa: PTH100 - Path.resolve() would follow links
     return str(file.parent.parent if file.name.startswith("__init__.") else file.parent)
 
 

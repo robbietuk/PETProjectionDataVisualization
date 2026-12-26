@@ -234,7 +234,7 @@ def test_10_clean_path_strips_quotes_and_expands_home(monkeypatch, tmp_path):
     monkeypatch.setenv("USERPROFILE", home)          # Windows
     assert clean_path('  "C:\\\\data\\\\x.hs"  ') == "C:\\\\data\\\\x.hs"
     expanded = clean_path("'~/a b.hs'")
-    assert expanded == str(Path("~/a b.hs").expanduser()) and expanded.startswith(home) and expanded.endswith("a b.hs")
+    assert Path(expanded) == Path("~/a b.hs").expanduser() and expanded.startswith(home) and expanded.endswith("a b.hs")
     assert clean_path("~no-such-user-here/x.hs") == "~no-such-user-here/x.hs"      # kept, not an error
     assert clean_path("   ") == ""
 
