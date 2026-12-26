@@ -32,7 +32,9 @@ def draw_sun(painter: QtGui.QPainter, centre: QtCore.QPointF, colour: QtGui.QCol
 def draw_moon(painter: QtGui.QPainter, centre: QtCore.QPointF, colour: QtGui.QColor) -> None:
     disc, bite = QtGui.QPainterPath(), QtGui.QPainterPath()
     disc.addEllipse(centre, ICON_RADIUS * 0.9, ICON_RADIUS * 0.9)
-    bite.addEllipse(centre + QtCore.QPointF(ICON_RADIUS * 0.55, -ICON_RADIUS * 0.4), ICON_RADIUS * 0.8, ICON_RADIUS * 0.8)
+    bite.addEllipse(
+        centre + QtCore.QPointF(ICON_RADIUS * 0.55, -ICON_RADIUS * 0.4), ICON_RADIUS * 0.8, ICON_RADIUS * 0.8
+    )
     painter.setPen(QtCore.Qt.PenStyle.NoPen)
     painter.setBrush(colour)
     painter.drawPath(disc.subtracted(bite))

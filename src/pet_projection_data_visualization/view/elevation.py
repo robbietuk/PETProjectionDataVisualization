@@ -93,8 +93,16 @@ class Shadows(QtCore.QObject):
         corner = min(inner / ratio, area.width() / 2, area.height() / 2)
         # (start, length) of the three parts, on the tile and on the widget
         source = ((0, inner), (inner, 1), (inner + 1, inner))
-        across = ((area.left(), corner), (area.left() + corner, area.width() - 2 * corner), (area.right() - corner, corner))
-        down = ((area.top(), corner), (area.top() + corner, area.height() - 2 * corner), (area.bottom() - corner, corner))
+        across = (
+            (area.left(), corner),
+            (area.left() + corner, area.width() - 2 * corner),
+            (area.right() - corner, corner),
+        )
+        down = (
+            (area.top(), corner),
+            (area.top() + corner, area.height() - 2 * corner),
+            (area.bottom() - corner, corner),
+        )
         for (sy, sh), (y, h) in zip(source, down, strict=True):
             for (sx, sw), (x, w) in zip(source, across, strict=True):
                 if w > 0 and h > 0:
@@ -138,7 +146,7 @@ class FloatingShadow(QtWidgets.QWidget):
         self._shadows.add(panel, level)
 
     def follow(self) -> None:
-        """Take the panel's place on the screen; call it after the panel was moved, shown or hidden."""
+        """Take the panel's place on the screen; call it after moving, showing or hiding the panel."""
         host, shown = self._panel.parentWidget(), not self._panel.isHidden()
         if host is None:
             return
