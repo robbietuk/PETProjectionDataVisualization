@@ -43,6 +43,9 @@ first release, everything under Unreleased below is the work since the viewer wa
   `python -m pet_projection_data_visualization`, with `--version`, `--demo`, `--theme`,
   `--stir-path` and the old tool's `-f FILE`.
 - **Python API.** `launch(path | stir.ProjData | source)`, with `launch_GUI` kept as an alias.
+- **Cache budget.** `--cache-size MIB` (default 1024) and `launch(..., cache_bytes=...)` set one memory
+  budget shared by the cached segments, Sum/Mean/Max results and hovered sinograms, with least recently
+  used eviction. `scripts/measure_memory.py` measures peak memory on synthetic TOF data of realistic size.
 - **Versioning.** Versions are dates, `YEAR.MONTH.N`, taken from the git tag through hatch-vcs: `v2026.12.0`
   builds as `2026.12.0`, and commits after a tag build as `2026.12.1.devN+g<hash>`.
 - **Continuous integration** on GitHub Actions, modelled on STIR's own CI and run only on standard
@@ -85,6 +88,12 @@ These came out of two independent code reviews, before the split from STIR:
   has.
 - Hovering reads single sinograms instead of whole segments, and the segment cache is capped at
   about 1 GiB.
+- Memory on large TOF data: the raw and the Sum/Mean/Max caches each had their own 1 GiB, and the
+  hovered sinograms none. Sum/Mean/Max and *Lock to global range* pushed every TOF bin they read through
+  the cache, evicting the segment on screen; now they keep bins and results only while there is room.
+  On 33-bin synthetic data the peak went from about 2.4 GiB to 1.3 GiB.
+- The caches are no longer limited to a fixed number of segments, so data that fits in `--cache-size`
+  is read only once.
 - Two tests assumed POSIX paths and failed on Windows.
 - A PySide6 crash during interpreter shutdown no longer fails the Linux/Python 3.11 test run.
 - Python 3.11 with PySide6 6.12.0 on Linux aborted after a few seconds of playback ("deallocating None",
