@@ -619,6 +619,25 @@ def test_playing_the_segments_with_the_overlay_reads_each_segment_once():
     assert source.reads == info.num_segments * info.num_tof_bins
 
 
+def test_stopping_for_a_close_reads_nothing_where_a_pause_reads_every_tof_bin():
+    source = CountingSource(small_demo())
+    info = source.info
+    pane = _pane_with_overlay(source, SliceMode.VIEWGRAM, TofMode.BIN, cache_bytes=1)  # nothing is kept
+    pane.toggle_play_axis("view")
+    pane.tick()
+    assert not need(pane.line_profile).overlay  # playback leaves the curves out
+    reads = source.reads
+    pane.stop_playing()
+    assert source.reads == reads and not pane.playing
+    pane.step_active(1)  # shown again: the next slice has them
+    assert len(need(pane.line_profile).overlay) == info.num_tof_bins
+    pane.toggle_play_axis("view")
+    pane.tick()
+    reads = source.reads
+    pane.toggle_play()
+    assert source.reads >= reads + info.num_tof_bins - 1
+
+
 def test_the_free_line_comes_back_after_a_look_at_a_row():
     pane, _ = _pane()
     pane.set_line_mode(LineMode.FREE)

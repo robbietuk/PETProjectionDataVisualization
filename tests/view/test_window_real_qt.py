@@ -101,6 +101,18 @@ def test_playback_timer_follows_the_view_model(win: ViewerWindow):
     assert not win._timer.isActive() and not tof_play.isChecked()
 
 
+def test_closing_the_window_stops_playback(win: ViewerWindow):
+    win.show()
+    win.vm.pane.set_playing(True)
+    assert win._timer.isActive()
+    win.close()
+    assert not win._timer.isActive() and not win.vm.pane.playing
+    win.show()  # a caller may show it again: paused, and it can play
+    assert not win._timer.isActive() and not win.dim_controls["tof"].play_button.isChecked()
+    win.dim_controls["tof"].play_button.click()
+    assert win._timer.isActive()
+
+
 def test_row_play_buttons_play_one_axis_at_a_time(win: ViewerWindow):
     seg, axial = win.dim_controls["segment"].play_button, win.dim_controls["axial"].play_button
     seg.click()

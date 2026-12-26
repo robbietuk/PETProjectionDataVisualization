@@ -506,6 +506,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         # First: whoever waits for it must not hang if the settings cannot be saved. It means that the close is
         # final (launch then destroys the window), so do not emit it for a close that is refused.
         self.closed.emit()
+        self.vm.pane.stop_playing()  # a closed window is only hidden: its timer would go on reading slices
         self.save_settings()
         super().closeEvent(event)
 

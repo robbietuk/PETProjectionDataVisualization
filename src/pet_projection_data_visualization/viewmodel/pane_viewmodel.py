@@ -386,6 +386,12 @@ class ProjectionPaneViewModel(ObservableObject):
             self._start_playing(dim)
 
     @_command
+    def stop_playing(self) -> None:
+        """End playback without reading anything, for a window that closes. A pause may read every TOF bin, for the
+        line profile's curves that playback left out; here they come back with the next slice."""
+        self._set_play_axis(None)
+
+    @_command
     def set_play_mode(self, mode: PlayMode) -> None:
         """LOOP wraps round at the ends of the axis, BOUNCE turns round."""
         self.play_mode = PlayMode(mode)
