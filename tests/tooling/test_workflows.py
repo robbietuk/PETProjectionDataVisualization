@@ -60,6 +60,26 @@ def test_a_release_waits_for_every_check():
         assert "contents: write" not in _read(name), name
 
 
+@needs_workflows
+def test_the_release_pull_request_brings_new_readme_pictures():
+    text = _read("release.yml")
+    assert "python scripts/screenshots.py --readme" in text
+    assert "git add CHANGELOG.md docs/screenshots\n" in text
+    # the job that installs packages from PyPI has no write permission
+    pictures = text[text.index("\n  pictures:\n") : text.index("\n  release-pr:\n")]
+    assert "permissions:" not in pictures and "persist-credentials: false" in pictures
+
+
+@needs_workflows
+def test_the_readme_agent_runs_after_releases_only():
+    text = _read("agent-readme.yml")
+    assert "    workflows: [release]\n    types: [completed]\n    branches: [main]\n" in text
+    assert "    if: needs.released.outputs.tag != ''\n" in text
+    assert "contents: write" not in text
+    allowed = re.findall(r"^ +--allowedTools (.+)$", text, re.MULTILINE)
+    assert len(allowed) == 1 and "python" not in allowed[0] and "Edit(./**)" not in allowed[0]
+
+
 # A stand-in for `curl`: fails the first $FAKE_FAILURES calls (as a crash would), then writes the URL it was given.
 FAKE_CURL = """#!/usr/bin/env bash
 echo x >> "$FAKE_LOG"
