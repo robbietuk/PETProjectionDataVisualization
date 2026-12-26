@@ -42,9 +42,10 @@ class FakeService:
 def test_setup_starts_with_the_initial_path_and_explains_what_is_missing():
     s = StirSetupViewModel(FakeService(initial="/opt/stir"), "/data/scan.hs")
     assert s.path == "/opt/stir" and s.result is None and s.saved_path is None
-    assert "scan.hs" in s.explanation and "'stir'" in s.explanation
-    assert "conda" in s.how_to and "CMAKE_INSTALL_PREFIX" in s.how_to and "python/stir" in s.how_to
-    assert f"Python {sys.version_info.major}.{sys.version_info.minor}" in s.how_to
+    assert "scan.hs" in s.explanation and "STIR" in s.explanation
+    how_to = " ".join(text for pair in s.how_to for text in pair)
+    assert "conda env list" in how_to and "CMAKE_INSTALL_PREFIX" in how_to
+    assert f"Python {sys.version_info.major}.{sys.version_info.minor}" in how_to
 
 
 def test_test_cleans_the_path_and_reports_the_result():
@@ -105,7 +106,7 @@ def test_opening_a_hs_file_without_stir_asks_for_setup(tmp_path, no_stir):
     notes = []
     vm.subscribe(notes.append)
     assert not vm.load(str(tmp_path / "scan.hs"))
-    assert vm.stir_setup_file == str(tmp_path / "scan.hs") and "Could not load" in vm.error
+    assert vm.stir_setup_file == str(tmp_path / "scan.hs") and "scan.hs because STIR isn't set up" in vm.error
     vm.load(tmp_path / "scan.hs")                            # a second failure asks again
     assert "stir_setup_file" in notes[-1]
     setup = vm.open_stir_setup()

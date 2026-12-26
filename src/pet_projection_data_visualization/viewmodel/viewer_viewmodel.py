@@ -181,9 +181,13 @@ class ViewerViewModel(ObservableObject):
             selection = Selection.initial(dataset.info)
             rendered = self._render(dataset, selection, None)   # first slice must be readable
         except Exception as exc:  # noqa: BLE001 - any loader failure is reported, not raised
-            self._report_error(f"Could not load projection data: {exc}")   # lock and levels stay as they were
-            if (isinstance(exc, StirNotFoundError) and isinstance(obj, (str, os.PathLike))
-                    and self._stir_service is not None):
+            ask_for_stir = (isinstance(exc, StirNotFoundError) and isinstance(obj, (str, os.PathLike))
+                            and self._stir_service is not None)
+            # lock and levels stay as they were. The setup window shows why STIR did not load
+            self._report_error(f"Couldn't open {os.path.basename(os.fspath(obj))} because STIR isn't set up yet. Open "
+                               "the file again to choose where STIR is installed."
+                               if ask_for_stir else f"Could not load projection data: {exc}")
+            if ask_for_stir:
                 self.stir_setup_file = os.fspath(obj)
                 self._mark_changed("stir_setup_file")      # ask again after every such failure
             return False

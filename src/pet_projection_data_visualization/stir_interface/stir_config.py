@@ -274,9 +274,8 @@ def python_mismatch(location: StirLocation) -> str | None:
     versions = extension_python_versions(location.python_dir)
     if not versions or current_python() in versions:
         return None
-    return (f"This STIR was built for Python {', '.join(sorted(versions))}, but the viewer runs Python "
-            f"{current_python()}. Use a STIR built for Python {current_python()}, or run the viewer with the "
-            "Python STIR was built for.")
+    return (f"This STIR is for Python {', '.join(sorted(versions))}, but the viewer uses Python {current_python()}. "
+            f"Choose a STIR for Python {current_python()}.")
 
 
 # What the viewer has loaded before it imports stir. The child does the same, so STIR is tested next to the
@@ -326,14 +325,14 @@ def check_stir(path: str, environ: Mapping[str, str] | None = None, platform: st
     only that works, the result says so (``needs_library_path``)."""
     text = path.strip()
     if not text:
-        return StirCheck(False, "Enter the folder of your STIR installation.")
+        return StirCheck(False, "Choose the folder where STIR is installed.")
     plat = sys.platform if platform is None else platform
     location = locate_stir(text)
     if not os.path.isdir(location.python_dir):
-        return StirCheck(False, f"The folder {location.python_dir} does not exist.")
+        return StirCheck(False, f"This folder doesn't exist: {location.python_dir}")
     if not _has_stir(Path(location.python_dir)):
-        return StirCheck(False, f"There is no 'stir' Python module in {location.python_dir}. Choose the STIR "
-                                "install folder (the one containing python/stir) or the conda environment.")
+        return StirCheck(False, f"STIR isn't in this folder: {location.python_dir}. Choose the conda "
+                                "environment's own folder, or the folder that contains python/stir.")
     mismatch = python_mismatch(location)
     if mismatch is not None:
         return StirCheck(False, mismatch, version_mismatch=True)
@@ -346,20 +345,20 @@ def check_stir(path: str, environ: Mapping[str, str] | None = None, platform: st
         if result.returncode != 0 and not windows and library_dirs(location):
             retry = _run_import(python, location, [], build_library_env(location, env, plat), True, timeout)
             if _VIEWER_RUNS not in retry.stdout.splitlines():
-                return StirCheck(False, "This STIR needs its library folder on the library path, but the viewer "
-                                        f"itself cannot run with that folder: {_reason(retry)}")
+                return StirCheck(False, "This STIR needs its own library folder, but the viewer can't run with that "
+                                        f"folder. Details: {_reason(retry)}")
             needs_library_path = retry.returncode == 0
             result = retry
     except (OSError, subprocess.TimeoutExpired) as exc:
-        return StirCheck(False, f"Could not run the test import: {exc}")
+        return StirCheck(False, f"Couldn't test STIR. Details: {exc}")
     if result.returncode == 0:
         where = _last_line(result.stdout) or location.python_dir
-        return StirCheck(True, f"STIR imports correctly ({where}).", needs_library_path=needs_library_path)
+        return StirCheck(True, f"STIR works. Found in {os.path.dirname(where) or where}", needs_library_path=needs_library_path)
     reason = _reason(result)
     if _MISMATCH_HINTS.search(result.stderr):
-        return StirCheck(False, f"STIR does not match this Python ({current_python()}): {reason}",
+        return StirCheck(False, f"This STIR doesn't match the viewer's Python, {current_python()}. Details: {reason}",
                          version_mismatch=True)
-    return StirCheck(False, f"Importing STIR failed: {reason}")
+    return StirCheck(False, f"STIR is in this folder, but it didn't load. Details: {reason}")
 
 
 def _reason(result: subprocess.CompletedProcess[str]) -> str:
@@ -460,6 +459,5 @@ class StirSetupActions:
             return None
         if has_library_path(location) or (self._restartable and self._restart(location, args)):
             return None
-        return (f"The STIR path is saved, but this STIR also needs {library_path_var()} to be set before Python "
-                f"starts. Set it to {os.pathsep.join(library_dirs(location))}, start Python again and open the "
-                "file.")
+        return (f"Your STIR folder is saved, but this STIR needs one more step. Set {library_path_var()} to "
+                f"{os.pathsep.join(library_dirs(location))}, start Python again, and then open the file.")

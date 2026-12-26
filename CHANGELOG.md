@@ -66,7 +66,7 @@ under Unreleased below is the work since the viewer was split out of STIR's `exa
 - **Licence.** `LICENSE` (Apache-2.0) and `NOTICE`, shipped in the sdist and the wheel.
 - **STIR setup window.** Opening a `.hs` file when `stir` cannot be imported opens a window that
   says what is missing. It has a path box with Browse, a short how-to for conda and source builds,
-  a **Test** button that tries the import and reports a Python-version mismatch, and **Save**. Save
+  a **Test** button that tries the import and reports a Python-version mismatch, and **Save and open**. Saving
   stores the path in a per-user config file (`config.json` in the platform's config folder), which is
   read at every start. If STIR needs its library path on Linux or macOS, the viewer restarts with it.
   On Windows, STIR's `bin` and `lib` folders are registered for DLL loading. STIR is now

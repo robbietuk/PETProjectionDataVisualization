@@ -55,10 +55,10 @@ def dialog(app):
 
 def test_the_window_explains_and_shows_the_how_to(dialog):
     d, _ = dialog
-    assert "scan.hs" in d.explanation.text() and "could not import" in d.explanation.text()
+    assert "scan.hs" in d.explanation.text() and "couldn't load it" in d.explanation.text()
     assert "conda" in d.how_to.text() and "CMAKE_INSTALL_PREFIX" in d.how_to.text()
     assert d.path_edit.text() == "/start"
-    assert [b.text() for b in (d.test_button, d.save_button)] == ["Test", "Save"] and d.browse_button.text()
+    assert [b.text() for b in (d.test_button, d.save_button)] == ["Test", "Save and open"] and d.browse_button.text()
 
 
 def test_typing_and_test_show_the_result(dialog):

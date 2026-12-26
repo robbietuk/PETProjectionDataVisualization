@@ -125,7 +125,7 @@ the demo never need STIR, so they never open it. Enter, or **Browse...** to, one
   `python` folder itself.
 
 **Test** tries `import stir` in a separate Python process and reports the result. It also says when that
-STIR was built for a different Python version than the one running the viewer. **Save** tests the path
+STIR was built for a different Python version than the one running the viewer. **Save and open** tests the path
 again and stores it in `config.json` in your config folder:
 
 | Platform | Config file |
@@ -139,9 +139,9 @@ the saved path, then whatever plain `import stir` finds. If the STIR in `STIR_PY
 not import, the viewer warns and tries the next one. The packaged app has its own STIR: it ignores the saved path
 and has no setup window.
 
-After Save, the file opens again. Some source builds also need `<prefix>/lib` on the library path
+After saving, the file opens. Some source builds also need `<prefix>/lib` on the library path
 (`LD_LIBRARY_PATH` on Linux, `DYLD_LIBRARY_PATH` on macOS), which is read only when a process starts. **Test** finds
-out whether yours does. If so, a viewer started from the command line restarts itself with that path, after Save and at
+out whether yours does. If so, a viewer started from the command line restarts itself with that path, after saving and at
 every later start. A viewer opened with `launch()` tells you what to set instead. On Windows, STIR's `bin` and `lib`
 folders are registered with `os.add_dll_directory`. `PET_PDV_CONFIG_DIR` overrides the config folder.
 

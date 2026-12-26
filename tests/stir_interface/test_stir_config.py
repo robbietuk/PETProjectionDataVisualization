@@ -286,7 +286,7 @@ def test_a_stir_module_without_projdata_is_not_stir(tmp_path, clean_stir):
 
 def test_a_stir_for_another_python_is_not_imported(tmp_path, clean_stir):
     fake_stir(tmp_path / "env" / "lib" / "python3.9" / "site-packages")
-    with pytest.raises(StirNotFoundError, match=r"built for Python 3\.9"):
+    with pytest.raises(StirNotFoundError, match=r"for Python 3\.9"):
         swig_gateway.import_stir(str(tmp_path / "env"))
 
 
@@ -367,16 +367,16 @@ def test_check_reports_success_with_where_stir_was_found(tmp_path):
     assert r.ok and not r.version_mismatch and str(inst / "python" / "stir") in r.message
 
 
-@pytest.mark.parametrize("path, match", [("", "Enter the folder"), ("   ", "Enter the folder")])
+@pytest.mark.parametrize("path, match", [("", "Choose the folder"), ("   ", "Choose the folder")])
 def test_check_needs_a_path(path, match):
     r = check_stir(path)
     assert not r.ok and match in r.message
 
 
 def test_check_reports_a_missing_folder_and_a_folder_without_stir(tmp_path):
-    assert "does not exist" in check_stir(str(tmp_path / "nope")).message
+    assert "doesn't exist" in check_stir(str(tmp_path / "nope")).message
     r = check_stir(str(tmp_path))
-    assert not r.ok and "no 'stir' Python module" in r.message
+    assert not r.ok and "STIR isn't in this folder" in r.message
 
 
 def test_check_reports_the_import_error(tmp_path):
@@ -405,12 +405,12 @@ def test_check_detects_a_python_version_mismatch_from_the_error(tmp_path):
     inst = fake_install(tmp_path / "inst",
                         "raise ImportError('Module use of python39.dll conflicts with this version of Python.')\n")
     r = check_stir(str(inst))
-    assert not r.ok and r.version_mismatch and "does not match this Python" in r.message
+    assert not r.ok and r.version_mismatch and "doesn't match the viewer's Python" in r.message
 
 
 def test_check_reports_a_test_that_cannot_run(tmp_path):
     r = check_stir(str(fake_install(tmp_path / "inst")), python=str(tmp_path / "no-python"))
-    assert not r.ok and "Could not run" in r.message
+    assert not r.ok and "Couldn't test STIR" in r.message
 
 
 def test_check_does_not_import_stir_here(tmp_path, clean_stir):
@@ -421,7 +421,7 @@ def test_check_does_not_import_stir_here(tmp_path, clean_stir):
 def test_check_refuses_a_folder_that_only_contains_one_called_stir(tmp_path):
     fake_stir(tmp_path / "envs" / "stir" / "lib" / f"python{current_python()}" / "site-packages")
     r = check_stir(str(tmp_path / "envs"))                    # the parent of a conda environment named stir
-    assert not r.ok and "no 'stir' Python module" in r.message
+    assert not r.ok and "STIR isn't in this folder" in r.message
     assert check_stir(str(tmp_path / "envs" / "stir")).ok
 
 
@@ -483,7 +483,7 @@ def test_check_refuses_a_library_path_that_breaks_the_viewer(tmp_path, monkeypat
         f"    {failure}\n")
     monkeypatch.setattr(stir_config, "VIEWER_MODULES", ("viewer_part",))
     r = check_stir(str(inst), {**os.environ, "PYTHONPATH": str(tmp_path / "mods")})
-    assert not r.ok and "viewer itself cannot run" in r.message and shown in r.message
+    assert not r.ok and "viewer can't run with that folder" in r.message and shown in r.message
 
 
 # ---- restart ---------------------------------------------------------------------------------
