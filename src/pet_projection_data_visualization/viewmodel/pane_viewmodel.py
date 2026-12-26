@@ -468,6 +468,8 @@ class ProjectionPaneViewModel(ObservableObject):
             new = new.with_value(info, "axial", wanted)
         if self._show(new):
             self._play_direction = direction
+            if dim == "axial":
+                self._play_axial = None           # moved on: the segments start from here
 
     @_command
     def set_colormap(self, name: str) -> None:
@@ -758,6 +760,7 @@ class ProjectionPaneViewModel(ObservableObject):
             try:
                 self.tof_profile = tof_profile(dataset, sel, lor)
             except Exception as exc:  # noqa: BLE001
+                self.tof_profile = None           # not the previous LOR's counts
                 self._report_error(f"TOF profile unavailable: {exc}")
 
     def _update_line_profile(self) -> None:

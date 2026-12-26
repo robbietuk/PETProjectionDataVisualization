@@ -86,7 +86,11 @@ def import_stir(extra_path: str | None = None) -> ModuleType:
             sys.path.insert(0, path)
         _add_windows_dll_dirs(path)
     try:
-        return importlib.import_module("stir")
+        module = importlib.import_module("stir")
+        if getattr(module, "__path__", None) is not None and getattr(module, "__file__", None) is None:
+            del sys.modules["stir"]           # or it would hide the real one from the next attempt
+            raise ImportError(f"only a folder named 'stir' without a Python package was found: {list(module.__path__)}")
+        return module
     except ImportError as exc:
         raise StirNotFoundError(
             "Could not import the 'stir' module.\n"
@@ -99,6 +103,11 @@ def import_stir(extra_path: str | None = None) -> ModuleType:
 
 STIR_MISSING_HINT = ("Interfile (.hs) files need it: conda install -c conda-forge stir, or pass --stir-path "
                      "<install prefix>/python")
+
+
+def _is_package(spec: importlib.machinery.ModuleSpec | None) -> bool:
+    """Is it a real module? Python also "finds" any folder of that name, as an empty namespace package."""
+    return spec is not None and spec.origin is not None
 
 
 def probe_stir(extra_path: str | None = None) -> tuple[bool, str]:
@@ -115,16 +124,15 @@ def probe_stir(extra_path: str | None = None) -> tuple[bool, str]:
         if not os.path.isdir(path):
             if extra_path is not None:
                 return False, f"STIR python path from {origin} does not exist: {path}"
-        elif importlib.machinery.PathFinder.find_spec("stir", [path]) is not None:
+        elif _is_package(importlib.machinery.PathFinder.find_spec("stir", [path])):
             return True, f"STIR found in {path} ({origin}); loaded when a file needs it"
     try:
         spec = importlib.util.find_spec("stir")
     except (ImportError, ValueError):
         spec = None
-    if spec is None:
+    if spec is None or spec.origin is None:       # None as origin: see _is_package
         return False, f"STIR not found. {STIR_MISSING_HINT}"
-    where = os.path.dirname(spec.origin) if spec.origin else ", ".join(spec.submodule_search_locations or ())
-    return True, f"STIR found in {where or 'the Python environment'}; loaded when a file needs it"
+    return True, f"STIR found in {os.path.dirname(spec.origin)}; loaded when a file needs it"
 
 
 def _try(fn: Callable[[], _T]) -> _T | None:

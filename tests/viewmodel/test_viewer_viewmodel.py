@@ -415,10 +415,13 @@ def test_read_failure_keeps_the_last_good_image_and_reports():
 def test_profile_failure_is_reported_not_raised():
     src = CountingSource(small_demo())
     vm, _ = make_vm(src)
+    vm.pane.hover_at(-3, 5)
+    assert vm.pane.tof_profile is not None
     vm.pane.dataset._raw.clear()
     src.fail = True
     vm.pane.hover_at(0, 0)
     assert "TOF profile unavailable" in vm.error
+    assert vm.pane.tof_profile is None                       # not the counts of the LOR before
 
 
 # ---- notification contract -------------------------------------------------------------------------------------
