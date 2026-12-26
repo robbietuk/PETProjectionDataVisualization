@@ -3,6 +3,7 @@
 access, and the four flyouts' content. Real PySide6 + pyqtgraph, offscreen."""
 
 import os
+from pathlib import Path
 
 import pytest
 
@@ -10,13 +11,14 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6 import QtCore, QtTest, QtWidgets  # noqa: E402
+from PySide6 import QtCore, QtTest, QtWidgets
 
-from fakes import non_tof_source, small_demo  # noqa: E402
-from pet_projection_data_visualization.view.rail import IconRail  # noqa: E402
-from pet_projection_data_visualization.view.theme import DARK, LIGHT  # noqa: E402
-from pet_projection_data_visualization.view.window import ViewerWindow  # noqa: E402
-from pet_projection_data_visualization.viewmodel import KEYBOARD_SHORTCUTS, ViewerViewModel  # noqa: E402
+from fakes import non_tof_source, small_demo
+from helpers import need
+from pet_projection_data_visualization.view.rail import IconRail
+from pet_projection_data_visualization.view.theme import DARK, LIGHT
+from pet_projection_data_visualization.view.window import ViewerWindow
+from pet_projection_data_visualization.viewmodel import KEYBOARD_SHORTCUTS, ViewerViewModel
 
 Key = QtCore.Qt.Key
 
@@ -31,7 +33,7 @@ def _factory(obj):
 
 
 @pytest.fixture
-def win(app):
+def win(app: QtWidgets.QApplication):
     vm = ViewerViewModel(_factory, demo_factory=small_demo, stir_probe=lambda: (False, "STIR not found. Install it"))
     w = ViewerWindow(vm)
     vm.load_demo()
@@ -79,7 +81,7 @@ def _click_checkbox(checkbox):
 
 
 # ---- hover peeks ----
-def test_hovering_a_rail_button_peeks_and_leaving_hides_it(win):
+def test_hovering_a_rail_button_peeks_and_leaving_hides_it(win: ViewerWindow):
     button = win.rail.buttons["data"]
     _hover(button)
     assert win.rail.peeking == "data" and win.rail.peek.isVisible()
@@ -88,7 +90,7 @@ def test_hovering_a_rail_button_peeks_and_leaving_hides_it(win):
     assert win.rail.peeking is None and not win.rail.peek.isVisible()
 
 
-def test_each_peek_summarises_its_flyout(win):
+def test_each_peek_summarises_its_flyout(win: ViewerWindow):
     texts = {}
     for key, button in win.rail.buttons.items():
         _hover(button)
@@ -99,7 +101,7 @@ def test_each_peek_summarises_its_flyout(win):
     assert "TOF profile: shown" in texts["settings"] and "fps" in texts["settings"]
 
 
-def test_the_peek_floats_beside_the_rail_without_resizing_anything(win):
+def test_the_peek_floats_beside_the_rail_without_resizing_anything(win: ViewerWindow):
     before = (win.size(), win.pane.glw.size())
     button = win.rail.buttons["info"]
     _hover(button)
@@ -111,14 +113,14 @@ def test_the_peek_floats_beside_the_rail_without_resizing_anything(win):
     _hover(button, inside=False)
 
 
-def test_a_peek_follows_the_data_while_it_shows(win):
+def test_a_peek_follows_the_data_while_it_shows(win: ViewerWindow):
     _hover(win.rail.buttons["info"])
     win.vm.load(non_tof_source())
     QtWidgets.QApplication.processEvents()
     assert "TOF: no" in win.rail.peek.text()
 
 
-def test_no_peek_for_the_pinned_flyout(win):
+def test_no_peek_for_the_pinned_flyout(win: ViewerWindow):
     win.rail.buttons["display"].click()
     _hover(win.rail.buttons["display"])
     assert win.rail.peeking is None and not win.rail.peek.isVisible()
@@ -126,34 +128,34 @@ def test_no_peek_for_the_pinned_flyout(win):
     assert win.rail.peeking == "data"
 
 
-def test_opening_a_flyout_hides_the_peek(win):
+def test_opening_a_flyout_hides_the_peek(win: ViewerWindow):
     _hover(win.rail.buttons["data"])
     win.rail.buttons["data"].click()
     assert win.rail.open_flyout == "data" and not win.rail.peek.isVisible()
 
 
 # ---- click pins; Esc or a click elsewhere closes ----
-def test_esc_closes_the_open_flyout(win):
+def test_esc_closes_the_open_flyout(win: ViewerWindow):
     win.rail.buttons["display"].click()
     win.cmap_control.setFocus()
     _press(win.cmap_control, Key.Key_Escape)
     assert win.rail.open_flyout is None and win.rail.flyouts.isHidden()
 
 
-def test_esc_closes_the_flyout_wherever_the_focus_is(win):
+def test_esc_closes_the_flyout_wherever_the_focus_is(win: ViewerWindow):
     win.rail.buttons["settings"].click()
     win.dim_controls["tof"].play_button.setFocus()
     _press(win.dim_controls["tof"].play_button, Key.Key_Escape)
     assert win.rail.open_flyout is None
 
 
-def test_a_click_elsewhere_closes_the_flyout(win):
+def test_a_click_elsewhere_closes_the_flyout(win: ViewerWindow):
     win.rail.buttons["data"].click()
     _click(win.pane.glw.viewport())
     assert win.rail.open_flyout is None
 
 
-def test_clicks_inside_the_flyout_keep_it_open(win):
+def test_clicks_inside_the_flyout_keep_it_open(win: ViewerWindow):
     win.rail.buttons["display"].click()
     _click_checkbox(win.log_switch)
     assert win.rail.open_flyout == "display" and win.vm.pane.log_display
@@ -161,7 +163,7 @@ def test_clicks_inside_the_flyout_keep_it_open(win):
     assert win.rail.open_flyout == "display"
 
 
-def test_without_an_open_flyout_esc_and_clicks_do_nothing_to_the_rail(win):
+def test_without_an_open_flyout_esc_and_clicks_do_nothing_to_the_rail(win: ViewerWindow):
     seen = []
     win.rail.flyoutChanged.connect(seen.append)
     _click(win.pane.glw.viewport())
@@ -170,13 +172,13 @@ def test_without_an_open_flyout_esc_and_clicks_do_nothing_to_the_rail(win):
 
 
 # ---- keyboard ----
-def test_every_rail_button_takes_keyboard_focus_and_has_a_tooltip(win):
+def test_every_rail_button_takes_keyboard_focus_and_has_a_tooltip(win: ViewerWindow):
     for button in win.rail.buttons.values():
         assert button.focusPolicy() & QtCore.Qt.FocusPolicy.TabFocus
         assert button.toolTip() and button.accessibleName() and button.accessibleDescription()
 
 
-def test_focusing_a_rail_button_peeks(win):
+def test_focusing_a_rail_button_peeks(win: ViewerWindow):
     button = win.rail.buttons["info"]
     button.setFocus(QtCore.Qt.FocusReason.TabFocusReason)
     QtWidgets.QApplication.processEvents()
@@ -184,16 +186,16 @@ def test_focusing_a_rail_button_peeks(win):
 
 
 @pytest.mark.parametrize("key", [Key.Key_Return, Key.Key_Space])
-def test_enter_or_space_on_a_focused_rail_button_opens_its_flyout_and_focuses_it(win, key):
+def test_enter_or_space_on_a_focused_rail_button_opens_its_flyout_and_focuses_it(win: ViewerWindow, key):
     button = win.rail.buttons["data"]
     button.setFocus()
     _press(button, key)
     assert win.rail.open_flyout == "data"
     assert not win.vm.pane.playing  # Space went to the button, not to Play
-    assert win.rail.flyouts.isAncestorOf(QtWidgets.QApplication.focusWidget())
+    assert win.rail.flyouts.isAncestorOf(need(QtWidgets.QApplication.focusWidget()))
 
 
-def test_esc_gives_the_focus_back_to_the_rail_button(win):
+def test_esc_gives_the_focus_back_to_the_rail_button(win: ViewerWindow):
     button = win.rail.buttons["display"]
     button.setFocus()
     _press(button, Key.Key_Return)
@@ -202,47 +204,47 @@ def test_esc_gives_the_focus_back_to_the_rail_button(win):
     assert win.rail.open_flyout is None and QtWidgets.QApplication.focusWidget() is button
 
 
-def test_a_mouse_click_on_a_rail_button_does_not_move_the_focus_into_the_flyout(win):
+def test_a_mouse_click_on_a_rail_button_does_not_move_the_focus_into_the_flyout(win: ViewerWindow):
     _click(win.rail.buttons["data"])
     assert win.rail.open_flyout == "data"
-    assert not win.rail.flyouts.isAncestorOf(QtWidgets.QApplication.focusWidget())
+    assert not win.rail.flyouts.isAncestorOf(need(QtWidgets.QApplication.focusWidget()))
 
 
 # ---- the flyouts' content ----
-def test_data_flyout_lists_recent_files_and_opens_them(win):
+def test_data_flyout_lists_recent_files_and_opens_them(win: ViewerWindow):
     assert win.recent_buttons == [] and not win.no_recent_label.isHidden()
     win.vm.load("/scans/first.hs")
     replaced = win.recent_buttons[0]
     win.vm.load("/scans/second.npz")
     assert replaced.isHidden()
     assert [b.text() for b in win.recent_buttons] == ["second.npz", "first.hs"]
-    assert win.recent_buttons[1].toolTip() == os.path.abspath("/scans/first.hs") and win.no_recent_label.isHidden()
+    assert win.recent_buttons[1].toolTip() == str(Path("/scans/first.hs").absolute()) and win.no_recent_label.isHidden()
     win.recent_buttons[1].click()
-    assert win.vm.source_path == os.path.abspath("/scans/first.hs")
+    assert win.vm.source_path == str(Path("/scans/first.hs").absolute())
     assert [b.text() for b in win.recent_buttons] == ["first.hs", "second.npz"]
 
 
-def test_data_flyout_shows_the_stir_status_and_checks_it_again_when_opened(win):
+def test_data_flyout_shows_the_stir_status_and_checks_it_again_when_opened(win: ViewerWindow):
     assert win.stir_state.text() == "Not available" and "Install it" in win.stir_label.text()
     win.vm._stir_probe = lambda: (True, "STIR found in /opt/stir")
     win.rail.open("data")
     assert win.stir_state.text() == "Available" and win.stir_label.text() == "STIR found in /opt/stir"
 
 
-def test_display_flyout_has_colour_map_log_display_and_theme(win):
+def test_display_flyout_has_colour_map_log_display_and_theme(win: ViewerWindow):
     page = win.rail.pages["display"]
     for widget in (win.cmap_control, win.log_switch, win.theme_control):
         assert page.isAncestorOf(widget)
 
 
-def test_the_theme_control_and_the_view_menu_stay_in_step(win):
+def test_the_theme_control_and_the_view_menu_stay_in_step(win: ViewerWindow):
     win.theme_control._buttons[win.theme_control.options.index_of("light")].click()
     assert win.palette_tokens is LIGHT and win.act_light.isChecked()
     win.act_light.setChecked(False)
     assert win.palette_tokens is DARK and win.theme_control.choice() == "dark"
 
 
-def test_settings_flyout_hides_and_shows_the_profile_plots(win):
+def test_settings_flyout_hides_and_shows_the_profile_plots(win: ViewerWindow):
     assert win.tof_profile_switch.isChecked() and win.line_profile_switch.isChecked()
     assert not win.pane.plot_column.isHidden()
     width = win.pane.glw.width()
@@ -259,12 +261,12 @@ def test_settings_flyout_hides_and_shows_the_profile_plots(win):
     assert not win.pane.plot_column.isHidden() and not win.pane.tof_dock.isHidden()
 
 
-def test_the_tof_profile_switch_is_disabled_for_non_tof_data(win):
+def test_the_tof_profile_switch_is_disabled_for_non_tof_data(win: ViewerWindow):
     win.vm.load(non_tof_source())
     assert not win.tof_profile_switch.isEnabled() and win.pane.tof_dock.isHidden()
 
 
-def test_settings_flyout_lists_the_keyboard_shortcuts(win):
+def test_settings_flyout_lists_the_keyboard_shortcuts(win: ViewerWindow):
     labels = [w.text() for w in win.shortcut_list.findChildren(QtWidgets.QLabel)]
     for keys, action in KEYBOARD_SHORTCUTS:
         assert keys in labels and action in labels
@@ -272,15 +274,16 @@ def test_settings_flyout_lists_the_keyboard_shortcuts(win):
 
 
 @pytest.mark.parametrize("key", ["data", "info", "display", "settings"])
-def test_a_flyout_is_tall_enough_for_its_wrapped_text(win, key):
+def test_a_flyout_is_tall_enough_for_its_wrapped_text(win: ViewerWindow, key):
     """The size hint ignores word-wrapped labels; the shortcut list was cut off behind a scroll bar."""
     win.rail.open(key)
     QtWidgets.QApplication.processEvents()
     scroll = win.rail.flyouts.currentWidget()
+    assert isinstance(scroll, QtWidgets.QScrollArea)
     assert scroll.verticalScrollBar().maximum() == 0, key
 
 
-def test_a_rail_on_its_own_peeks_only_once_placed(app):
+def test_a_rail_on_its_own_peeks_only_once_placed(app: QtWidgets.QApplication):
     rail = IconRail()
     rail.add_flyout("a", "A", "Alpha", "tip", peek=lambda: "alpha")
     rail.add_flyout("b", "B", "Beta", "tip")  # no peek
@@ -296,7 +299,7 @@ def test_a_rail_on_its_own_peeks_only_once_placed(app):
     host.close()
 
 
-def test_a_hidden_window_does_not_leave_its_watcher_on_the_application(app):
+def test_a_hidden_window_does_not_leave_its_watcher_on_the_application(app: QtWidgets.QApplication):
     """The Esc/click watcher is application-wide: a closed window must not leave it behind, where it would
     see every event of the next window while this one's widgets are torn down."""
     rail = IconRail()
@@ -319,7 +322,7 @@ def test_a_hidden_window_does_not_leave_its_watcher_on_the_application(app):
     QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
 
 
-def test_long_file_names_stay_recognisable_in_the_data_flyout_and_its_peek(win):
+def test_long_file_names_stay_recognisable_in_the_data_flyout_and_its_peek(win: ViewerWindow):
     name = "patient_0123_FDG_listmode_scatter_corrected_attenuation_corrected_frame"
     for end in ("_v1.hs", "_v2.hs", "_A&B.hs"):
         win.vm.load(f"/scans/{name}{end}")
@@ -337,7 +340,7 @@ def test_long_file_names_stay_recognisable_in_the_data_flyout_and_its_peek(win):
     assert f"{name}_A&B.hs" in peek.text().replace("\u200b", "") and widest.width() <= peek.width()
 
 
-def test_the_theme_can_be_changed_before_any_data_is_loaded(app):
+def test_the_theme_can_be_changed_before_any_data_is_loaded(app: QtWidgets.QApplication):
     window = ViewerWindow(ViewerViewModel(_factory))
     assert window.theme_control.isEnabled()
     assert not window.cmap_control.isEnabled() and not window.log_switch.isEnabled()

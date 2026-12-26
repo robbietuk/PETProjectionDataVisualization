@@ -3,14 +3,18 @@
 status, the profile plot switch and the shortcut list."""
 
 import dataclasses
-import os
+from pathlib import Path
 
 import pytest
 
 from fakes import non_tof_source, small_demo
 from pet_projection_data_visualization.model import ProjDataset
-from pet_projection_data_visualization.viewmodel import KEYBOARD_SHORTCUTS, ProjectionPaneViewModel, ViewerViewModel
-from pet_projection_data_visualization.viewmodel import formatting
+from pet_projection_data_visualization.viewmodel import (
+    KEYBOARD_SHORTCUTS,
+    ProjectionPaneViewModel,
+    ViewerViewModel,
+    formatting,
+)
 from pet_projection_data_visualization.viewmodel.viewer_viewmodel import MAX_RECENT_FILES, NO_STIR_PROBE
 
 
@@ -24,7 +28,7 @@ def factory(obj):
         if "missing" in obj:
             raise Unreadable(obj)
         src = small_demo()
-        src.info = dataclasses.replace(src.info, name=os.path.basename(obj), extra={})
+        src.info = dataclasses.replace(src.info, name=Path(obj).name, extra={})
         return src
     return obj
 
@@ -57,7 +61,7 @@ def test_a_failed_load_keeps_the_data_summary():
 
 
 @pytest.mark.parametrize(
-    "extra, path, expected",
+    ("extra", "path", "expected"),
     [
         ({"format": "numpy .npz"}, "/x/a.hs", "numpy .npz"),  # the source knows best
         ({}, "/x/a.HS", "Interfile (read with STIR)"),
@@ -77,7 +81,7 @@ def test_recent_files_are_most_recent_first_and_listed_once():
     vm = make_vm()
     for path in ("/d/a.hs", "/d/b.hs", "/d/a.hs"):
         vm.load(path)
-    assert vm.recent_files == (os.path.abspath("/d/a.hs"), os.path.abspath("/d/b.hs"))
+    assert vm.recent_files == (str(Path("/d/a.hs").absolute()), str(Path("/d/b.hs").absolute()))
 
 
 def test_the_same_file_typed_differently_is_listed_once():
@@ -92,10 +96,10 @@ def test_a_relative_path_is_remembered_from_any_folder(tmp_path, monkeypatch):
     vm = make_vm()
     monkeypatch.chdir(tmp_path)
     vm.load("scan.hs")
-    expected = os.path.abspath("scan.hs")
+    expected = str(Path("scan.hs").absolute())
     (tmp_path / "elsewhere").mkdir()
     monkeypatch.chdir(tmp_path / "elsewhere")
-    assert os.path.isabs(expected) and vm.recent_files == (expected,)
+    assert Path(expected).is_absolute() and vm.recent_files == (expected,)
     vm.load(vm.recent_files[0])
     assert vm.recent_files == (expected,)
 
@@ -105,7 +109,7 @@ def test_recent_files_keep_only_the_latest():
     for i in range(MAX_RECENT_FILES + 3):
         vm.load(f"/d/f{i}.hs")
     assert len(vm.recent_files) == MAX_RECENT_FILES
-    assert vm.recent_files[0] == os.path.abspath(f"/d/f{MAX_RECENT_FILES + 2}.hs")
+    assert vm.recent_files[0] == str(Path(f"/d/f{MAX_RECENT_FILES + 2}.hs").absolute())
 
 
 def test_demo_in_memory_and_failed_loads_are_not_recent_files():

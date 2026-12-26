@@ -15,7 +15,7 @@ from pet_projection_data_visualization.stir_interface import ProjDataLayout
 
 
 def small_demo(**kw) -> ArraySource:
-    args = dict(num_segments=3, num_views=12, num_tangential=15, axial_base=8, tof_bins=5)
+    args = {"num_segments": 3, "num_views": 12, "num_tangential": 15, "axial_base": 8, "tof_bins": 5}
     args.update(kw)
     return make_demo_source(**args)
 
@@ -260,8 +260,12 @@ class FakeProjData:
     get_max_tangential_pos_num = lambda self: 2  # noqa: E731
     get_min_tof_pos_num = lambda self: -1  # noqa: E731
     get_max_tof_pos_num = lambda self: 1  # noqa: E731
-    get_min_axial_pos_num = lambda self, s: 0  # noqa: E731
-    get_max_axial_pos_num = lambda self, s: 3 + (1 - abs(s)) - 1  # noqa: E731
+
+    def get_min_axial_pos_num(self, segment):
+        return 0
+
+    def get_max_axial_pos_num(self, segment):
+        return 3 + (1 - abs(segment)) - 1
 
     def get_segment_by_view(self, seg_or_idx, tof=0):
         """Both SWIG overloads: (segment, timing_pos) and (SegmentIndices)."""
@@ -276,7 +280,7 @@ class FakeProjData:
 class FakeProjDataIndicesOnly(FakeProjData):
     """Only the SegmentIndices overload (exercises the gateway's fallback)."""
 
-    def get_segment_by_view(self, idx):
+    def get_segment_by_view(self, idx):  # pyrefly: ignore[bad-override]  # this STIR lacks the other overload
         if isinstance(idx, int):
             raise TypeError("in method 'get_segment_by_view', argument 2 of type 'stir::SegmentIndices const &'")
         return super().get_segment_by_view(idx)

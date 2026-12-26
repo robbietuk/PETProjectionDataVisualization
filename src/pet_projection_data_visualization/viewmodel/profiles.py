@@ -114,7 +114,7 @@ def keep_free_line_inside(line: FreeLine, previous: FreeLine, image: SliceImage)
     A line dragged as a whole keeps its length and stops at the edge; a handle alone stops at the edge."""
     rows, cols = image.shape
     ends: list[tuple[float, float]] = []  # (start, end) along x, then along y
-    moved = [new - old for new, old in zip(line, previous)]
+    moved = [new - old for new, old in zip(line, previous, strict=True)]
     whole = math.isclose(moved[0], moved[2], abs_tol=1e-6) and math.isclose(moved[1], moved[3], abs_tol=1e-6)
     for a, b, lo, size in (
         (line[0], line[2], image.col_origin - 0.5, cols),

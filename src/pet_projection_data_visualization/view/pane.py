@@ -14,13 +14,13 @@ from __future__ import annotations
 
 import contextlib
 import math
+from collections.abc import Callable, Generator
 from dataclasses import replace
-from typing import Callable, Generator, ParamSpec
+from typing import ParamSpec
 
 import numpy as np
 import numpy.typing as npt
 import pyqtgraph as pg
-
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..model import SliceMode
@@ -107,12 +107,12 @@ class _ImageArea(pg.GraphicsLayoutWidget):
     left = QtCore.Signal()  # the mouse left the widget, which no mouse move announces
 
     @override
-    def mousePressEvent(self, ev: QtGui.QMouseEvent) -> None:  # noqa: N802 - Qt override
+    def mousePressEvent(self, ev: QtGui.QMouseEvent) -> None:
         self.pressed.emit()
         super().mousePressEvent(ev)
 
     @override
-    def leaveEvent(self, ev: QtCore.QEvent) -> None:  # noqa: N802 - Qt override
+    def leaveEvent(self, ev: QtCore.QEvent) -> None:
         super().leaveEvent(ev)
         self.left.emit()
 
@@ -124,7 +124,7 @@ class _PlotSplitter(QtWidgets.QSplitter):
     TO_SHARE = 60
 
     @override
-    def minimumSizeHint(self) -> QtCore.QSize:  # noqa: N802 - Qt override
+    def minimumSizeHint(self) -> QtCore.QSize:
         view = self.findChild(ScannerView)
         spare = self.TO_SHARE if view is not None and view.isVisibleTo(self) else 0
         return super().minimumSizeHint() + QtCore.QSize(0, spare)
@@ -135,14 +135,14 @@ class _PlotCard(ui.Card):
     and would cut off the bottom of the plot."""
 
     @override
-    def minimumSizeHint(self) -> QtCore.QSize:  # noqa: N802 - Qt override
+    def minimumSizeHint(self) -> QtCore.QSize:
         hint = super().minimumSizeHint()
         layout = self.layout()
         needed = layout.minimumHeightForWidth(self.width()) if layout is not None else 0
         return QtCore.QSize(hint.width(), max(hint.height(), needed))
 
     @override
-    def resizeEvent(self, event: QtGui.QResizeEvent) -> None:  # noqa: N802 - Qt override
+    def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
         super().resizeEvent(event)
         if event.size().width() != event.oldSize().width():
             self.updateGeometry()  # the captions wrap differently
@@ -151,7 +151,7 @@ class _PlotCard(ui.Card):
 class ProjectionDataPane(QtWidgets.QWidget):
     """Image, colour bar, readout, metrics and profile plots of one ``ProjectionPaneViewModel``."""
 
-    focusFreed = QtCore.Signal()  # noqa: N815 - Qt naming; the focused widget goes away: the window takes the focus
+    focusFreed = QtCore.Signal()
 
     def __init__(
         self, vm: ProjectionPaneViewModel, palette: Palette = DARK, parent: QtWidgets.QWidget | None = None
@@ -578,7 +578,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         levels = self.vm.levels
         if levels is None:
             return
-        for key, value in zip(("low", "high"), levels):
+        for key, value in zip(("low", "high"), levels, strict=True):
             self.level_edits[key].set_value(value)
 
     def _paint_readout(self) -> None:
@@ -607,7 +607,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.readout.setGeometry(max(0, x), max(0, y), size.width(), size.height())
 
     @override
-    def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:  # noqa: N802 - Qt override
+    def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
         # the plot area, not the widget: wider tick labels take room from it without a resize of the widget
         if watched is self.plot.vb and event.type() == QtCore.QEvent.Type.GraphicsSceneResize:
             QtCore.QTimer.singleShot(0, self._on_image_resized)  # once the layout has settled
@@ -691,7 +691,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         x0, y0, x1, y1 = line
         self._painting_free_line = True
         try:
-            for handle, (x, y) in zip(self.free_roi.getHandles(), ((x0, y0), (x1, y1))):
+            for handle, (x, y) in zip(self.free_roi.getHandles(), ((x0, y0), (x1, y1)), strict=True):
                 self.free_roi.movePoint(handle, QtCore.QPointF(x, y), finish=False)  # view coordinates
         finally:
             self._painting_free_line = False
@@ -730,7 +730,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         while len(self.overlay_curves) < len(curves):
             curve = self.line_plot.plot([], [], connect="finite", pen=self._overlay_pen())
             self.overlay_curves.append(curve)
-        for curve, (x, y) in zip(self.overlay_curves, curves):
+        for curve, (x, y) in zip(self.overlay_curves, curves, strict=True):
             curve.setData(list(x), list(y))
 
     def _paint_frozen(self) -> None:

@@ -36,7 +36,7 @@ def geometry(
         phi=tuple(phi0 + np.pi * np.arange(views) / views),
         min_tangential=-(len(s) // 2),
         s=tuple(s),
-        min_axial={seg: min_axial for seg in axial},
+        min_axial=dict.fromkeys(axial, min_axial),
         m={seg: tuple((np.arange(n) - (n - 1) / 2) * spacing) for seg, n in axial.items()},
         h={seg: seg * spacing for seg in axial},
         min_tof=-1,

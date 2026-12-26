@@ -10,13 +10,14 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6 import QtCore, QtWidgets  # noqa: E402
+from PySide6 import QtCore, QtWidgets
 
-from fakes import non_tof_source, small_demo  # noqa: E402
-from pet_projection_data_visualization.model import SliceMode, TofMode  # noqa: E402
-from pet_projection_data_visualization.view.styling import apply_theme  # noqa: E402
-from pet_projection_data_visualization.view.window import ViewerWindow  # noqa: E402
-from pet_projection_data_visualization.viewmodel import LevelMode, LineMode, ViewerViewModel  # noqa: E402
+from fakes import non_tof_source, small_demo
+from helpers import as_is, need
+from pet_projection_data_visualization.model import SliceMode, TofMode
+from pet_projection_data_visualization.view.styling import apply_theme
+from pet_projection_data_visualization.view.window import ViewerWindow
+from pet_projection_data_visualization.viewmodel import LevelMode, LineMode, ViewerViewModel
 
 
 @pytest.fixture(scope="module")
@@ -25,8 +26,8 @@ def app():
 
 
 @pytest.fixture
-def win(app):
-    vm = ViewerViewModel(lambda o: o)
+def win(app: QtWidgets.QApplication):
+    vm = ViewerViewModel(as_is)
     w = ViewerWindow(vm)
     vm.load(small_demo())
     yield w
@@ -36,9 +37,9 @@ def win(app):
     QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
 
 
-def test_user_edits_flow_into_the_view_model(win):
+def test_user_edits_flow_into_the_view_model(win: ViewerWindow):
     win.dim_controls["axial"]._spin.setValue(3)
-    assert win.vm.pane.selection.axial == 3
+    assert need(win.vm.pane.selection).axial == 3
     win.mode_control._buttons[1].click()
     assert win.vm.pane.slice_mode is SliceMode.VIEWGRAM
     win.tof_mode_control._buttons[list(TofMode).index(TofMode.SUM)].click()
@@ -47,19 +48,19 @@ def test_user_edits_flow_into_the_view_model(win):
     win.dim_controls["segment"].play_button.click()
     assert win.vm.pane.play_axis == "segment"
     win.dim_controls["segment"]._next.click()
-    assert win.vm.pane.selection.segment == 1
+    assert need(win.vm.pane.selection).segment == 1
     win.log_switch.setChecked(True)
     assert win.vm.pane.log_display
     win.level_control._buttons[list(LevelMode).index(LevelMode.LOCKED)].click()
     assert win.vm.pane.level_mode is LevelMode.LOCKED
     win.global_button.click()
-    lo, hi = win.vm.pane.dataset.global_range(win.vm.pane.selection)
+    lo, hi = need(win.vm.pane.dataset).global_range(need(win.vm.pane.selection))
     assert win.vm.pane.level_mode is LevelMode.LOCKED and win.vm.pane.levels == pytest.approx(
         (np.log1p(lo), np.log1p(hi))
     )
 
 
-def test_view_model_changes_flow_into_the_widgets(win):
+def test_view_model_changes_flow_into_the_widgets(win: ViewerWindow):
     vm = win.vm
     vm.pane.set_value("axial", 5)
     assert win.dim_controls["axial"]._spin.value() == 5
@@ -73,34 +74,34 @@ def test_view_model_changes_flow_into_the_widgets(win):
     assert "Source" in win.info_view.toPlainText()
 
 
-def test_widget_updates_do_not_echo_back_as_commands(win):
+def test_widget_updates_do_not_echo_back_as_commands(win: ViewerWindow, monkeypatch):
     calls = []
     orig = win.vm.pane.set_value
-    win.vm.pane.set_value = lambda *a: (calls.append(a), orig(*a))[1]
+    monkeypatch.setattr(win.vm.pane, "set_value", lambda *a: (calls.append(a), orig(*a))[1])
     win.vm.pane.set_value("view", 4)
     assert calls == [("view", 4)]  # one command, not a feedback loop
 
 
-def test_image_is_drawn_with_real_bin_coordinates(win):
+def test_image_is_drawn_with_real_bin_coordinates(win: ViewerWindow):
     rect = win.pane.img.boundingRect()
     assert (rect.width(), rect.height()) == (15.0, 12.0)
-    assert win.pane.img.image.shape == (12, 15)
+    assert need(win.pane.img.image).shape == (12, 15)
     assert win.pane.plot.titleLabel.text.startswith("Sinogram")
 
 
-def test_playback_timer_follows_the_view_model(win):
+def test_playback_timer_follows_the_view_model(win: ViewerWindow):
     assert not win._timer.isActive()
     win.vm.pane.set_playing(True)
     tof_play = win.dim_controls["tof"].play_button
     assert win._timer.isActive() and tof_play.isChecked()
-    before = win.vm.pane.selection.tof
+    before = need(win.vm.pane.selection).tof
     win._on_timer()
-    assert win.vm.pane.selection.tof != before
+    assert need(win.vm.pane.selection).tof != before
     win.vm.pane.set_tof_mode(TofMode.SUM)
     assert not win._timer.isActive() and not tof_play.isChecked()
 
 
-def test_row_play_buttons_play_one_axis_at_a_time(win):
+def test_row_play_buttons_play_one_axis_at_a_time(win: ViewerWindow):
     seg, axial = win.dim_controls["segment"].play_button, win.dim_controls["axial"].play_button
     seg.click()
     assert win._timer.isActive() and seg.isChecked() and not axial.isChecked()
@@ -111,7 +112,7 @@ def test_row_play_buttons_play_one_axis_at_a_time(win):
     assert not win._timer.isActive() and not axial.isChecked()
 
 
-def test_play_mode_and_speed_controls_in_the_settings_flyout(win):
+def test_play_mode_and_speed_controls_in_the_settings_flyout(win: ViewerWindow):
     from pet_projection_data_visualization.viewmodel import PlayMode
 
     win.play_mode_control._buttons[list(PlayMode).index(PlayMode.BOUNCE)].click()
@@ -120,7 +121,7 @@ def test_play_mode_and_speed_controls_in_the_settings_flyout(win):
     assert win.play_mode_control.choice() is PlayMode.LOOP
 
 
-def test_user_dragging_levels_makes_them_manual_and_applying_levels_does_not_echo(win):
+def test_user_dragging_levels_makes_them_manual_and_applying_levels_does_not_echo(win: ViewerWindow):
     win.pane.hist.setLevels(1.0, 2.0)
     win.pane._on_user_levels()
     assert win.vm.pane.level_mode is LevelMode.LOCKED and win.vm.pane.levels == (1.0, 2.0)
@@ -128,26 +129,27 @@ def test_user_dragging_levels_makes_them_manual_and_applying_levels_does_not_ech
     assert win.vm.pane.levels == (1.0, 2.0)
 
 
-def test_non_tof_data_hides_the_tof_controls(win):
+def test_non_tof_data_hides_the_tof_controls(win: ViewerWindow):
     win.vm.load(non_tof_source())
     assert win.dim_controls["tof"].isHidden() and not win.tof_mode_control.isVisibleTo(win)
     assert win.pane.tof_dock.isHidden()
 
 
-def test_load_error_is_shown_in_the_banner_and_can_be_dismissed(app):
+def test_load_error_is_shown_in_the_banner_and_can_be_dismissed(app: QtWidgets.QApplication):
     vm = ViewerViewModel(lambda o: (_ for _ in ()).throw(OSError("nope")))
     w = ViewerWindow(vm)
     assert vm.load("x") is False
     assert w.pages.currentIndex() == w.PAGE_EMPTY  # first load failed: still on the empty page
     assert w.banner.isVisibleTo(w)  # ...and the banner is still reachable there
     assert not w.banner.isHidden() and "nope" in w.banner.label.text()
-    w.banner.findChild(QtWidgets.QPushButton).click()
+    button = w.banner.findChild(QtWidgets.QPushButton)
+    need(button).click()
     assert w.banner.isHidden() and vm.error is None
     w.close()
 
 
-def test_empty_state_until_data_is_loaded(app):
-    vm = ViewerViewModel(lambda o: o)
+def test_empty_state_until_data_is_loaded(app: QtWidgets.QApplication):
+    vm = ViewerViewModel(as_is)
     w = ViewerWindow(vm)
     assert w.pages.currentIndex() == w.PAGE_EMPTY
     vm.load(small_demo())
@@ -156,15 +158,15 @@ def test_empty_state_until_data_is_loaded(app):
     w.close()
 
 
-def test_theme_switch_restyles_without_losing_state(win):
+def test_theme_switch_restyles_without_losing_state(win: ViewerWindow):
     from pet_projection_data_visualization.view.theme import LIGHT
 
     win.act_light.setChecked(True)
     assert win.palette_tokens is LIGHT
-    assert win.vm.loaded and win.pane.img.image.shape == (12, 15)
+    assert win.vm.loaded and need(win.pane.img.image).shape == (12, 15)
 
 
-def test_the_real_histogram_signal_reaches_the_view_model(win):
+def test_the_real_histogram_signal_reaches_the_view_model(win: ViewerWindow):
     """Emits pyqtgraph's own signal: guards against a wrong signal name (which would crash on startup)."""
     win.pane.hist.setLevels(1.0, 2.0)
     win.pane.hist.sigLevelChangeFinished.emit(win.pane.hist)
@@ -176,34 +178,35 @@ def _type_into(edit, text):
     edit.editingFinished.emit()
 
 
-def test_typed_level_and_path_controls(win, tmp_path):
+def test_typed_level_and_path_controls(win: ViewerWindow, tmp_path):
     import numpy as np
 
     _type_into(win.level_edits["high"], "123")
-    assert win.vm.pane.level_mode is LevelMode.LOCKED and win.vm.pane.levels[1] == 123.0
+    assert win.vm.pane.level_mode is LevelMode.LOCKED and need(win.vm.pane.levels)[1] == 123.0
     np.save(tmp_path / "a.npy", np.zeros((4, 3, 5), dtype=np.float32))
     win.vm._factory = __import__("pet_projection_data_visualization.sources.loader", fromlist=["x"]).make_source
     win.path_edit.setText(f'  "{tmp_path / "a.npy"}"  ')  # Windows "Copy as path" style
     win._load_typed_path()
-    assert win.vm.pane.dataset.info.num_views == 4 and win.path_edit.text() == str(tmp_path / "a.npy")
+    assert need(win.vm.pane.dataset).info.num_views == 4 and win.path_edit.text() == str(tmp_path / "a.npy")
 
 
-def test_level_edits_handle_tiny_values_and_snap_back_on_rejection(app):
+def test_level_edits_handle_tiny_values_and_snap_back_on_rejection(app: QtWidgets.QApplication):
     """Review finding: 6 fixed decimals showed 1e-8-sized data as 0/0, and a rejected bound stayed displayed."""
     import numpy as np
+
     from pet_projection_data_visualization.sources import ArraySource
 
-    vm = ViewerViewModel(lambda o: o)
+    vm = ViewerViewModel(as_is)
     w = ViewerWindow(vm)
     try:
         vm.load(ArraySource({0: np.linspace(1e-9, 5e-8, 4 * 3 * 5, dtype=np.float32).reshape(4, 3, 5)}))
-        lo, hi = vm.pane.levels
+        lo, hi = need(vm.pane.levels)
         assert float(w.level_edits["low"].text()) == pytest.approx(lo, rel=1e-5)
         assert float(w.level_edits["high"].text()) == pytest.approx(hi, rel=1e-5) and hi < 1e-7
         _type_into(w.level_edits["high"], "2.5e-8")
-        assert vm.pane.levels[1] == pytest.approx(2.5e-8)
+        assert need(vm.pane.levels)[1] == pytest.approx(2.5e-8)
         _type_into(w.level_edits["low"], "1")  # above high: rejected
-        assert vm.pane.levels[0] == pytest.approx(lo)
+        assert need(vm.pane.levels)[0] == pytest.approx(lo)
         assert float(w.level_edits["low"].text()) == pytest.approx(lo, rel=1e-5)  # box snapped back
         _type_into(w.level_edits["low"], "not a number")
         assert float(w.level_edits["low"].text()) == pytest.approx(lo, rel=1e-5)
@@ -218,24 +221,24 @@ def _press(widget, key):
     QtWidgets.QApplication.processEvents()
 
 
-def test_arrow_keys_go_to_the_focused_slider_not_the_active_dimension(win, app):
+def test_arrow_keys_go_to_the_focused_slider_not_the_active_dimension(win: ViewerWindow, app: QtWidgets.QApplication):
     """Review finding: window-wide Left/Right shortcuts pre-empted a focused slider."""
     from PySide6 import QtCore
 
     win.show()
     app.processEvents()
     seg = win.dim_controls["segment"]._slider
-    before = (win.vm.pane.selection.segment, win.vm.pane.selection.axial)
+    before = (need(win.vm.pane.selection).segment, need(win.vm.pane.selection).axial)
     seg.setFocus()
     _press(seg, QtCore.Qt.Key.Key_Left)
-    assert win.vm.pane.selection.segment == before[0] - 1 and win.vm.pane.selection.axial == before[1]
+    assert need(win.vm.pane.selection).segment == before[0] - 1 and need(win.vm.pane.selection).axial == before[1]
     # focus on something without its own use for arrows (here: a button), the window steps the active dimension
     button = win.dim_controls["tof"].play_button
     button.setFocus()
     _press(button, QtCore.Qt.Key.Key_Left)  # (Right would clamp: axial 3 is the last in segment -1)
-    assert win.vm.pane.selection.axial == before[1] - 1 and win.vm.pane.selection.segment == before[0] - 1
+    assert need(win.vm.pane.selection).axial == before[1] - 1 and need(win.vm.pane.selection).segment == before[0] - 1
     _press(button, QtCore.Qt.Key.Key_PageUp)
-    assert win.vm.pane.selection.segment == before[0]
+    assert need(win.vm.pane.selection).segment == before[0]
     from PySide6 import QtTest
 
     win.pages.setFocus()
@@ -251,24 +254,24 @@ def test_arrow_keys_go_to_the_focused_slider_not_the_active_dimension(win, app):
     assert not win.vm.pane.playing and win.path_edit.text().endswith(" ")
 
 
-def test_save_image_writes_a_png(win, tmp_path, monkeypatch):
+def test_save_image_writes_a_png(win: ViewerWindow, tmp_path, monkeypatch):
     out = tmp_path / "slice.png"
     monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *a, **k: (str(out), ""))
     win._save_image()
     assert out.exists() and out.stat().st_size > 0
 
 
-def _view_range(win):
+def _view_range(win: ViewerWindow):
     (x0, x1), (y0, y1) = win.pane.plot.getViewBox().viewRange()
     return x0, x1, y0, y1
 
 
-def _image_extent(win):
+def _image_extent(win: ViewerWindow):
     im = win.vm.pane.image
-    return im.x0, im.x0 + im.width, im.y0, im.y0 + im.height
+    return need(im).x0, need(im).x0 + need(im).width, need(im).y0, need(im).y0 + need(im).height
 
 
-def test_image_is_fixed_no_zoom_pan_or_menu_but_keeps_axes(win, app):
+def test_image_is_fixed_no_zoom_pan_or_menu_but_keeps_axes(win: ViewerWindow, app: QtWidgets.QApplication):
     win.resize(1200, 800)
     win.show()
     app.processEvents()
@@ -300,24 +303,24 @@ def test_image_is_fixed_no_zoom_pan_or_menu_but_keeps_axes(win, app):
     assert _view_range(win) == pytest.approx(before)
 
 
-def test_view_refits_to_the_image_when_the_slice_geometry_changes(win, app):
+def test_view_refits_to_the_image_when_the_slice_geometry_changes(win: ViewerWindow, app: QtWidgets.QApplication):
     for mode in SliceMode:
         win.vm.pane.set_slice_mode(mode)
         app.processEvents()
         assert _view_range(win) == pytest.approx(_image_extent(win)), mode
 
 
-def _settle(app):
+def _settle(app: QtWidgets.QApplication):
     for _ in range(5):
         app.processEvents()
 
 
-def test_level_boxes_are_not_fixed_width(win):
+def test_level_boxes_are_not_fixed_width(win: ViewerWindow):
     for edit in win.level_edits.values():
         assert edit.minimumWidth() < edit.maximumWidth()
 
 
-def test_narrow_window_does_not_cut_off_the_plot_or_the_header(win, app):
+def test_narrow_window_does_not_cut_off_the_plot_or_the_header(win: ViewerWindow, app: QtWidgets.QApplication):
     apply_theme(app)
     win.show()
     win.resize(760, 600)
@@ -329,7 +332,7 @@ def test_narrow_window_does_not_cut_off_the_plot_or_the_header(win, app):
     assert pane.title_label.text() == win.vm.pane.title  # elided on screen, full text kept
 
 
-def test_plot_minimum_follows_the_scene_when_its_layout_changes_later(win, app):
+def test_plot_minimum_follows_the_scene_when_its_layout_changes_later(win: ViewerWindow, app: QtWidgets.QApplication):
     """Tick-label widths (and fonts) change after a render, e.g. on a resize or a range change: the view's
     minimum must follow, or a narrow window cuts off the histogram."""
     apply_theme(app)
@@ -350,16 +353,16 @@ def test_plot_minimum_follows_the_scene_when_its_layout_changes_later(win, app):
 
 
 # ---- TOF profile plot: x fixed to the TOF bins, mouse acts on y only ---------------------------
-def _tof_x_range(win):
+def _tof_x_range(win: ViewerWindow):
     return tuple(win.pane.tof_view.viewRange()[0])
 
 
-def _tof_y_range(win):
+def _tof_y_range(win: ViewerWindow):
     win.pane.tof_view.updateAutoRange()
     return tuple(win.pane.tof_view.viewRange()[1])
 
 
-def _wheel_over_tof_plot(win, app, delta=240):
+def _wheel_over_tof_plot(win: ViewerWindow, app: QtWidgets.QApplication, delta=240):
     from PySide6 import QtCore, QtGui
 
     vb, view = win.pane.tof_view, win.pane.tof_plot
@@ -395,21 +398,21 @@ class _DoubleClick:
 
 
 @pytest.fixture
-def shown(win, app):
+def shown(win: ViewerWindow, app: QtWidgets.QApplication):
     win.resize(1200, 800)
     win.show()
     app.processEvents()
     return win
 
 
-def test_tof_plot_mouse_moves_only_y_and_has_no_menu(shown):
+def test_tof_plot_mouse_moves_only_y_and_has_no_menu(shown: ViewerWindow):
     vb = shown.pane.tof_view
     assert vb.state["mouseEnabled"] == [False, True]
     assert vb.autoRangeEnabled()[0] is False and vb.autoRangeEnabled()[1]
     assert not shown.pane.tof_plot.getPlotItem().menuEnabled() and not vb.menuEnabled()
 
 
-def test_tof_plot_x_range_matches_the_tof_bins_of_each_dataset(shown, app):
+def test_tof_plot_x_range_matches_the_tof_bins_of_each_dataset(shown: ViewerWindow, app: QtWidgets.QApplication):
     from fakes import shifted_tof_source
     from pet_projection_data_visualization.view.tof_plot import tof_x_limits
 
@@ -427,7 +430,9 @@ def test_tof_plot_x_range_matches_the_tof_bins_of_each_dataset(shown, app):
     assert _tof_x_range(shown) == pytest.approx(tof_x_limits(-3, 3))
 
 
-def test_tof_plot_wheel_zooms_y_only_and_double_click_or_auto_button_refits(shown, app):
+def test_tof_plot_wheel_zooms_y_only_and_double_click_or_auto_button_refits(
+    shown: ViewerWindow, app: QtWidgets.QApplication
+):
     shown.vm.pane.hover_at(0, 3)
     app.processEvents()
     x0, fitted = _tof_x_range(shown), _tof_y_range(shown)
@@ -443,10 +448,10 @@ def test_tof_plot_wheel_zooms_y_only_and_double_click_or_auto_button_refits(show
     assert tuple(shown.pane.tof_view.viewRange()[1]) == pytest.approx(zoomed)
 
     ev = _DoubleClick()
-    shown.pane.tof_view.mouseClickEvent(ev)
+    shown.pane.tof_view.mouseClickEvent(ev)  # pyrefly: ignore[bad-argument-type]  # a stand-in for pyqtgraph's event
     assert ev.accepted and shown.pane.tof_view.autoRangeEnabled()[1]
     assert shown.pane.tof_view.autoRangeEnabled()[0] is False
-    refitted, counts = _tof_y_range(shown), shown.vm.pane.tof_profile.y
+    refitted, counts = _tof_y_range(shown), need(shown.vm.pane.tof_profile).y
     assert refitted != pytest.approx(zoomed)
     assert refitted[0] <= min(counts) and max(counts) <= refitted[1]  # the whole profile is in view
     assert _tof_x_range(shown) == pytest.approx(x0)
@@ -458,7 +463,9 @@ def test_tof_plot_wheel_zooms_y_only_and_double_click_or_auto_button_refits(show
     assert _tof_x_range(shown) == pytest.approx(x0)
 
 
-def test_tof_plot_y_cannot_be_panned_below_zero_for_non_negative_counts(shown, app):
+def test_tof_plot_y_cannot_be_panned_below_zero_for_non_negative_counts(
+    shown: ViewerWindow, app: QtWidgets.QApplication
+):
     shown.vm.pane.hover_at(0, 3)
     app.processEvents()
     vb = shown.pane.tof_view
@@ -486,14 +493,16 @@ def _asymmetric_source():
 
 
 @pytest.mark.parametrize(
-    "mode, rows, cols",
+    ("mode", "rows", "cols"),
     [
         (SliceMode.SINOGRAM, ("view", 2, 5), ("tangential", -2, 2)),
         (SliceMode.VIEWGRAM, ("axial", 5, 7), ("tangential", -2, 2)),
         (SliceMode.TANGENTIAL, ("view", 2, 5), ("axial", 5, 7)),
     ],
 )
-def test_row_0_is_drawn_at_the_top_and_column_0_at_the_left(shown, app, mode, rows, cols):
+def test_row_0_is_drawn_at_the_top_and_column_0_at_the_left(
+    shown: ViewerWindow, app: QtWidgets.QApplication, mode, rows, cols
+):
     win = shown
     win.vm.load(_asymmetric_source())
     win.vm.pane.set_slice_mode(mode)
@@ -502,11 +511,11 @@ def test_row_0_is_drawn_at_the_top_and_column_0_at_the_left(shown, app, mode, ro
     assert vb.yInverted() and not vb.xInverted()
     assert win.pane.plot.getAxis("left").labelText == rows[0] and win.pane.plot.getAxis("bottom").labelText == cols[0]
     n_rows, n_cols = rows[2] - rows[1] + 1, cols[2] - cols[1] + 1
-    assert win.pane.img.image.shape == (n_rows, n_cols)
+    assert need(win.pane.img.image).shape == (n_rows, n_cols)
     rect = win.pane.img.mapRectToView(win.pane.img.boundingRect())
-    assert (rect.left(), rect.top(), rect.width(), rect.height()) == pytest.approx(
-        (cols[1] - 0.5, rows[1] - 0.5, n_cols, n_rows)
-    )  # integer axis values are pixel centres
+    assert (need(rect).left(), need(rect).top(), need(rect).width(), need(rect).height()) == pytest.approx(
+        (cols[1] - 0.5, rows[1] - 0.5, n_cols, n_rows)  # integer axis values are pixel centres
+    )
 
     def scene_of(r, c):  # where the centre of image pixel (row r, column c) lands in the scene
         p = win.pane.img.mapToScene(QtCore.QPointF(c + 0.5, r + 0.5))
@@ -523,7 +532,7 @@ def test_row_0_is_drawn_at_the_top_and_column_0_at_the_left(shown, app, mode, ro
     assert axes_of(n_rows - 1, n_cols - 1) == pytest.approx((cols[2], rows[2]))
 
 
-def test_arrow_keys_choose_a_segment_of_the_focused_switch(win, app):
+def test_arrow_keys_choose_a_segment_of_the_focused_switch(win: ViewerWindow, app: QtWidgets.QApplication):
     from PySide6 import QtCore
 
     Key = QtCore.Qt.Key

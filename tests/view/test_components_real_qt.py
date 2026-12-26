@@ -9,13 +9,14 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6 import QtCore, QtWidgets  # noqa: E402
+from PySide6 import QtCore, QtWidgets
 
-from pet_projection_data_visualization.model import SliceMode  # noqa: E402
-from pet_projection_data_visualization.view import components as ui  # noqa: E402
-from pet_projection_data_visualization.view.styling import apply_theme  # noqa: E402
-from pet_projection_data_visualization.view.theme import CHIP_HEIGHT, DARK, LIGHT  # noqa: E402
-from pet_projection_data_visualization.viewmodel import COLORMAP_OPTIONS, SLICE_MODE_OPTIONS  # noqa: E402
+from helpers import need
+from pet_projection_data_visualization.model import SliceMode
+from pet_projection_data_visualization.view import components as ui
+from pet_projection_data_visualization.view.styling import apply_theme
+from pet_projection_data_visualization.view.theme import CHIP_HEIGHT, DARK, LIGHT
+from pet_projection_data_visualization.viewmodel import COLORMAP_OPTIONS, SLICE_MODE_OPTIONS
 
 
 @pytest.fixture(scope="module")
@@ -28,7 +29,7 @@ def app():
     [lambda: ui.SegmentedControl(SLICE_MODE_OPTIONS), lambda: ui.ChoiceCombo(SLICE_MODE_OPTIONS)],
     ids=["segmented", "combo"],
 )
-def test_choice_controls_share_one_contract(app, make):
+def test_choice_controls_share_one_contract(app: QtWidgets.QApplication, make):
     ctrl = make()
     seen = []
     ctrl.choiceChanged.connect(seen.append)
@@ -36,7 +37,7 @@ def test_choice_controls_share_one_contract(app, make):
     assert ctrl.choice() is SliceMode.VIEWGRAM and seen == []  # programmatic updates never emit
 
 
-def test_segmented_click_emits_the_value(app):
+def test_segmented_click_emits_the_value(app: QtWidgets.QApplication):
     ctrl = ui.SegmentedControl(SLICE_MODE_OPTIONS)
     seen = []
     ctrl.choiceChanged.connect(seen.append)
@@ -46,7 +47,7 @@ def test_segmented_click_emits_the_value(app):
     assert not ctrl._buttons[0].isEnabled()
 
 
-def test_combo_activation_emits_the_value(app):
+def test_combo_activation_emits_the_value(app: QtWidgets.QApplication):
     ctrl = ui.ChoiceCombo(COLORMAP_OPTIONS)
     seen = []
     ctrl.choiceChanged.connect(seen.append)
@@ -54,7 +55,7 @@ def test_combo_activation_emits_the_value(app):
     assert seen == [COLORMAP_OPTIONS.values[1]]
 
 
-def test_chip_row_grows_shrinks_and_reuses_widgets(app):
+def test_chip_row_grows_shrinks_and_reuses_widgets(app: QtWidgets.QApplication):
     row = ui.ChipRow()
     row.set_chips(["a", "b", "c"])
     assert row.texts() == ["a", "b", "c"]
@@ -63,7 +64,7 @@ def test_chip_row_grows_shrinks_and_reuses_widgets(app):
     assert row.texts() == ["x"] and row._chips[0] is first and len(row._chips) == 3
 
 
-def test_metric_grid_fills_wraps_and_hides_extras(app):
+def test_metric_grid_fills_wraps_and_hides_extras(app: QtWidgets.QApplication):
     grid = ui.MetricGrid(columns=3)
     grid.set_metrics([("Min", "1"), ("Max", "2"), ("Mean", "3"), ("Std", "4")])
     assert grid.pairs() == [("Min", "1"), ("Max", "2"), ("Mean", "3"), ("Std", "4")]
@@ -71,37 +72,38 @@ def test_metric_grid_fills_wraps_and_hides_extras(app):
     assert grid.pairs() == [("Only", "9")]
 
 
-def test_banner_shows_hides_and_emits_dismissed(app):
+def test_banner_shows_hides_and_emits_dismissed(app: QtWidgets.QApplication):
     b = ui.Banner()
     assert b.isHidden()
     b.show_message("boom")
     assert not b.isHidden() and b.label.text() == "boom"
     fired = []
     b.dismissed.connect(lambda: fired.append(1))
-    b.findChild(QtWidgets.QPushButton).click()
+    button = b.findChild(QtWidgets.QPushButton)
+    need(button).click()
     assert fired == [1]
     b.show_message(None)
     assert b.isHidden()
 
 
-def test_card_title_and_body(app):
+def test_card_title_and_body(app: QtWidgets.QApplication):
     assert ui.Card("Slice").title_label.text() == "SLICE" and ui.Card().title_label.isHidden()
     card = ui.Card("x")
     card.body.addWidget(QtWidgets.QLabel("hi"))
     assert card.body.count() == 1
 
 
-def test_a_long_card_title_wraps_instead_of_widening_the_card(app):
+def test_a_long_card_title_wraps_instead_of_widening_the_card(app: QtWidgets.QApplication):
     short, long = ui.Card("TOF profile"), ui.Card("TOF profile of the frozen LOR (click or Esc releases)")
     assert long.title_label.wordWrap()
     assert long.minimumSizeHint().width() <= short.minimumSizeHint().width() + 40
 
 
 @pytest.mark.parametrize("style", ["Fusion", "Windows"])
-def test_compact_buttons_are_as_wide_as_their_text_in_any_style(app, style):
+def test_compact_buttons_are_as_wide_as_their_text_in_any_style(app: QtWidgets.QApplication, style):
     """Fusion and the Windows styles make a push button with text at least 75-80 px wide; a row of
     ‹ › ▶ and Bin | Sum | Mean | Max then made the window wider than a laptop screen (Windows CI)."""
-    if style.lower() not in [k.lower() for k in QtWidgets.QStyleFactory.keys()]:
+    if style.lower() not in [k.lower() for k in QtWidgets.QStyleFactory.keys()]:  # noqa: SIM118 - a static method of Qt, not a dict
         pytest.skip(f"no {style} style here")
     old_style, old_sheet = app.style().name(), app.styleSheet()
     app.setStyleSheet("")
@@ -125,7 +127,7 @@ def test_compact_buttons_are_as_wide_as_their_text_in_any_style(app, style):
         app.setStyleSheet(old_sheet)
 
 
-def test_empty_state_actions_call_back(app):
+def test_empty_state_actions_call_back(app: QtWidgets.QApplication):
     es = ui.EmptyState("t", "h")
     hits = []
     btn = es.add_action("Go", lambda: hits.append(1), primary=True)
@@ -133,14 +135,14 @@ def test_empty_state_actions_call_back(app):
     assert hits == [1] and btn.property("variant") == "primary"
 
 
-def test_empty_state_keeps_qwidget_actions(app):
+def test_empty_state_keeps_qwidget_actions(app: QtWidgets.QApplication):
     """The button row must not shadow QWidget.actions() (it used to be stored as ``self.actions``)."""
     es = ui.EmptyState("t", "h")
     btn = es.add_action("Go", lambda: None)
     assert es.actions() == [] and es.action_row.indexOf(btn) == 0
 
 
-def test_axis_row_emits_only_for_user_input(app):
+def test_axis_row_emits_only_for_user_input(app: QtWidgets.QApplication):
     ctrl = ui.AxisRowControl()
     seen, steps, plays = [], [], []
     ctrl.userChanged.connect(seen.append)
@@ -157,24 +159,24 @@ def test_axis_row_emits_only_for_user_input(app):
     assert steps == [-1, 1] and plays == [True]
 
 
-def test_axis_row_shows_playing_disabled_and_the_ends_of_the_range(app):
+def test_axis_row_shows_playing_disabled_and_the_ends_of_the_range(app: QtWidgets.QApplication):
     ctrl = ui.AxisRowControl(extra=QtWidgets.QLabel("extra"))
     ctrl.show_row("TOF bin", 0, 4, 0, True, True, "", True)
     assert ctrl.play_button.isChecked() and ctrl.play_button.text() == ui.PAUSE_TEXT
     assert not ctrl._prev.isEnabled() and ctrl._next.isEnabled()  # at the first bin
     ctrl.show_row("TOF bin", 0, 4, 2, False, False, "choose Bin", False)
-    assert not ctrl._spin.isEnabled() and not ctrl.play_button.isEnabled() and ctrl.extra.isEnabled()
+    assert not ctrl._spin.isEnabled() and not ctrl.play_button.isEnabled() and need(ctrl.extra).isEnabled()
     assert ctrl.play_button.toolTip() == "choose Bin" and not ctrl._prev.isEnabled()
 
 
-def test_apply_theme_installs_stylesheet_and_palette(app):
+def test_apply_theme_installs_stylesheet_and_palette(app: QtWidgets.QApplication):
     for pal in (DARK, LIGHT):
         apply_theme(app, pal)
         assert pal.accent in app.styleSheet()
         assert app.palette().window().color().name() == pal.canvas
 
 
-def test_apply_theme_sets_disabled_text_colour(app):
+def test_apply_theme_sets_disabled_text_colour(app: QtWidgets.QApplication):
     from PySide6 import QtGui
 
     apply_theme(app, DARK)
@@ -182,14 +184,14 @@ def test_apply_theme_sets_disabled_text_colour(app):
     assert c.name() == DARK.text_muted
 
 
-def _settle(app, widget):
+def _settle(app: QtWidgets.QApplication, widget):
     widget.show()
     for _ in range(3):
         app.processEvents()
 
 
 @pytest.mark.parametrize("text", ["axial 11", "Sinogram segment -12, axial 140, TOF bin 33 of 33 (Sum)"])
-def test_chip_is_never_smaller_than_its_text(app, text):
+def test_chip_is_never_smaller_than_its_text(app: QtWidgets.QApplication, text):
     apply_theme(app, DARK)
     chip = ui.Chip(text)
     _settle(app, chip)
@@ -201,7 +203,7 @@ def test_chip_is_never_smaller_than_its_text(app, text):
     chip.close()
 
 
-def test_chip_row_keeps_its_size_beside_a_long_title(app):
+def test_chip_row_keeps_its_size_beside_a_long_title(app: QtWidgets.QApplication):
     apply_theme(app, DARK)
     header = QtWidgets.QWidget()
     row = QtWidgets.QHBoxLayout(header)
@@ -219,7 +221,7 @@ def test_chip_row_keeps_its_size_beside_a_long_title(app):
     header.close()
 
 
-def test_elided_label_keeps_its_text_and_only_elides_when_short_of_space(app):
+def test_elided_label_keeps_its_text_and_only_elides_when_short_of_space(app: QtWidgets.QApplication):
     label = ui.ElidedLabel("short")
     label.resize(400, 30)
     _settle(app, label)
@@ -232,7 +234,7 @@ def test_elided_label_keeps_its_text_and_only_elides_when_short_of_space(app):
     label.close()
 
 
-def test_metric_grid_reflows_into_balanced_rows_when_narrow(app):
+def test_metric_grid_reflows_into_balanced_rows_when_narrow(app: QtWidgets.QApplication):
     apply_theme(app, DARK)
     holder = QtWidgets.QWidget()  # a top-level layout would pin the grid's minimum
     grid = ui.MetricGrid(columns=6, parent=holder)
@@ -252,7 +254,7 @@ def test_metric_grid_reflows_into_balanced_rows_when_narrow(app):
     holder.close()
 
 
-def test_side_panel_narrows_to_its_content_but_never_cuts_it_off(app):
+def test_side_panel_narrows_to_its_content_but_never_cuts_it_off(app: QtWidgets.QApplication):
     apply_theme(app, DARK)
     content = QtWidgets.QWidget()
     col = QtWidgets.QVBoxLayout(content)
@@ -276,7 +278,7 @@ def test_side_panel_narrows_to_its_content_but_never_cuts_it_off(app):
     holder.close()
 
 
-def test_side_panel_widens_past_its_maximum_rather_than_cut_off_wider_content(app):
+def test_side_panel_widens_past_its_maximum_rather_than_cut_off_wider_content(app: QtWidgets.QApplication):
     """With large fonts the content can need more than ``max_width``: the panel grows instead of clipping."""
     apply_theme(app, DARK)
     content = QtWidgets.QWidget()

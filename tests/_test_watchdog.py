@@ -28,6 +28,7 @@ def timeout_seconds(environ: Mapping[str, str] = os.environ) -> float:
         return DEFAULT_TIMEOUT_S
     try:
         return max(0.0, float(raw))
+    # guardlint: ignore[exceptions/no-silent-fallback] a mistyped limit must not turn the watchdog off
     except ValueError:
         return DEFAULT_TIMEOUT_S
 

@@ -20,9 +20,10 @@ import math
 import os
 import sys
 import warnings
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import ModuleType
-from typing import Any, Callable, Mapping, TypeAlias, TypeVar
+from typing import Any, TypeAlias, TypeVar
 
 import numpy as np
 import numpy.typing as npt
@@ -34,6 +35,7 @@ from .stir_config import (
     ResolvedStirPath,
     StirLocation,
     has_stir,
+    is_dir,
     is_frozen,
     load_saved_path,
     locate_stir,
@@ -48,7 +50,7 @@ __all__ = ["ENV_VAR", "SwigProjData", "SwigStirGateway", "import_stir"]
 # The SWIG-generated ``stir`` module ships no type information, so the module and every object it returns
 # (ProjData, segments, sinograms, ...) are dynamic. This alias is the one place in the package where ``Any``
 # is allowed; everything this file hands to other layers is converted to plain Python / numpy types first.
-StirObject: TypeAlias = Any  # pyrefly: ignore[explicit-any]
+StirObject: TypeAlias = Any  # pyrefly: ignore[explicit-any]  # SWIG has no types, see above
 
 _T = TypeVar("_T")
 _log = logging.getLogger(__name__)
@@ -69,8 +71,8 @@ def _module_dir(module: ModuleType) -> str | None:
     f = getattr(module, "__file__", None)
     if not f:
         return None
-    folder = os.path.dirname(os.path.abspath(f))
-    return os.path.dirname(folder) if os.path.basename(f).startswith("__init__.") else folder
+    file = Path(os.path.abspath(f))  # noqa: PTH100 - Path.resolve() would follow links
+    return str(file.parent.parent if file.name.startswith("__init__.") else file.parent)
 
 
 # where stir came from after a better candidate failed: later calls need not warn about that again
@@ -131,7 +133,7 @@ def import_stir(
     explicit = bool(extra_path and extra_path.strip())
     saved = None if explicit or is_frozen() else load_saved_path(config_file)
     candidates = stir_candidates(extra_path, os.environ if environ is None else environ, saved)
-    if explicit and not os.path.isdir(candidates[0].location.python_dir):
+    if explicit and not is_dir(candidates[0].location.python_dir):
         raise StirNotFoundError(f"STIR python path does not exist: {candidates[0].location.python_dir}")
     loaded = sys.modules.get("stir")
     if loaded is not None:
@@ -200,7 +202,7 @@ def probe_stir(
     problem = None
     for candidate in candidates:
         folder, origin = candidate.location.python_dir, candidate.source.value
-        if not os.path.isdir(folder):
+        if not is_dir(folder):
             reason: str | None = f"STIR python path from {origin} does not exist: {folder}"
         elif not has_stir(Path(folder)):
             reason = f"STIR not found in {folder} ({origin})"
@@ -213,17 +215,19 @@ def probe_stir(
         return False, problem or f"STIR not found. {STIR_MISSING_HINT}"
     try:
         spec = importlib.util.find_spec("stir")
+    # guardlint: ignore[exceptions/no-silent-fallback] the status line then says that STIR was not found
     except (ImportError, ValueError):
         spec = None
     if spec is None or spec.origin is None:  # no origin: only a folder of that name, not a Python package
         return False, problem or f"STIR not found. {STIR_MISSING_HINT}"
-    return True, f"STIR found in {os.path.dirname(spec.origin)}; loaded when a file needs it"
+    return True, f"STIR found in {Path(spec.origin).parent}; loaded when a file needs it"
 
 
 def _try(fn: Callable[[], _T]) -> _T | None:
     """Best-effort call for optional metadata; STIR API details vary between versions."""
     try:
         return fn()
+    # guardlint: ignore[exceptions/no-silent-fallback] only metadata() uses it: the line is left out of the details
     except Exception:  # noqa: BLE001 - metadata only, never fatal
         return None
 
@@ -373,6 +377,7 @@ class SwigProjData:
         # only, which C++ name hiding (and so SWIG) does not carry over to the subclasses; it is the fallback.
         try:
             return self._pd.get_segment_by_view(segment, tof_bin)
+        # guardlint: ignore[exceptions/no-silent-fallback] the other overload; if that fails too, it raises
         except TypeError:
             return self._pd.get_segment_by_view(self._stir.SegmentIndices(segment, tof_bin))
 
@@ -409,12 +414,13 @@ class SwigProjData:
     def _check_axis_order(self, seg: StirObject, arr: npt.NDArray[np.float32], first_axial: int) -> None:
         """Compare against STIR's own sinogram accessor once, to catch axis-order surprises
         that the shape check cannot see (e.g. when views == axial positions)."""
-        ref = _try(lambda: np.asarray(seg.get_sinogram(first_axial).as_array(), dtype=np.float32))
-        if (
-            ref is not None
-            and ref.shape == arr[:, 0, :].shape
-            and not np.array_equal(ref, arr[:, 0, :], equal_nan=True)
-        ):
+        try:
+            ref = np.asarray(seg.get_sinogram(first_axial).as_array(), dtype=np.float32)
+        except Exception as exc:  # noqa: BLE001 - the data may still be right, so it is shown, with a warning
+            warnings.warn(f"could not check the axis order of the STIR data: {exc}", RuntimeWarning, stacklevel=3)
+            self._layout_checked = True  # warn once
+            return
+        if ref.shape == arr[:, 0, :].shape and not np.array_equal(ref, arr[:, 0, :], equal_nan=True):
             raise RuntimeError(
                 "segment.as_array() does not match segment.get_sinogram(); "
                 "assumed axis order (view, axial, tangential) is wrong for this STIR version."

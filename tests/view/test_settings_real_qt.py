@@ -3,6 +3,7 @@
 recent files and the pane's choices, in a QSettings INI file. Real PySide6, offscreen."""
 
 import os
+from pathlib import Path
 
 import pytest
 
@@ -10,12 +11,14 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6 import QtCore, QtWidgets  # noqa: E402
+from PySide6 import QtCore, QtWidgets
 
-from fakes import small_demo  # noqa: E402
-from pet_projection_data_visualization.view.theme import DARK, LIGHT  # noqa: E402
-from pet_projection_data_visualization.view.window import KEY_PLOT_COLUMN, KEY_STATE, ViewerWindow, saved_theme  # noqa: E402
-from pet_projection_data_visualization.viewmodel import LineMode, ViewerViewModel  # noqa: E402
+from fakes import small_demo
+from helpers import as_is
+from pet_projection_data_visualization.stir_interface.stir_config import StirSetupActions
+from pet_projection_data_visualization.view.theme import DARK, LIGHT
+from pet_projection_data_visualization.view.window import KEY_PLOT_COLUMN, KEY_STATE, ViewerWindow, saved_theme
+from pet_projection_data_visualization.viewmodel import LineMode, ViewerViewModel
 
 
 @pytest.fixture(scope="module")
@@ -28,7 +31,7 @@ def ini(tmp_path):
     return str(tmp_path / "viewer.ini")
 
 
-def _dispose(win):
+def _dispose(win: ViewerWindow):
     """Close (which saves) and delete now, not at some later test's processEvents()."""
     win._timer.stop()
     win.close()
@@ -37,7 +40,7 @@ def _dispose(win):
 
 
 def _window(ini_path, palette=DARK):
-    vm = ViewerViewModel(lambda o: o)
+    vm = ViewerViewModel(as_is)
     settings = QtCore.QSettings(ini_path, QtCore.QSettings.Format.IniFormat)
     win = ViewerWindow(vm, palette, settings)
     vm.load(small_demo())
@@ -46,7 +49,7 @@ def _window(ini_path, palette=DARK):
     return win
 
 
-def test_a_new_window_starts_where_the_last_one_closed(app, ini, monkeypatch):
+def test_a_new_window_starts_where_the_last_one_closed(app: QtWidgets.QApplication, ini, monkeypatch):
     win = _window(ini)
     win.vm.pane.set_colormap("inferno")
     win.vm.pane.set_line_mode(LineMode.FREE)
@@ -55,8 +58,8 @@ def test_a_new_window_starts_where_the_last_one_closed(app, ini, monkeypatch):
     win.vm.recent_files = ("/data/x.hs",)
     win.pane.plot_splitter.setSizes([300, 120])
     QtWidgets.QApplication.processEvents()
-    geometry = bytes(win.saveGeometry())
-    panels = [bytes(win.pane.plot_splitter.saveState())]
+    geometry = win.saveGeometry().data()
+    panels = [win.pane.plot_splitter.saveState().data()]
     _dispose(win)  # saves
     settings = QtCore.QSettings(ini, QtCore.QSettings.Format.IniFormat)
     assert saved_theme(settings) == "light"
@@ -65,7 +68,7 @@ def test_a_new_window_starts_where_the_last_one_closed(app, ini, monkeypatch):
     restored = []
     monkeypatch.setattr(ViewerWindow, "restoreGeometry", lambda self, g: restored.append(bytes(g)) or True)
     monkeypatch.setattr(QtWidgets.QSplitter, "restoreState", lambda self, s: restored.append(bytes(s)) or True)
-    again = ViewerWindow(ViewerViewModel(lambda o: o), LIGHT, QtCore.QSettings(ini, QtCore.QSettings.Format.IniFormat))
+    again = ViewerWindow(ViewerViewModel(as_is), LIGHT, QtCore.QSettings(ini, QtCore.QSettings.Format.IniFormat))
     try:
         assert restored == [geometry]
         pane = again.vm.pane
@@ -74,7 +77,7 @@ def test_a_new_window_starts_where_the_last_one_closed(app, ini, monkeypatch):
         assert again.vm.recent_files == ("/data/x.hs",) and again.recent_buttons
         again.vm.load(small_demo())  # the panel sizes come back with the first data set
         QtWidgets.QApplication.processEvents()
-        assert restored == [geometry] + panels
+        assert restored == [geometry, *panels]
         again.vm.load(small_demo())  # ... once
         QtWidgets.QApplication.processEvents()
         assert len(restored) == 2
@@ -82,15 +85,15 @@ def test_a_new_window_starts_where_the_last_one_closed(app, ini, monkeypatch):
         _dispose(again)
 
 
-def test_without_settings_nothing_is_saved(app, ini):
-    vm = ViewerViewModel(lambda o: o)
+def test_without_settings_nothing_is_saved(app: QtWidgets.QApplication, ini):
+    vm = ViewerViewModel(as_is)
     win = ViewerWindow(vm)
     win.save_settings()  # no QSettings: a no-op
     _dispose(win)
-    assert not os.path.exists(ini)
+    assert not Path(ini).exists()
 
 
-def test_a_damaged_settings_file_starts_from_the_defaults(app, ini):
+def test_a_damaged_settings_file_starts_from_the_defaults(app: QtWidgets.QApplication, ini):
     settings = QtCore.QSettings(ini, QtCore.QSettings.Format.IniFormat)
     settings.setValue(KEY_STATE, "{not json")
     settings.setValue("window/theme", "neon")
@@ -104,7 +107,7 @@ def test_a_damaged_settings_file_starts_from_the_defaults(app, ini):
         _dispose(win)
 
 
-def test_launch_uses_the_saved_theme_unless_one_is_given(app, monkeypatch):
+def test_launch_uses_the_saved_theme_unless_one_is_given(app: QtWidgets.QApplication, monkeypatch):
     from pet_projection_data_visualization import app as app_module
 
     settings = app_module.open_settings()  # in the tests' private folder (conftest)
@@ -130,14 +133,14 @@ def test_launch_uses_the_saved_theme_unless_one_is_given(app, monkeypatch):
     assert themes == ["light", "dark"]
 
 
-def test_a_session_without_data_keeps_the_saved_plot_heights(app, ini):
+def test_a_session_without_data_keeps_the_saved_plot_heights(app: QtWidgets.QApplication, ini):
     """Review finding: closing before anything was loaded saved the splitter of plots that were never shown."""
     key = KEY_PLOT_COLUMN
     win = _window(ini)
     win.pane.plot_splitter.setSizes([400, 250])
     _dispose(win)
     saved = QtCore.QSettings(ini, QtCore.QSettings.Format.IniFormat).value(key)
-    empty = ViewerWindow(ViewerViewModel(lambda o: o), DARK, QtCore.QSettings(ini, QtCore.QSettings.Format.IniFormat))
+    empty = ViewerWindow(ViewerViewModel(as_is), DARK, QtCore.QSettings(ini, QtCore.QSettings.Format.IniFormat))
     empty.show()
     app.processEvents()
     _dispose(empty)
@@ -167,36 +170,39 @@ def test_plot_heights_saved_before_the_scanner_view_are_ignored(app, ini):
     _dispose(win)
 
 
-def test_settings_are_saved_before_the_stir_setup_may_restart_the_viewer(app, ini):
+def test_settings_are_saved_before_the_stir_setup_may_restart_the_viewer(app: QtWidgets.QApplication, ini, monkeypatch):
     """A restart replaces the process, so the window never closes. The theme in use counts, not the one at the start."""
     from pet_projection_data_visualization import app as app_module
 
     seen = []
     settings = QtCore.QSettings(ini, QtCore.QSettings.Format.IniFormat)
     vm, win = app_module.build(None, "dark", settings, restart_on_save=True)
+    assert isinstance(vm._stir_service, StirSetupActions)
     assert vm._stir_service._theme is None  # not passed on: the saved one is used
     win.set_palette(LIGHT)
-    vm.finish_stir_setup = lambda: seen.append(
-        QtCore.QSettings(ini, QtCore.QSettings.Format.IniFormat).value("window/theme")
-    )
-    vm.open_stir_setup = lambda: None
+
+    def finish() -> bool:
+        seen.append(QtCore.QSettings(ini, QtCore.QSettings.Format.IniFormat).value("window/theme"))
+        return False
+
+    monkeypatch.setattr(vm, "finish_stir_setup", finish)
+    monkeypatch.setattr(vm, "open_stir_setup", lambda: None)
     win._show_stir_setup()
     assert seen == []  # nothing asked for the setup
     from pet_projection_data_visualization.view import window as window_module
 
-    vm.open_stir_setup = lambda: object()
-    real, window_module.StirSetupDialog = window_module.StirSetupDialog, lambda setup, parent: win
-    win.exec = lambda: 0
+    monkeypatch.setattr(vm, "open_stir_setup", object)
+    monkeypatch.setattr(window_module, "StirSetupDialog", lambda setup, parent: win)
+    monkeypatch.setattr(win, "exec", lambda: 0, raising=False)
     try:
         win._show_stir_setup()
     finally:
-        window_module.StirSetupDialog = real
         win.set_palette(DARK)
         _dispose(win)
     assert seen == ["light"]
 
 
-def test_the_config_folder_variable_also_holds_the_viewer_settings(app, monkeypatch, tmp_path):
+def test_the_config_folder_variable_also_holds_the_viewer_settings(app: QtWidgets.QApplication, monkeypatch, tmp_path):
     from pathlib import Path
 
     from pet_projection_data_visualization import app as app_module

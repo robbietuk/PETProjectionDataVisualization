@@ -29,9 +29,9 @@ def test_a_column_profile_reads_the_exact_bins_along_the_row_axis():
 
 def test_axis_profile_rejects_pixels_off_the_image_and_unknown_axes():
     image = _image()
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="outside"):
         axis_profile(image, "view", row=4, col=0)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="outside"):
         axis_profile(image, "view", row=0, col=-1)  # no silent wrap-around
     with pytest.raises(KeyError):
         axis_profile(image, "axial", row=0, col=0)

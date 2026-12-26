@@ -4,7 +4,7 @@ import dataclasses
 import pytest
 
 from fakes import non_tof_source, small_demo
-from pet_projection_data_visualization.model import DIMENSIONS, Selection, SliceMode, TofMode
+from pet_projection_data_visualization.model import DIMENSIONS, ProjDataInfo, Selection, SliceMode, TofMode
 
 
 @pytest.fixture
@@ -12,7 +12,7 @@ def info():
     return small_demo().info
 
 
-def test_initial_is_central_and_valid(info):
+def test_initial_is_central_and_valid(info: ProjDataInfo):
     s = Selection.initial(info)
     assert s.segment == 0 and s.tangential == 0
     assert s.axial == (0 + 7) // 2 and s.view == (0 + 11) // 2 and s.tof == 2
@@ -28,7 +28,7 @@ def test_initial_when_segment_zero_or_tangential_zero_absent():
     assert (s.segment, s.tangential) == (1, 5) and s.is_valid_for(info)
 
 
-def test_selection_is_immutable(info):
+def test_selection_is_immutable(info: ProjDataInfo):
     s = Selection.initial(info)
     with pytest.raises(dataclasses.FrozenInstanceError):
         s.segment = 3  # type: ignore[misc]
@@ -37,7 +37,7 @@ def test_selection_is_immutable(info):
 
 
 @pytest.mark.parametrize("dim", DIMENSIONS)
-def test_with_value_clamps_both_ends(info, dim):
+def test_with_value_clamps_both_ends(info: ProjDataInfo, dim):
     s = Selection.initial(info)
     lo, hi = s.range(info, dim)
     assert s.with_value(info, dim, hi + 100).get(dim) == hi
@@ -45,14 +45,14 @@ def test_with_value_clamps_both_ends(info, dim):
     assert s.with_value(info, dim, lo).get(dim) == lo
 
 
-def test_changing_segment_reclamps_axial(info):
+def test_changing_segment_reclamps_axial(info: ProjDataInfo):
     s = Selection.initial(info).with_value(info, "axial", 7)
     assert s.range(info, "axial") == (0, 7)
     t = s.with_value(info, "segment", 1)  # segment +-1 has fewer axial positions
     assert t.range(info, "axial") == (0, 3) and t.axial == 3 and t.is_valid_for(info)
 
 
-def test_unknown_dimension_raises(info):
+def test_unknown_dimension_raises(info: ProjDataInfo):
     s = Selection.initial(info)
     with pytest.raises(KeyError):
         s.get("nope")
@@ -61,13 +61,13 @@ def test_unknown_dimension_raises(info):
 
 
 @pytest.mark.parametrize(
-    "mode,dim", [(SliceMode.SINOGRAM, "axial"), (SliceMode.VIEWGRAM, "view"), (SliceMode.TANGENTIAL, "tangential")]
+    ("mode", "dim"), [(SliceMode.SINOGRAM, "axial"), (SliceMode.VIEWGRAM, "view"), (SliceMode.TANGENTIAL, "tangential")]
 )
-def test_active_dimension(info, mode, dim):
+def test_active_dimension(info: ProjDataInfo, mode, dim):
     assert Selection.initial(info).with_slice_mode(mode).active_dimension == dim
 
 
-def test_step_tof_wraps_both_directions(info):
+def test_step_tof_wraps_both_directions(info: ProjDataInfo):
     s = Selection.initial(info).with_value(info, "tof", info.max_tof)
     assert s.step_tof(info, 1).tof == info.min_tof
     assert s.step_tof(info, -1).tof == info.max_tof - 1
@@ -81,5 +81,5 @@ def test_step_tof_on_non_tof_data_is_identity():
     assert s.step_tof(info, 5) == s
 
 
-def test_is_valid_for_detects_out_of_range(info):
+def test_is_valid_for_detects_out_of_range(info: ProjDataInfo):
     assert not dataclasses.replace(Selection.initial(info), view=999).is_valid_for(info)

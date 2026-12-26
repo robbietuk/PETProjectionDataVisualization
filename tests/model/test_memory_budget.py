@@ -4,19 +4,21 @@
 import gc
 import tracemalloc
 import weakref
+from collections.abc import Callable
 
 import numpy as np
 import pytest
 
 from fakes import CountingSource, LazyTofSource, SinogramCountingSource, non_tof_source, small_demo
-from pet_projection_data_visualization.model import ProjDataset, Selection, TofMode
+from helpers import need
+from pet_projection_data_visualization.model import ProjDataset, ProjDataSource, Selection, TofMode
 from pet_projection_data_visualization.model.cache import ByteBudget, LRUCache
 from pet_projection_data_visualization.model.dataset import DEFAULT_CACHE_BYTES
 
 REDUCTIONS = (TofMode.SUM, TofMode.MEAN, TofMode.MAX)
 
 
-def seg_bytes(src) -> int:
+def seg_bytes(src: ProjDataSource) -> int:
     i = src.info
     return i.num_views * i.num_axial(0) * i.num_tangential * 4  # segment 0 is the largest
 
@@ -90,9 +92,9 @@ def test_peek_does_not_refresh_an_entry():
 
 
 def test_budget_arguments_are_checked():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="must be >= 0"):
         ByteBudget(-1)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="not both"):
         LRUCache(2, max_bytes=10, budget=ByteBudget(10))
 
 
@@ -135,7 +137,7 @@ def test_reductions_match_numpy_on_large_tof_data():
     ds = ProjDataset(src, cache_bytes=seg_bytes(src))
     bins = np.stack([src.get_segment(1, k) for k in src.info.tof_bins])
     expected = (bins.sum(axis=0, dtype=np.float64), bins.mean(axis=0, dtype=np.float64), bins.max(axis=0))
-    for mode, want in zip(REDUCTIONS, expected):
+    for mode, want in zip(REDUCTIONS, expected, strict=True):
         np.testing.assert_allclose(ds.segment_array(1, mode), want, rtol=1e-6)
 
 
@@ -158,7 +160,7 @@ def test_spare_entries_are_added_only_if_there_is_room_and_dropped_first():
     c.put("a", np.zeros(100, np.uint8))
     assert c.keep_spare("s1", np.zeros(100, np.uint8)) and c.keep_spare("s2", np.zeros(100, np.uint8))
     assert not c.keep_spare("s3", np.zeros(100, np.uint8)) and "a" in c
-    c.get("s1")  # asked for: no longer spare
+    c.get("s1")  # asked for: not spare now
     c.put("b", np.zeros(100, np.uint8))
     assert "s2" not in c and "a" in c and "s1" in c and c.nbytes == 300
 
@@ -201,7 +203,7 @@ def test_a_reduction_keeps_its_bins_only_in_free_room():
         for mode in REDUCTIONS:
             ds.segment_array(segment, mode)
         assert src.reads == before + n
-    assert ds.cached_bytes <= ds.cache_bytes
+    assert ds.cached_bytes <= need(ds.cache_bytes)
     small = ProjDataset(src, cache_bytes=3 * seg_bytes(src))
     viewed = small.segment_array(0, TofMode.BIN, 0)
     small.segment_array(0, TofMode.SUM)
@@ -230,7 +232,7 @@ def test_stepping_after_a_global_range_does_not_read_again_if_the_results_fit(be
     assert src.reads == reads
 
 
-@pytest.mark.parametrize("extra, rereads", [(3, 0), (0.5, 3)])  # 0.5: as 33 bins of 30.6 MiB in 1 GiB
+@pytest.mark.parametrize(("extra", "rereads"), [(3, 0), (0.5, 3)])  # 0.5: as 33 bins of 30.6 MiB in 1 GiB
 def test_reducing_another_segment_after_playback_reads_its_bins_once(extra, rereads):
     src = CountingSource(LazyTofSource())
     n = src.info.num_tof_bins
@@ -265,7 +267,7 @@ def test_global_ranges_of_all_modes_read_the_data_once_if_it_fits():
 
 
 @pytest.mark.parametrize("source", [LazyTofSource, lambda: LazyTofSource(tof_bins=1, max_segment=12), non_tof_source])
-def test_a_second_pass_reads_nothing_if_everything_fits(source):
+def test_a_second_pass_reads_nothing_if_everything_fits(source: Callable[[], ProjDataSource]):
     src = CountingSource(source())
     ds = ProjDataset(src, cache_bytes=src.info.total_bins * 8)
     modes = REDUCTIONS if src.info.is_tof else (TofMode.BIN,)
@@ -318,10 +320,10 @@ def test_a_failing_bin_does_not_make_hovering_read_the_others_again():
     ds = ProjDataset(src)
     ds.segment_array(0, TofMode.BIN, 0)
     for view in range(5):
-        with pytest.raises(OSError):
+        with pytest.raises(OSError, match="truncated"):
             ds.tof_profile(0, view, 5, 0)
     assert src.sinogram_reads == src.info.num_tof_bins - 1 + 4  # bin 0 is cached; the last is tried again
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, match="truncated"):
         ds.tof_profile(0, 0, 6, 0)
     broken[0] = False
     for axial in (5, 6):
@@ -334,10 +336,10 @@ def test_what_was_in_use_is_dropped_when_it_no_longer_fits():
     ds = ProjDataset(src, cache_bytes=seg_bytes(src))
     ds.segment_array(0, TofMode.SUM)
     ds.tof_profile(0, 0, 5, 0)
-    assert ds.cached_bytes > ds.cache_bytes  # both are in use
+    assert ds.cached_bytes > need(ds.cache_bytes)  # both are in use
     ds.segment_array(3, TofMode.BIN, 0)
     ds.segment_array(3, TofMode.BIN, 0)
-    assert ds.cached_bytes <= ds.cache_bytes
+    assert ds.cached_bytes <= need(ds.cache_bytes)
 
 
 def test_changing_segment_releases_the_profile_and_a_failed_read_keeps_the_view():
@@ -346,7 +348,7 @@ def test_changing_segment_releases_the_profile_and_a_failed_read_keeps_the_view(
     ds.segment_array(0, TofMode.BIN, 0)
     ds.tof_profile(0, 0, 5, 0)
     src.fail = True
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, match="disk went away"):
         ds.segment_array(1, TofMode.BIN, 0)
     ds.segment_array(0, TofMode.BIN, 0)  # still cached
     ds.tof_profile(0, 1, 5, 0)
@@ -362,7 +364,7 @@ def test_global_range_keeps_the_segment_being_viewed():
     ds.segment_array(0, TofMode.BIN, 2)
     ds.global_range(Selection.initial(src.info))
     ds.global_range(Selection.initial(src.info).with_tof_mode(TofMode.MAX))
-    assert ds.cached_bytes <= ds.cache_bytes
+    assert ds.cached_bytes <= need(ds.cache_bytes)
     reads = src.reads
     ds.segment_array(0, TofMode.SUM)
     ds.segment_array(0, TofMode.BIN, 2)

@@ -12,14 +12,14 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
+from PySide6 import QtCore, QtGui, QtWidgets
 
-from fakes import small_demo  # noqa: E402
-from pet_projection_data_visualization.model import ProjDataset, SliceMode  # noqa: E402
-from pet_projection_data_visualization.view.pane import coloured, colormap  # noqa: E402
-from pet_projection_data_visualization.view.scanner_view import ScannerView  # noqa: E402
-from pet_projection_data_visualization.view.theme import DARK, LIGHT  # noqa: E402
-from pet_projection_data_visualization.viewmodel import (  # noqa: E402
+from fakes import small_demo
+from pet_projection_data_visualization.model import ProjDataset, SliceMode
+from pet_projection_data_visualization.view.pane import colormap, coloured
+from pet_projection_data_visualization.view.scanner_view import ScannerView
+from pet_projection_data_visualization.view.theme import DARK, LIGHT
+from pet_projection_data_visualization.viewmodel import (
     ALONG_AXIS,
     SIDE,
     Camera,
@@ -394,7 +394,7 @@ def test_the_axes_in_the_corner_are_named_and_turned_like_the_scanner(vm):
         def __getattr__(self, name):
             return lambda *args: QtGui.QFont() if name == "font" else None
 
-        def drawText(self, where, _flags, text):  # noqa: N802 - Qt naming
+        def drawText(self, where, _flags, text):
             texts[text] = (where.center().x(), where.center().y())
 
     view.set_camera(ALONG_AXIS)  # from the bed: x right, y down, z to the eye

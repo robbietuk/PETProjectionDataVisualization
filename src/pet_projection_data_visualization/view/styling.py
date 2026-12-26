@@ -129,7 +129,7 @@ class _SceneWidthFollower(QtCore.QObject):
         self._widget = widget
 
     @override
-    def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:  # noqa: N802 - Qt override
+    def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
         if event.type() == QtCore.QEvent.Type.LayoutRequest:
             _apply_scene_minimum(self._widget)  # no invalidate here: that would post another request
         return False

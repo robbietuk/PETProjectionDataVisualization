@@ -94,11 +94,13 @@ def test_build_wires_the_stir_setup_into_the_view_model(monkeypatch):
     from PySide6 import QtWidgets
 
     from pet_projection_data_visualization.app import build
+    from pet_projection_data_visualization.stir_interface.stir_config import StirSetupActions
 
     _ = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     vm, win = build("/cli/stir", restart_on_save=True, cache_bytes=5 << 20)
     try:
         service = vm._stir_service
+        assert isinstance(service, StirSetupActions)
         assert service.stir_path == "/cli/stir" and service._restartable and service.initial_path() == "/cli/stir"
         assert service._cache_mib == 5 and vm._cache_bytes == 5 << 20
     finally:

@@ -15,8 +15,8 @@ from __future__ import annotations
 
 import argparse
 import importlib
-import os
 import sys
+from pathlib import Path
 from types import ModuleType
 
 from pet_projection_data_visualization.stir_interface.swig_gateway import StirObject
@@ -37,6 +37,7 @@ def max_timing_poss(scanner: StirObject) -> int:
         return 0
     try:
         return int(getter())
+    # guardlint: ignore[exceptions/no-silent-fallback] 0 means "not TOF", and find_tof_scanner raises if none is left
     except Exception:  # noqa: BLE001 - an unknown scanner may not answer at all
         return 0
 
@@ -62,6 +63,7 @@ def _empty_segment(stir: ModuleType, pd: StirObject, segment: int, tof_bin: int)
     # same two overloads as SwigProjData._segment_by_view: (segment, make_odd, timing_pos), then SegmentIndices
     try:
         return pd.get_empty_segment_by_view(segment, False, tof_bin)
+    # guardlint: ignore[exceptions/no-silent-fallback] the other overload; if that fails too, it raises
     except TypeError:
         return pd.get_empty_segment_by_view(stir.SegmentIndices(segment, tof_bin))
 
@@ -69,6 +71,7 @@ def _empty_segment(stir: ModuleType, pd: StirObject, segment: int, tof_bin: int)
 def _exam_info(stir: ModuleType) -> StirObject:
     try:
         return stir.ExamInfo(stir.ImagingModality(stir.ImagingModality.PT))
+    # guardlint: ignore[exceptions/no-silent-fallback] a default ExamInfo is enough for generated data
     except Exception:  # noqa: BLE001 - older bindings: default ExamInfo
         return stir.ExamInfo()
 
@@ -109,8 +112,7 @@ def main(argv: list[str] | None = None) -> int:
         p.error("the output path must end in .hs")
     if args.tof_bins < 2:
         p.error("--tof-bins must be at least 2")
-    folder = os.path.dirname(os.path.abspath(args.path))
-    os.makedirs(folder, exist_ok=True)
+    Path(args.path).parent.mkdir(parents=True, exist_ok=True)
 
     stir = importlib.import_module("stir")  # only needed here, so --help works without STIR
 

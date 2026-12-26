@@ -38,7 +38,7 @@ def test_only_outdated_pull_request_runs_are_cancelled():
     for name in CI:
         text = _read(name)
         groups += re.findall(
-            r"^  group: (\S+)-\$\{\{ github\.event\.pull_request\.number \|\| github\.run_id \}\}$", text, re.M
+            r"^  group: (\S+)-\$\{\{ github\.event\.pull_request\.number \|\| github\.run_id \}\}$", text, re.MULTILINE
         )
         assert "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n" in text, name
     # a workflow called by another one would cancel its caller if they shared a group
@@ -65,7 +65,7 @@ printf '%s' "$1" > "$out"
 def _fetch(tmp_path, failures):
     curl = tmp_path / "bin" / "curl"
     curl.parent.mkdir()
-    curl.write_text(FAKE_CURL)
+    curl.write_text(FAKE_CURL, encoding="utf-8")
     curl.chmod(0o755)
     log, dest = tmp_path / "curl.log", tmp_path / "data"
     env = {
@@ -79,11 +79,16 @@ def _fetch(tmp_path, failures):
     }
     r = subprocess.run(
         ["bash", str(ROOT / "scripts" / "ci_fetch_stir_data.sh"), str(dest), "a/b.hs", "c/d.s"],
+        check=False,
         env=env,
         capture_output=True,
         text=True,
     )
-    return r.returncode, {p.name: p.read_text() for p in dest.iterdir()}, len(log.read_text().splitlines())
+    return (
+        r.returncode,
+        {p.name: p.read_text(encoding="utf-8") for p in dest.iterdir()},
+        len(log.read_text(encoding="utf-8").splitlines()),
+    )
 
 
 @needs_bash

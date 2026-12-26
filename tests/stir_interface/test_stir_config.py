@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from helpers import need
 from pet_projection_data_visualization._library_path import (
     RESTART_MARKER,
     restart_command,
@@ -47,7 +48,7 @@ from pet_projection_data_visualization.stir_interface.stir_config import (
 def fake_stir(folder: Path, body: str = "MARK = 'fake'\n") -> Path:
     """A ``stir`` package (with the ``ProjData`` that makes it STIR) in ``folder``; returns ``folder``."""
     (folder / "stir").mkdir(parents=True)
-    (folder / "stir" / "__init__.py").write_text("class ProjData: pass\n" + body)
+    (folder / "stir" / "__init__.py").write_text("class ProjData: pass\n" + body, encoding="utf-8")
     return folder
 
 
@@ -91,10 +92,10 @@ def test_save_then_load_round_trip_keeps_other_settings(tmp_path):
     file = tmp_path / "sub" / "config.json"
     assert load_saved_path(file) is None
     file.parent.mkdir()
-    file.write_text(json.dumps({"other": 1}))
+    file.write_text(json.dumps({"other": 1}), encoding="utf-8")
     assert save_path(str(tmp_path / "stir"), file) == file
     assert load_saved_path(file) == str(tmp_path / "stir")
-    assert json.loads(file.read_text())["other"] == 1
+    assert json.loads(file.read_text(encoding="utf-8"))["other"] == 1
     assert not list(file.parent.glob("*.tmp"))
 
 
@@ -107,23 +108,23 @@ def test_save_makes_the_path_absolute_and_creates_the_folder(tmp_path, monkeypat
 
 def test_default_config_file_is_used_without_an_argument():
     save_path("/opt/stir")
-    assert load_saved_path() == os.path.abspath("/opt/stir")
+    assert load_saved_path() == str(Path("/opt/stir").absolute())
 
 
-@pytest.mark.parametrize("text, match", [("{not json", "not valid JSON"), ("[1, 2]", "not a JSON object")])
+@pytest.mark.parametrize(("text", "match"), [("{not json", "not valid JSON"), ("[1, 2]", "not a JSON object")])
 def test_a_broken_config_file_is_ignored_with_a_warning(tmp_path, text, match):
     file = tmp_path / "config.json"
-    file.write_text(text)
+    file.write_text(text, encoding="utf-8")
     with pytest.warns(RuntimeWarning, match=match):
         assert load_saved_path(file) is None
     with pytest.warns(RuntimeWarning):
         save_path("/opt/stir", file)  # overwritten with a valid file
-    assert load_saved_path(file) == os.path.abspath("/opt/stir")
+    assert load_saved_path(file) == str(Path("/opt/stir").absolute())
 
 
 def test_non_string_saved_value_is_ignored(tmp_path):
     file = tmp_path / "config.json"
-    file.write_text(json.dumps({"stir_path": 3}))
+    file.write_text(json.dumps({"stir_path": 3}), encoding="utf-8")
     assert load_saved_path(file) is None
 
 
@@ -316,7 +317,7 @@ def test_stirs_folder_goes_behind_the_viewers_own_packages(tmp_path, clean_stir)
 
 def test_a_stir_module_without_projdata_is_not_stir(tmp_path, clean_stir):
     (tmp_path / "other").mkdir()
-    (tmp_path / "other" / "stir.py").write_text("x = 1\n")
+    (tmp_path / "other" / "stir.py").write_text("x = 1\n", encoding="utf-8")
     with pytest.raises(StirNotFoundError, match="no ProjData"):
         swig_gateway.import_stir(str(tmp_path / "other"))
     assert "stir" not in sys.modules
@@ -353,7 +354,7 @@ def test_a_config_file_that_is_not_utf8_is_ignored(tmp_path, clean_stir):
 def tables(prefix: Path, version: str) -> Path:
     folder = prefix / "share" / f"STIR-{version}" / "config"
     folder.mkdir(parents=True)
-    (folder / "radionuclide_info.json").write_text("{}")
+    (folder / "radionuclide_info.json").write_text("{}", encoding="utf-8")
     return folder
 
 
@@ -378,7 +379,7 @@ def test_import_stir_points_stir_at_its_tables(tmp_path, clean_stir, monkeypatch
 def test_tables_are_found_for_a_stir_that_is_a_single_module(tmp_path, clean_stir):
     site = tmp_path / "env" / "lib" / f"python{current_python()}" / "site-packages"  # older conda-forge STIR
     site.mkdir(parents=True)
-    (site / "stir.py").write_text("class ProjData: pass\n")
+    (site / "stir.py").write_text("class ProjData: pass\n", encoding="utf-8")
     folder = tables(tmp_path / "env", "6.3")
     swig_gateway.import_stir(str(tmp_path / "env"))
     assert os.environ[STIR_CONFIG_ENV_VAR] == str(folder)
@@ -394,7 +395,7 @@ def test_a_valid_stir_config_dir_of_the_user_is_kept(tmp_path, clean_stir, monke
 
 
 # ---- environment for a new process -----------------------------------------------------------
-@pytest.mark.parametrize("platform, var", [("linux", "LD_LIBRARY_PATH"), ("darwin", "DYLD_LIBRARY_PATH")])
+@pytest.mark.parametrize(("platform", "var"), [("linux", "LD_LIBRARY_PATH"), ("darwin", "DYLD_LIBRARY_PATH")])
 def test_build_library_env_sets_only_the_library_path(tmp_path, platform, var):
     inst = fake_install(tmp_path / "inst")
     environ = {var: os.pathsep.join(["/old", str(inst / "lib")]), "PYTHONPATH": "/pp", "X": "1"}
@@ -412,7 +413,7 @@ def test_check_reports_success_with_where_stir_was_found(tmp_path):
     assert r.ok and not r.version_mismatch and str(inst / "python" / "stir") in r.message
 
 
-@pytest.mark.parametrize("path, match", [("", "Choose the folder"), ("   ", "Choose the folder")])
+@pytest.mark.parametrize(("path", "match"), [("", "Choose the folder"), ("   ", "Choose the folder")])
 def test_check_needs_a_path(path, match):
     r = check_stir(path)
     assert not r.ok and match in r.message
@@ -472,7 +473,7 @@ def test_check_refuses_a_folder_that_only_contains_one_called_stir(tmp_path):
 
 
 def test_check_refuses_a_module_that_is_not_stir(tmp_path):
-    (tmp_path / "stir.py").write_text("x = 1\n")
+    (tmp_path / "stir.py").write_text("x = 1\n", encoding="utf-8")
     r = check_stir(str(tmp_path))
     assert not r.ok and "no ProjData" in r.message
 
@@ -490,7 +491,7 @@ def test_check_works_for_a_folder_outside_the_code_page(tmp_path):
 
 
 def test_check_does_not_import_from_the_current_folder(tmp_path, monkeypatch):
-    (tmp_path / "numpy.py").write_text("raise SystemExit('ran numpy.py from the current folder')\n")
+    (tmp_path / "numpy.py").write_text("raise SystemExit('ran numpy.py from the current folder')\n", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     assert check_stir(str(fake_install(tmp_path / "inst"))).ok
 
@@ -519,16 +520,20 @@ def test_check_says_when_the_library_path_is_needed(tmp_path, monkeypatch):
 
 @pytest.mark.skipif(sys.platform.startswith("win"), reason="Windows does not use a library path")
 @pytest.mark.parametrize(
-    "failure, shown",
-    [("raise ImportError('undefined symbol: qt')", "undefined symbol: qt"), ("os._exit(134)", "exit status 134")],
-)  # Qt aborts like this
+    ("failure", "shown"),
+    [
+        ("raise ImportError('undefined symbol: qt')", "undefined symbol: qt"),
+        ("os._exit(134)", "exit status 134"),  # Qt aborts like this
+    ],
+)
 def test_check_refuses_a_library_path_that_breaks_the_viewer(tmp_path, monkeypatch, failure, shown):
     inst = fake_install(tmp_path / "inst", NEEDS_LIB)
     (tmp_path / "mods").mkdir()
     # a module of the viewer that does not load with STIR's library folder, like Qt with another Qt's libraries
     (tmp_path / "mods" / "viewer_part.py").write_text(
         "import os\nif 'inst' in os.environ.get('LD_LIBRARY_PATH', '') + os.environ.get('DYLD_LIBRARY_PATH', ''):\n"
-        f"    {failure}\n"
+        f"    {failure}\n",
+        encoding="utf-8",
     )
     monkeypatch.setattr(stir_config, "VIEWER_MODULES", ("viewer_part",))
     r = check_stir(str(inst), {**os.environ, "PYTHONPATH": str(tmp_path / "mods")})
@@ -573,13 +578,15 @@ def test_restart_command(tmp_path, monkeypatch):
 
 def test_the_restart_command_ignores_python_files_in_the_current_folder(tmp_path, monkeypatch):
     for name in ("numpy", "argparse"):
-        (tmp_path / f"{name}.py").write_text("raise SystemExit('ran a file from the current folder')\n")
+        (tmp_path / f"{name}.py").write_text(
+            "raise SystemExit('ran a file from the current folder')\n", encoding="utf-8"
+        )
     monkeypatch.chdir(tmp_path)
-    out = subprocess.run(restart_command(["--version"]), capture_output=True, text=True, cwd=tmp_path)
+    out = subprocess.run(restart_command(["--version"]), check=False, capture_output=True, text=True, cwd=tmp_path)
     assert out.returncode == 0 and "current folder" not in out.stdout + out.stderr
 
 
-@pytest.mark.parametrize("platform, var", [("linux", "LD_LIBRARY_PATH"), ("darwin", "DYLD_LIBRARY_PATH")])
+@pytest.mark.parametrize(("platform", "var"), [("linux", "LD_LIBRARY_PATH"), ("darwin", "DYLD_LIBRARY_PATH")])
 def test_restart_execs_once_with_the_library_path(tmp_path, monkeypatch, platform, var):
     monkeypatch.chdir(tmp_path)
     inst = fake_install(tmp_path / "inst")
@@ -668,7 +675,7 @@ def test_actions_initial_path_follows_the_precedence(tmp_path, monkeypatch):
     file = tmp_path / "c.json"
     assert StirSetupActions(config_file=file).initial_path() == ""
     save_path("/saved", file)
-    assert StirSetupActions(config_file=file).initial_path() == os.path.abspath("/saved")
+    assert StirSetupActions(config_file=file).initial_path() == str(Path("/saved").absolute())
     monkeypatch.setenv(ENV_VAR, "/env")
     assert StirSetupActions(config_file=file).initial_path() == "/env"
     assert StirSetupActions("/cli", config_file=file).initial_path() == "/cli"
@@ -712,7 +719,7 @@ def test_a_restart_keeps_the_cache_size(tmp_path, monkeypatch):
             restartable=True,
             config_file=tmp_path / "c.json",
             cache_mib=mib,
-            restart=lambda loc, args: restarts.append(args) or True,
+            restart=lambda loc, args, restarts=restarts: restarts.append(args) or True,
         )
         assert actions.test(str(inst)).ok
         assert actions.apply(str(inst), "a.hs") is None
@@ -760,7 +767,7 @@ def test_actions_apply_says_what_to_do_where_a_restart_is_not_possible(tmp_path,
     for restartable in (False, True):  # launch(), and a viewer that restarted before
         actions = StirSetupActions(None, restartable=restartable, restart=lambda *a: False)
         actions.test(str(inst))
-        todo = actions.apply(str(inst), "a.hs")
+        todo = need(actions.apply(str(inst), "a.hs"))
         assert "LIBRARY_PATH" in todo and str(inst / "lib") in todo
 
 

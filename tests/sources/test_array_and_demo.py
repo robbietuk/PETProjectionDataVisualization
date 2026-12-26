@@ -33,14 +33,14 @@ def test_demo_arrays_are_float32_nonnegative_and_correct_shape():
 def test_demo_tof_bins_sum_to_non_tof_ridge():
     """Collapsing TOF bins of a spot gives a bin-independent total: the TOF kernel only redistributes."""
     src = make_demo_source(num_segments=1, num_views=8, num_tangential=41, axial_base=10, tof_bins=15, seed=0)
-    total = sum(src.get_segment(0, k) for k in src.info.tof_bins)
+    total = np.sum([src.get_segment(0, k) for k in src.info.tof_bins], axis=0)
     # with the TOF centre grid wide enough, each view carries (almost) the same total counts
     per_view = total.sum(axis=(1, 2))
     assert per_view.std() / per_view.mean() < 0.35
 
 
 def test_demo_rejects_even_segment_count():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="must be odd"):
         make_demo_source(num_segments=4)
 
 
@@ -52,18 +52,18 @@ def test_array_source_accepts_3d_and_4d():
 
 
 @pytest.mark.parametrize(
-    "segments",
+    ("segments", "message"),
     [
-        {},
-        {0: np.zeros((4, 4))},  # 2D
-        {0: np.zeros((4, 3, 5)), 1: np.zeros((4, 3, 6))},  # tangential mismatch
-        {0: np.zeros((4, 3, 5)), 1: np.zeros((5, 3, 5))},  # view mismatch
-        {0: np.zeros((4, 3, 5)), 1: np.zeros((2, 4, 3, 5))},  # TOF bin mismatch
-        {0: np.zeros((4, 3, 5)), 2: np.zeros((4, 3, 5))},  # gap in segment numbers
+        ({}, "at least one segment"),
+        ({0: np.zeros((4, 4))}, "got 2D"),
+        ({0: np.zeros((4, 3, 5)), 1: np.zeros((4, 3, 6))}, "inconsistent with segment 0"),  # tangential mismatch
+        ({0: np.zeros((4, 3, 5)), 1: np.zeros((5, 3, 5))}, "inconsistent with segment 0"),  # view mismatch
+        ({0: np.zeros((4, 3, 5)), 1: np.zeros((2, 4, 3, 5))}, "inconsistent with segment 0"),  # TOF bin mismatch
+        ({0: np.zeros((4, 3, 5)), 2: np.zeros((4, 3, 5))}, "must be contiguous"),  # gap in segment numbers
     ],
 )
-def test_array_source_validation(segments):
-    with pytest.raises(ValueError):
+def test_array_source_validation(segments, message):
+    with pytest.raises(ValueError, match=message):
         ArraySource(segments)
 
 
@@ -152,7 +152,7 @@ def test_geometry_fits_only_the_data_it_was_made_for():
         dict(s=g.s[1:]),
         dict(k=None),
         dict(min_tof=2),
-        dict(min_axial={seg: 1 for seg in g.m}),
+        dict(min_axial=dict.fromkeys(g.m, 1)),
     ):
         assert not dataclasses.replace(info, geometry=dataclasses.replace(g, **wrong)).geometry_fits(), wrong
     assert not dataclasses.replace(info, geometry=None).geometry_fits()

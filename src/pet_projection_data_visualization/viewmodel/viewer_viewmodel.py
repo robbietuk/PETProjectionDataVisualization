@@ -13,13 +13,15 @@ from __future__ import annotations
 import contextlib
 import functools
 import os
-from typing import Callable, Concatenate, Mapping, ParamSpec, TypeVar, cast
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import Concatenate, ParamSpec, TypeVar, cast
 
 from ..model import ProjDataset, ProjDataSource, StirNotFoundError
 from ..model.dataset import DEFAULT_CACHE_BYTES
 from . import formatting
 from .formatting import clean_path
-from .observable import Observed, ObservableObject
+from .observable import ObservableObject, Observed
 from .pane_viewmodel import ProjectionPaneViewModel
 from .stir_setup import StirSetupService, StirSetupViewModel
 
@@ -132,7 +134,7 @@ class ViewerViewModel(ObservableObject):
             )
             # the pane stays as it was. The setup window says why STIR did not load
             self._report_error(
-                f"Couldn't open {os.path.basename(os.fspath(obj))} because STIR isn't set up yet. Open "
+                f"Couldn't open {Path(obj).name} because STIR isn't set up yet. Open "
                 "the file again to choose where STIR is installed."
                 if ask_for_stir
                 else f"Could not load projection data: {exc}"
@@ -219,13 +221,14 @@ class ViewerViewModel(ObservableObject):
     def _remember(self, path: str) -> None:
         """Put ``path`` first in ``recent_files``; the same file (also typed differently) is listed once.
         A relative path is made absolute: the list outlives this session and its working folder."""
-        path = os.path.abspath(path)
+        # not Path.resolve(), which follows links: the list shows the path as it was opened
+        path = os.path.abspath(path)  # noqa: PTH100 - see above
 
         def same(p: str) -> str:
-            return os.path.normcase(os.path.abspath(p))
+            return os.path.normcase(os.path.abspath(p))  # noqa: PTH100 - see above
 
         key = same(path)
-        self.recent_files = ((path,) + tuple(p for p in self.recent_files if same(p) != key))[:MAX_RECENT_FILES]
+        self.recent_files = (path, *(p for p in self.recent_files if same(p) != key))[:MAX_RECENT_FILES]
 
     def _set_status(self, message: str) -> None:
         self.status = message

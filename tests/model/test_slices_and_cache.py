@@ -20,7 +20,7 @@ def test_compute_stats_known_values():
 
 
 def test_compute_stats_rejects_empty_and_uses_float64():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="empty slice"):
         compute_stats(np.empty((0, 3)))
     big = np.full((1000, 1000), 16777217.0, dtype=np.float32)  # not representable summing in float32
     assert compute_stats(big).total == pytest.approx(big.size * float(big[0, 0]))
@@ -61,7 +61,7 @@ def test_lru_evicts_least_recently_used():
 
 
 def test_lru_rejects_zero_size():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="maxsize"):
         LRUCache(0)
 
 

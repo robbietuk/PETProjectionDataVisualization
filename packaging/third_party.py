@@ -11,6 +11,7 @@ available from conda-forge (github.com/conda-forge/<feedstock>) and the upstream
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -42,7 +43,7 @@ def _owners(prefix: Path) -> tuple[dict[str, _CondaRecord], dict[str, str]]:
     owner: dict[str, str] = {}
     for meta in sorted((prefix / "conda-meta").glob("*.json")):
         try:
-            rec: _CondaRecord = json.loads(meta.read_text())
+            rec: _CondaRecord = json.loads(meta.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
         name = rec.get("name")
@@ -55,7 +56,11 @@ def _owners(prefix: Path) -> tuple[dict[str, _CondaRecord], dict[str, str]]:
 
 
 def _relative(path: str, prefixes: list[str]) -> str | None:
-    for candidate in {os.path.normcase(os.path.abspath(path)), os.path.normcase(os.path.realpath(path))}:
+    # both the path as given and with links followed, so Path.resolve() can't replace abspath
+    for candidate in {
+        os.path.normcase(os.path.abspath(path)),  # noqa: PTH100 - see above
+        os.path.normcase(os.path.realpath(path)),
+    }:
         for prefix in prefixes:
             if candidate.startswith(prefix + os.sep):
                 return candidate[len(prefix) + 1 :]
@@ -85,10 +90,8 @@ def license_datas(
         rec = records[name]
         pkg_dir = Path(rec.get("extracted_package_dir") or "")
         about: _About = {}
-        try:
-            about = json.loads((pkg_dir / "info" / "about.json").read_text())
-        except (OSError, ValueError):
-            pass
+        with contextlib.suppress(OSError, ValueError):
+            about = json.loads((pkg_dir / "info" / "about.json").read_text(encoding="utf-8"))
         files: list[str] = []
         lic_dir = pkg_dir / "info" / "licenses"
         if lic_dir.is_dir():

@@ -11,7 +11,8 @@ each flyout with its controls and gives each button a function returning its pee
 
 from __future__ import annotations
 
-from typing import Callable, cast
+from collections.abc import Callable
+from typing import cast
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -36,7 +37,7 @@ class _DismissWatcher(QtCore.QObject):
         self._rail = rail
 
     @override
-    def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:  # noqa: N802 - Qt override
+    def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
         kind = event.type()
         if kind not in (QtCore.QEvent.Type.KeyPress, QtCore.QEvent.Type.MouseButtonPress):
             return False
@@ -264,7 +265,7 @@ class IconRail(QtWidgets.QFrame):
         return super().event(event)
 
     @override
-    def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:  # noqa: N802 - Qt override
+    def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
         kind = event.type()
         if watched is self._host and kind in (QtCore.QEvent.Type.Resize, QtCore.QEvent.Type.LayoutRequest):
             self._place()

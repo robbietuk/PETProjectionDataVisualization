@@ -1,22 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 """scripts/measure_memory.py, on data small enough for the test suite."""
 
-import importlib.util
-import pathlib
-
 import numpy as np
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
+from helpers import load_script
 
-
-def _load():
-    spec = importlib.util.spec_from_file_location("measure_memory", ROOT / "scripts" / "measure_memory.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-mm = _load()
+mm = load_script("measure_memory")
 
 
 def small_source():
@@ -37,7 +26,7 @@ def test_run_reports_every_step_and_no_rereads_of_a_cached_slice():
     lines = []
     seg = 8 * 6 * 9 * 4
     rows = mm.run(small_source(), cache_bytes=3 * seg, report=lines.append)
-    assert [r["step"] for r in rows][0] == "open (first slice)" and len(rows) == 8
+    assert rows[0]["step"] == "open (first slice)" and len(rows) == 8
     assert rows[-1]["rereads"] == 0
     assert all(r["cached_mib"] * mm.MIB <= 3 * seg for r in rows)
     assert any("re-reads" in line for line in lines)

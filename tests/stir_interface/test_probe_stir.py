@@ -24,7 +24,7 @@ def no_stir(monkeypatch):
 
 def fake_stir_install(tmp_path):
     (tmp_path / "stir").mkdir()
-    (tmp_path / "stir" / "__init__.py").write_text("raise RuntimeError('must not be imported')\n")
+    (tmp_path / "stir" / "__init__.py").write_text("raise RuntimeError('must not be imported')\n", encoding="utf-8")
     return tmp_path
 
 

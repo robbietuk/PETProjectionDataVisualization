@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import math
 import os
+from pathlib import Path
 
 from ..model import ProjDataInfo, Selection, SliceImage, SliceMode, SliceStats, TofMode
 
@@ -32,7 +33,7 @@ def describe_format(info: ProjDataInfo, path: str = "") -> str:
     """The data format: what the source says, else what the file name suggests, else what it is."""
     if info.extra.get("format"):
         return info.extra["format"]
-    suffix = os.path.splitext(path)[1].lower()
+    suffix = Path(path).suffix.lower()
     if suffix in _FORMAT_BY_SUFFIX:
         return _FORMAT_BY_SUFFIX[suffix]
     return f"{suffix[1:]} file" if suffix else ("file" if path else "in-memory data")
@@ -53,8 +54,10 @@ def dataset_summary(info: ProjDataInfo) -> str:
     return "\n".join(
         [
             f"Scanner: {info.extra.get('scanner') or 'not recorded'}",
-            f"Segments {info.num_segments}, views {info.num_views}, axial {axial_text}, "
-            f"tangential {info.num_tangential}",
+            (
+                f"Segments {info.num_segments}, views {info.num_views}, axial {axial_text}, "
+                f"tangential {info.num_tangential}"
+            ),
             f"TOF: {tof}",
         ]
     )
@@ -157,6 +160,7 @@ def parse_number(text: str) -> float | None:
     """The finite float in ``text`` (``1e-8``, ``-3``, `` 2.5 ``), or None if it is not one."""
     try:
         value = float(text.strip().replace(",", "."))
+    # guardlint: ignore[exceptions/no-silent-fallback] None says that it is not a number, and the caller handles that
     except (ValueError, AttributeError):
         return None
     return value if math.isfinite(value) else None
@@ -167,4 +171,5 @@ def clean_path(text: str) -> str:
     text = (text or "").strip()
     if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
         text = text[1:-1].strip()
-    return os.path.expanduser(text) if text else ""
+    # not Path.expanduser(), which raises for an unknown user and also rewrites the rest of the path
+    return os.path.expanduser(text) if text else ""  # noqa: PTH111 - see above

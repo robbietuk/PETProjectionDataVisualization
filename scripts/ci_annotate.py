@@ -10,6 +10,7 @@ diagnosed from the run's annotations alone. Usage (in a step with ``if: failure(
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 
 
 def _escape(text: str) -> str:
@@ -18,7 +19,7 @@ def _escape(text: str) -> str:
 
 def main(path: str) -> int:
     try:
-        with open(path, encoding="utf-8", errors="replace") as f:
+        with Path(path).open(encoding="utf-8", errors="replace") as f:
             lines = f.read().splitlines()
     except OSError as e:
         print(f"::error title=pytest::no log ({e})")

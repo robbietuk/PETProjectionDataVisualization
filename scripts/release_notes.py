@@ -23,7 +23,9 @@ TAG = re.compile(r"^v(?P<version>(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)((a|b|r
 
 def changelog_section(text: str, version: str) -> str | None:
     """Body of the ``## [version]`` section (up to the next ``## `` heading), or None."""
-    m = re.search(rf"^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## |^\[[^\]]+\]: |\Z)", text, re.M | re.S)
+    m = re.search(
+        rf"^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## |^\[[^\]]+\]: |\Z)", text, re.MULTILINE | re.DOTALL
+    )
     return m.group(1).strip() if m else None
 
 

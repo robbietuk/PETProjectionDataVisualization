@@ -92,7 +92,7 @@ def _invented_geometry(
         phi=tuple(float(angle) for angle in theta),
         min_tangential=int(tang[0]),
         s=tuple(size * float(t) for t in tang),
-        min_axial={seg: 0 for seg in axial_counts},
+        min_axial=dict.fromkeys(axial_counts, 0),
         m={seg: tuple((a - (n - 1) / 2) * RING_SPACING for a in range(n)) for seg, n in axial_counts.items()},
         # each segment has 4 rings more between its detectors than the last (it is 4 axial positions shorter)
         h={seg: 2 * RING_SPACING * seg for seg in axial_counts},

@@ -4,13 +4,14 @@
 import numpy as np
 
 from fakes import CountingSource, small_demo
+from helpers import as_is, need
 from pet_projection_data_visualization.model import ProjDataset, Selection, SliceMode
 from pet_projection_data_visualization.sources import ArraySource
 from pet_projection_data_visualization.viewmodel import LevelMode, ViewerViewModel
 
 
 def make_vm(source=None):
-    vm = ViewerViewModel(lambda o: o, demo_factory=small_demo)
+    vm = ViewerViewModel(as_is, demo_factory=small_demo)
     vm.load(source or small_demo())
     return vm
 
@@ -19,29 +20,29 @@ def test_tof_profile_is_not_stale_after_the_selection_changes():
     """The cursor does not move; the slice under it does: the profile must follow without a new hover."""
     vm = make_vm()
     vm.pane.hover_at(0, 3)
-    assert f"axial {vm.pane.selection.axial}," in vm.pane.tof_profile.title
+    assert f"axial {need(vm.pane.selection).axial}," in need(vm.pane.tof_profile).title
     vm.pane.set_value("axial", 1)  # no hover_at after this
-    assert "axial 1," in vm.pane.tof_profile.title and "view 3," in vm.pane.tof_profile.title
-    expected = vm.pane.dataset.tof_profile(vm.pane.selection.segment, 3, 1, 0)
-    np.testing.assert_allclose(vm.pane.tof_profile.y, expected)
+    assert "axial 1," in need(vm.pane.tof_profile).title and "view 3," in need(vm.pane.tof_profile).title
+    expected = need(vm.pane.dataset).tof_profile(need(vm.pane.selection).segment, 3, 1, 0)
+    np.testing.assert_allclose(need(vm.pane.tof_profile).y, expected)
 
 
 def test_tof_profile_refreshes_after_segment_mode_and_playback_changes():
     vm = make_vm()
     vm.pane.hover_at(0, 3)
     vm.pane.set_value("segment", 1)
-    assert "segment 1," in vm.pane.tof_profile.title
-    height = vm.pane.image.height
+    assert "segment 1," in need(vm.pane.tof_profile).title
+    height = need(vm.pane.image).height
     vm.pane.set_slice_mode(SliceMode.VIEWGRAM)  # the same place on the screen is now an axial position
-    axial = int(3.5 / height * vm.pane.image.height + vm.pane.image.y0 + 0.5)
+    axial = int(3.5 / height * need(vm.pane.image).height + need(vm.pane.image).y0 + 0.5)
     assert (
-        f"axial {axial}," in vm.pane.tof_profile.title
-        and f"view {vm.pane.selection.view}," in vm.pane.tof_profile.title
+        f"axial {axial}," in need(vm.pane.tof_profile).title
+        and f"view {need(vm.pane.selection).view}," in need(vm.pane.tof_profile).title
     )
     before = vm.pane.tof_profile
     vm.pane.set_playing(True)
     vm.pane.tick()  # TOF bin changes, the LOR does not
-    assert vm.pane.tof_profile == before and vm.pane.tof_marker == vm.pane.selection.tof
+    assert vm.pane.tof_profile == before and vm.pane.tof_marker == need(vm.pane.selection).tof
     vm.pane.hover_leave()
     vm.pane.set_value("view", 0)
     assert vm.pane.tof_profile is None  # no cursor: no profile for a LOR nobody points at
@@ -52,7 +53,7 @@ def test_a_read_error_stops_playback():
     vm = make_vm(src)
     vm.pane.set_playing(True)
     src.fail = True
-    vm.pane.dataset._raw.clear()
+    need(vm.pane.dataset)._raw.clear()
     vm.pane.tick()
     assert vm.error and not vm.pane.playing
     errors = []
@@ -66,16 +67,16 @@ def test_nan_and_inf_do_not_poison_the_levels():
     arr[0, 0, 0] = np.nan
     arr[1, 1, 1] = np.inf
     vm = make_vm(ArraySource({0: arr}))
-    lo, hi = vm.pane.levels
+    lo, hi = need(vm.pane.levels)
     assert np.isfinite([lo, hi]).all() and hi > lo
     vm.pane.lock_global_range()
-    lo, hi = vm.pane.levels
+    lo, hi = need(vm.pane.levels)
     assert np.isfinite([lo, hi]).all() and hi > lo
 
 
 def test_all_nan_slice_still_gets_valid_levels():
     vm = make_vm(ArraySource({0: np.full((4, 3, 5), np.nan, dtype=np.float32)}))
-    lo, hi = vm.pane.levels
+    lo, hi = need(vm.pane.levels)
     assert np.isfinite([lo, hi]).all() and hi > lo
 
 
@@ -95,16 +96,16 @@ def test_loading_new_data_leaves_manual_mode_consistent():
 
 
 def test_load_demo_command_uses_the_injected_factory():
-    vm = ViewerViewModel(lambda o: o, demo_factory=small_demo)
+    vm = ViewerViewModel(as_is, demo_factory=small_demo)
     assert vm.load_demo() and vm.loaded
-    assert not ViewerViewModel(lambda o: o).load_demo()  # no demo factory configured -> reported, not raised
+    assert not ViewerViewModel(as_is).load_demo()  # no demo factory configured -> reported, not raised
 
 
 def test_levels_can_be_typed_in_via_numeric_commands():
     vm = make_vm()
     vm.pane.set_level_bounds(low=0.5)
-    assert vm.pane.level_mode is LevelMode.LOCKED and vm.pane.levels[0] == 0.5
-    hi = vm.pane.levels[1]
+    assert vm.pane.level_mode is LevelMode.LOCKED and need(vm.pane.levels)[0] == 0.5
+    hi = need(vm.pane.levels)[1]
     vm.pane.set_level_bounds(high=hi + 5)
     assert vm.pane.levels == (0.5, hi + 5)
     vm.pane.set_level_bounds(low=hi + 100)  # would invert the range: ignored

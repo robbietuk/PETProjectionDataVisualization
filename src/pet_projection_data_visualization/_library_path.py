@@ -8,10 +8,12 @@ has to work in a viewer whose numpy or Qt does not load because of such a folder
 
 from __future__ import annotations
 
+import contextlib
 import os
 import sys
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Callable, Final, Mapping, Sequence
+from typing import Final
 
 RESTART_MARKER: Final = "PET_PDV_STIR_RESTARTED"  # the library folders a restarted viewer was given
 _PACKAGE: Final = __name__.split(".")[0]
@@ -58,10 +60,8 @@ def restart(
 ) -> None:
     """Replace this process with a new viewer; with the real ``os.execve`` this does not return."""
     for stream in (sys.stdout, sys.stderr):
-        try:
+        with contextlib.suppress(AttributeError, OSError, ValueError):  # no console (GUI launch) or already closed
             stream.flush()
-        except (AttributeError, OSError, ValueError):  # no console (GUI launch) or already closed
-            pass
     command = restart_command(args, python)
     exec_fn(command[0], command, env)
 

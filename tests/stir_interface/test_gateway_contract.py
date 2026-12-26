@@ -46,7 +46,7 @@ def check_handle_contract(h: StirProjDataHandle) -> None:
             assert a.shape == (n_view, hi - lo + 1, n_tang)
             assert np.isfinite(a).all()
             np.testing.assert_array_equal(a, h.read_segment(seg, tof))  # repeatable
-    with pytest.raises(Exception):  # noqa: B017 - any failure is fine
+    with pytest.raises(Exception):  # noqa: B017, PT011 - any failure is fine
         h.read_segment(lay.max_segment + 5, lay.min_tof)
 
     # one sinogram must equal the corresponding slice of the segment

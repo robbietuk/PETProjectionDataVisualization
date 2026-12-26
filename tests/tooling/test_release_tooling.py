@@ -1,15 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
 """scripts/release_notes.py: semantic version tags, tag == built version, changelog section."""
 
-import importlib.util
 import pathlib
 
 import pytest
 
+from helpers import load_script
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-_spec = importlib.util.spec_from_file_location("release_notes", ROOT / "scripts" / "release_notes.py")
-rn = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(rn)
+rn = load_script("release_notes")
 
 LOG = """# Changelog
 
@@ -29,7 +28,7 @@ LOG = """# Changelog
 
 
 @pytest.mark.parametrize(
-    "tag, ok",
+    ("tag", "ok"),
     [
         ("v1.0.0", True),
         ("v2.10.3", True),
@@ -61,15 +60,15 @@ def _dist(tmp_path, version):
 
 def test_release_passes_when_tag_dist_and_changelog_agree(tmp_path):
     log = tmp_path / "CHANGELOG.md"
-    log.write_text(LOG)
+    log.write_text(LOG, encoding="utf-8")
     out = tmp_path / "notes.md"
     assert rn.main(["v1.1.0", "--dist", str(_dist(tmp_path, "1.1.0")), "--changelog", str(log), "--out", str(out)]) == 0
-    assert out.read_text() == "### Added\n- thing\n"
+    assert out.read_text(encoding="utf-8") == "### Added\n- thing\n"
 
 
 def test_release_fails_on_a_version_mismatch_or_a_missing_changelog_entry(tmp_path, capsys):
     log = tmp_path / "CHANGELOG.md"
-    log.write_text(LOG)
+    log.write_text(LOG, encoding="utf-8")
     assert rn.main(["v1.1.0", "--dist", str(_dist(tmp_path, "1.1.1.dev2+gabc")), "--changelog", str(log)]) == 1
     assert "but the tag says 1.1.0" in capsys.readouterr().out
     assert rn.main(["v3.0.0", "--changelog", str(log)]) == 1
@@ -117,13 +116,15 @@ def test_hatch_vcs_and_release_check_accept_exactly_the_same_tags(tag):
 
 def test_a_release_candidate_uses_its_own_section_or_unreleased(tmp_path):
     log = tmp_path / "CHANGELOG.md"
-    log.write_text("# Changelog\n\n## [Unreleased]\n\n- coming soon\n\n## [1.0.0] - 2026-11-10\n\n- first\n")
+    log.write_text(
+        "# Changelog\n\n## [Unreleased]\n\n- coming soon\n\n## [1.0.0] - 2026-11-10\n\n- first\n", encoding="utf-8"
+    )
     out = tmp_path / "notes.md"
     assert rn.main(["v1.1.0rc1", "--changelog", str(log), "--out", str(out)]) == 0
-    assert out.read_text() == "- coming soon\n"
-    log.write_text("# Changelog\n\n## [Unreleased]\n\n## [1.1.0rc1] - 2026-11-12\n\n- rc notes\n")
+    assert out.read_text(encoding="utf-8") == "- coming soon\n"
+    log.write_text("# Changelog\n\n## [Unreleased]\n\n## [1.1.0rc1] - 2026-11-12\n\n- rc notes\n", encoding="utf-8")
     assert rn.main(["v1.1.0rc1", "--changelog", str(log), "--out", str(out)]) == 0
-    assert out.read_text() == "- rc notes\n"
+    assert out.read_text(encoding="utf-8") == "- rc notes\n"
     assert rn.main(["v1.1.0", "--changelog", str(log)]) == 1  # a final release needs its own section
 
 
@@ -131,9 +132,9 @@ def test_changelog_headings_are_well_formed():
     import re
 
     text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    heads = re.findall(r"^## (.*)$", text, re.M)
+    heads = re.findall(r"^## (.*)$", text, re.MULTILINE)
     assert heads and heads[0] == "[Unreleased]"
     for h in heads[1:]:
         assert re.fullmatch(r"\[\d+\.\d+\.\d+((a|b|rc)\d+)?\] - \d{4}-\d{2}-\d{2}", h), h
-    for sub in re.findall(r"^### (.*)$", text, re.M):
+    for sub in re.findall(r"^### (.*)$", text, re.MULTILINE):
         assert sub in {"Added", "Changed", "Deprecated", "Removed", "Fixed", "Security"}, sub

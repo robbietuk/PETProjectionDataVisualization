@@ -4,6 +4,7 @@
 import pytest
 
 from fakes import non_tof_source, small_demo
+from helpers import as_is, need
 from pet_projection_data_visualization.model import ProjDataset, SliceMode
 from pet_projection_data_visualization.viewmodel import LevelMode, ProjectionPaneViewModel, ViewerViewModel
 
@@ -69,25 +70,26 @@ def test_show_dataset_that_cannot_be_read_raises_and_changes_nothing():
     before = (pane.image, pane.selection, pane.title, pane.levels)
     notes = []
     pane.subscribe(notes.append)
-    with pytest.raises(Exception):
+    with pytest.raises(OSError, match="unreadable"):
         pane.show_dataset(ProjDataset(Broken(non_tof_source())))
     assert (pane.image, pane.selection, pane.title, pane.levels) == before and notes == []
 
 
 def test_the_window_view_model_owns_one_pane_and_relays_its_messages():
-    vm = ViewerViewModel(lambda o: o)
+    vm = ViewerViewModel(as_is)
     assert isinstance(vm.pane, ProjectionPaneViewModel)
     assert vm.load(small_demo())
     vm.pane.set_level_mode(LevelMode.LOCKED)
     assert vm.status.startswith("Colour levels locked")
     vm.pane.lock_global_range()
-    vm.pane.dataset.global_range = lambda sel: (_ for _ in ()).throw(OSError("disk"))
+    need(vm.pane.dataset).global_range = lambda sel: (_ for _ in ()).throw(OSError("disk"))
     vm.pane.lock_global_range()
     assert vm.error and "disk" in vm.error and vm.status == vm.error
 
 
 def test_window_state_is_separate_from_the_pane():
-    vm = ViewerViewModel(lambda o: o)
+    vm = ViewerViewModel(as_is)
     vm.load(small_demo())
     assert vm.source_label == vm.pane.title and vm.loaded
+    # guardlint: ignore[attributes/no-dynamic-access] the test is that these attributes do not exist
     assert not hasattr(vm, "levels") and not hasattr(vm.pane, "load")

@@ -18,8 +18,9 @@ logic, no data access, no formatting; colours come from the active ``Palette``.
 from __future__ import annotations
 
 import json
-import os
-from typing import Callable, ParamSpec, TypeVar, cast
+from collections.abc import Callable
+from pathlib import Path
+from typing import ParamSpec, TypeVar, cast
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -63,16 +64,16 @@ def _uses_key(widget: QtWidgets.QWidget, key: QtCore.Qt.Key) -> bool:
     Key = QtCore.Qt.Key
     text_entry = (QtWidgets.QLineEdit, QtWidgets.QAbstractSpinBox, QtWidgets.QPlainTextEdit, QtWidgets.QTextEdit)
     if key == Key.Key_Space:  # presses a button reached with Tab (see _buttons_focus_by_tab_only)
-        return isinstance(widget, text_entry + (QtWidgets.QAbstractButton,))
+        return isinstance(widget, (*text_entry, QtWidgets.QAbstractButton))
     if key == Key.Key_Escape:  # closes the flyout or releases the profiles, wherever the focus is
         return False
     if key in (Key.Key_L, Key.Key_F):  # a letter: typed into text fields, type-ahead in combo boxes
-        return isinstance(widget, (QtWidgets.QComboBox,) + text_entry)
+        return isinstance(widget, (QtWidgets.QComboBox, *text_entry))
     if key in (Key.Key_Left, Key.Key_Right) and isinstance(widget, ScannerView):
         return True  # turns the scanner
     if key in (Key.Key_Left, Key.Key_Right) and isinstance(widget, QtWidgets.QAbstractButton):
         return widget.group() is not None  # Tab reaches only the chosen segment; the arrows choose another
-    return isinstance(widget, (QtWidgets.QAbstractSlider, QtWidgets.QComboBox) + text_entry)
+    return isinstance(widget, (QtWidgets.QAbstractSlider, QtWidgets.QComboBox, *text_entry))
 
 
 def saved_theme(settings: QtCore.QSettings) -> str | None:
@@ -171,7 +172,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
             button.installEventFilter(self)
 
     @override
-    def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:  # noqa: N802 - Qt override
+    def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
         if event.type() == QtCore.QEvent.Type.MouseButtonPress and isinstance(watched, QtWidgets.QAbstractButton):
             self.pages.setFocus()
         return False
@@ -461,8 +462,9 @@ class ViewerWindow(QtWidgets.QMainWindow):
         if isinstance(state, str):
             try:
                 saved = json.loads(state)
+            # guardlint: ignore[exceptions/no-silent-fallback] a damaged settings file must not stop the viewer
             except ValueError:
-                saved = None  # a damaged file: start from the defaults
+                saved = None  # start from the defaults
             if isinstance(saved, dict):
                 self.vm.restore_settings({str(k): v for k, v in cast(dict[object, object], saved).items()})
         geometry = settings.value(KEY_GEOMETRY)
@@ -492,7 +494,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         settings.sync()
 
     @override
-    def closeEvent(self, event: QtGui.QCloseEvent) -> None:  # noqa: N802 - Qt override
+    def closeEvent(self, event: QtGui.QCloseEvent) -> None:
         self.save_settings()
         super().closeEvent(event)
 
@@ -679,7 +681,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
             button.deleteLater()
         self.recent_buttons = []
         for path in self.vm.recent_files:
-            button = ui.ElidedButton(os.path.basename(path) or path)
+            button = ui.ElidedButton(Path(path).name or path)
             button.setProperty("variant", "ghost")
             button.setProperty("align", "left")
             button.setToolTip(path)

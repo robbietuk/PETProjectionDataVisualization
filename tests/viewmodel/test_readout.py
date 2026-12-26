@@ -4,13 +4,14 @@
 import pytest
 
 from fakes import non_tof_source, small_demo
+from helpers import need
 from pet_projection_data_visualization.model import ProjDataset, SliceMode, TofMode
 from pet_projection_data_visualization.viewmodel import Corner, ProjectionPaneViewModel, readout_corner
 from pet_projection_data_visualization.viewmodel.readout import DEFAULT_CORNER, near_corner, near_for
 
 
 @pytest.mark.parametrize(
-    "corner, fx, fy, near",
+    ("corner", "fx", "fy", "near"),
     [
         (Corner.TOP_RIGHT, 0.9, 0.1, True),
         (Corner.TOP_RIGHT, 0.1, 0.1, False),
@@ -35,7 +36,7 @@ def test_the_readout_stays_put_until_the_cursor_comes_close():
     assert readout_corner(Corner.BOTTOM_LEFT, 0.1, 0.9) is Corner.TOP_RIGHT
 
 
-@pytest.mark.parametrize("fx, fy", [(x / 10, y / 10) for x in range(11) for y in range(11)])
+@pytest.mark.parametrize(("fx", "fy"), [(x / 10, y / 10) for x in range(11) for y in range(11)])
 def test_the_new_corner_is_never_near_the_cursor(fx, fy):
     for corner in Corner:
         assert not near_corner(readout_corner(corner, fx, fy), fx, fy)
@@ -55,13 +56,13 @@ def test_the_readout_names_every_index_of_the_bin_and_its_value():
     sel = pane.selection
     assert list(lines) == ["Segment", "View", "Axial", "Tangential", "TOF bin", "Value"]
     assert (lines["Segment"], lines["View"], lines["Axial"], lines["Tangential"]) == (
-        str(sel.segment),
+        str(need(sel).segment),
         "3",
-        str(sel.axial),
+        str(need(sel).axial),
         "-7",
     )
-    assert lines["TOF bin"] == str(sel.tof)
-    value = pane.dataset.slice(sel).data[3, 0]
+    assert lines["TOF bin"] == str(need(sel).tof)
+    value = need(pane.dataset).slice(need(sel)).data[3, 0]
     assert lines["Value"] == f"{value:.6g}"
     pane.set_tof_mode(TofMode.SUM)
     assert dict(pane.readout)["TOF"] == "Sum of 5 bins"
@@ -74,7 +75,9 @@ def test_the_readout_follows_the_image_type():
     pane.set_slice_mode(SliceMode.TANGENTIAL)  # x axial, y view
     pane.hover_at(2.0, 5.0)
     lines = dict(pane.readout)
-    assert lines["Axial"] == "2" and lines["View"] == "5" and lines["Tangential"] == str(pane.selection.tangential)
+    assert (
+        lines["Axial"] == "2" and lines["View"] == "5" and lines["Tangential"] == str(need(pane.selection).tangential)
+    )
 
 
 def test_non_tof_data_has_no_tof_line_and_off_image_clears_it():
@@ -88,9 +91,9 @@ def test_non_tof_data_has_no_tof_line_and_off_image_clears_it():
 def test_the_readout_moves_away_from_the_cursor():
     pane = _pane(small_demo())
     im = pane.image
-    pane.hover_at(im.x0 + 0.95 * im.width, im.y0 + 0.05 * im.height)  # top right of the image
+    pane.hover_at(need(im).x0 + 0.95 * need(im).width, need(im).y0 + 0.05 * need(im).height)  # top right of the image
     assert pane.readout_corner is Corner.TOP_LEFT
-    pane.hover_at(im.x0 + 0.5 * im.width, im.y0 + 0.5 * im.height)
+    pane.hover_at(need(im).x0 + 0.5 * need(im).width, need(im).y0 + 0.5 * need(im).height)
     assert pane.readout_corner is Corner.TOP_LEFT
     pane.show_dataset(ProjDataset(small_demo()))  # a new data set starts afresh
     assert pane.readout_corner is DEFAULT_CORNER

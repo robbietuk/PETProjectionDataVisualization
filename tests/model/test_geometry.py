@@ -21,7 +21,7 @@ def ring(**changes) -> ScannerGeometry:
         min_tangential=-1,
         s=(-60.0, 0.0, 60.0),
         min_axial={-1: 0, 0: 0, 1: 0},
-        m={seg: (-5.0, 0.0, 5.0) for seg in (-1, 0, 1)},
+        m=dict.fromkeys((-1, 0, 1), (-5.0, 0.0, 5.0)),
         h={-1: -10.0, 0: 0.0, 1: 10.0},
         min_tof=-1,
         k=(-40.0, 0.0, 40.0),

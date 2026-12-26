@@ -13,7 +13,6 @@ import math
 
 import numpy as np
 import numpy.typing as npt
-
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..viewmodel import Camera, DetectorBoxes, Role, ScannerScene, SceneLine
@@ -102,18 +101,18 @@ class ScannerView(QtWidgets.QWidget):
         self.update()
 
     @override
-    def sizeHint(self) -> QtCore.QSize:  # noqa: N802 - Qt override
+    def sizeHint(self) -> QtCore.QSize:
         return QtCore.QSize(260, 240)
 
     # ------------------------------------------------------------------ mouse and keys -> camera
     @override
-    def mousePressEvent(self, event: QtGui.QMouseEvent) -> None:  # noqa: N802 - Qt override
+    def mousePressEvent(self, event: QtGui.QMouseEvent) -> None:
         if event.button() == QtCore.Qt.MouseButton.LeftButton:
             self._drag_from = event.position()
         event.accept()
 
     @override
-    def mouseMoveEvent(self, event: QtGui.QMouseEvent) -> None:  # noqa: N802 - Qt override
+    def mouseMoveEvent(self, event: QtGui.QMouseEvent) -> None:
         if self._drag_from is not None:
             moved = event.position() - self._drag_from
             self._drag_from = event.position()
@@ -121,29 +120,29 @@ class ScannerView(QtWidgets.QWidget):
         event.accept()
 
     @override
-    def mouseReleaseEvent(self, event: QtGui.QMouseEvent) -> None:  # noqa: N802 - Qt override
+    def mouseReleaseEvent(self, event: QtGui.QMouseEvent) -> None:
         if event.button() == QtCore.Qt.MouseButton.LeftButton:
             self._drag_from = None
         event.accept()
 
     @override
-    def mouseDoubleClickEvent(self, event: QtGui.QMouseEvent) -> None:  # noqa: N802 - Qt override
+    def mouseDoubleClickEvent(self, event: QtGui.QMouseEvent) -> None:
         if event.button() == QtCore.Qt.MouseButton.LeftButton:
             self.set_camera(Camera())
         event.accept()
 
     @override
-    def hideEvent(self, event: QtGui.QHideEvent) -> None:  # noqa: N802 - Qt override
+    def hideEvent(self, event: QtGui.QHideEvent) -> None:
         self._drag_from = None  # the release goes elsewhere
         super().hideEvent(event)
 
     @override
-    def enterEvent(self, event: QtGui.QEnterEvent) -> None:  # noqa: N802 - Qt override
+    def enterEvent(self, event: QtGui.QEnterEvent) -> None:
         self._entered_at = event.globalPosition()
         super().enterEvent(event)
 
     @override
-    def wheelEvent(self, event: QtGui.QWheelEvent) -> None:  # noqa: N802 - Qt override
+    def wheelEvent(self, event: QtGui.QWheelEvent) -> None:
         if event.globalPosition() == self._entered_at:
             event.ignore()  # the column was scrolled and brought the view under a resting cursor: scroll on
             return
@@ -151,7 +150,7 @@ class ScannerView(QtWidgets.QWidget):
         event.accept()  # or the plot column would scroll as well
 
     @override
-    def keyPressEvent(self, event: QtGui.QKeyEvent) -> None:  # noqa: N802 - Qt override
+    def keyPressEvent(self, event: QtGui.QKeyEvent) -> None:
         Key = QtCore.Qt.Key
         turns = {
             Key.Key_Left: (KEY_STEP, 0.0),
@@ -173,7 +172,7 @@ class ScannerView(QtWidgets.QWidget):
 
     # ------------------------------------------------------------------ drawing
     @override
-    def paintEvent(self, event: QtGui.QPaintEvent) -> None:  # noqa: N802 - Qt override
+    def paintEvent(self, event: QtGui.QPaintEvent) -> None:
         painter = QtGui.QPainter(self)
         try:
             painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)

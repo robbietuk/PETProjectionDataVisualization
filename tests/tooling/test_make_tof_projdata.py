@@ -2,23 +2,13 @@
 """scripts/make_tof_projdata.py against a fake ``stir`` module. The real run is in
 tests/stir_interface/test_real_stir_integration.py, which needs STIR."""
 
-import importlib.util
-import pathlib
 import types
 
 import pytest
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
+from helpers import load_script
 
-
-def _load():
-    spec = importlib.util.spec_from_file_location("make_tof_projdata", ROOT / "scripts" / "make_tof_projdata.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-mk = _load()
+mk = load_script("make_tof_projdata")
 
 
 class FakeScanner:
@@ -102,21 +92,21 @@ def test_fill_values_are_unique_per_segment_and_tof_bin():
     assert len(values) == 7 * 11 and min(values) > 0
 
 
-@pytest.mark.parametrize("max_bins, wanted, mash", [(55, 5, 11), (55, 1, 27), (13, 5, 2), (4, 10, 1)])
+@pytest.mark.parametrize(("max_bins", "wanted", "mash"), [(55, 5, 11), (55, 1, 27), (13, 5, 2), (4, 10, 1)])
 def test_tof_mash_factor_leaves_about_the_wanted_number_of_bins(max_bins, wanted, mash):
     assert mk.tof_mash_factor(max_bins, wanted) == mash
     assert max_bins // mash >= 2
 
 
 def test_tof_mash_factor_rejects_a_non_tof_scanner():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="no TOF bins"):
         mk.tof_mash_factor(1, 5)
 
 
 def test_first_tof_capable_scanner_is_used_and_unknown_names_are_skipped():
     stir, _ = make_fake_stir({"B": FakeScanner("B", 33), "C": FakeScanner("C", 55)})
     assert mk.find_tof_scanner(stir, ("A", "B", "C")).name == "B"
-    with pytest.raises(RuntimeError, match="no.*TOF|TOF information"):
+    with pytest.raises(RuntimeError, match=r"no.*TOF|TOF information"):
         mk.find_tof_scanner(stir, ("A", "D"))
 
 

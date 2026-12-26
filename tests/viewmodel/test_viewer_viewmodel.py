@@ -3,13 +3,14 @@ import numpy as np
 import pytest
 
 from fakes import CountingSource, non_tof_source, shifted_tof_source, small_demo
+from helpers import as_is, need
 from pet_projection_data_visualization.model import SliceMode, TofMode
 from pet_projection_data_visualization.viewmodel import COLORMAPS, LevelMode, ViewerViewModel
 from pet_projection_data_visualization.viewmodel.pane_viewmodel import MAX_FPS, MIN_FPS
 
 
 def make_vm(source=None, load=True):
-    vm = ViewerViewModel(source_factory=lambda obj: obj)
+    vm = ViewerViewModel(source_factory=as_is)
     notes = []
     vm.subscribe(notes.append)  # the window's notifications ...
     vm.pane.subscribe(notes.append)  # ... and its pane's, in one list
@@ -36,7 +37,7 @@ def test_initial_state_is_empty_and_commands_are_harmless():
 
 # ---- loading ---------------------------------------------------------------------------------
 def test_load_publishes_a_complete_state_in_one_notification():
-    vm = ViewerViewModel(source_factory=lambda obj: obj)
+    vm = ViewerViewModel(source_factory=as_is)
     window_notes, pane_notes = [], []
     vm.subscribe(window_notes.append)
     vm.pane.subscribe(pane_notes.append)
@@ -53,8 +54,8 @@ def test_load_publishes_a_complete_state_in_one_notification():
 def test_image_rect_is_pixel_centred_in_bin_numbers():
     vm, _ = make_vm()
     im = vm.pane.image
-    assert (im.x0, im.y0, im.width, im.height) == (-7 - 0.5, 0 - 0.5, 15.0, 12.0)
-    assert (im.row_label, im.col_label) == ("view", "tangential") and im.data.dtype == np.float32
+    assert (need(im).x0, need(im).y0, need(im).width, need(im).height) == (-7 - 0.5, 0 - 0.5, 15.0, 12.0)
+    assert (need(im).row_label, need(im).col_label) == ("view", "tangential") and need(im).data.dtype == np.float32
 
 
 def test_load_failure_reports_and_keeps_previous_data():
@@ -69,7 +70,7 @@ def test_load_failure_reports_and_keeps_previous_data():
     vm.subscribe(notes.append)
     before = vm.pane.image
     assert vm.load("bad") is False
-    assert "no such file" in vm.error and vm.error in vm.status
+    assert "no such file" in need(vm.error) and need(vm.error) in vm.status
     assert vm.loaded and vm.pane.image is before
     assert any("error" in n for n in notes)
     notes.clear()
@@ -85,7 +86,7 @@ def test_load_resets_selection_playback_and_profile():
     assert vm.pane.tof_profile is not None
     vm.load(small_demo(num_views=20))
     assert (
-        vm.pane.selection.segment == 0
+        need(vm.pane.selection).segment == 0
         and not vm.pane.playing
         and vm.pane.tof_profile is None
         and vm.pane.pixel_text == ""
@@ -99,15 +100,15 @@ def test_loading_non_tof_data_has_no_tof_row_and_space_plays_the_fixed_axis():
     with pytest.raises(KeyError):
         vm.pane.dimension("tof")
     assert vm.pane.play_target == "axial" and vm.pane.can_play
-    axial = vm.pane.selection.axial
+    axial = need(vm.pane.selection).axial
     vm.pane.set_playing(True)
     vm.pane.tick()
-    assert vm.pane.play_axis == "axial" and vm.pane.selection.axial == axial + 1
+    assert vm.pane.play_axis == "axial" and need(vm.pane.selection).axial == axial + 1
 
 
 # ---- toolbar rows ------------------------------------------------------------------------------------
 @pytest.mark.parametrize(
-    "mode,rows",
+    ("mode", "rows"),
     [
         (SliceMode.SINOGRAM, ["segment", "axial", "tof"]),
         (SliceMode.VIEWGRAM, ["segment", "view", "tof"]),
@@ -123,7 +124,7 @@ def test_one_toolbar_row_per_axis_not_shown_in_the_image(mode, rows):
 
 
 @pytest.mark.parametrize(
-    "mode,rows",
+    ("mode", "rows"),
     [
         (SliceMode.SINOGRAM, ["segment", "axial"]),
         (SliceMode.VIEWGRAM, ["segment", "view"]),
@@ -139,7 +140,7 @@ def test_non_tof_data_has_no_tof_row_in_any_image_type(mode, rows):
 def test_set_value_updates_slice_and_clamps():
     vm, _ = make_vm()
     vm.pane.set_value("axial", 3)
-    assert vm.pane.selection.axial == 3 and "axial 3" in vm.pane.image.title
+    assert need(vm.pane.selection).axial == 3 and "axial 3" in need(vm.pane.image).title
     vm.pane.set_value("axial", 999)
     assert vm.pane.dimension("axial").value == vm.pane.dimension("axial").hi == 7
 
@@ -153,15 +154,15 @@ def test_changing_segment_changes_the_axial_range_shown():
 
 def test_step_and_step_active():
     vm, _ = make_vm()
-    a = vm.pane.selection.axial
+    a = need(vm.pane.selection).axial
     vm.pane.step_active(1)
-    assert vm.pane.selection.axial == a + 1
+    assert need(vm.pane.selection).axial == a + 1
     vm.pane.set_slice_mode(SliceMode.VIEWGRAM)
-    v = vm.pane.selection.view
+    v = need(vm.pane.selection).view
     vm.pane.step_active(-1)
-    assert vm.pane.selection.view == v - 1 and vm.pane.selection.axial == a + 1
+    assert need(vm.pane.selection).view == v - 1 and need(vm.pane.selection).axial == a + 1
     vm.pane.step("segment", +99)
-    assert vm.pane.selection.segment == 1
+    assert need(vm.pane.selection).segment == 1
 
 
 def test_rows_with_a_single_value_are_disabled_and_cannot_play():
@@ -179,9 +180,9 @@ def test_rows_with_a_single_value_are_disabled_and_cannot_play():
 def test_slice_modes_change_shape_and_labels():
     vm, _ = make_vm()
     vm.pane.set_slice_mode(SliceMode.VIEWGRAM)
-    assert vm.pane.image.data.shape == (8, 15) and vm.pane.image.row_label == "axial"
+    assert need(vm.pane.image).data.shape == (8, 15) and need(vm.pane.image).row_label == "axial"
     vm.pane.set_slice_mode(SliceMode.TANGENTIAL)
-    assert vm.pane.image.data.shape == (12, 8) and vm.pane.image.col_label == "axial"
+    assert need(vm.pane.image).data.shape == (12, 8) and need(vm.pane.image).col_label == "axial"
 
 
 def test_tof_collapse_disables_play_and_marker():
@@ -191,29 +192,30 @@ def test_tof_collapse_disables_play_and_marker():
     vm.pane.set_tof_mode(TofMode.SUM)
     assert not vm.pane.playing and not vm.pane.can_play and vm.pane.tof_marker is None
     tof = vm.pane.dimension("tof")
-    assert not tof.enabled and not tof.can_play and "sum over" in vm.pane.image.title.lower()
+    assert not tof.enabled and not tof.can_play and "sum over" in need(vm.pane.image).title.lower()
     assert "Sum" in tof.play_tip and "Bin" in tof.play_tip  # the tooltip says why, and what to do
     vm.pane.set_tof_mode(TofMode.BIN)
-    assert vm.pane.can_play and vm.pane.tof_marker == vm.pane.selection.tof and vm.pane.dimension("tof").enabled
+    assert vm.pane.can_play and vm.pane.tof_marker == need(vm.pane.selection).tof and vm.pane.dimension("tof").enabled
 
 
 def test_collapsed_image_equals_sum_of_bins():
     src = small_demo()
     vm, _ = make_vm(src)
     vm.pane.set_tof_mode(TofMode.SUM)
-    expect = sum(src.get_segment(0, k) for k in src.info.tof_bins)[:, vm.pane.selection.axial, :]
-    np.testing.assert_allclose(vm.pane.image.data, expect, rtol=1e-5)
+    whole = np.sum([src.get_segment(0, k) for k in src.info.tof_bins], axis=0)
+    expect = whole[:, need(vm.pane.selection).axial, :]
+    np.testing.assert_allclose(need(vm.pane.image).data, expect, rtol=1e-5)
 
 
 # ---- playback -----------------------------------------------------------------------------------------
 def test_play_toggle_and_tick_advance_with_wraparound():
-    vm, notes = make_vm()
+    vm, _ = make_vm()
     vm.pane.toggle_play()
     assert vm.pane.playing
     seen = []
-    for _ in range(vm.pane.dataset.info.num_tof_bins):
+    for _ in range(need(vm.pane.dataset).info.num_tof_bins):
         vm.pane.tick()
-        seen.append(vm.pane.selection.tof)
+        seen.append(need(vm.pane.selection).tof)
     assert seen == [3, 4, 0, 1, 2]  # started at the centre bin 2
     vm.pane.toggle_play()
     assert not vm.pane.playing
@@ -224,14 +226,14 @@ def test_tick_changes_the_image_and_marker():
     before = vm.pane.image
     vm.pane.set_playing(True)
     vm.pane.tick()
-    assert vm.pane.image is not before and not np.array_equal(vm.pane.image.data, before.data)
-    assert vm.pane.tof_marker == vm.pane.selection.tof
+    assert vm.pane.image is not before and not np.array_equal(need(vm.pane.image).data, need(before).data)
+    assert vm.pane.tof_marker == need(vm.pane.selection).tof
 
 
 def test_tick_when_play_became_impossible_stops_playback():
     vm, _ = make_vm()
     vm.pane.set_playing(True)
-    vm.pane._selection = vm.pane._selection.with_tof_mode(TofMode.MAX)  # simulate a stale timer firing
+    vm.pane._selection = need(vm.pane._selection).with_tof_mode(TofMode.MAX)  # simulate a stale timer firing
     vm.pane.tick()
     assert not vm.pane.playing
 
@@ -260,15 +262,15 @@ def test_colormap_validation():
 
 def test_auto_levels_follow_the_slice():
     vm, _ = make_vm()
-    assert vm.pane.levels == (float(vm.pane.image.data.min()), float(vm.pane.image.data.max()))
+    assert vm.pane.levels == (float(need(vm.pane.image).data.min()), float(need(vm.pane.image).data.max()))
     vm.pane.set_value("axial", 5)
-    assert vm.pane.levels == (float(vm.pane.image.data.min()), float(vm.pane.image.data.max()))
+    assert vm.pane.levels == (float(need(vm.pane.image).data.min()), float(need(vm.pane.image).data.max()))
 
 
 def test_fixed_levels_are_the_global_range_and_do_not_move_between_slices():
     vm, _ = make_vm()
     vm.pane.lock_global_range()
-    lo, hi = vm.pane.dataset.global_range(vm.pane.selection)
+    lo, hi = need(vm.pane.dataset).global_range(need(vm.pane.selection))
     assert vm.pane.levels == (lo, hi)
     vm.pane.set_value("axial", 0)
     vm.pane.set_value("segment", 1)
@@ -278,11 +280,11 @@ def test_fixed_levels_are_the_global_range_and_do_not_move_between_slices():
 def test_log_display_transforms_values_and_levels():
     src = small_demo()
     vm, _ = make_vm(src)
-    raw = vm.pane.dataset.slice(vm.pane.selection).data
+    raw = need(vm.pane.dataset).slice(need(vm.pane.selection)).data
     vm.pane.set_log_display(True)
-    np.testing.assert_allclose(vm.pane.image.data, np.log1p(raw), rtol=1e-6)
+    np.testing.assert_allclose(need(vm.pane.image).data, np.log1p(raw), rtol=1e-6)
     vm.pane.lock_global_range()
-    lo, hi = vm.pane.dataset.global_range(vm.pane.selection)
+    lo, hi = need(vm.pane.dataset).global_range(need(vm.pane.selection))
     assert vm.pane.levels == pytest.approx((np.log1p(lo), np.log1p(hi)))
 
 
@@ -293,7 +295,7 @@ def test_log_display_handles_negative_values():
 
     vm, _ = make_vm(ArraySource({0: arr}))
     vm.pane.set_log_display(True)
-    assert np.isfinite(vm.pane.image.data).all() and vm.pane.image.data.min() == 0.0
+    assert np.isfinite(need(vm.pane.image).data).all() and need(vm.pane.image).data.min() == 0.0
 
 
 def test_manual_levels_stick_across_slices_and_switch_the_mode():
@@ -332,14 +334,14 @@ def test_unlocking_after_a_scale_change_recomputes_from_the_slice():
     vm.pane.set_manual_levels(1.0, 2.0)
     vm.pane.set_log_display(True)
     vm.pane.set_level_mode(LevelMode.ADAPTIVE)
-    assert vm.pane.levels == (float(vm.pane.image.data.min()), float(vm.pane.image.data.max()))
+    assert vm.pane.levels == (float(need(vm.pane.image).data.min()), float(need(vm.pane.image).data.max()))
 
 
 def test_constant_slice_still_gets_a_valid_level_range():
     from pet_projection_data_visualization.sources import ArraySource
 
     vm, _ = make_vm(ArraySource({0: np.full((4, 2, 5), 3.0)}))
-    lo, hi = vm.pane.levels
+    lo, hi = need(vm.pane.levels)
     assert hi > lo
 
 
@@ -348,7 +350,7 @@ def test_hover_reports_value_and_real_indices():
     vm, _ = make_vm()
     vm.pane.hover_at(-7, 0)  # first column, first row
     assert vm.pane.pixel_text.startswith("view 0, tangential -7:")
-    value = float(vm.pane.dataset.slice(vm.pane.selection).data[0, 0])
+    value = float(need(vm.pane.dataset).slice(need(vm.pane.selection)).data[0, 0])
     assert f"{value:.6g}" in vm.pane.pixel_text
 
 
@@ -371,19 +373,19 @@ def test_hover_outside_clears_and_leave_clears():
     assert vm.pane.pixel_text == ""
 
 
-def test_hover_builds_tof_profile_once_per_pixel():
+def test_hover_builds_tof_profile_once_per_pixel(monkeypatch):
     vm, _ = make_vm()
     calls = []
-    real = vm.pane.dataset.tof_profile
-    vm.pane.dataset.tof_profile = lambda *a: (calls.append(a), real(*a))[1]
+    real = need(vm.pane.dataset).tof_profile
+    monkeypatch.setattr(need(vm.pane.dataset), "tof_profile", lambda *a: (calls.append(a), real(*a))[1])
     vm.pane.hover_at(0, 3)
     p1 = vm.pane.tof_profile
-    assert p1.x == (0, 1, 2, 3, 4) and len(p1.y) == 5 and "view 3" in p1.title
+    assert need(p1).x == (0, 1, 2, 3, 4) and len(need(p1).y) == 5 and "view 3" in need(p1).title
     vm.pane.hover_at(0.2, 3.1)  # same pixel
     assert len(calls) == 1 and vm.pane.tof_profile is p1
     vm.pane.hover_at(1, 3)
     assert len(calls) == 2
-    assert calls[0] == (0, 3, vm.pane.selection.axial, 0)  # segment, view, axial, tangential
+    assert calls[0] == (0, 3, need(vm.pane.selection).axial, 0)  # segment, view, axial, tangential
 
 
 def test_hover_profile_uses_the_correct_lor_in_each_slice_mode():
@@ -391,11 +393,11 @@ def test_hover_profile_uses_the_correct_lor_in_each_slice_mode():
     vm.pane.set_slice_mode(SliceMode.VIEWGRAM)  # rows: axial, cols: tangential; fixed: view
     vm.pane.set_value("view", 4)
     vm.pane.hover_at(2, 5)
-    assert "view 4, axial 5, tangential 2" in vm.pane.tof_profile.title
+    assert "view 4, axial 5, tangential 2" in need(vm.pane.tof_profile).title
     vm.pane.set_slice_mode(SliceMode.TANGENTIAL)  # rows: view, cols: axial; fixed: tangential
     vm.pane.set_value("tangential", -2)
     vm.pane.hover_at(6, 3)
-    assert "view 3, axial 6, tangential -2" in vm.pane.tof_profile.title
+    assert "view 3, axial 6, tangential -2" in need(vm.pane.tof_profile).title
 
 
 def test_hover_on_non_tof_data_has_no_profile():
@@ -407,7 +409,7 @@ def test_hover_on_non_tof_data_has_no_profile():
 def test_profile_sum_equals_collapsed_pixel():
     vm, _ = make_vm()
     vm.pane.hover_at(0, 3)
-    total = sum(vm.pane.tof_profile.y)
+    total = sum(need(vm.pane.tof_profile).y)
     vm.pane.set_tof_mode(TofMode.SUM)
     vm.pane.hover_at(0, 3)
     assert float(vm.pane.pixel_text.split(":")[1]) == pytest.approx(total, rel=1e-4)
@@ -420,10 +422,10 @@ def test_read_failure_keeps_the_last_good_image_and_reports():
     good = vm.pane.image
     src.fail = True
     vm.pane.set_value("segment", 1)
-    assert vm.pane.image is good and "disk went away" in vm.error and any("error" in n for n in notes)
+    assert vm.pane.image is good and "disk went away" in need(vm.error) and any("error" in n for n in notes)
     src.fail = False
     vm.pane.set_value("segment", 1)
-    assert vm.pane.image is not good and vm.pane.selection.segment == 1
+    assert vm.pane.image is not good and need(vm.pane.selection).segment == 1
 
 
 def test_profile_failure_is_reported_not_raised():
@@ -431,11 +433,11 @@ def test_profile_failure_is_reported_not_raised():
     vm, _ = make_vm(src)
     vm.pane.hover_at(-3, 5)
     assert vm.pane.tof_profile is not None
-    vm.pane.dataset._raw.clear()
-    vm.pane.dataset._sinograms.clear()
+    need(vm.pane.dataset)._raw.clear()
+    need(vm.pane.dataset)._sinograms.clear()
     src.fail = True
     vm.pane.hover_at(0, 0)
-    assert "TOF profile unavailable" in vm.error
+    assert "TOF profile unavailable" in need(vm.error)
     assert vm.pane.tof_profile is None  # not the counts of the LOR before
 
 
@@ -466,7 +468,9 @@ def test_view_model_state_is_published_before_notification():
     vm, _ = make_vm()
     vm.pane.set_playing(True)
     snapshots = []
-    vm.pane.subscribe(lambda names: snapshots.append((vm.pane.selection.tof, vm.pane.tof_marker, vm.pane.image.title)))
+    vm.pane.subscribe(
+        lambda names: snapshots.append((need(vm.pane.selection).tof, vm.pane.tof_marker, need(vm.pane.image).title))
+    )
     vm.pane.tick()
     tof, marker, title = snapshots[-1]
     assert marker == tof and f"TOF bin {tof}" in title
@@ -478,13 +482,13 @@ def test_levels_of_a_constant_zero_slice_are_python_floats():
     from pet_projection_data_visualization.sources.array_source import ArraySource
 
     vm, _ = make_vm(ArraySource({0: np.zeros((4, 3, 5), dtype=np.float32)}))
-    lo, hi = vm.pane.levels
+    lo, hi = need(vm.pane.levels)
     assert lo == 0.0 < hi and type(lo) is float and type(hi) is float
 
 
 # ---- TOF bin range for the profile plot -----------------------------------------------------
 def test_tof_range_follows_the_loaded_dataset():
-    vm, notes = make_vm(load=False)
+    vm, _ = make_vm(load=False)
     assert vm.pane.tof_range is None
     assert vm.load(small_demo(tof_bins=5))
     assert vm.pane.tof_range == (0, 4)
@@ -510,15 +514,17 @@ def test_tof_range_is_none_for_non_tof_data():
 def test_cache_budget_is_passed_to_each_loaded_dataset():
     from pet_projection_data_visualization.model.dataset import DEFAULT_CACHE_BYTES
 
-    assert make_vm()[0].pane.dataset.cache_bytes == DEFAULT_CACHE_BYTES
+    assert need(make_vm()[0].pane.dataset).cache_bytes == DEFAULT_CACHE_BYTES
     for budget in (0, 12345, None):
-        vm = ViewerViewModel(source_factory=lambda obj: obj, cache_bytes=budget)
-        assert vm.load(small_demo()) and vm.pane.dataset.cache_bytes == budget
+        vm = ViewerViewModel(source_factory=as_is, cache_bytes=budget)
+        assert vm.load(small_demo()) and need(vm.pane.dataset).cache_bytes == budget
         vm.pane.set_tof_mode(TofMode.SUM)
         vm.pane.step("segment", 1)
-        assert budget is None or vm.pane.dataset.cached_bytes <= max(budget, vm.pane.dataset._reduced.nbytes)
+        assert budget is None or need(vm.pane.dataset).cached_bytes <= max(
+            budget, need(vm.pane.dataset)._reduced.nbytes
+        )
 
 
 def test_negative_cache_budget_is_rejected():
     with pytest.raises(ValueError, match="cache_bytes"):
-        ViewerViewModel(source_factory=lambda obj: obj, cache_bytes=-1)
+        ViewerViewModel(source_factory=as_is, cache_bytes=-1)

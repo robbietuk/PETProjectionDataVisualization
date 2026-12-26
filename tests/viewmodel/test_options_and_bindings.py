@@ -1,4 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
+from collections.abc import Hashable
+from typing import TypeVar
+
 import pytest
 
 from pet_projection_data_visualization.model import SliceMode, TofMode
@@ -17,6 +20,8 @@ from pet_projection_data_visualization.viewmodel import (
 )
 from pet_projection_data_visualization.viewmodel.observable import ObservableObject, Observed
 
+T = TypeVar("T", bound=Hashable)
+
 
 # ---- ChoiceOptions ------------------------------------------------------------------
 def test_option_sets_cover_their_enums_in_order():
@@ -27,25 +32,30 @@ def test_option_sets_cover_their_enums_in_order():
 
 
 def test_round_trip_between_index_value_and_label():
-    for opts in (SLICE_MODE_OPTIONS, TOF_MODE_OPTIONS, LEVEL_MODE_OPTIONS, COLORMAP_OPTIONS):
+    def check(opts: ChoiceOptions[T]):
         for i, v in enumerate(opts.values):
             assert opts.index_of(v) == i and opts.value_at(i) is v and opts.label_of(v) == opts.labels[i]
+
+    check(SLICE_MODE_OPTIONS)
+    check(TOF_MODE_OPTIONS)
+    check(LEVEL_MODE_OPTIONS)
+    check(COLORMAP_OPTIONS)
 
 
 def test_lookup_errors_are_explicit():
     with pytest.raises(KeyError):
-        SLICE_MODE_OPTIONS.index_of("nope")
+        SLICE_MODE_OPTIONS.index_of("nope")  # pyrefly: ignore[bad-argument-type]  # a wrong value is the point
     for bad in (-1, 3):
         with pytest.raises(IndexError):
             SLICE_MODE_OPTIONS.value_at(bad)
 
 
 def test_invalid_option_sets_are_rejected():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="at least one choice"):
         ChoiceOptions.from_values([])
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="must be unique"):
         ChoiceOptions.from_values([1, 1])
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="same length"):
         ChoiceOptions.from_values([1, 2], ["a"])
 
 
@@ -118,7 +128,7 @@ def test_unknown_or_empty_binding_is_rejected():
     reg = BindingRegistry(Tiny())
     with pytest.raises(KeyError):
         reg.bind("zzz", lambda: None)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="at least one property"):
         reg.bind((), lambda: None)
 
 

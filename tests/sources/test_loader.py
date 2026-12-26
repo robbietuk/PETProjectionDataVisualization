@@ -29,7 +29,7 @@ def test_hs_without_stir_gives_helpful_error(monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, "stir", None)  # makes `import stir` fail
     monkeypatch.delenv("STIR_PYTHON_PATH", raising=False)
     hs = tmp_path / "some.hs"
-    hs.write_text("!INTERFILE :=\n")
+    hs.write_text("!INTERFILE :=\n", encoding="utf-8")
     with pytest.raises(StirNotFoundError, match="--stir-path"):
         make_source(hs)
 

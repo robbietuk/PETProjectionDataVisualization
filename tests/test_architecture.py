@@ -12,6 +12,8 @@ import sys
 
 import pytest
 
+from helpers import need
+
 PKG = "pet_projection_data_visualization"
 SRC = pathlib.Path(__file__).resolve().parents[1] / "src"
 ROOT = SRC / PKG
@@ -66,7 +68,7 @@ def test_there_are_files_to_check():
     "path", [f for f in FILES if layer_of(f) in ALLOWED_INTERNAL], ids=lambda p: str(p.relative_to(ROOT))
 )
 def test_internal_imports_respect_layers(path):
-    layer = layer_of(path)
+    layer = need(layer_of(path))
     for name, line in imports_of(path):
         if name.split(".")[0] != PKG:
             continue
@@ -128,7 +130,7 @@ def test_qt_free_layers_import_without_loading_qt_or_stir(modules):
         "bad = sorted(m for m in sys.modules if m.split('.')[0] in {'PySide6', 'pyqtgraph', 'stir', 'matplotlib'})\n"
         "assert not bad, bad\n"
     )
-    r = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, "-I", "-c", code], check=False, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
 
 
@@ -171,7 +173,7 @@ def test_theme_and_shared_viewmodel_logic_import_without_qt():
         "bad = sorted(m for m in sys.modules if m.split('.')[0] in {'PySide6', 'pyqtgraph', 'stir'})\n"
         "assert not bad, bad\n"
     )
-    r = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, "-I", "-c", code], check=False, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
 
 

@@ -1,15 +1,16 @@
 # SPDX-License-Identifier: Apache-2.0
 """Regression tests for the second independent code review (findings numbered as in that review)."""
 
-import os
 import re
 import sys
 import warnings
+from pathlib import Path
 
 import numpy as np
 import pytest
 
 from fakes import CountingSource, FakeProjData, SinogramCountingSource, make_fake_stir, small_demo
+from helpers import as_is, need
 from pet_projection_data_visualization.model import ProjDataset, SliceMode, TofMode
 from pet_projection_data_visualization.model.cache import LRUCache
 from pet_projection_data_visualization.sources import ArraySource
@@ -33,7 +34,7 @@ class FailOn:
 
 
 def vm_with(source):
-    vm = ViewerViewModel(lambda o: o)
+    vm = ViewerViewModel(as_is)
     assert vm.load(source)
     return vm
 
@@ -45,7 +46,7 @@ def test_1_load_whose_first_slice_fails_keeps_the_previous_data_set_entirely():
     title, image, info, ds = vm.window_title, vm.pane.image, vm.pane.info_text, vm.pane.dataset
     b = FailOn(small_demo(num_views=7), lambda s, t: True)
     assert vm.load(b) is False
-    assert "Could not load" in vm.error
+    assert "Could not load" in need(vm.error)
     assert vm.pane.dataset is ds and vm.window_title == title and vm.pane.image is image and vm.pane.info_text == info
     vm.pane.hover_at(0, 3)  # hover still refers to A, consistently
     assert vm.pane.pixel_text and "view 3" in vm.pane.pixel_text
@@ -71,12 +72,12 @@ def test_2_failed_read_keeps_selection_controls_and_picture_consistent(change):
     seen = []
     vm.pane.subscribe(lambda names: seen.append(set(names)))
     fail["on"] = True
-    vm.pane.dataset._raw.clear()  # every change below must really read
-    vm.pane.dataset._reduced.clear()
+    need(vm.pane.dataset)._raw.clear()  # every change below must really read
+    need(vm.pane.dataset)._reduced.clear()
     change(vm)
     assert vm.error and "Could not read" in vm.error
     assert vm.pane.selection == before_sel and vm.pane.image is before_img and vm.pane.axis_rows == before_dims
-    assert vm.pane.slice_mode is before_sel.slice_mode and vm.pane.tof_mode is before_sel.tof_mode
+    assert vm.pane.slice_mode is need(before_sel).slice_mode and vm.pane.tof_mode is need(before_sel).tof_mode
     assert not vm.pane.playing
     assert any("axis_rows" in n for n in seen)  # the view is told to put its widgets back
 
@@ -101,7 +102,7 @@ def test_4_global_levels_do_not_change_during_playback_and_cover_every_bin():
         vm.pane.tick()
         levels.add(vm.pane.levels)
     assert len(levels) == 1
-    lo, hi = levels.pop()
+    lo, hi = need(levels.pop())
     everything = np.stack(
         [demo.get_segment(s, k).ravel().max() for s in demo.info.segments for k in demo.info.tof_bins]
     )
@@ -126,7 +127,7 @@ def test_5_rejected_level_bounds_renotify_levels_and_keep_them():
 def test_5_tiny_valued_data_gets_a_usable_level_range():
     data = np.full((4, 3, 5), 3e-9, dtype=np.float32)  # constant tiny values: hi == lo
     vm = vm_with(ArraySource({0: data}))
-    lo, hi = vm.pane.levels
+    lo, hi = need(vm.pane.levels)
     assert lo == pytest.approx(3e-9) and hi > lo and hi - lo < 1e-9
 
 
@@ -136,7 +137,7 @@ def test_6_standard_segment_sequence_matches_stir():
     assert standard_segment_sequence(5) == [0, 1, -1, 2, -2]
 
 
-def _stir_as_array(demo):
+def _stir_as_array(demo: ArraySource):
     """Build what ProjData.as_array() returns: (tof, all sinograms in standard order, views, tang)."""
     order = standard_segment_sequence(demo.info.num_segments)
     tof = []
@@ -148,7 +149,7 @@ def _stir_as_array(demo):
 
 def test_6_npz_in_stir_as_array_layout_round_trips(tmp_path):
     demo = small_demo()
-    arr, order, counts = _stir_as_array(demo)
+    arr, _order, counts = _stir_as_array(demo)
     f = tmp_path / "export.npz"
     np.savez(f, as_array=arr, axial_counts=counts)
     src = ArraySource.from_file(f)
@@ -160,9 +161,9 @@ def test_6_npz_in_stir_as_array_layout_round_trips(tmp_path):
 
 def test_6_as_array_layout_errors_are_explicit(tmp_path):
     demo = small_demo()
-    arr, order, counts = _stir_as_array(demo)
+    arr, _order, counts = _stir_as_array(demo)
     with pytest.raises(ValueError, match="add up to"):
-        ArraySource.from_stir_as_array(arr, counts[:-1] + [counts[-1] + 1])
+        ArraySource.from_stir_as_array(arr, [*counts[:-1], counts[-1] + 1])
     f = tmp_path / "x.npz"
     np.savez(f, as_array=arr)
     with pytest.raises(ValueError, match="axial_counts"):
@@ -183,11 +184,11 @@ def test_6_non_symmetric_segment_order_can_be_given():
 
 
 # ---- 7: get_segment_by_view overloads ----------------------------------------------------------------
-def test_7_gateway_prefers_the_int_overload_that_every_subclass_has():
+def test_7_gateway_prefers_the_int_overload_that_every_subclass_has(monkeypatch):
     pd = FakeProjData()
     calls = []
     real = pd.get_segment_by_view
-    pd.get_segment_by_view = lambda *a: (calls.append(a), real(*a))[1]
+    monkeypatch.setattr(pd, "get_segment_by_view", lambda *a: (calls.append(a), real(*a))[1])
     SwigStirGateway(stir_module=make_fake_stir(pd)).wrap(pd).read_segment(1, -1)
     assert calls == [(1, -1)]
 
@@ -242,7 +243,8 @@ def test_10_clean_path_strips_quotes_and_expands_home(monkeypatch, tmp_path):
     monkeypatch.setenv("USERPROFILE", home)  # Windows
     assert clean_path('  "C:\\\\data\\\\x.hs"  ') == "C:\\\\data\\\\x.hs"
     expanded = clean_path("'~/a b.hs'")
-    assert expanded == os.path.expanduser("~/a b.hs") and expanded.startswith(home) and expanded.endswith("a b.hs")
+    assert Path(expanded) == Path("~/a b.hs").expanduser() and expanded.startswith(home) and expanded.endswith("a b.hs")
+    assert clean_path("~no-such-user-here/x.hs") == "~no-such-user-here/x.hs"  # kept, not an error
     assert clean_path("   ") == ""
 
 

@@ -9,9 +9,9 @@ its property names changed. Replaces the long ``if "x" in names`` chain a window
 
 from __future__ import annotations
 
-from typing import Callable, Iterable
+from collections.abc import Callable, Iterable
 
-from .observable import Observed, ObservableObject
+from .observable import ObservableObject, Observed
 
 
 def observed_names(obj_or_type: object) -> tuple[str, ...]:

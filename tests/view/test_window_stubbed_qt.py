@@ -12,6 +12,7 @@ import types
 import pytest
 
 from fakes import non_tof_source, small_demo
+from helpers import as_is, need
 from pet_projection_data_visualization.model import SliceMode, TofMode
 from pet_projection_data_visualization.viewmodel import LevelMode, ViewerViewModel, observed_names
 
@@ -49,7 +50,7 @@ def _stub_module(name):
             raise AttributeError(attr)
         return Dummy
 
-    m.__getattr__ = getattr_
+    m.__dict__["__getattr__"] = getattr_
     return m
 
 
@@ -85,10 +86,13 @@ def window_module(monkeypatch):
         monkeypatch.delitem(sys.modules, name)
     module = importlib.import_module("pet_projection_data_visualization.view.window")
     pane_module = importlib.import_module("pet_projection_data_visualization.view.pane")
-    pane_module.fit_graphics_width = lambda widget: None  # real Qt geometry arithmetic; test_window_real_qt covers it
-    pane_module.coloured = lambda *args: None  # indexes a real colour table; the real-Qt tests cover it
-    pane_module.set_elided_title = lambda plot, title: plot.setTitle(title)  # likewise
-    pane_module.style_line_roi = lambda roi, palette: None  # iterates real ROI handles; the real-Qt tests cover it
+    # real Qt geometry arithmetic; test_window_real_qt covers it
+    monkeypatch.setattr(pane_module, "fit_graphics_width", lambda widget: None)
+    monkeypatch.setattr(pane_module, "set_elided_title", lambda plot, title: plot.setTitle(title))  # likewise
+    # iterates real ROI handles; the real-Qt tests cover it
+    monkeypatch.setattr(pane_module, "style_line_roi", lambda roi, palette: None)
+    # indexes a real colour table; the real-Qt tests cover it
+    monkeypatch.setattr(pane_module, "coloured", lambda *args: None)
     yield module
     for name in _view_modules():
         sys.modules.pop(name, None)  # never leave stub-bound modules behind for later tests
@@ -96,7 +100,7 @@ def window_module(monkeypatch):
 
 class Harness:
     def __init__(self, module, source=None):
-        self.vm = ViewerViewModel(lambda o: o)
+        self.vm = ViewerViewModel(as_is)
         self.win = module.ViewerWindow(self.vm)
         w = self.win
         self.timer, self.status = Recorder(), Recorder()
@@ -158,12 +162,12 @@ def test_timer_follows_playing_and_fps(window_module):
 def test_timer_callback_ticks_the_view_model(window_module):
     h = Harness(window_module, small_demo())
     h.win._on_timer()  # not playing: a stale timer event does nothing
-    assert h.vm.pane.selection.tof == 2
+    assert need(h.vm.pane.selection).tof == 2
     h.vm.pane.set_playing(True)
-    before = h.vm.pane.selection.tof
+    before = need(h.vm.pane.selection).tof
     h.win._on_timer()
-    assert h.vm.pane.selection.tof == (before + 1) % 5
-    assert h.marker[-1] == h.vm.pane.selection.tof
+    assert need(h.vm.pane.selection).tof == (before + 1) % 5
+    assert h.marker[-1] == need(h.vm.pane.selection).tof
 
 
 def test_mouse_move_inside_the_plot_drives_hover_and_profile(window_module):
@@ -263,12 +267,12 @@ def test_level_mode_control_follows_the_view_model(window_module):
 
 def test_locked_levels_pin_the_colour_bar_range_and_adaptive_frees_it(window_module):
     h = Harness(window_module, small_demo())
-    ranges = []
+    ranges: list[object] = []
     h.win.pane.hist.setHistogramRange = lambda lo, hi, padding=0.1: ranges.append((lo, hi, padding))
     h.win.pane.hist.autoHistogramRange = lambda: ranges.append("auto")
     h.vm.pane.set_level_mode(LevelMode.LOCKED)
     locked = h.vm.pane.levels
-    on_screen = (min(-0.5, locked[0]), max(2.5, locked[1]), 0)
+    on_screen = (min(-0.5, need(locked)[0]), max(2.5, need(locked)[1]), 0)
     assert ranges[-1] == on_screen  # locked from the screen: the axis the user sees stays
     h.vm.pane.set_slice_mode(SliceMode.VIEWGRAM)  # views are the stepped index in viewgram mode
     for v in range(4):
@@ -276,7 +280,7 @@ def test_locked_levels_pin_the_colour_bar_range_and_adaptive_frees_it(window_mod
     assert ranges == [on_screen] and h.vm.pane.levels == locked  # never un-pinned; unchanged levels are not re-sent
     assert h.set_levels[-1][:2] == locked
     h.vm.pane.set_level_bounds(high=40.0)  # typed: the axis is fitted to the new lock
-    assert ranges[-1] == (locked[0], 40.0, 0.1)
+    assert ranges[-1] == (need(locked)[0], 40.0, 0.1)
     h.vm.pane.set_level_mode(LevelMode.ADAPTIVE)
     assert ranges[-1] == "auto"
 
@@ -290,11 +294,11 @@ def test_a_shortcut_toggles_the_level_lock(window_module):
     assert "toggle_level_lock" in called
 
 
-def test_typed_path_and_demo_go_through_view_model_commands(window_module):
+def test_typed_path_and_demo_go_through_view_model_commands(window_module, monkeypatch):
     h = Harness(window_module)
     loaded = []
-    h.vm.load = lambda obj: loaded.append(obj)
-    h.vm.load_demo = lambda: loaded.append("<demo>")
+    monkeypatch.setattr(h.vm, "load", loaded.append)
+    monkeypatch.setattr(h.vm, "load_demo", lambda: loaded.append("<demo>"))
     h.win.path_edit.text = lambda: "  /data/x.hs  "
     h.win._load_typed_path()
     h.win.path_edit.text = lambda: "   "
@@ -346,7 +350,7 @@ def test_wait_cursor_is_restored_even_when_a_command_raises(window_module):
     window_module.QtWidgets.QApplication = types.SimpleNamespace(
         setOverrideCursor=lambda c: cursor.append("busy"), restoreOverrideCursor=lambda: cursor.append("done")
     )
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="unknown colour map"):
         h.win._run(h.vm.pane.set_colormap, "jet")
     assert cursor == ["busy", "done"]
 
@@ -424,14 +428,14 @@ def test_save_failure_goes_through_the_view_model_so_dismiss_works(window_module
     assert shown[-1] is None
 
 
-def test_theme_switch_applies_stylesheet_and_restyles_every_plot(window_module):
+def test_theme_switch_applies_stylesheet_and_restyles_every_plot(window_module, monkeypatch):
     h = Harness(window_module, small_demo())
     calls = []
-    window_module.apply_theme = lambda app, pal: calls.append(("theme", pal.name))
+    monkeypatch.setattr(window_module, "apply_theme", lambda app, pal: calls.append(("theme", pal.name)))
     pane_module = sys.modules["pet_projection_data_visualization.view.pane"]  # the pane draws the plots
-    pane_module.style_plot = lambda plot, pal: calls.append(("plot", pal.name))
-    pane_module.style_histogram = lambda hist, pal: calls.append(("hist", pal.name))
-    pane_module.style_graphics_widget = lambda w, pal: calls.append(("glw", pal.name))
+    monkeypatch.setattr(pane_module, "style_plot", lambda plot, pal: calls.append(("plot", pal.name)))
+    monkeypatch.setattr(pane_module, "style_histogram", lambda hist, pal: calls.append(("hist", pal.name)))
+    monkeypatch.setattr(pane_module, "style_graphics_widget", lambda w, pal: calls.append(("glw", pal.name)))
     h.win.set_palette(window_module.LIGHT)
     kinds = [k for k, name in calls if name == "light"]
     assert kinds.count("plot") == 3 and {"theme", "hist", "glw"} <= set(kinds)  # image, TOF and line profiles

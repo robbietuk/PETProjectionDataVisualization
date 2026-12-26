@@ -15,10 +15,10 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6 import QtWidgets  # noqa: E402
+from PySide6 import QtWidgets
 
-from pet_projection_data_visualization import _refcount_guard as guard  # noqa: E402
-from pet_projection_data_visualization.app import build  # noqa: E402
+from pet_projection_data_visualization import _refcount_guard as guard
+from pet_projection_data_visualization.app import build
 
 FRAMES = 300
 
@@ -28,7 +28,7 @@ def app():
     return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 
-def test_long_locked_playback_repaints_without_losing_none_true_or_false(app):
+def test_long_locked_playback_repaints_without_losing_none_true_or_false(app: QtWidgets.QApplication):
     vm, win = build()
     try:
         win.resize(1200, 800)

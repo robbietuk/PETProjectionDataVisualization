@@ -19,8 +19,9 @@ from __future__ import annotations
 
 import functools
 import logging
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from typing import Callable, Concatenate, Mapping, ParamSpec, TypeVar
+from typing import Concatenate, ParamSpec, TypeVar
 
 import numpy as np
 import numpy.typing as npt
@@ -38,7 +39,7 @@ from ..model import (
     finite_range,
 )
 from . import formatting
-from .observable import Observed, ObservableObject
+from .observable import ObservableObject, Observed
 from .options import COLORMAPS, LevelMode
 from .playback import PlayMode, next_play_value
 from .profiles import (
@@ -48,8 +49,8 @@ from .profiles import (
     Lor,
     TofProfile,
     default_free_line,
-    image_position,
     fit_free_line,
+    image_position,
     keep_free_line_inside,
     line_axis_names,
     line_profile_for,
@@ -547,7 +548,7 @@ class ProjectionPaneViewModel(ObservableObject):
         if self._show(new):
             self._play_direction = direction
             if dim == "axial":
-                self._play_axial = None  # moved on: the segments start from here
+                self._play_axial = None  # the segments start from here
 
     @_command
     def set_colormap(self, name: str) -> None:
@@ -725,7 +726,7 @@ class ProjectionPaneViewModel(ObservableObject):
         self._commit(dataset, selection, rendered)
         return True
 
-    def _commit(self, dataset: ProjDataset, sel: Selection, rendered: "_Rendered") -> None:
+    def _commit(self, dataset: ProjDataset, sel: Selection, rendered: _Rendered) -> None:
         """Make ``dataset``/``sel`` current and publish everything derived from them (cannot fail)."""
         if self._bin_images is not None and (
             dataset is not self._dataset
@@ -827,7 +828,7 @@ class ProjectionPaneViewModel(ObservableObject):
             return np.log1p(np.clip(data, 0, None)).astype(np.float32)
         return np.ascontiguousarray(data, dtype=np.float32)
 
-    def _render(self, dataset: ProjDataset, sel: Selection, lock: _LevelLock | None) -> "_Rendered":
+    def _render(self, dataset: ProjDataset, sel: Selection, lock: _LevelLock | None) -> _Rendered:
         """Everything needed to show ``sel``, computed without touching any observable state (may raise).
         Locked levels depend only on ``lock`` and the display scale, never on the slice."""
         image = dataset.slice(sel)
@@ -861,7 +862,7 @@ class ProjectionPaneViewModel(ObservableObject):
         else:
             try:
                 self.tof_profile = tof_profile(dataset, sel, lor)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001 - the image stays, tell the user why
                 self.tof_profile = None  # not the previous LOR's counts
                 self._profile_failed(f"TOF profile unavailable: {exc}")
 
@@ -929,7 +930,7 @@ class ProjectionPaneViewModel(ObservableObject):
                 self.free_line,
                 (self._bin_images or ()) if overlay else (),
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001 - the image stays, tell the user why
             self.line_profile = None
             self._profile_failed(f"Line profile unavailable: {exc}")
 
@@ -942,7 +943,7 @@ class ProjectionPaneViewModel(ObservableObject):
         """The image in every TOF bin; none (so the profile is drawn without them) if one cannot be read."""
         try:
             return dataset.tof_slices(sel, image)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001 - the profile is shown without them
             self._profile_failed(f"Profiles per TOF bin unavailable: {exc}")
             return ()
 
