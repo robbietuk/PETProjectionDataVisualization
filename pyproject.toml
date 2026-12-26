@@ -46,7 +46,7 @@ Source = "https://github.com/robbietuk/PETProjectionDataVisualization"
 Issues = "https://github.com/robbietuk/PETProjectionDataVisualization/issues"
 
 [project.optional-dependencies]
-test = ["pytest>=7"]
+test = ["pytest>=7", "pillow"]  # pillow: the animation in README.md (scripts/screenshots.py)
 
 [project.scripts]
 pet-projection-data-visualization = "pet_projection_data_visualization.cli:main"
