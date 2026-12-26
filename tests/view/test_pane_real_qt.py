@@ -9,9 +9,11 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6 import QtCore, QtWidgets  # noqa: E402
+from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
 
-from fakes import small_demo  # noqa: E402
+from fakes import non_tof_source, small_demo  # noqa: E402
+from pet_projection_data_visualization.model import NO_GEOMETRY, SliceMode  # noqa: E402
+from pet_projection_data_visualization.view.theme import LIGHT  # noqa: E402
 from pet_projection_data_visualization.view.window import ViewerWindow  # noqa: E402
 from pet_projection_data_visualization.viewmodel import Corner, LevelMode, LineMode, ViewerViewModel  # noqa: E402
 
@@ -355,6 +357,7 @@ def test_no_segment_is_narrower_than_its_label(win, app, theme):
 
 def test_the_line_plot_refits_when_it_reads_another_axis(win, app):
     pane = win.pane
+    win.vm.pane.set_show_scanner_view(False)                    # the line plot is on screen without scrolling
     _cursor_at(win, 0.5, 0.4)
     app.processEvents()
     view = pane.line_plot.getPlotItem().vb
@@ -410,3 +413,83 @@ def test_the_captions_never_cut_off_a_plot(win, app, height):
         app.processEvents()
     for card, plot in ((win.pane.tof_dock, win.pane.tof_plot), (win.pane.line_dock, win.pane.line_plot)):
         assert plot.geometry().bottom() <= card.contentsRect().bottom()
+
+
+# ---- the 3D scanner view (#54) ------------------------------------------------------------------------
+def _press(app, widget, key):
+    for kind in (QtCore.QEvent.Type.KeyPress, QtCore.QEvent.Type.KeyRelease):
+        app.sendEvent(widget, QtGui.QKeyEvent(kind, key, QtCore.Qt.KeyboardModifier.NoModifier))
+
+
+def test_scanner_card_is_first_and_can_be_hidden(win, app):
+    pane = win.pane
+    assert pane.plot_splitter.widget(0) is pane.scanner_dock and pane.scanner_view.isVisible()
+    assert win.scanner_view_switch.isChecked()
+    win.scanner_view_switch.setChecked(False)
+    assert pane.scanner_dock.isHidden() and pane.plot_column.isVisible()
+    win.tof_profile_switch.setChecked(False)
+    win.line_profile_switch.setChecked(False)
+    assert pane.plot_column.isHidden()
+    win.scanner_view_switch.setChecked(True)
+    app.processEvents()
+    assert pane.plot_column.isVisible() and pane.scanner_view.isVisible()
+
+
+def test_demo_card_says_the_scanner_is_invented_and_a_note_replaces_the_view(win, app):
+    dock = win.pane.scanner_dock
+    assert dock.title_label.text() == "SCANNER VIEW (INVENTED SCANNER)" and win.pane.scanner_note.isHidden()
+    win.vm.load(non_tof_source())
+    app.processEvents()
+    assert dock.title_label.text() == "SCANNER VIEW"
+    assert win.pane.scanner_view.isHidden() and win.pane.scanner_note.text() == NO_GEOMETRY
+    assert dock.height() < 120                                 # the plots get the room
+    win.vm.load(small_demo())
+    app.processEvents()
+    assert win.pane.scanner_view.isVisible() and win.pane.scanner_view.height() >= 200
+
+
+def test_arrow_keys_rotate_the_focused_view_and_do_not_step_the_slice(win, app):
+    view, sel, camera = win.pane.scanner_view, win.vm.pane.selection, win.pane.scanner_view.camera
+    view.setFocus()
+    assert win.focusWidget() is view
+    win._on_shortcut(QtCore.Qt.Key.Key_Right)                  # what the window's shortcut runs
+    assert view.camera != camera and win.vm.pane.selection == sel
+    win.pages.setFocus()
+    camera = view.camera
+    win._on_shortcut(QtCore.Qt.Key.Key_Right)
+    assert view.camera == camera and win.vm.pane.selection.axial == sel.axial + 1
+
+
+def test_using_the_view_changes_no_selection(win, app):
+    view, sel = win.pane.scanner_view, win.vm.pane.selection
+    view.setFocus()
+    for key in (QtCore.Qt.Key.Key_Up, QtCore.Qt.Key.Key_Plus, QtCore.Qt.Key.Key_Home, QtCore.Qt.Key.Key_Left):
+        _press(app, view, key)
+    assert win.vm.pane.selection == sel and win.vm.pane.frozen_at is None
+
+
+def test_the_camera_stays_when_the_slice_changes(win):
+    view = win.pane.scanner_view
+    view.set_camera(view.camera.rotated(30, 10))
+    camera = view.camera
+    win.vm.pane.set_slice_mode(SliceMode.VIEWGRAM)
+    win.vm.pane.step("view", 2)
+    assert view.camera == camera
+
+
+def test_the_scanner_view_shows_the_viewgram_in_the_images_colours(win):
+    vm, view = win.vm.pane, win.pane.scanner_view
+    assert view._image is None                                 # a sinogram is not drawn in 3D
+    vm.set_slice_mode(SliceMode.VIEWGRAM)
+    vm.set_colormap("grey")
+    vm.set_manual_levels(1e6, 2e6)                             # everything is below the levels: black
+    assert view._image.shape[:2] == vm.image.data.shape and not view._image[..., :3].any()
+    vm.set_manual_levels(-2e6, -1e6)
+    assert (view._image == 255).all()
+    vm.set_slice_mode(SliceMode.TANGENTIAL)
+    assert view._image is None
+
+
+def test_theme_reaches_the_scanner_view(win):
+    win.set_palette(LIGHT)
+    assert win.pane.scanner_view._palette is LIGHT

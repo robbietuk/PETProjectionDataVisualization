@@ -29,6 +29,7 @@ from . import components as ui
 from ._compat import override
 from .pane import ProjectionDataPane
 from .rail import IconRail
+from .scanner_view import ScannerView
 from .styling import apply_theme
 from .theme import DARK, GAP, LIGHT, PALETTES, Palette
 
@@ -39,7 +40,7 @@ TOOLBAR_ROW_SPACING = 2     # between the toolbar's axis rows
 KEY_STATE = "viewer/state"              # ViewerViewModel.settings(), as JSON
 KEY_THEME = "window/theme"
 KEY_GEOMETRY = "window/geometry"
-KEY_PLOT_COLUMN = "window/plot_column"   # the heights of the profile plots (the column's width is fixed)
+KEY_PLOT_COLUMN = "window/plot_column_3"   # (_3: with the scanner view) the heights of the profile plots (the column's width is fixed)
 
 _P = ParamSpec("_P")
 _T = TypeVar("_T")
@@ -55,6 +56,8 @@ def _uses_key(widget: QtWidgets.QWidget, key: QtCore.Qt.Key) -> bool:
         return False
     if key in (Key.Key_L, Key.Key_F):      # a letter: typed into text fields, type-ahead in combo boxes
         return isinstance(widget, (QtWidgets.QComboBox,) + text_entry)
+    if key in (Key.Key_Left, Key.Key_Right) and isinstance(widget, ScannerView):
+        return True                        # turns the scanner
     return isinstance(widget, (QtWidgets.QAbstractSlider, QtWidgets.QComboBox) + text_entry)
 
 
@@ -170,7 +173,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self._build_display_flyout(self.display_card)
         self._build_settings_flyout(self.rail.add_flyout(
             "settings", "Settings", "Profiles and settings",
-            "Profiles and settings: profile plots, animation speed and keyboard shortcuts",
+            "Profiles and settings: scanner view, profile plots, animation speed and keyboard shortcuts",
             peek=self._settings_peek))
         # STIR may have been installed meanwhile: check again whenever the Data flyout opens (cheap: no import)
         self.rail.flyoutChanged.connect(self._on_flyout_changed)
@@ -185,7 +188,8 @@ class ViewerWindow(QtWidgets.QMainWindow):
 
     def _settings_peek(self) -> str:
         pane = self.vm.pane
-        return (f"TOF profile: {'shown' if pane.show_tof_profile else 'hidden'}\n"
+        return (f"Scanner view: {'shown' if pane.show_scanner_view else 'hidden'}\n"
+                f"TOF profile: {'shown' if pane.show_tof_profile else 'hidden'}\n"
                 f"Line profile: {'shown' if pane.show_line_profile else 'hidden'}\n"
                 f"Animation: {pane.fps} fps, {PLAY_MODE_OPTIONS.label_of(pane.play_mode).lower()}")
 
@@ -249,7 +253,11 @@ class ViewerWindow(QtWidgets.QMainWindow):
         display.body.addWidget(ui.LabeledRow("Theme", self.theme_control))
 
     def _build_settings_flyout(self, card: ui.Card) -> None:
-        card.body.addWidget(_section("Profile plots"))
+        card.body.addWidget(_section("Beside the image"))
+        self.scanner_view_switch = QtWidgets.QCheckBox("Scanner view")
+        self.scanner_view_switch.setToolTip("Show the scanner in 3D, with the lines of response of the current slice")
+        self.scanner_view_switch.toggled.connect(self._slot(lambda: self.vm.pane.set_show_scanner_view))
+        card.body.addWidget(self.scanner_view_switch)
         self.tof_profile_switch = QtWidgets.QCheckBox("TOF profile")
         self.tof_profile_switch.setToolTip("Show the TOF profile of the LOR under the cursor (TOF data only)")
         self.tof_profile_switch.toggled.connect(self._slot(lambda: self.vm.pane.set_show_tof_profile))
@@ -516,6 +524,8 @@ class ViewerWindow(QtWidgets.QMainWindow):
         pane = self.vm.pane
         p = self.pane_bindings.bind
         p("tof_available", lambda: self.tof_profile_switch.setEnabled(pane.tof_available))
+        p("show_scanner_view", lambda: ui.silently(
+            self.scanner_view_switch, lambda: self.scanner_view_switch.setChecked(pane.show_scanner_view)))
         p("show_tof_profile", lambda: ui.silently(
             self.tof_profile_switch, lambda: self.tof_profile_switch.setChecked(pane.show_tof_profile)))
         p("show_line_profile", lambda: ui.silently(
@@ -530,7 +540,8 @@ class ViewerWindow(QtWidgets.QMainWindow):
         p("colormap", lambda: self.cmap_control.set_choice(pane.colormap))
         p("log_display", lambda: ui.silently(self.log_switch, lambda: self.log_switch.setChecked(pane.log_display)))
         p("info_text", lambda: self.info_view.setPlainText(pane.info_text))
-        p(("summary", "colormap", "log_display", "show_tof_profile", "show_line_profile", "fps", "play_mode"),
+        p(("summary", "colormap", "log_display", "show_scanner_view", "show_tof_profile", "show_line_profile", "fps",
+           "play_mode"),
           self.rail.refresh_peek)
 
     def _show_page(self) -> None:

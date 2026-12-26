@@ -167,6 +167,7 @@ def test_non_tof_data_hides_the_tof_plot_and_no_plots_hide_the_column(win, app):
     assert win.pane.tof_dock.isHidden() and win.dim_controls["tof"].isHidden()
     assert win.pane.line_dock.isVisible() and win.pane.overlay_switch.isHidden()   # no TOF bins to overlay
     before = win.pane.glw.width()
+    win.scanner_view_switch.setChecked(False)
     win.line_profile_switch.setChecked(False)          # no plot left to show: the image takes the room
     app.processEvents()
     assert win.pane.plot_column.isHidden() and win.pane.glw.width() > before
@@ -246,7 +247,9 @@ def test_space_works_the_controls_of_a_flyout(win, app):
     from PySide6 import QtTest
     win.rail.open("settings", focus=True)
     box = win.focusWidget()
-    assert box is win.tof_profile_switch and box.isChecked()
+    assert box is win.scanner_view_switch and box.isChecked()
+    box = win.tof_profile_switch
+    box.setFocus()
     QtTest.QTest.keyClick(box, QtCore.Qt.Key.Key_Space)
     app.processEvents()
     assert not win.vm.pane.show_tof_profile and not win.vm.pane.playing
@@ -365,3 +368,10 @@ def test_space_on_a_step_button_does_nothing_at_the_end_of_the_axis(win, app):
     for _ in range(last - vm.selection.segment + 2):
         _space(win, app)
     assert vm.selection.segment == last and not vm.playing and win.focusWidget() is row._next
+
+
+def test_the_scanner_card_does_not_raise_the_windows_minimum_height(win, app):
+    with_card = win.minimumSizeHint().height()
+    win.scanner_view_switch.setChecked(False)
+    app.processEvents()
+    assert win.minimumSizeHint().height() == with_card

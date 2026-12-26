@@ -47,12 +47,6 @@ def test_scene_follows_the_slice_and_the_cursor(vm):
     assert vm.scanner_scene.panel is not None
 
 
-def test_view_angle_comes_from_the_geometry(vm):
-    vm.set_slice_mode(SliceMode.VIEWGRAM)
-    vm.set_value("view", 3)
-    assert vm.view_angle == pytest.approx(vm.dataset.info.geometry.phi[3]) and vm.view_angle > 0
-
-
 def test_frozen_lor_stays_in_the_scene_when_the_slice_changes(vm):
     vm.click_at(2, 4)
     frozen = markers(vm)

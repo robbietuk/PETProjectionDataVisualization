@@ -4,7 +4,7 @@
 A pane shows what its ``ProjectionPaneViewModel`` holds: the title and context chips, the image with
 its colour bar (histogram) and, beside it, the colour level controls (Adaptive | Locked, Max, Min and
 the global range), the cursor readout floating in a corner of the image, the slice metrics and, in a
-fixed-width column on the right, the profile plots: the TOF profile and the line profile (Row | Column |
+fixed-width column on the right, the 3D scanner view and the profile plots: the TOF profile and the line profile (Row | Column |
 Free, with an optional curve per TOF bin, and the line it reads drawn on the image). A click on the
 image freezes both profiles at that LOR, marked on the image; another click (or the view model's
 ``release_freeze``) releases them. It binds only to its own view model and knows nothing about the window, the rail or the toolbar, so a window can later hold several panes (#20).
@@ -16,14 +16,18 @@ import math
 from typing import Callable, Generator, ParamSpec
 
 import numpy as np
+import numpy.typing as npt
 import pyqtgraph as pg
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
+from ..model import SliceMode
 from ..viewmodel import (LEVEL_MODE_OPTIONS, LINE_MODE_OPTIONS, BindingRegistry, Corner, LevelMode, LineMode,
                          ProjectionPaneViewModel)
+from ..viewmodel.pane_viewmodel import SCANNER_TITLE
 from . import components as ui
 from ._compat import override
+from .scanner_view import ScannerView
 from .styling import fit_graphics_width, style_graphics_widget, style_histogram, style_line_roi, style_plot
 from .theme import DARK, GAP, Palette
 from .tof_plot import TofViewBox
@@ -56,6 +60,17 @@ def colormap(name: str) -> pg.ColorMap:
         except Exception:  # noqa: BLE001 - fall through to grey
             pass
     return pg.ColorMap([0.0, 1.0], [(0, 0, 0), (255, 255, 255)])
+
+
+def coloured(data: npt.NDArray[np.float32], levels: tuple[float, float], cmap: pg.ColorMap) -> npt.NDArray[np.uint8]:
+    """``data`` as RGBA pixels, the way the image shows it: ``levels`` are the ends of ``cmap``. NaN is transparent."""
+    lo, hi = levels
+    table = cmap.getLookupTable(0.0, 1.0, 256, alpha=True)
+    valid = ~np.isnan(data)
+    step = np.where(valid, (np.where(valid, data, lo).astype(np.float64) - lo) / (hi - lo) * 255, 0)
+    pixels = table[np.clip(step, 0, 255).astype(np.intp)]
+    pixels[~valid] = 0
+    return pixels
 
 
 class _ImageArea(pg.GraphicsLayoutWidget):
@@ -230,10 +245,11 @@ class ProjectionDataPane(QtWidgets.QWidget):
         return self.level_panel
 
     def _build_plot_column(self) -> QtWidgets.QWidget:
-        """The profile plots, stacked in a vertical splitter so each can be resized, in a column of fixed width:
+        """The scanner view and the profile plots, stacked in a vertical splitter so each can be resized, in a column of fixed width:
         new titles, tick labels or plots never widen it and shrink the image."""
         self.plot_splitter = QtWidgets.QSplitter(QtCore.Qt.Orientation.Vertical)
         self.plot_splitter.setChildrenCollapsible(False)
+        self.plot_splitter.addWidget(self._build_scanner_dock())
         self.plot_splitter.addWidget(self._build_tof_dock())
         self.plot_splitter.addWidget(self._build_line_dock())
         # the width is set on a plain widget around the splitter: a QSplitter resets its maximum size when shown
@@ -259,6 +275,15 @@ class ProjectionDataPane(QtWidgets.QWidget):
         label.setObjectName("Muted")
         label.setWordWrap(True)
         return label
+
+    def _build_scanner_dock(self) -> QtWidgets.QWidget:
+        self.scanner_dock = _PlotCard(SCANNER_TITLE)
+        self.scanner_view = ScannerView(self.palette_tokens)
+        self.scanner_note = self._caption("")          # instead of the view: why there is none
+        self.scanner_note.setVisible(False)
+        self.scanner_dock.body.addWidget(self.scanner_view, 1)
+        self.scanner_dock.body.addWidget(self.scanner_note)
+        return self.scanner_dock
 
     def _build_tof_dock(self) -> QtWidgets.QWidget:
         self.tof_dock = _PlotCard("TOF profile of the LOR under the cursor")
@@ -333,6 +358,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.line_curve.setPen(pg.mkPen(p.curve, width=2))
         for curve in self.overlay_curves:
             curve.setPen(self._overlay_pen())
+        self.scanner_view.set_palette(p)
         self.freeze_marker.setPen(pg.mkPen(p.marker, width=3))
         self.line_path.setPen(pg.mkPen(p.marker, width=1.5, style=QtCore.Qt.PenStyle.DashLine))
         style_line_roi(self.free_roi, p)
@@ -420,6 +446,11 @@ class ProjectionDataPane(QtWidgets.QWidget):
     def _declare_bindings(self) -> None:
         b = self.bindings.bind
         b("title", lambda: self.title_label.setText(self.vm.title))
+        b("scanner_title", lambda: self.scanner_dock.set_title(self.vm.scanner_title))
+        b(("scanner_note", "show_scanner_view"), self._paint_scanner_available)
+        b("scanner_boxes", lambda: self.scanner_view.set_scanner(self.vm.scanner_boxes))
+        b("scanner_scene", lambda: self.scanner_view.set_scene(self.vm.scanner_scene))
+        b(("image", "levels", "colormap", "slice_mode", "show_scanner_view", "scanner_note"), self._paint_scanner_image)
         b(("tof_available", "show_tof_profile"), self._paint_tof_available)
         b("colormap", lambda: self.hist.gradient.setColorMap(colormap(self.vm.colormap)))
         b("image", self._draw_image)
@@ -430,7 +461,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         b("pixel_text", lambda: self.readout.setAccessibleDescription(self.vm.pixel_text))   # one line for screen readers
         b("tof_range", self._paint_tof_range)
         b("tof_profile", self._paint_tof_profile)
-        b(("show_line_profile", "tof_available", "show_tof_profile"), self._paint_line_available)
+        b(("show_line_profile", "tof_available", "show_tof_profile", "show_scanner_view"), self._paint_line_available)
         b("line_mode", lambda: self.line_mode_control.set_choice(self.vm.line_mode))
         b("line_axis_names", self._paint_line_axis_names)
         b("show_tof_overlay", lambda: ui.silently(
@@ -473,6 +504,25 @@ class ProjectionDataPane(QtWidgets.QWidget):
             QtCore.QTimer.singleShot(0, self._place_readout)     # once the plot inside has been resized too
         return False
 
+    def _paint_scanner_available(self) -> None:
+        note = self.vm.scanner_note
+        self.scanner_dock.setVisible(self.vm.show_scanner_view)
+        self.scanner_view.setVisible(not note)
+        self.scanner_note.setText(note)
+        self.scanner_note.setVisible(bool(note))
+        # a one-line note takes no more height than it needs: the plots get the rest
+        Policy = QtWidgets.QSizePolicy.Policy
+        self.scanner_dock.setSizePolicy(Policy.Preferred, Policy.Maximum if note else Policy.Preferred)
+
+    def _paint_scanner_image(self) -> None:
+        """The viewgram, coloured like the image, for the panel in the 3D view."""
+        im, levels = self.vm.image, self.vm.levels
+        if (im is None or levels is None or self.vm.slice_mode is not SliceMode.VIEWGRAM
+                or not self.vm.show_scanner_view or self.vm.scanner_note):
+            self.scanner_view.set_image(None)
+        else:
+            self.scanner_view.set_image(coloured(im.data, levels, colormap(self.vm.colormap)))
+
     def _paint_tof_available(self) -> None:
         self.tof_dock.setVisible(self.vm.tof_available and self.vm.show_tof_profile)
 
@@ -480,7 +530,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.line_dock.setVisible(self.vm.show_line_profile)
         self.overlay_switch.setVisible(self.vm.tof_available)
         tof_shown = self.vm.tof_available and self.vm.show_tof_profile
-        self.plot_column.setVisible(tof_shown or self.vm.show_line_profile)   # no plots: the image takes the room
+        self.plot_column.setVisible(tof_shown or self.vm.show_line_profile or self.vm.show_scanner_view)   # no plots: the image takes the room
 
     def _paint_line_axis_names(self) -> None:
         row, column = self.vm.line_axis_names

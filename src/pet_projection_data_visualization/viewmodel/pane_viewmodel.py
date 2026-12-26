@@ -179,7 +179,6 @@ class ProjectionPaneViewModel(ObservableObject):
     scanner_note: Observed[str] = Observed("")                  # why there is no 3D view of this data; "" if there is
     scanner_boxes: Observed[DetectorBoxes | None] = Observed(None)   # the detectors; None without a geometry
     scanner_scene: Observed[ScannerScene | None] = Observed(None)    # the slice and the LOR; None while hidden
-    view_angle: Observed[float] = Observed(0.0)                 # phi of the current view in radians, from the geometry
     metrics: Observed[tuple[tuple[str, str], ...]] = Observed(())   # (label, value) for the current slice
     context: Observed[tuple[str, ...]] = Observed(())   # chips describing the current selection
 
@@ -763,7 +762,6 @@ class ProjectionPaneViewModel(ObservableObject):
         try:
             if self._scanner_slice is None or self._scanner_slice[0] != key:
                 self._scanner_slice = key, build_slice(geometry, boxes, sel)
-            self.view_angle = geometry.phi[sel.view - geometry.min_view]
             self.scanner_scene = with_lor(self._scanner_slice[1], geometry, self._profile_lor)
         except Exception:  # noqa: BLE001 - as in _load_scanner; not an error banner for every slice
             self.scanner_boxes = None
