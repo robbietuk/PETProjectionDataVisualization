@@ -14,7 +14,7 @@ for tool in xvfb-run openbox xdotool; do
   command -v "$tool" >/dev/null || { echo "$tool is not installed (see the top of $0)" >&2; exit 1; }
 done
 
-export QT_QPA_PLATFORM=xcb QT_SCALE_FACTOR=1
+export PET_PDV_REAL_WINDOW=1 QT_QPA_PLATFORM=xcb QT_SCALE_FACTOR=1
 # openbox ends with the virtual screen
 exec xvfb-run -a -s "-screen 0 1600x1000x24" \
   bash -c 'openbox & exec python -m pytest tests/real_window "$@"' bash "$@"

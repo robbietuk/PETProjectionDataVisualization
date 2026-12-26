@@ -22,7 +22,8 @@ import pytest
 
 from helpers import need
 
-if os.environ.get("QT_QPA_PLATFORM") != "xcb":  # it would move the mouse of the desktop it runs on
+# Only the script sets PET_PDV_REAL_WINDOW: on your own desktop, these tests would take over your mouse and keyboard
+if os.environ.get("PET_PDV_REAL_WINDOW") != "1" or os.environ.get("QT_QPA_PLATFORM") != "xcb":
     pytest.skip("needs a real X11 window: run scripts/ci_real_window.sh", allow_module_level=True)
 
 from PySide6 import QtCore, QtGui, QtWidgets
