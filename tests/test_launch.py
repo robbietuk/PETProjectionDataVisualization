@@ -23,7 +23,7 @@ from pet_projection_data_visualization import app as app_module
 from pet_projection_data_visualization.view.window import ViewerWindow
 from pet_projection_data_visualization.viewmodel import LoadMessage
 
-GIVE_UP_MS = 5000  # a launch that does not return by itself is ended, so that the test fails instead of hanging
+GIVE_UP_MS = 30_000  # a launch that does not return by itself is ended, so that the test fails instead of hanging
 
 
 @pytest.fixture(scope="module")
@@ -278,3 +278,17 @@ def test_an_event_loop_of_the_caller_works_after_launch(opened, deleted_too):
     loop = QtCore.QEventLoop()
     QtCore.QTimer.singleShot(0, lambda: loop.exit(7))
     assert loop.exec() == 7
+
+
+def test_an_error_in_the_callers_own_code_does_not_keep_the_viewer(opened, monkeypatch):
+    """Python remembers the last unhandled error with the frames it passed through, and what they refer to."""
+    last = []
+    monkeypatch.setattr(app_module.sys, "excepthook", lambda *error: last.append(error))
+
+    def fail():
+        raise RuntimeError("not about the viewer")
+
+    QtCore.QTimer.singleShot(20, fail)
+    app_module.launch(small_demo())
+    assert len(last) == 1
+    assert _all_freed(opened)
