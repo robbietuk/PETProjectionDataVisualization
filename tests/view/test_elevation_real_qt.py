@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """The painted shadows under the raised surfaces, and the light/dark switch, on real (offscreen) Qt."""
 
+import gc
 import os
+import weakref
 
 import pytest
 
@@ -97,6 +99,19 @@ def test_a_shadow_is_blurred_once_per_theme_however_often_it_is_painted(app: QtW
     host.close()
 
 
+def test_a_closed_host_is_not_left_to_the_garbage_collector(app: QtWidgets.QApplication):
+    """The collector may run while Qt goes through all widgets to restyle them, which crashes."""
+    gc.disable()
+    try:
+        host, card = _card_on_white(app)
+        gone = weakref.ref(host)
+        host.close()
+        del host, card
+        assert gone() is None
+    finally:
+        gc.enable()
+
+
 def test_a_floating_shadow_lies_just_under_its_panel(app: QtWidgets.QApplication):
     host = QtWidgets.QWidget()
     host.resize(300, 200)
@@ -116,16 +131,21 @@ def test_a_floating_shadow_lies_just_under_its_panel(app: QtWidgets.QApplication
 
 
 # ---- the light/dark switch ------------------------------------------------------------------------------------
-def _window(app: QtWidgets.QApplication) -> ViewerWindow:
-    window = ViewerWindow(ViewerViewModel(lambda _source: make_demo_source()))
-    window.resize(1320, 840)
-    window.show()
+@pytest.fixture
+def window(app: QtWidgets.QApplication):
+    viewer = ViewerWindow(ViewerViewModel(lambda _source: make_demo_source()))
+    viewer.resize(1320, 840)
+    viewer.show()
     app.processEvents()
-    return window
+    yield viewer
+    viewer.close()
+    viewer.deleteLater()  # gone now, not when Python tears the test run down
+    QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
 
 
-def test_the_switch_is_at_the_right_of_the_top_bar_and_works_without_data(app: QtWidgets.QApplication):
-    window = _window(app)
+def test_the_switch_is_at_the_right_of_the_top_bar_and_works_without_data(
+    window: ViewerWindow, app: QtWidgets.QApplication
+):
     switch = window.theme_switch
     at = switch.mapTo(window, QtCore.QPoint(0, 0))
     assert at.y() < 20 and at.x() + switch.width() > window.width() - 40
@@ -134,15 +154,12 @@ def test_the_switch_is_at_the_right_of_the_top_bar_and_works_without_data(app: Q
         assert window.palette_tokens is expected and window.act_light.isChecked() is (expected is LIGHT)
         assert expected.canvas in app.styleSheet()
     assert not switch.hasFocus()  # Space still plays after a click on it
-    window.close()
 
 
-def test_the_switch_can_be_pressed_with_the_keyboard(app: QtWidgets.QApplication):
-    window = _window(app)
+def test_the_switch_can_be_pressed_with_the_keyboard(window: ViewerWindow):
     window.theme_switch.setFocus(QtCore.Qt.FocusReason.TabFocusReason)
     window._on_shortcut(QtCore.Qt.Key.Key_Space)
     assert window.palette_tokens is LIGHT
-    window.close()
 
 
 def test_the_knob_slides_to_the_icon_of_the_theme_in_use(app: QtWidgets.QApplication):
@@ -173,20 +190,16 @@ def test_the_sun_and_the_moon_are_both_drawn(app: QtWidgets.QApplication, theme)
     switch.close()
 
 
-def test_a_flyout_has_a_shadow_only_while_it_is_open(app: QtWidgets.QApplication):
-    window = _window(app)
+def test_a_flyout_has_a_shadow_only_while_it_is_open(window: ViewerWindow):
     shadow = window.rail._flyout_shadow
     assert not shadow.isVisible()
     window.rail.open("display")
     assert shadow.isVisible() and shadow.geometry().contains(window.rail.flyouts.geometry())
     window.rail.open(None)
     assert not shadow.isVisible()
-    window.close()
 
 
-def test_the_window_stays_usable_on_a_small_laptop(app: QtWidgets.QApplication):
-    window = _window(app)
+def test_the_window_stays_usable_on_a_small_laptop(window: ViewerWindow, app: QtWidgets.QApplication):
     window.vm.load("demo")
     app.processEvents()
     assert window.minimumSizeHint().width() <= 1100 and window.minimumSizeHint().height() <= 640
-    window.close()
