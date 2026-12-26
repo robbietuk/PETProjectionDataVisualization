@@ -11,6 +11,7 @@ Shared behaviour is written once:
 from __future__ import annotations
 
 import contextlib
+import re
 from typing import Callable, Generator, Generic, Hashable, Iterable, TypeVar
 
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -21,6 +22,7 @@ from ._compat import override
 from .theme import CHIP_HEIGHT, GAP, PAD
 
 T = TypeVar("T", bound=Hashable)
+LONGEST_WORD = 25     # characters; a longer word may not fit in a flyout or a peek
 
 
 @contextlib.contextmanager
@@ -257,6 +259,43 @@ class ElidedLabel(QtWidgets.QLabel):
     def resizeEvent(self, event: QtGui.QResizeEvent) -> None:  # noqa: N802 - Qt override
         super().resizeEvent(event)
         self.setToolTip(self.text() if self.is_elided() else "")
+
+
+class ElidedButton(QtWidgets.QPushButton):
+    """A button that shortens a long text in its middle, so that both ends of a file name stay readable.
+
+    ``full_text`` keeps the whole text, which is not read for ``&`` shortcuts."""
+
+    def __init__(self, text: str, parent: QtWidgets.QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.full_text = text
+        self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored, QtWidgets.QSizePolicy.Policy.Fixed)
+        self._show_text(text)
+
+    def _show_text(self, text: str) -> None:
+        self.setText(text.replace("&", "&&"))
+
+    def _fit_text(self) -> None:
+        option = QtWidgets.QStyleOptionButton()
+        self.initStyleOption(option)
+        room = self.style().subElementRect(QtWidgets.QStyle.SubElement.SE_PushButtonContents, option, self).width()
+        self._show_text(self.fontMetrics().elidedText(self.full_text, QtCore.Qt.TextElideMode.ElideMiddle, room))
+
+    @override
+    def resizeEvent(self, event: QtGui.QResizeEvent) -> None:  # noqa: N802 - Qt override
+        super().resizeEvent(event)
+        self._fit_text()
+
+    @override
+    def changeEvent(self, event: QtCore.QEvent) -> None:  # noqa: N802 - Qt override
+        super().changeEvent(event)
+        if event.type() in (QtCore.QEvent.Type.FontChange, QtCore.QEvent.Type.StyleChange):
+            self._fit_text()
+
+
+def breakable(text: str) -> str:
+    """``text`` for a wrapping label: long words, such as file names, may break anywhere instead of being cut off."""
+    return re.sub(rf"\S{{{LONGEST_WORD},}}", lambda word: "\u200b".join(word[0]), text)
 
 
 class Chip(QtWidgets.QFrame):

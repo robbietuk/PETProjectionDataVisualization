@@ -10,7 +10,8 @@ import pytest
 from fakes import SinogramCountingSource, non_tof_source, small_demo
 from pet_projection_data_visualization.model import ProjDataset, SliceMode, TofMode
 from pet_projection_data_visualization.viewmodel import LineMode, ProjectionPaneViewModel
-from pet_projection_data_visualization.viewmodel.profiles import default_free_line, fit_free_line, line_axis_names
+from pet_projection_data_visualization.viewmodel.profiles import (default_free_line, fit_free_line, keep_free_line_inside,
+                                                                    line_axis_names)
 
 MODES = list(SliceMode)
 TOF_MODES = list(TofMode)
@@ -394,3 +395,46 @@ def test_the_free_line_stays_within_a_shorter_segment_and_comes_back():
     assert pane.free_line[3] == y1
     pane.set_value("segment", 0)
     assert pane.free_line == drawn
+
+
+def test_a_dragged_free_line_stops_at_the_edge_of_the_image():
+    pane, _ = _pane()
+    image = pane.dataset.slice(pane.selection)
+    left, top = image.col_origin - 0.5, image.row_origin - 0.5
+    right, bottom = left + image.shape[1], top + image.shape[0]
+    line = (left + 1, top + 2, left + 4, top + 3)
+    assert keep_free_line_inside(line, line, image) == line
+    far = tuple(c + 500 for c in line)                            # the whole line: it keeps its length
+    assert keep_free_line_inside(far, line, image) == pytest.approx((right - 3, bottom - 1, right, bottom))
+    assert keep_free_line_inside((*line[:2], right + 9, top - 9), line, image) == pytest.approx(
+        (*line[:2], right, top))                                  # one handle: the other one stays
+
+
+def test_a_free_line_dragged_off_the_image_is_drawn_back_inside():
+    pane, _ = _pane()
+    pane.set_line_mode(LineMode.FREE)
+    drawn = []
+    pane.subscribe(lambda names: drawn.append(pane.free_line) if "free_line" in names else None)
+    for _ in range(2):                                            # the second time it is already at the edge
+        pane.set_free_line(*(c + 500 for c in pane.free_line))
+        im = pane.image
+        x0, y0, x1, y1 = pane.free_line
+        assert im.x0 <= min(x0, x1) and max(x0, x1) <= im.x0 + im.width
+        assert im.y0 <= min(y0, y1) and max(y0, y1) <= im.y0 + im.height
+        assert np.isfinite(pane.line_profile.y).any()
+    assert len(drawn) == 2
+    pane.set_free_line(*pane.free_line[:2], *pane.free_line[:2])  # both handles on one spot
+    assert pane.line_profile is not None
+
+
+def test_profiles_come_back_on_the_pixel_the_cursor_left_before_the_release():
+    pane, _ = _pane()
+    im = pane.image
+    p, q = (im.x0 + 1.5, im.y0 + 1.5), (im.x0 + 3.5, im.y0 + 2.5)
+    pane.hover_at(*p)
+    pane.click_at(*p)
+    pane.hover_at(*q)
+    pane.hover_leave()
+    pane.release_freeze()
+    pane.hover_at(*q)
+    assert pane.readout and pane.tof_profile is not None and pane.line_profile is not None

@@ -108,6 +108,24 @@ def fit_free_line(line: FreeLine, image: SliceImage) -> FreeLine:
     return x0 + start * dx, y0 + start * dy, x0 + end * dx, y0 + end * dy
 
 
+def keep_free_line_inside(line: FreeLine, previous: FreeLine, image: SliceImage) -> FreeLine:
+    """``line``, dragged from ``previous``, kept inside ``image`` so that its handles stay within reach.
+    A line dragged as a whole keeps its length and stops at the edge; a handle alone stops at the edge."""
+    rows, cols = image.shape
+    ends: list[tuple[float, float]] = []                     # (start, end) along x, then along y
+    moved = [new - old for new, old in zip(line, previous)]
+    whole = math.isclose(moved[0], moved[2], abs_tol=1e-6) and math.isclose(moved[1], moved[3], abs_tol=1e-6)
+    for a, b, lo, size in ((line[0], line[2], image.col_origin - 0.5, cols),
+                           (line[1], line[3], image.row_origin - 0.5, rows)):
+        hi = lo + size
+        if whole and abs(b - a) <= size:
+            shift = max(lo - min(a, b), 0.0) + min(hi - max(a, b), 0.0)
+            a, b = a + shift, b + shift
+        ends.append((min(max(a, lo), hi), min(max(b, lo), hi)))
+    (x0, x1), (y0, y1) = ends
+    return x0, y0, x1, y1
+
+
 def row_or_column_path(image: SliceImage, mode: LineMode, lor: Lor) -> FreeLine:
     """Where the ``ROW`` or ``COLUMN`` profile through ``lor`` lies on ``image``: a line through the centre of
     its pixels, from one edge of the image to the other (axis coordinates, like ``FreeLine``)."""

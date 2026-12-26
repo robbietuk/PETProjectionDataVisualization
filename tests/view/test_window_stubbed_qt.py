@@ -370,13 +370,14 @@ def test_space_hint_follows_the_play_target(window_module):
     assert texts[-1] == "Space pauses the axial position" and enabled[-1] is True
 
 
-def test_slice_toolbar_and_display_cards_are_disabled_until_loaded(window_module):
+def test_slice_toolbar_and_image_display_controls_are_disabled_until_loaded(window_module):
     h = Harness(window_module)
     states = []
     h.win.toolbar.setEnabled = states.append
-    h.win.display_card.setEnabled = states.append
+    h.win.cmap_row.setEnabled = states.append
+    h.win.log_switch.setEnabled = states.append
     h.vm.load(small_demo())
-    assert states == [True, True]
+    assert states == [True, True, True]
 
 
 def test_save_failure_goes_through_the_view_model_so_dismiss_works(window_module, monkeypatch):
