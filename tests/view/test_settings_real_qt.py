@@ -111,7 +111,7 @@ def test_launch_uses_the_saved_theme_unless_one_is_given(app, monkeypatch):
     themes = []
     real_build = app_module.build
 
-    def build(stir_path, theme, settings):
+    def build(stir_path, theme, settings, restart_on_save):
         themes.append(theme)
         return real_build(stir_path, theme)             # no settings: the test leaves nothing behind
 
@@ -163,3 +163,28 @@ def test_plot_heights_saved_before_the_scanner_view_are_ignored(app, ini):
     win = _window(ini)
     assert win.pane.scanner_view.isVisible() and win.pane.scanner_view.height() >= 200
     _dispose(win)
+
+
+def test_settings_are_saved_before_the_stir_setup_may_restart_the_viewer(app, ini):
+    """A restart replaces the process, so the window never closes. The theme in use counts, not the one at the start."""
+    from pet_projection_data_visualization import app as app_module
+    seen = []
+    settings = QtCore.QSettings(ini, QtCore.QSettings.Format.IniFormat)
+    vm, win = app_module.build(None, "dark", settings, restart_on_save=True)
+    assert vm._stir_service._theme is None                  # not passed on: the saved one is used
+    win.set_palette(LIGHT)
+    vm.finish_stir_setup = lambda: seen.append(QtCore.QSettings(ini, QtCore.QSettings.Format.IniFormat).value("window/theme"))
+    vm.open_stir_setup = lambda: None
+    win._show_stir_setup()
+    assert seen == []                                       # nothing asked for the setup
+    from pet_projection_data_visualization.view import window as window_module
+    vm.open_stir_setup = lambda: object()
+    real, window_module.StirSetupDialog = window_module.StirSetupDialog, lambda setup, parent: win
+    win.exec = lambda: 0
+    try:
+        win._show_stir_setup()
+    finally:
+        window_module.StirSetupDialog = real
+        win.set_palette(DARK)
+        _dispose(win)
+    assert seen == ["light"]

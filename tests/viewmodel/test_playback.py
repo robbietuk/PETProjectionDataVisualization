@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """Phase 3 of #36: the slice toolbar's rows and per-axis playback, without Qt."""
+import numpy as np
 import pytest
 
-from fakes import non_tof_source, small_demo
-from pet_projection_data_visualization.model import Selection, SliceMode, TofMode
+from fakes import CountingSource, non_tof_source, small_demo
+from pet_projection_data_visualization.model import ProjDataset, Selection, SliceMode, TofMode
 from pet_projection_data_visualization.viewmodel import (PlayMode, ViewerViewModel, next_play_value, play_blocker,
                                                          toolbar_axes)
 
@@ -270,3 +271,19 @@ def test_an_unreadable_profile_stops_playback(monkeypatch):
     assert not any(row.playing for row in vm.pane.axis_rows)
     vm.clear_error()
     assert ticks(vm, 2, "axial") == [axial, axial] and vm.error is None
+
+
+def test_playing_the_segments_summed_over_tof_reduces_each_segment_once():
+    """The raw bins do not fit in the cache, their sums do."""
+    source = CountingSource(small_demo(num_segments=11))
+    info = source.info
+    vm = make_vm(source)
+    pane = vm.pane
+    raw = 4 * int(np.prod(info.expected_shape(0))) * info.num_tof_bins * info.num_segments
+    pane.show_dataset(ProjDataset(source, cache_bytes=raw // 4))
+    pane.set_tof_mode(TofMode.SUM)
+    pane.toggle_play_axis("segment")
+    ticks(vm, info.num_segments, "segment")
+    reads = source.reads
+    ticks(vm, info.num_segments, "segment")
+    assert source.reads == reads

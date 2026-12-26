@@ -14,10 +14,9 @@ import numpy as np
 import numpy.typing as npt
 
 from ..model.geometry import ScannerGeometry
+from ..model.stir_setup import StirNotFoundError
 
-
-class StirNotFoundError(ImportError):
-    """The STIR Python module could not be imported."""
+__all__ = ["ProjDataLayout", "StirGateway", "StirNotFoundError", "StirProjDataHandle"]
 
 
 @dataclass(frozen=True)

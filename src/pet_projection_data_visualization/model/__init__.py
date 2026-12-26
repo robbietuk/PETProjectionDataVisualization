@@ -8,7 +8,9 @@ from .info import ProjDataInfo, ProjDataSource
 from .profiles import axis_profile, line_profile, sample_bilinear
 from .selection import DIMENSIONS, Selection, SliceMode, TofMode
 from .slices import SliceImage, SliceStats, compute_stats, finite_range
+from .stir_setup import StirCheck, StirNotFoundError
 
 __all__ = ["CYLINDRICAL_ONLY", "DIMENSIONS", "NO_GEOMETRY", "ProjDataInfo", "ProjDataSource", "ProjDataset",
-           "ScannerGeometry", "Selection", "SliceImage", "SliceMode", "SliceStats", "TofMode", "UNREADABLE_GEOMETRY",
+           "ScannerGeometry", "Selection", "SliceImage", "SliceMode", "SliceStats", "StirCheck",
+           "StirNotFoundError", "TofMode", "UNREADABLE_GEOMETRY",
            "axis_profile", "compute_stats", "finite_range", "line_profile", "sample_bilinear"]

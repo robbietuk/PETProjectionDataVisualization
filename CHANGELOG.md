@@ -108,6 +108,14 @@ under Unreleased below is the work since the viewer was split out of STIR's `exa
   *Settings* hides it, and the choice is remembered. The saved heights of the plots start afresh once.
   Buttons turn it *Along axis*, to the *Side*, or to *Face view* (along the lines of the current view), and while
   a single TOF bin is shown, the part of the line it covers is drawn thicker.
+- **STIR setup window.** Opening a `.hs` file when `stir` cannot be imported opens a window that
+  says what is missing. It has a path box with Browse, a short how-to for conda and source builds,
+  a **Test** button that tries the import and reports a Python-version mismatch, and **Save and open**. Saving
+  stores the path in a per-user config file (`config.json` in the platform's config folder), which is
+  read at every start. If STIR needs its library path on Linux or macOS, the viewer restarts with it.
+  On Windows, STIR's `bin` and `lib` folders are registered for DLL loading. STIR is now
+  looked for in this order: `--stir-path`, `STIR_PYTHON_PATH`, the saved path, then plain
+  `import stir`. A path may be the STIR install prefix, its `python` folder or a conda environment.
 
 ### Fixed
 
@@ -128,6 +136,10 @@ These came out of two independent code reviews, before the split from STIR:
   make those three objects effectively immortal at start-up, as Python 3.12 does.
 - conda-forge `stir` on Windows looked for its config files in the wrong folder; CI sets
   `STIR_CONFIG_DIR` to the installed tables.
+- conda-forge STIR opens `.hs` files without `STIR_CONFIG_DIR`: unless it already names a folder with STIR's
+  tables, the viewer points it at the tables installed with the STIR it uses.
+- A `STIR_PYTHON_PATH` whose STIR does not import no longer blocks a working `stir` in the active environment;
+  the viewer warns and tries the next place.
 - The TOF profile plot keeps its x-axis fixed on every TOF bin of the data set (negative bins
   included). The mouse wheel and dragging zoom and pan only the counts axis, which cannot be panned
   below 0 when all counts are ≥ 0. A double-click or the "A" button fits the counts again. The

@@ -572,3 +572,18 @@ def test_playing_the_segments_with_the_overlay_reads_each_segment_once():
         pane.tick()
         assert len(pane.line_profile.overlay) == info.num_tof_bins
     assert source.reads == info.num_segments * info.num_tof_bins
+
+
+def test_the_free_line_comes_back_after_a_look_at_a_row():
+    pane, _ = _pane()
+    pane.set_line_mode(LineMode.FREE)
+    pane.set_free_line(-5.0, 1.0, 5.0, 9.0)
+    pane.set_line_mode(LineMode.ROW)
+    assert pane.free_line is None
+    pane.step_active(1)
+    pane.set_line_mode(LineMode.FREE)
+    assert pane.free_line == (-5.0, 1.0, 5.0, 9.0)
+    pane.set_line_mode(LineMode.ROW)
+    pane.set_slice_mode(SliceMode.VIEWGRAM)                       # other axes: the line means nothing there
+    pane.set_line_mode(LineMode.FREE)
+    assert pane.free_line == default_free_line(pane.dataset.slice(pane.selection))
