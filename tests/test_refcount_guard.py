@@ -84,11 +84,5 @@ def test_launch_and_build_apply_the_guard_before_any_painting(monkeypatch):
 
     monkeypatch.setattr(app_module.QtWidgets.QApplication, "instance", staticmethod(instance))
     monkeypatch.setattr(app_module.QtWidgets.QApplication, "exec", lambda self: 0)
-    windows = []
-    real_build = app_module.build
-    monkeypatch.setattr(app_module, "build", lambda *a, **k: windows.append(real_build(*a, **k)) or windows[-1])
     assert app_module.launch() == 0
     assert calls[:2] == ["guard", "qapplication"] and calls.count("guard") == 2  # launch, then build
-    for _, window in windows:
-        window._timer.stop()
-        window.close()

@@ -21,6 +21,10 @@ class HeaderMismatchError(OSError):
     """The header does not describe its data file."""
 
 
+class CompressedDataError(HeaderMismatchError):
+    """The data file is compressed, so its bytes are not the values that the header describes."""
+
+
 @dataclass(frozen=True)
 class HeaderGuess:
     """A header line that is missing (``found`` is empty) or not understood, and what is used instead."""

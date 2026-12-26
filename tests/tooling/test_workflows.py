@@ -79,6 +79,30 @@ def test_only_a_job_without_the_agent_records_the_fix_rounds():
 
 
 @needs_workflows
+def test_the_review_starts_after_every_workflow_that_runs_on_pull_requests():
+    """A workflow missing from the list could end last, and then nothing would start the review."""
+    texts = [path.read_text(encoding="utf-8") for path in WORKFLOWS.glob("*.yml")]
+    names = {re.findall(r"^name: (.+)$", t, re.MULTILINE)[0] for t in texts if "\n  pull_request:" in t}
+    listed = re.findall(r"^    workflows: \[(.+)\]$", _read("agent-pr.yml"), re.MULTILINE)
+    expected = {name for name in names if not name.startswith(("agent", "claude"))}
+    assert set(listed[0].split(", ")) == expected
+    # the script waits for the same workflows, and for no other: only these start it again
+    waits = re.findall(r"^ +const ci = \[(.+)\];$", _read("agent-pr.yml"), re.MULTILINE)
+    assert set(waits[0].replace("'", "").split(", ")) == expected
+
+
+@needs_workflows
+def test_the_end_of_ci_starts_reviews_with_secrets_on_this_repository_only():
+    context = _read("agent-pr.yml").split("\n  context:\n")[1].split("\n    steps:\n")[0]
+    trigger = context[context.index("github.event_name == 'workflow_run'") :].split(") ||")[0]
+    assert "github.event.workflow_run.event == 'pull_request'" in trigger
+    assert "github.event.workflow_run.head_repository.full_name == github.repository" in trigger
+    # failed CI is reviewed too
+    assert re.findall(r"conclusion (.+?)$", trigger, re.MULTILINE) == ["!= 'action_required'"]
+    assert "\n      actions: read\n" in context and "\n      statuses: write" in context
+
+
+@needs_workflows
 def test_the_release_pull_request_brings_new_readme_pictures():
     text = _read("release.yml")
     assert "python scripts/screenshots.py --readme" in text
