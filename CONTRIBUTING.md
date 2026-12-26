@@ -84,6 +84,19 @@ itself; on the command line, name the file:
 git blame --ignore-revs-file .git-blame-ignore-revs <file>
 ```
 
+### Updating the tools
+
+Dependabot (`.github/dependabot.yml`) looks for new releases every week, and proposes one when it is a week old:
+
+- one pull request for all the GitHub Actions
+- one for each linting tool in `.pre-commit-config.yaml`: the `rev` of each hook repository, and the PySide6,
+  Pillow and pytest that Pyrefly checks against
+
+If an update brings new findings, fix them on its pull request. These stay by hand:
+
+- the numpy that Pyrefly checks against, which stays at 2.4 while Python 3.11 is supported
+- the minimum versions in `pyproject.toml`. There is no lock file, so CI already installs the newest allowed releases.
+
 ## Type checking
 
 `src/`, `scripts/` and `packaging/` are type-checked with [Pyrefly](https://pyrefly.org) in strict mode, as a
@@ -93,9 +106,11 @@ pre-commit hook (so also in CI). The settings are in `pyproject.toml` under `[to
 ```sh
 pre-commit run pyrefly-check --all-files            # both checks, as CI runs them (pinned Pyrefly and dependencies)
 pre-commit run pyrefly-tests --all-files            # only the tests
-pip install pyrefly==1.5.3 && pyrefly check         # or directly, against the active environment
+pip install pyrefly==<version> && pyrefly check     # or directly, against the active environment
 pyrefly check -c tests/pyrefly.toml
 ```
+
+`<version>` is the `rev` of the Pyrefly hook in `.pre-commit-config.yaml`.
 
 The hooks check against numpy 2.4 (the newest numpy that installs on Python 3.11); a direct run uses the
 numpy of the active environment, whose stubs can differ slightly. CI runs the hooks.
@@ -130,7 +145,7 @@ own, which are in `lint/rules.py`. The settings are in `guardlint.toml`.
 
 ```sh
 pre-commit run guardlint --all-files                # the check, and each rule on its own examples
-pip install guardlint==0.3.0                        # for the commands below; the version pre-commit uses
+pip install guardlint==<version>                    # for the commands below; the hook's rev, without the "v"
 guardlint exceptions                                # every exception with its reason
 guardlint baseline                                  # take fixed findings out of the baseline
 ```
