@@ -418,6 +418,7 @@ def test_profile_failure_is_reported_not_raised():
     vm.pane.hover_at(-3, 5)
     assert vm.pane.tof_profile is not None
     vm.pane.dataset._raw.clear()
+    vm.pane.dataset._sinograms.clear()
     src.fail = True
     vm.pane.hover_at(0, 0)
     assert "TOF profile unavailable" in vm.error
@@ -481,3 +482,20 @@ def test_tof_range_is_none_for_non_tof_data():
     vm, _ = make_vm()
     assert vm.load(non_tof_source())
     assert vm.pane.tof_range is None
+
+
+# ---- cache budget ---------------------------------------------------------------------------
+def test_cache_budget_is_passed_to_each_loaded_dataset():
+    from pet_projection_data_visualization.model.dataset import DEFAULT_CACHE_BYTES
+    assert make_vm()[0].pane.dataset.cache_bytes == DEFAULT_CACHE_BYTES
+    for budget in (0, 12345, None):
+        vm = ViewerViewModel(source_factory=lambda obj: obj, cache_bytes=budget)
+        assert vm.load(small_demo()) and vm.pane.dataset.cache_bytes == budget
+        vm.pane.set_tof_mode(TofMode.SUM)
+        vm.pane.step("segment", 1)
+        assert budget is None or vm.pane.dataset.cached_bytes <= max(budget, vm.pane.dataset._reduced.nbytes)
+
+
+def test_negative_cache_budget_is_rejected():
+    with pytest.raises(ValueError, match="cache_bytes"):
+        ViewerViewModel(source_factory=lambda obj: obj, cache_bytes=-1)

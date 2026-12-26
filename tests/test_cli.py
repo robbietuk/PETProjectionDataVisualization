@@ -43,6 +43,33 @@ def test_version_option_prints_the_package_version(capsys):
                         __version__), __version__
 
 
+def test_cache_size_option_in_mib():
+    p = build_parser()
+    assert p.parse_args([]).cache_size == 1024 and p.parse_args(["--cache-size", "256"]).cache_size == 256
+    assert p.parse_args(["--cache-size", "0"]).cache_size == 0
+    for bad in ("-1", "lots", "1.5"):
+        with pytest.raises(SystemExit):
+            p.parse_args(["--cache-size", bad])
+
+
+def test_cli_default_cache_size_is_the_model_default():
+    from pet_projection_data_visualization.cli import DEFAULT_CACHE_MIB
+    from pet_projection_data_visualization.model.dataset import DEFAULT_CACHE_BYTES
+    assert DEFAULT_CACHE_MIB * (1 << 20) == DEFAULT_CACHE_BYTES
+
+
+def test_main_passes_the_cache_size_in_bytes(monkeypatch):
+    import sys
+    import types
+
+    from pet_projection_data_visualization.cli import main
+    calls = []
+    monkeypatch.setitem(sys.modules, "pet_projection_data_visualization.app",
+                        types.SimpleNamespace(launch=lambda *a, **kw: calls.append((a, kw)) or 0))
+    assert main(["--demo", "--cache-size", "3"]) == 0
+    assert calls[0][1]["cache_bytes"] == 3 << 20
+
+
 def test_main_launches_with_restart_on_save(monkeypatch):
     """Only a viewer started from the command line may restart itself after the STIR setup."""
     import pet_projection_data_visualization.app as app
@@ -60,10 +87,11 @@ def test_build_wires_the_stir_setup_into_the_view_model(monkeypatch):
 
     from pet_projection_data_visualization.app import build
     _ = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    vm, win = build("/cli/stir", restart_on_save=True)
+    vm, win = build("/cli/stir", restart_on_save=True, cache_bytes=5 << 20)
     try:
         service = vm._stir_service
         assert service.stir_path == "/cli/stir" and service._restartable and service.initial_path() == "/cli/stir"
+        assert service._cache_mib == 5 and vm._cache_bytes == 5 << 20
     finally:
         win.close()
 

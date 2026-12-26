@@ -2,6 +2,8 @@
 """What the profile plots read (#36, phase 5), in every image type and TOF mode, without Qt: the TOF
 profile (and its context mode while TOF is collapsed), the Row | Column | Free line profile with its
 per-TOF-bin overlay, and click to freeze, Esc to release."""
+import gc
+import weakref
 from dataclasses import replace
 
 import numpy as np
@@ -321,7 +323,7 @@ def test_changing_the_line_or_overlay_after_the_cursor_left_keeps_the_lor():
 def test_the_overlay_reads_each_bin_once_per_image(slice_mode):
     source = SinogramCountingSource(small_demo())
     pane = ProjectionPaneViewModel()
-    pane.show_dataset(ProjDataset(source, cache_segments=1, cache_bytes=1))      # nothing stays cached
+    pane.show_dataset(ProjDataset(source, cache_bytes=1))      # nothing stays cached
     pane.set_slice_mode(slice_mode)
     pane.set_show_line_profile(False)
     pane.set_show_tof_overlay(True)
@@ -587,3 +589,61 @@ def test_the_free_line_comes_back_after_a_look_at_a_row():
     pane.set_slice_mode(SliceMode.VIEWGRAM)                       # other axes: the line means nothing there
     pane.set_line_mode(LineMode.FREE)
     assert pane.free_line == default_free_line(pane.dataset.slice(pane.selection))
+
+
+# ---- the overlay within the memory budget ------------------------------------------------------------------------
+def _pane_with_overlay(source, slice_mode, tof_mode, cache_bytes):
+    pane = ProjectionPaneViewModel()
+    pane.show_dataset(ProjDataset(source, cache_bytes=cache_bytes))
+    pane.set_slice_mode(slice_mode)
+    pane.set_tof_mode(TofMode.MAX)                                # results that are not needed any more
+    pane.set_tof_mode(tof_mode)
+    pane.set_line_mode(LineMode.FREE)
+    pane.set_show_tof_overlay(True)
+    return pane
+
+
+@pytest.mark.parametrize("tof_mode", TOF_MODES)
+@pytest.mark.parametrize("slice_mode, axis", [(SliceMode.SINOGRAM, "axial"), (SliceMode.VIEWGRAM, "view"),
+                                              (SliceMode.TANGENTIAL, "tangential")])
+def test_the_overlay_is_played_from_the_cache_when_it_just_fits(slice_mode, axis, tof_mode):
+    source = CountingSource(small_demo())
+    info = source.info
+    segment = 4 * int(np.prod(info.expected_shape(0)))
+    budget = (info.num_tof_bins + (tof_mode is not TofMode.BIN)) * segment
+    budget += 4 * info.num_tof_bins * info.num_views * info.num_tangential
+    pane = _pane_with_overlay(source, slice_mode, tof_mode, budget)
+    pane.toggle_play_axis(axis)
+    pane.tick()
+    reads = source.reads
+    for _ in range(4):
+        pane.tick()
+        assert len(pane.line_profile.overlay) == info.num_tof_bins
+    assert source.reads == reads and pane.dataset.cached_bytes <= budget
+
+
+@pytest.mark.parametrize("make_source", [CountingSource, SinogramCountingSource])
+@pytest.mark.parametrize("slice_mode", MODES)
+def test_an_overlay_too_large_for_the_cache_keeps_the_segment_on_screen(slice_mode, make_source):
+    source = make_source(small_demo())
+    info = source.info
+    pane = _pane_with_overlay(source, slice_mode, TofMode.SUM, 4 * int(np.prod(info.expected_shape(0))))
+    dataset = pane.dataset
+    assert len(pane.line_profile.overlay) == info.num_tof_bins
+    assert (0, TofMode.SUM) in dataset._reduced
+    whole = ProjDataset(small_demo())
+    for plane, k in zip(dataset.tof_slices(pane.selection, dataset.slice(pane.selection)), info.tof_bins, strict=True):
+        expected = whole.slice(replace(pane.selection, tof_mode=TofMode.BIN, tof=k)).data
+        np.testing.assert_array_equal(plane.data, expected)
+
+
+def test_a_replaced_dataset_is_freed_while_the_overlay_and_a_profile_are_shown():
+    pane = _pane_with_overlay(small_demo(), SliceMode.SINOGRAM, TofMode.SUM, None)
+    pane.hover_at(*_centre(pane)[0])
+    old = weakref.ref(pane.dataset)
+    gc.disable()
+    try:
+        pane.show_dataset(ProjDataset(small_demo()))
+        assert old() is None
+    finally:
+        gc.enable()
