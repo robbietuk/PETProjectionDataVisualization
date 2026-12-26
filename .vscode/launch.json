@@ -1,0 +1,40 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Viewer: demo data",
+            "type": "debugpy",
+            "request": "launch",
+            "module": "pet_projection_data_visualization",
+            "args": ["--demo"],
+            "cwd": "${workspaceFolder}",
+            "console": "integratedTerminal"
+        },
+        {
+            "name": "Viewer: pick a file",
+            "type": "debugpy",
+            "request": "launch",
+            "module": "pet_projection_data_visualization",
+            "args": ["${input:projDataFile}"],
+            "cwd": "${workspaceFolder}",
+            "console": "integratedTerminal"
+        },
+        {
+            "name": "Pytest: current file",
+            "type": "debugpy",
+            "request": "launch",
+            "module": "pytest",
+            "args": ["-q", "${file}"],
+            "cwd": "${workspaceFolder}",
+            "env": {"QT_QPA_PLATFORM": "offscreen"},
+            "console": "integratedTerminal"
+        }
+    ],
+    "inputs": [
+        {
+            "id": "projDataFile",
+            "type": "promptString",
+            "description": "Full path to a .hs, .npy or .npz file, without quotes or ~"
+        }
+    ]
+}

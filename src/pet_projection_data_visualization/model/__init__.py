@@ -7,7 +7,9 @@ from .geometry import CYLINDRICAL_ONLY, NO_GEOMETRY, UNREADABLE_GEOMETRY, Scanne
 from .info import ProjDataInfo, ProjDataSource
 from .selection import DIMENSIONS, Selection, SliceMode, TofMode
 from .slices import SliceImage, SliceStats, compute_stats, finite_range
+from .stir_setup import StirCheck, StirNotFoundError
 
 __all__ = ["CYLINDRICAL_ONLY", "DIMENSIONS", "NO_GEOMETRY", "ProjDataInfo", "ProjDataSource", "ProjDataset",
-           "ScannerGeometry", "Selection", "SliceImage", "SliceMode", "SliceStats", "TofMode", "UNREADABLE_GEOMETRY",
+           "ScannerGeometry", "Selection", "SliceImage", "SliceMode", "SliceStats", "StirCheck",
+           "StirNotFoundError", "TofMode", "UNREADABLE_GEOMETRY",
            "compute_stats", "finite_range"]
