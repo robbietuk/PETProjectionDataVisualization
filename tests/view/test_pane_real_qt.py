@@ -541,3 +541,70 @@ def test_presets_are_reachable_with_tab_and_hidden_with_the_note(win, app):
     assert not win.pane.scanner_presets.isHidden()
     win.vm.load(non_tof_source())
     assert win.pane.scanner_presets.isHidden()
+
+
+# ---- the mouse over the image ----
+def _on_screen(pane, x, y):
+    """The widget position of a point in axis coordinates."""
+    from PySide6 import QtCore
+    return pane.glw.mapFromScene(pane.plot.vb.mapViewToScene(QtCore.QPointF(x, y)))
+
+
+def _drag(pane, start, stop, modifier):
+    """Drag over the image. pyqtgraph starts a drag only after the mouse has moved some way."""
+    from PySide6 import QtCore, QtTest
+    qt, port = QtTest.QTest, pane.glw.viewport()
+    left = QtCore.Qt.MouseButton.LeftButton
+    qt.mouseMove(port, start)
+    qt.mousePress(port, left, modifier, start)
+    for i in range(1, 11):
+        pos = start + (stop - start) * i / 10
+        event = QtGui.QMouseEvent(QtCore.QEvent.Type.MouseMove, QtCore.QPointF(pos), port.mapToGlobal(QtCore.QPointF(pos)),
+                                  QtCore.Qt.MouseButton.NoButton, left, modifier)
+        QtWidgets.QApplication.sendEvent(port, event)
+        qt.qWait(15)                                              # pyqtgraph drops moves that follow too soon
+    qt.mouseRelease(port, left, modifier, stop)
+    QtWidgets.QApplication.processEvents()
+
+
+def test_leaving_the_image_widget_ends_the_hover(win, app):
+    from PySide6 import QtCore
+    _cursor_at(win, 0.5, 0.5)
+    assert win.pane.readout.isVisible()
+    app.sendEvent(win.pane.glw, QtCore.QEvent(QtCore.QEvent.Type.Leave))
+    assert not win.pane.readout.isVisible() and win.vm.pane.readout == ()
+
+
+def test_a_click_on_the_free_line_does_not_freeze_the_profiles(win, app):
+    from PySide6 import QtCore, QtTest
+    vm, pane = win.vm.pane, win.pane
+    vm.set_line_mode(LineMode.FREE)
+    app.processEvents()
+    x0, y0, x1, y1 = vm.free_line
+    left = QtCore.Qt.MouseButton.LeftButton
+    for x, y in ((x0, y0), ((x0 + x1) / 2, (y0 + y1) / 2)):       # a handle, the line
+        QtTest.QTest.mouseClick(pane.glw.viewport(), left, pos=_on_screen(pane, x, y))
+        assert vm.frozen_at is None
+        app.processEvents()
+        QtTest.QTest.qWait(app.doubleClickInterval() + 20)       # or the next click is a double click
+    QtTest.QTest.mouseClick(pane.glw.viewport(), left, pos=_on_screen(pane, x1, y0))
+    assert vm.frozen_at is not None
+
+
+@pytest.mark.parametrize("modifier", ["NoModifier", "ShiftModifier", "AltModifier"])
+def test_dragging_the_free_line_keeps_it_where_the_profile_reads(win, app, modifier):
+    """Shift scaled and Alt rotated the line item, which then drew every later line in the wrong place."""
+    from PySide6 import QtCore
+    vm, pane = win.vm.pane, win.pane
+    vm.set_line_mode(LineMode.FREE)
+    app.processEvents()
+    before = vm.free_line
+    x0, y0, x1, y1 = before
+    middle = _on_screen(pane, (x0 + x1) / 2, (y0 + y1) / 2)
+    _drag(pane, middle, middle + QtCore.QPoint(0, -30), getattr(QtCore.Qt.KeyboardModifier, modifier))
+    assert (vm.free_line != before) is (modifier == "NoModifier")
+    vm.set_line_mode(LineMode.ROW)
+    vm.set_line_mode(LineMode.FREE)
+    app.processEvents()
+    ends = [pane.free_roi.mapToParent(h.pos()) for h in pane.free_roi.getHandles()]
+    assert [c for p in ends for c in (p.x(), p.y())] == pytest.approx(vm.free_line)

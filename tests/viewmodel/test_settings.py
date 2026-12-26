@@ -84,4 +84,4 @@ def test_a_profile_error_while_loading_stays_visible(monkeypatch):
     vm.pane.set_show_tof_overlay(True)
     monkeypatch.setattr(ProjDataset, "tof_slices", unreadable)
     assert vm.load(small_demo())                                    # the image itself can be read
-    assert vm.pane.line_profile is None and "bad TOF bin" in (vm.error or "")
+    assert vm.pane.line_profile.overlay == () and "bad TOF bin" in (vm.error or "")

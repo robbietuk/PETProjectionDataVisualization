@@ -2,7 +2,8 @@
 import numpy as np
 import pytest
 
-from pet_projection_data_visualization.model import SliceImage, compute_stats
+from fakes import small_demo
+from pet_projection_data_visualization.model import ProjDataset, Selection, SliceImage, SliceMode, compute_stats
 from pet_projection_data_visualization.model.cache import LRUCache
 
 
@@ -78,3 +79,31 @@ def test_finite_range():
     from pet_projection_data_visualization.model import finite_range
     assert finite_range(np.array([np.nan, 2.0, np.inf, -1.0])) == (-1.0, 2.0)
     assert finite_range(np.array([np.nan, np.inf])) is None
+
+
+@pytest.mark.parametrize("mode", list(SliceMode))
+def test_the_slices_per_tof_bin_do_not_hold_every_segment_in_memory(mode):
+    import gc
+    import weakref
+
+    alive: list = []
+    most = [0]
+    inner = small_demo()
+
+    class Watched(np.ndarray):
+        pass
+
+    class Source:
+        info = inner.info
+
+        def get_segment(self, segment, tof_bin):
+            gc.collect()
+            most[0] = max(most[0], sum(ref() is not None for ref in alive))
+            data = np.array(inner.get_segment(segment, tof_bin)).view(Watched)
+            alive.append(weakref.ref(data))
+            return data
+
+    dataset = ProjDataset(Source(), cache_bytes=1)
+    sel = Selection.initial(dataset.info).with_slice_mode(mode)
+    assert len(dataset.tof_slices(sel, dataset.slice(sel))) == inner.info.num_tof_bins
+    assert most[0] <= 2

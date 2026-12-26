@@ -131,6 +131,15 @@ def _min_span(value: float) -> float:
     return max(abs(value) * 1e-6, float(np.finfo(np.float32).tiny))
 
 
+def same_place(cursor: tuple[float, float], old: DisplayImage, new: DisplayImage) -> tuple[float, float]:
+    """The axis coordinates on ``new`` of the point of the screen that was ``cursor`` on ``old``: both images
+    fill the same plot, whatever their size."""
+    if (old.x0, old.y0, old.width, old.height) == (new.x0, new.y0, new.width, new.height):
+        return cursor
+    return (new.x0 + (cursor[0] - old.x0) / old.width * new.width,
+            new.y0 + (cursor[1] - old.y0) / old.height * new.height)
+
+
 def _command(fn: Callable[Concatenate[ProjectionPaneViewModel, _P], _R]) -> Callable[Concatenate[ProjectionPaneViewModel, _P], _R]:
     """Run a view-model method as one transaction: subscribers are notified once at the end."""
     @functools.wraps(fn)
@@ -415,6 +424,8 @@ class ProjectionPaneViewModel(ObservableObject):
     def set_show_tof_overlay(self, shown: bool) -> None:
         """Add one faint curve per TOF bin to the line profile (TOF data only)."""
         self.show_tof_overlay = bool(shown)
+        if not self._bin_images:
+            self._bin_images = None               # they could not be read: try again
         if self._ready():
             self._update_line_profile()
 
@@ -656,9 +667,13 @@ class ProjectionPaneViewModel(ObservableObject):
         self._refresh_rows()
         image = rendered.image
         self._slice = image
+        old = self.image
         rows, cols = image.shape
-        self.image = DisplayImage(rendered.display, image.col_origin - 0.5, image.row_origin - 0.5,
-                                  float(cols), float(rows), image.row_axis, image.col_axis, image.title)
+        new = DisplayImage(rendered.display, image.col_origin - 0.5, image.row_origin - 0.5,
+                           float(cols), float(rows), image.row_axis, image.col_axis, image.title)
+        self.image = new
+        if self._cursor is not None and old is not None:
+            self._cursor = same_place(self._cursor, old, new)     # the mouse rests while the axes change
         self.levels = rendered.levels
         self.metrics = formatting.format_metrics(rendered.stats)
         self.context = formatting.context_chips(info, sel) + (
@@ -793,12 +808,20 @@ class ProjectionPaneViewModel(ObservableObject):
             reads = self.free_line if self.line_mode is LineMode.FREE else self._profile_lor
             overlay = self.show_tof_overlay and dataset.info.is_tof and reads is not None
             if overlay and self._bin_images is None:
-                self._bin_images = dataset.tof_slices(sel, image)
+                self._bin_images = self._read_bin_images(dataset, sel, image)
             self.line_profile = line_profile_for(dataset, image, self.line_mode, self._profile_lor, self.free_line,
                                                  (self._bin_images or ()) if overlay else ())
         except Exception as exc:  # noqa: BLE001
             self.line_profile = None
             self._report_error(f"Line profile unavailable: {exc}")
+
+    def _read_bin_images(self, dataset: ProjDataset, sel: Selection, image: SliceImage) -> tuple[SliceImage, ...]:
+        """The image in every TOF bin; none (so the profile is drawn without them) if one cannot be read."""
+        try:
+            return dataset.tof_slices(sel, image)
+        except Exception as exc:  # noqa: BLE001
+            self._report_error(f"Profiles per TOF bin unavailable: {exc}")
+            return ()
 
     def _update_free_line(self) -> None:
         """A free line exists in FREE mode only; it starts across the image, and again when the image
