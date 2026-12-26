@@ -50,7 +50,7 @@ def opened(app: QtWidgets.QApplication, monkeypatch):
         return vm, window
 
     monkeypatch.setattr(app_module, "build", build)
-    yield refs
+    return refs
 
 
 @pytest.fixture
@@ -71,9 +71,7 @@ def _all_freed(opened) -> bool:
 
 
 def _shown_window() -> ViewerWindow:
-    (window,) = (
-        w for w in QtWidgets.QApplication.topLevelWidgets() if isinstance(w, ViewerWindow) and w.isVisible()
-    )
+    (window,) = (w for w in QtWidgets.QApplication.topLevelWidgets() if isinstance(w, ViewerWindow) and w.isVisible())
     return window
 
 
@@ -176,4 +174,3 @@ def test_launch_returns_where_closing_the_last_window_does_not_quit(app: QtWidge
         assert not gave_up
     finally:
         app.setQuitOnLastWindowClosed(True)
-
