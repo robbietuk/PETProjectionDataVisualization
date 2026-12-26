@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Concatenate, ParamSpec, TypeVar, cast
 
-from ..model import HeaderMismatchError, ProjDataset, ProjDataSource, StirNotFoundError
+from ..model import CompressedDataError, HeaderMismatchError, ProjDataset, ProjDataSource, StirNotFoundError
 from ..model.dataset import DEFAULT_CACHE_BYTES
 from . import formatting
 from .formatting import clean_path
@@ -150,8 +150,9 @@ class ViewerViewModel(ObservableObject):
         except Exception as exc:  # noqa: BLE001 - any loader failure is reported, not raised
             _log.error("Could not load %s: %s", path or type(obj).__name__, exc)
             if isinstance(exc, HeaderMismatchError):
-                self._show_load_message("Error loading data", path)
-                why = "The log says why." if self._log_path else str(exc)
+                detail = "The data is compressed." if isinstance(exc, CompressedDataError) else ""
+                self._show_load_message("Error loading data", path, detail)
+                why = (detail or "The log says why.") if self._log_path else str(exc)
                 self._report_error(f"Could not load {Path(path).name}. {why}")
                 return False
             ask_for_stir = (

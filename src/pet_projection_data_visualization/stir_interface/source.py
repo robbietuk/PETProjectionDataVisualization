@@ -55,6 +55,8 @@ def open_stir_source(
         return StirProjDataSource(gateway.wrap(obj))
     filename = os.fspath(obj)
     header = InterfileHeader.read(filename)
+    if header is not None:
+        header.refuse_compressed()
     try:
         source = StirProjDataSource(gateway.open(filename))
     except OSError as exc:
