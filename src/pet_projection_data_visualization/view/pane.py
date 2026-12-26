@@ -58,6 +58,20 @@ def colormap(name: str) -> pg.ColorMap:
     return pg.ColorMap([0.0, 1.0], [(0, 0, 0), (255, 255, 255)])
 
 
+class _ImageArea(pg.GraphicsLayoutWidget):
+    """The image and its colour bar; ``pressed`` announces a mouse press before the plot handles it.
+
+    Not an event filter on the viewport: asking Qt for ``viewport()`` while the window is torn down
+    crashed at exit with PySide6 6.12 on Python 3.11."""
+
+    pressed = QtCore.Signal()
+
+    @override
+    def mousePressEvent(self, ev: QtGui.QMouseEvent) -> None:  # noqa: N802 - Qt override
+        self.pressed.emit()
+        super().mousePressEvent(ev)
+
+
 class _PlotCard(ui.Card):
     """A card whose minimum height has room for its wrapped captions: a splitter knows no height-for-width
     and would cut off the bottom of the plot."""
@@ -125,7 +139,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(8)
         image_card = ui.Card()
-        self.glw = pg.GraphicsLayoutWidget()
+        self.glw = _ImageArea()
         self.plot = self.glw.addPlot(row=0, col=0)
         self.plot.setAspectLocked(False)
         self.plot.invertY(True)          # like imshow: row 0 on top
@@ -163,7 +177,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.readout.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents)   # the image still gets the mouse
         self.readout.setVisible(False)
         self.glw.installEventFilter(self)          # resizes move the readout with the image
-        self.glw.viewport().installEventFilter(self)       # presses: see ignore_press_on
+        self.glw.pressed.connect(self._on_image_pressed)
         image_row = QtWidgets.QHBoxLayout()
         image_row.setSpacing(GAP)
         image_row.addWidget(self.glw, 1)
@@ -366,8 +380,11 @@ class ProjectionDataPane(QtWidgets.QWidget):
     def ignore_press_on(self, widget: QtCore.QObject) -> None:
         """The mouse press about to reach ``widget`` closed a flyout. On the image, the click it starts
         must not freeze or release the profiles too."""
-        if widget is self.glw.viewport():
+        if widget is self.glw or (isinstance(widget, QtWidgets.QWidget) and self.glw.isAncestorOf(widget)):
             self._ignore_press = True
+
+    def _on_image_pressed(self) -> None:
+        self._ignore_click, self._ignore_press = self._ignore_press, False
 
     @contextlib.contextmanager
     def guides_hidden(self) -> Generator[None, None, None]:
@@ -452,8 +469,6 @@ class ProjectionDataPane(QtWidgets.QWidget):
 
     @override
     def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:  # noqa: N802 - Qt override
-        if watched is self.glw.viewport() and event.type() == QtCore.QEvent.Type.MouseButtonPress:
-            self._ignore_click, self._ignore_press = self._ignore_press, False
         if watched is self.glw and event.type() == QtCore.QEvent.Type.Resize:
             QtCore.QTimer.singleShot(0, self._place_readout)     # once the plot inside has been resized too
         return False
