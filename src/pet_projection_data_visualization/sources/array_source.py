@@ -11,6 +11,7 @@ from typing import Mapping
 import numpy as np
 import numpy.typing as npt
 
+from ..model.geometry import ScannerGeometry
 from ..model.info import ProjDataInfo
 
 
@@ -35,7 +36,7 @@ class ArraySource:
     """
 
     def __init__(self, segments: Mapping[int, npt.ArrayLike], name: str = "array data",
-                 extra: dict[str, str] | None = None) -> None:
+                 extra: dict[str, str] | None = None, geometry: ScannerGeometry | None = None) -> None:
         if not segments:
             raise ValueError("need at least one segment")
         self._data: dict[int, npt.NDArray[np.float32]] = {}
@@ -65,6 +66,7 @@ class ArraySource:
             axial_ranges={s: (0, self._data[s].shape[2] - 1) for s in keys},
             min_tof=0, max_tof=n_tof - 1,
             extra=dict(extra or {}),
+            geometry=geometry,
         )
         if keys != list(range(keys[0], keys[-1] + 1)):
             raise ValueError(f"segment numbers must be contiguous, got {keys}")

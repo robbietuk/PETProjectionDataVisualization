@@ -6,7 +6,14 @@ from __future__ import annotations
 import numpy as np
 import numpy.typing as npt
 
+from ..model.geometry import ScannerGeometry
 from .array_source import ArraySource
+
+# The demo's invented scanner, in mm: about the size of a clinical one.
+RADIUS = 410.0
+RING_SPACING = 6.5
+BIN_SIZE = 8.0                 # one tangential position
+MAX_S = 300.0                  # a demo too wide for the ring gets smaller bins, so that it reaches this far
 
 
 def make_demo_source(num_segments: int = 5, num_views: int = 48, num_tangential: int = 61,
@@ -30,6 +37,7 @@ def make_demo_source(num_segments: int = 5, num_views: int = 48, num_tangential:
     sigma_tang, sigma_tof, sigma_z = 1.6, 3.5, 3.0
 
     segments: dict[int, npt.NDArray[np.float32]] = {}
+    axial_counts: dict[int, int] = {}
     for seg in range(-half, half + 1):
         n_ax = max(axial_base - 4 * abs(seg), 4)
         z = np.arange(n_ax)
@@ -44,5 +52,27 @@ def make_demo_source(num_segments: int = 5, num_views: int = 48, num_tangential:
                     * ridge[None, :, None, :]).astype(np.float32)
         arr += rng.poisson(0.05, size=arr.shape).astype(np.float32)   # background counts
         segments[seg] = arr
+        axial_counts[seg] = n_ax
     return ArraySource(segments, name="demo phantom (synthetic)",
-                       extra={"format": "synthetic", "note": "3 hot spots, Gaussian TOF kernel"})
+                       extra={"format": "synthetic", "note": "3 hot spots, Gaussian TOF kernel"},
+                       geometry=_invented_geometry(axial_base, axial_counts, theta, tang,
+                                                   [float(c) for c in tof_centres]))
+
+
+def _invented_geometry(num_rings: int, axial_counts: dict[int, int], theta: npt.NDArray[np.float64],
+                       tang: npt.NDArray[np.int_], tof_centres: list[float]) -> ScannerGeometry:
+    """A scanner that fits the demo's bins: made up, but consistent with the phantom."""
+    widest = int(np.abs(tang).max())
+    size = BIN_SIZE if BIN_SIZE * widest < RADIUS else MAX_S / widest
+    return ScannerGeometry(
+        radius=RADIUS, ring_spacing=RING_SPACING, num_rings=num_rings, detectors_per_ring=576, tilt=0.0,
+        crystals_per_block=(18, 6),
+        min_view=0, phi=tuple(float(angle) for angle in theta),
+        min_tangential=int(tang[0]), s=tuple(size * float(t) for t in tang),
+        min_axial={seg: 0 for seg in axial_counts},
+        m={seg: tuple((a - (n - 1) / 2) * RING_SPACING for a in range(n)) for seg, n in axial_counts.items()},
+        # each segment has 4 rings more between its detectors than the last (it is 4 axial positions shorter)
+        h={seg: 2 * RING_SPACING * seg for seg in axial_counts},
+        # the phantom's TOF bins run along +u, STIR's along -u (see ScannerGeometry)
+        k=tuple(-size * c for c in tof_centres) if len(tof_centres) > 1 else None,
+        invented=True)

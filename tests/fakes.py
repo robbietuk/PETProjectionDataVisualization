@@ -28,7 +28,8 @@ def shifted_tof_source(min_tof: int, **kw) -> ArraySource:
     """A small TOF demo whose TOF bins start at ``min_tof`` (STIR numbers them around zero)."""
     src = small_demo(**kw)
     n = src.info.num_tof_bins
-    src.info = dataclasses.replace(src.info, min_tof=min_tof, max_tof=min_tof + n - 1, name=f"tof from {min_tof}")
+    src.info = dataclasses.replace(src.info, min_tof=min_tof, max_tof=min_tof + n - 1, name=f"tof from {min_tof}",
+                                   geometry=dataclasses.replace(src.info.geometry, min_tof=min_tof))
     return src
 
 

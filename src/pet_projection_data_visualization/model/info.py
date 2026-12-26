@@ -12,6 +12,8 @@ from typing import Protocol, runtime_checkable
 import numpy as np
 import numpy.typing as npt
 
+from .geometry import NO_GEOMETRY, ScannerGeometry
+
 
 @dataclass(frozen=True)
 class ProjDataInfo:
@@ -34,6 +36,9 @@ class ProjDataInfo:
     max_tof: int = 0
     # free-form (label, value) pairs shown in the info panel, e.g. scanner name
     extra: dict[str, str] = field(default_factory=dict)
+    # where the bins lie in the scanner, if known; otherwise ``geometry_note`` says why not
+    geometry: ScannerGeometry | None = None
+    geometry_note: str = NO_GEOMETRY
 
     @property
     def segments(self) -> range:
