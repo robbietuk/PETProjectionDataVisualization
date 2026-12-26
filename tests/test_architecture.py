@@ -155,7 +155,7 @@ def test_theme_and_shared_viewmodel_logic_import_without_qt():
 
 
 def test_widgets_never_hard_code_colours():
-    for name in ("components.py", "window.py", "styling.py", "pane.py", "rail.py", "tof_plot.py"):
+    for name in ("components.py", "window.py", "styling.py", "pane.py", "rail.py", "scanner_view.py", "tof_plot.py"):
         text = (ROOT / "view" / name).read_text(encoding="utf-8")
         assert not __import__("re").search(r"#[0-9a-fA-F]{6}\b", text), f"{name} hard-codes a colour; use the Palette"
 
