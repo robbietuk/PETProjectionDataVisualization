@@ -20,10 +20,11 @@ from pet_projection_data_visualization.stir_interface.swig_gateway import SwigSt
 SRC = pathlib.Path(__file__).resolve().parents[2] / "src"
 
 
-def make_projdata(name: str, max_ring_difference: int, view_mash: int, num_tangential: int, tof_mash: int = 0):
+def make_projdata(name: str, max_ring_difference: int, view_mash: int, num_tangential: int, tof_mash: int = 0,
+                  arc_corrected: bool = False, span: int = 1):
     scanner = stir.Scanner.get_scanner_from_name(name)
-    args = [scanner, 1, max_ring_difference, scanner.get_num_detectors_per_ring() // 2 // view_mash,
-            num_tangential, False]
+    args = [scanner, span, max_ring_difference, scanner.get_num_detectors_per_ring() // 2 // view_mash,
+            num_tangential, arc_corrected]
     info = stir.ProjDataInfo.construct_proj_data_info(*args, *([tof_mash] if tof_mash else []))
     exam = stir.ExamInfo(stir.ImagingModality(stir.ImagingModality.PT))
     return stir.ProjDataInMemory(exam, info), info
@@ -47,10 +48,11 @@ def project_point(pd, info) -> tuple[float, float, float]:
     return where[3], where[2], where[1] + first_ring
 
 
-@pytest.mark.parametrize("name, max_ring_difference, tof_mash", [("Siemens mMR", 10, 0), ("Discovery 690", 6, 5)],
-                         ids=["mMR", "D690"])
-def test_forward_projected_point_lies_on_the_predicted_lor(name, max_ring_difference, tof_mash):
-    pd, info = make_projdata(name, max_ring_difference, 12, 201, tof_mash)
+@pytest.mark.parametrize("name, max_ring_difference, tof_mash, bins, arc_corrected", [
+    ("Siemens mMR", 10, 0, 201, False), ("Siemens mMR", 1, 0, 344, True), ("Discovery 690", 6, 5, 201, False)],
+    ids=["mMR", "mMR-arc-corrected", "D690"])
+def test_forward_projected_point_lies_on_the_predicted_lor(name, max_ring_difference, tof_mash, bins, arc_corrected):
+    pd, info = make_projdata(name, max_ring_difference, 12, bins, tof_mash, arc_corrected)
     handle = SwigStirGateway(stir_module=stir).wrap(pd)
     g = handle.geometry()
     assert isinstance(g, ScannerGeometry) and (g.k is not None) == bool(tof_mash)
@@ -114,3 +116,34 @@ print("note:", handle.geometry())
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert done.returncode == 0, done.stderr[-2000:]
     assert "note: No scanner geometry in this data" in done.stdout
+
+
+def test_default_arc_corrected_data_reaches_beyond_the_ring_and_still_has_a_geometry():
+    bins = stir.Scanner.get_scanner_from_name("Siemens mMR").get_default_num_arccorrected_bins()
+    g = SwigStirGateway(stir_module=stir).wrap(make_projdata("Siemens mMR", 1, 63, bins, arc_corrected=True)[0]).geometry()
+    assert isinstance(g, ScannerGeometry) and max(g.s) > g.radius
+    assert g.lor_ends(0, 0, 0, g.min_tangential) is None
+
+
+@pytest.mark.parametrize("name, span, max_ring_difference", [("Siemens mMR", 11, 60), ("Siemens mMR", 1, 3),
+                                                             ("Discovery 690", 2, 23)])
+def test_merged_rings_are_the_ones_stir_merges(name, span, max_ring_difference):
+    pd, info = make_projdata(name, max_ring_difference, 63 if "mMR" in name else 72, 11, span=span)
+    g = SwigStirGateway(stir_module=stir).wrap(pd).geometry()
+    assert isinstance(g, ScannerGeometry)
+    if g.ring_differences is None:
+        pytest.skip("this STIR does not tell the ring differences of opened data")
+    expected: dict[tuple[int, int], set[tuple[int, int]]] = {}
+    for a in range(g.num_rings):                            # which bin STIR puts a coincidence of two rings in
+        for b in range(g.num_rings):
+            pair = stir.DetectionPositionPair(stir.DetectionPosition(0, a, 0),
+                                              stir.DetectionPosition(g.detectors_per_ring // 2, b, 0))
+            where = stir.Bin()
+            if info.get_bin_for_det_pos_pair(where, pair).succeeded():
+                expected.setdefault((where.segment_num, where.axial_pos_num), set()).add((min(a, b), max(a, b)))
+    assert expected.keys() == {(seg, g.min_axial[seg] + i) for seg, row in g.m.items() for i in range(len(row))}
+    for (segment, axial), rings in expected.items():
+        first, last = (np.rint(z / g.ring_spacing + (g.num_rings - 1) / 2).astype(int)
+                       for z in g.ring_z(segment, np.array([g.m[segment][axial - g.min_axial[segment]]])))
+        assert {(min(a, b), max(a, b)) for a, b in zip(first.tolist(), last.tolist())} == rings
+        assert np.mean(last - first) * g.h[segment] >= 0

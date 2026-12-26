@@ -64,6 +64,8 @@ def _invented_geometry(num_rings: int, axial_counts: dict[int, int], theta: npt.
     """A scanner that fits the demo's bins: made up, but consistent with the phantom."""
     widest = int(np.abs(tang).max())
     size = BIN_SIZE if BIN_SIZE * widest < RADIUS else MAX_S / widest
+    # at least enough rings for the first and last LOR of the most oblique segment
+    num_rings = max(num_rings, *(n + 4 * abs(seg) for seg, n in axial_counts.items()))
     return ScannerGeometry(
         radius=RADIUS, ring_spacing=RING_SPACING, num_rings=num_rings, detectors_per_ring=576, tilt=0.0,
         crystals_per_block=(18, 6),

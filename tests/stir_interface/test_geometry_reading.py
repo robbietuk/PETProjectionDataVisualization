@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from fakes import FakeProjData, FakeProjDataInfo, FakeScanner, make_fake_stir
-from pet_projection_data_visualization.model import CYLINDRICAL_ONLY, NO_GEOMETRY, ScannerGeometry
+from pet_projection_data_visualization.model import CYLINDRICAL_ONLY, NO_GEOMETRY, UNREADABLE_GEOMETRY, ScannerGeometry
 from pet_projection_data_visualization.stir_interface import open_stir_source
 from pet_projection_data_visualization.stir_interface.swig_gateway import SwigStirGateway
 
@@ -46,13 +46,13 @@ def test_non_tof_data_has_no_tof_positions():
 
 
 @pytest.mark.parametrize("scanner, note", [
-    (None, NO_GEOMETRY),                                       # no get_proj_data_info at all
+    (None, UNREADABLE_GEOMETRY),                                       # no get_proj_data_info at all
     (dict(detectors=0), NO_GEOMETRY),
     (dict(rings=0), NO_GEOMETRY),
     (dict(radius=0.0), NO_GEOMETRY),
     (dict(spacing=0.0), NO_GEOMETRY),
-    (dict(radius=float("nan")), NO_GEOMETRY),
-    (dict(radius=30.0), NO_GEOMETRY),                          # tangential positions outside the ring
+    (dict(radius=float("nan")), UNREADABLE_GEOMETRY),
+    (dict(radius=2.0), UNREADABLE_GEOMETRY),                   # every tangential position is outside the ring
     (dict(kind="BlocksOnCylindrical"), CYLINDRICAL_ONLY),
     (dict(kind="Generic"), CYLINDRICAL_ONLY),
 ])
@@ -63,12 +63,13 @@ def test_a_file_without_usable_geometry_still_opens(scanner, note):
 
 
 @pytest.mark.parametrize("method", ["get_phi", "get_s", "get_m", "get_tantheta", "get_k"])
-def test_a_failing_stir_call_only_costs_the_geometry(method, monkeypatch):
+def test_a_failing_stir_call_only_costs_the_geometry_and_is_logged(method, monkeypatch, caplog):
     def fail(self, b):
         raise RuntimeError("not in this version")
     monkeypatch.setattr(FakeProjDataInfo, method, fail)
     info = source(FakeProjData(scanner=FakeScanner())).info
-    assert info.geometry is None and info.geometry_note == NO_GEOMETRY
+    assert info.geometry is None and info.geometry_note == UNREADABLE_GEOMETRY
+    assert "not in this version" in caplog.text
 
 
 def test_an_old_stir_without_get_scanner_geometry_counts_as_cylindrical():
@@ -77,3 +78,20 @@ def test_an_old_stir_without_get_scanner_geometry_counts_as_cylindrical():
 
 def test_missing_crystal_counts_become_zero():
     assert geometry(crystals=None).crystals_per_block == (0, 0)
+
+
+def test_bins_outside_the_ring_do_not_cost_the_geometry():
+    g = geometry(radius=30.0)                                  # s from -37 to 43
+    assert g.lor_ends(0, 0, 0, 2) is None and g.lor_ends(0, 0, 0, 0) is not None
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+def test_ring_differences_are_read_with_the_sign_of_h(sign, monkeypatch):
+    monkeypatch.setattr(FakeProjDataInfo, "get_min_ring_difference", lambda self, seg: 2 * sign * seg - 1)
+    monkeypatch.setattr(FakeProjDataInfo, "get_max_ring_difference", lambda self, seg: 2 * sign * seg + 1)
+    assert geometry().ring_differences == {-1: (-3, -1), 0: (-1, 1), 1: (1, 3)}
+
+
+def test_a_stir_without_ring_differences_still_gives_the_geometry(monkeypatch):
+    monkeypatch.delattr(FakeProjDataInfo, "get_min_ring_difference")
+    assert geometry().ring_differences is None

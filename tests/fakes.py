@@ -172,6 +172,11 @@ class FakeProjDataInfo:
     def get_k(self, b):
         return 40.0 * b.tof
 
+    def get_min_ring_difference(self, segment):
+        return 2 * segment
+
+    get_max_ring_difference = get_min_ring_difference
+
 
 class FakeProjData:
     """Segments -1..1, 4 views, 5 tangential (-2..2), TOF bins -1..1; axial 3 + (1 - |s|).

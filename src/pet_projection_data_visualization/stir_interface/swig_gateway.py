@@ -14,6 +14,7 @@ from __future__ import annotations
 import importlib
 import importlib.machinery
 import importlib.util
+import logging
 import math
 import os
 import sys
@@ -24,7 +25,7 @@ from typing import Any, Callable, Final, TypeAlias, TypeVar
 import numpy as np
 import numpy.typing as npt
 
-from ..model.geometry import CYLINDRICAL_ONLY, NO_GEOMETRY, ScannerGeometry
+from ..model.geometry import CYLINDRICAL_ONLY, NO_GEOMETRY, UNREADABLE_GEOMETRY, ScannerGeometry
 from .gateway import ProjDataLayout, StirNotFoundError
 
 ENV_VAR: Final = "STIR_PYTHON_PATH"
@@ -35,6 +36,7 @@ ENV_VAR: Final = "STIR_PYTHON_PATH"
 StirObject: TypeAlias = Any  # pyrefly: ignore[explicit-any]
 
 _T = TypeVar("_T")
+_log = logging.getLogger(__name__)
 
 
 def _add_windows_dll_dirs(python_dir: str) -> None:
@@ -145,6 +147,16 @@ def _try(fn: Callable[[], _T]) -> _T | None:
         return None
 
 
+def _ring_differences(info: StirObject, h: dict[int, float]) -> dict[int, tuple[int, int]]:
+    """The lowest and highest ring difference merged in each segment, with the sign of ``h``. Fails with older
+    versions of STIR (6.3, for one), whose Python class for the data of an opened file has no such methods."""
+    result: dict[int, tuple[int, int]] = {}
+    for seg, half in h.items():
+        low, high = int(info.get_min_ring_difference(seg)), int(info.get_max_ring_difference(seg))
+        result[seg] = (-high, -low) if (low + high) * half < 0 else (low, high)
+    return result
+
+
 class SwigProjData:
     """Handle for one ``stir.ProjData``."""
 
@@ -191,7 +203,8 @@ class SwigProjData:
         try:
             return self._read_geometry()
         except Exception:  # noqa: BLE001 - an extra: whatever goes wrong, the data can still be viewed
-            return NO_GEOMETRY
+            _log.warning("%s: %s", self.name, UNREADABLE_GEOMETRY, exc_info=True)
+            return UNREADABLE_GEOMETRY
 
     def _read_geometry(self) -> ScannerGeometry | str:
         """Read the position of every bin. On a cylindrical scanner phi, s, m and h each depend only on the
@@ -222,6 +235,8 @@ class SwigProjData:
         if lay.max_tof > lay.min_tof:
             k = tuple(float(info.get_k(new_bin(segment, view, axial, centre, tof)))
                       for tof in range(lay.min_tof, lay.max_tof + 1))
+        h = {seg: float(info.get_tantheta(new_bin(seg, view, lay.axial_ranges[seg][0], centre))) * half_chord
+             for seg in segments}
         crystals = [_try(lambda g=getter: int(getattr(scanner, g)())) or 0
                     for getter in ("get_num_transaxial_crystals_per_block", "get_num_axial_crystals_per_block")]
         return ScannerGeometry(
@@ -235,9 +250,7 @@ class SwigProjData:
             min_axial={seg: lay.axial_ranges[seg][0] for seg in segments},
             m={seg: tuple(float(info.get_m(new_bin(seg, view, a, centre)))
                           for a in range(lay.axial_ranges[seg][0], lay.axial_ranges[seg][1] + 1)) for seg in segments},
-            h={seg: float(info.get_tantheta(new_bin(seg, view, lay.axial_ranges[seg][0], centre))) * half_chord
-               for seg in segments},
-            min_tof=lay.min_tof, k=k)
+            h=h, min_tof=lay.min_tof, k=k, ring_differences=_try(lambda: _ring_differences(info, h)))
 
     def _check_exists(self, segment: int, tof_bin: int, axial: int | None = None) -> None:
         """Raise ``IndexError`` for a bin the data does not have. STIR does not check: it reads beyond its
