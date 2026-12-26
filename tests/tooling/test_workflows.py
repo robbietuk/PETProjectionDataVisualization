@@ -60,6 +60,30 @@ def test_a_release_waits_for_every_check():
         assert "contents: write" not in _read(name), name
 
 
+@needs_workflows
+@pytest.mark.parametrize("name", ["build.yml", "stir.yml", "test.yml"])
+def test_a_release_gets_the_full_matrix_and_a_push_does_not(name):
+    """In a workflow that release.yml calls, github.event_name is `push` too: only an input tells them apart."""
+    text = _read(name)
+    condition = "inputs.version" if name == "build.yml" else "inputs.full"
+    matrices = re.findall(r"\$\{\{ fromJSON\((.+?) && '", text)
+    assert matrices and set(matrices) == {f"(github.event_name == 'workflow_dispatch' || {condition})"}
+    if name != "build.yml":
+        assert re.search(r"  workflow_call:\n    inputs:\n      full:\n(?:        .+\n)*        default: true\n", text)
+
+
+@needs_workflows
+def test_a_pull_request_has_exactly_one_mac_test():
+    """Mac runners are few, so a second one makes every pull request wait; without any, only a release sees a Mac."""
+    small = {
+        name: re.findall(r"' \|\| '(.+?)'\) \}\}", _read(name))
+        + re.findall(r"^ +- os: (.+)", _read(name), re.MULTILINE)
+        for name in ("build.yml", "stir.yml", "test.yml")
+    }
+    macs = [name for name, parts in small.items() for part in parts if "macos" in part]
+    assert macs == ["stir.yml"], macs
+
+
 # A stand-in for `curl`: fails the first $FAKE_FAILURES calls (as a crash would), then writes the URL it was given.
 FAKE_CURL = """#!/usr/bin/env bash
 echo x >> "$FAKE_LOG"

@@ -1,11 +1,12 @@
 # Main test job. Modelled on STIR's build-test.yml: same kind of triggers and paths-ignore,
 # a matrix that runs to the end (fail-fast: false), and logs uploaded on failure.
-# Runs the same command as locally: `pytest` from the repository root (offscreen Qt).
+# Runs the same tests as `pytest` from the repository root (offscreen Qt), in parallel.
 # The real-STIR tests skip here; they run in stir.yml.
 #
-# Pull requests run a small matrix: every Python once, spread over the three operating systems, because the
-# wait for runners is far longer than the tests. Pushes to main, releases and manual runs (Actions > tests >
-# Run workflow, on any branch) test every Python on every operating system.
+# Pull requests and pushes to main run a small matrix: every Python once, on Linux and Windows. Their one Mac test
+# is in stir.yml, which runs these tests too: only five Mac jobs can run at once, and the wait for them is far longer
+# than the tests. Releases and manual runs (Actions > tests > Run workflow, on any branch) test every Python on
+# every operating system.
 name: tests
 
 on:
@@ -17,6 +18,13 @@ on:
   workflow_dispatch:
   # release.yml calls this before publishing a release
   workflow_call:
+    inputs:
+      full:
+        # true for a caller, unset on push and pull_request. github.event_name can't tell a release from a push
+        # to main: in a called workflow it is the caller's event.
+        description: Test every combination of the matrix
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -32,16 +40,14 @@ jobs:
     timeout-minutes: 20
     strategy:
       matrix:
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || '["ubuntu-24.04", "macos-latest", "windows-latest"]') }}
-        python-version: ${{ fromJSON(github.event_name == 'pull_request' && '["3.11", "3.13", "3.15"]' || '["3.11", "3.12", "3.13", "3.14", "3.15"]') }}
+        os: ${{ fromJSON((github.event_name == 'workflow_dispatch' || inputs.full) && '["ubuntu-24.04", "macos-latest", "windows-latest"]' || '["ubuntu-24.04"]') }}
+        python-version: ${{ fromJSON((github.event_name == 'workflow_dispatch' || inputs.full) && '["3.11", "3.12", "3.13", "3.14", "3.15"]' || '["3.11", "3.13", "3.14", "3.15"]') }}
         pyside6: [""]           # "": whatever pip resolves from pyproject.toml
         experimental: [false]   # true only in an include below, for a Python that may still fail
         include:
-          # the pull request's Windows and macOS jobs; in the full matrix they are already there
+          # the small matrix's Windows job; in the full matrix it is already there
           - os: windows-latest
             python-version: "3.12"
-          - os: macos-latest
-            python-version: "3.14"
           # A Python that PySide6, numpy or pyqtgraph don't support yet can be tried here first with
           # `experimental: true`: the job is then named "(allowed to fail)" and never blocks a merge.
           # Move it into python-version above (and add its classifier) once it passes reliably.
@@ -89,7 +95,8 @@ jobs:
       shell: bash
       run: |
         set -o pipefail
-        python -m pytest -ra --junitxml=pytest-results.xml 2>&1 | tee pytest.log
+        # one process per core; the tests of a file stay together, because some share a window
+        python -m pytest -n auto --dist loadfile -ra --junitxml=pytest-results.xml 2>&1 | tee pytest.log
 
     - name: Report pytest failures as annotations
       if: failure()
