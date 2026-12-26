@@ -50,10 +50,20 @@ def test_open_reads_through_stir_and_names_the_handle():
     ],
     ids=["install", "padded", "windows", "no version"],
 )
-def test_stir_version_is_read_from_the_folder_compiled_into_stir(doc_dir: str, version: tuple[int, int] | None):
+def test_stir_version_is_read_from_the_folder_compiled_into_stir(
+    monkeypatch: pytest.MonkeyPatch, doc_dir: str, version: tuple[int, int] | None
+):
+    monkeypatch.delenv("STIR_DOC_DIR", raising=False)
     stir = make_fake_stir(FakeProjData())
     stir.get_STIR_doc_dir = lambda: doc_dir
     assert SwigStirGateway(stir).stir_version == version
+
+
+def test_stir_version_is_unknown_when_the_user_sets_the_folder(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("STIR_DOC_DIR", "/old/share/doc/STIR-7.0")  # STIR then returns this, whatever its version
+    stir = make_fake_stir(FakeProjData())
+    stir.get_STIR_doc_dir = lambda: "/old/share/doc/STIR-7.0"
+    assert SwigStirGateway(stir).stir_version is None
 
 
 def test_stir_version_is_unknown_when_stir_does_not_tell():

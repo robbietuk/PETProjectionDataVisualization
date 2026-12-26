@@ -342,7 +342,10 @@ class SwigStirGateway:
     @property
     def stir_version(self) -> tuple[int, int] | None:
         """STIR's Python module has no version number, but the name of its documentation folder, which is compiled
-        in, ends with it (``.../doc/STIR-6.5``; conda-forge's is followed by NUL characters)."""
+        in, ends with it (``.../doc/STIR-6.5``; conda-forge's is followed by NUL characters).
+        ``$STIR_DOC_DIR`` replaces that folder, and then says nothing about the version."""
+        if "STIR_DOC_DIR" in os.environ:
+            return None
         try:
             doc_dir = str(self._stir.get_STIR_doc_dir())
         # guardlint: ignore[exceptions/no-silent-fallback] older STIR lacks it: None says that the version is unknown

@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 """TOF data that STIR would read from the wrong place in the file (UCL/STIR issue 1838), without STIR."""
 
+from pathlib import Path
+
 import pytest
 
 from fakes import FakeGateway, huge_source
-from pet_projection_data_visualization.model import TofTooLargeError
+from pet_projection_data_visualization.model import HeaderMismatchError, TofTooLargeError
 from pet_projection_data_visualization.stir_interface import open_stir_source
 
 LIMIT = 2**31 - 1  # the largest number that fits in STIR's int
@@ -36,3 +38,11 @@ def test_data_without_tof_has_no_limit():
 def test_a_newer_stir_has_no_limit(version: tuple[int, int]):
     source = open_stir_source("scan.hs", gateway=FakeGateway(huge_source(LIMIT + 1), stir_version=version))
     assert source.info.num_tof_bins == 3
+
+
+def test_a_file_that_is_too_short_for_its_header_is_reported_as_that(tmp_path: Path):
+    header = tmp_path / "scan.hs"
+    header.write_text("!INTERFILE :=\nname of data file := scan.s\nnumber of bytes per pixel := 4\n", "utf-8")
+    (tmp_path / "scan.s").write_bytes(bytes(100))
+    with pytest.raises(HeaderMismatchError, match="too short"):  # the sizes in the header may be the mistake
+        open_stir_source(header, gateway=FakeGateway(huge_source(LIMIT + 1)))

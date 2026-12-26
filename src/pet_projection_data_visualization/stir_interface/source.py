@@ -68,7 +68,7 @@ def open_stir_source(
         if why is None:
             raise
         raise HeaderMismatchError(why) from exc
-    refuse_too_large_tof(source.info, gateway.stir_version)
-    if header is not None:
+    if header is not None:  # first: too large a size may also be a mistake in the header
         source.info = replace(source.info, header=header.check(source.info.total_bins))
+    refuse_too_large_tof(source.info, gateway.stir_version)
     return source
