@@ -557,3 +557,18 @@ def test_playback_does_not_read_every_tof_bin_for_the_overlay_at_each_step(bins_
     assert source.reads <= reads + 1                              # at most the bin on screen
     pane.toggle_play()
     assert len(pane.line_profile.overlay) == info.num_tof_bins    # paused: all of them again
+
+
+def test_playing_the_segments_with_the_overlay_reads_each_segment_once():
+    source = CountingSource(small_demo())
+    info = source.info
+    pane = ProjectionPaneViewModel()
+    pane.show_dataset(ProjDataset(source))
+    pane.set_slice_mode(SliceMode.VIEWGRAM)
+    pane.set_line_mode(LineMode.FREE)
+    pane.set_show_tof_overlay(True)
+    pane.toggle_play_axis("segment")
+    for _ in range(3 * info.num_segments):
+        pane.tick()
+        assert len(pane.line_profile.overlay) == info.num_tof_bins
+    assert source.reads == info.num_segments * info.num_tof_bins

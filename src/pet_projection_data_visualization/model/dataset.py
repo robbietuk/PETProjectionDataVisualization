@@ -24,9 +24,12 @@ class ProjDataset:
     def __init__(self, source: ProjDataSource, cache_segments: int = 8, cache_bytes: int | None = DEFAULT_CACHE_BYTES) -> None:
         self.source = source
         self.info: ProjDataInfo = source.info
-        # (segment, tof_bin) -> array. Room for all bins of one segment (so TOF playback does not reload)
+        # (segment, tof_bin) -> array. Room for every bin of every segment (so playback does not reload)
         # unless that exceeds ``cache_bytes``; then the least recently used bins are dropped and re-read.
-        self._raw: LRUCache[npt.NDArray[np.float32]] = LRUCache(max(cache_segments, self.info.num_tof_bins + 1), cache_bytes)
+        # Without a byte limit: room for all bins of one segment.
+        bins = self.info.num_tof_bins
+        entries = bins + 1 if cache_bytes is None else bins * self.info.num_segments
+        self._raw: LRUCache[npt.NDArray[np.float32]] = LRUCache(max(cache_segments, entries), cache_bytes)
         self._reduced: LRUCache[npt.NDArray[np.float32]] = LRUCache(cache_segments, cache_bytes)
         # (segment, axial, tof_bin) -> sinogram (views, tangential), for cheap per-LOR TOF profiles
         self._sinograms: LRUCache[npt.NDArray[np.float32]] = LRUCache(max(64, 4 * self.info.num_tof_bins))
@@ -109,7 +112,7 @@ class ProjDataset:
         segments = list(self.info.axial_ranges) if all_segments else [sel.segment]
         nbytes = sum(int(np.prod(self.info.expected_shape(s))) for s in segments) * self.info.num_tof_bins * 4   # float32
         limit = self._raw.max_bytes
-        return limit is None or nbytes <= limit
+        return len(segments) * self.info.num_tof_bins <= self._raw.maxsize and (limit is None or nbytes <= limit)
 
     def _tof_title(self, sel: Selection) -> str:
         if not self.info.is_tof:
