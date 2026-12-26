@@ -17,6 +17,7 @@ import importlib
 import importlib.machinery
 import importlib.util
 import os
+import re
 import sys
 import warnings
 from collections.abc import Callable, Mapping
@@ -337,6 +338,18 @@ class SwigStirGateway:
 
     def __init__(self, stir_module: StirObject = None, stir_path: str | None = None) -> None:
         self._stir = stir_module if stir_module is not None else import_stir(stir_path)
+
+    @property
+    def stir_version(self) -> tuple[int, int] | None:
+        """STIR's Python module has no version number, but the name of its documentation folder, which is compiled
+        in, ends with it (``.../doc/STIR-6.5``; conda-forge's is followed by NUL characters)."""
+        try:
+            doc_dir = str(self._stir.get_STIR_doc_dir())
+        # guardlint: ignore[exceptions/no-silent-fallback] older STIR lacks it: None says that the version is unknown
+        except AttributeError:
+            return None
+        found = re.findall(r"STIR-(\d+)\.(\d+)", doc_dir)
+        return (int(found[-1][0]), int(found[-1][1])) if found else None
 
     def open(self, filename: str) -> SwigProjData:
         name = os.fspath(filename)

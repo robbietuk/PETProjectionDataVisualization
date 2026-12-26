@@ -5,7 +5,7 @@ no view-model code (enforced by tests/test_architecture.py)."""
 
 from .dataset import ProjDataset
 from .header import CompressedDataError, HeaderGuess, HeaderMismatchError, HeaderReport, values_look_misread
-from .info import ProjDataInfo, ProjDataSource
+from .info import ProjDataInfo, ProjDataSource, TofTooLargeError
 from .profiles import axis_profile, line_profile, sample_bilinear
 from .selection import DIMENSIONS, Selection, SliceMode, TofMode
 from .slices import SliceImage, SliceStats, compute_stats, finite_range
@@ -27,6 +27,7 @@ __all__ = [
     "StirCheck",
     "StirNotFoundError",
     "TofMode",
+    "TofTooLargeError",
     "axis_profile",
     "compute_stats",
     "finite_range",

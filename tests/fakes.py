@@ -101,6 +101,24 @@ class LazyTofSource:
         return self.get_segment(segment, tof_bin)[:, axial - self.info.axial_range(segment)[0], :].copy()
 
 
+def huge_source(bins_per_tof_bin: int, tof_bins: int = 3) -> ArraySource:
+    """The layout of a file with that many values in each TOF bin, all in one row, without the values."""
+    src = small_demo()
+    src.info = ProjDataInfo(
+        name="huge",
+        min_segment=0,
+        max_segment=0,
+        min_view=0,
+        max_view=0,
+        min_tangential=0,
+        max_tangential=bins_per_tof_bin - 1,
+        axial_ranges={0: (0, 0)},
+        min_tof=0,
+        max_tof=tof_bins - 1,
+    )
+    return src
+
+
 # ---- gateway-level fakes ---------------------------------------------------------------
 def layout_of(info: ProjDataInfo) -> ProjDataLayout:
     return ProjDataLayout(
@@ -138,8 +156,9 @@ class FakeHandle:
 
 
 class FakeGateway:
-    def __init__(self, source: ArraySource | None = None):
+    def __init__(self, source: ArraySource | None = None, stir_version: tuple[int, int] | None = (6, 5)):
         self.source = source or small_demo()
+        self.stir_version = stir_version
         self.opened: list[str] = []
         self.wrapped: list[object] = []
 

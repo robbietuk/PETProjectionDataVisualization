@@ -14,6 +14,7 @@ from ..model.header import HeaderMismatchError
 from ..model.info import ProjDataInfo
 from .gateway import StirGateway, StirProjDataHandle
 from .interfile_header import InterfileHeader
+from .tof_limit import refuse_too_large_tof
 
 
 class StirProjDataSource:
@@ -46,13 +47,16 @@ def open_stir_source(
 ) -> StirProjDataSource:
     """``obj`` is a filename or a ``stir.ProjData``. ``gateway`` defaults to the real SWIG one.
 
-    The header of an Interfile file is checked against its data file (see ``interfile_header``)."""
+    The header of an Interfile file is checked against its data file (see ``interfile_header``). TOF data that
+    is too large for STIR is refused (see ``tof_limit``)."""
     if gateway is None:
         from .swig_gateway import SwigStirGateway  # imported here so the module can be loaded without stir
 
         gateway = SwigStirGateway(stir_path=stir_path)
     if not isinstance(obj, (str, os.PathLike)):
-        return StirProjDataSource(gateway.wrap(obj))
+        source = StirProjDataSource(gateway.wrap(obj))
+        refuse_too_large_tof(source.info, gateway.stir_version)
+        return source
     filename = os.fspath(obj)
     header = InterfileHeader.read(filename)
     if header is not None:
@@ -64,6 +68,7 @@ def open_stir_source(
         if why is None:
             raise
         raise HeaderMismatchError(why) from exc
+    refuse_too_large_tof(source.info, gateway.stir_version)
     if header is not None:
         source.info = replace(source.info, header=header.check(source.info.total_bins))
     return source

@@ -19,7 +19,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Concatenate, ParamSpec, TypeVar, cast
 
-from ..model import CompressedDataError, HeaderMismatchError, ProjDataset, ProjDataSource, StirNotFoundError
+from ..model import (
+    CompressedDataError,
+    HeaderMismatchError,
+    ProjDataset,
+    ProjDataSource,
+    StirNotFoundError,
+    TofTooLargeError,
+)
 from ..model.dataset import DEFAULT_CACHE_BYTES
 from . import formatting
 from .formatting import clean_path
@@ -38,6 +45,13 @@ _log = logging.getLogger(__name__)
 SourceFactory = Callable[[object], ProjDataSource]
 # () -> (STIR can be used, one line saying where it is or why not); the composition root supplies it
 StirProbe = Callable[[], tuple[bool, str]]
+
+# data that is refused with a pop-up, and the reason in one line ("": only the log says why). The first match counts
+_REFUSALS: tuple[tuple[type[Exception], str], ...] = (
+    (CompressedDataError, "The data is compressed."),
+    (TofTooLargeError, "The TOF data is too large for this version of STIR."),
+    (HeaderMismatchError, ""),
+)
 
 _P = ParamSpec("_P")
 _R = TypeVar("_R")
@@ -148,12 +162,13 @@ class ViewerViewModel(ObservableObject):
             self.error = None  # before showing it: a profile that cannot be read reports an error
             was_locked = self.pane.show_dataset(dataset)
         except Exception as exc:  # noqa: BLE001 - any loader failure is reported, not raised
-            _log.error("Could not load %s: %s", path or type(obj).__name__, exc)
-            if isinstance(exc, HeaderMismatchError):
-                detail = "The data is compressed." if isinstance(exc, CompressedDataError) else ""
-                self._show_load_message("Error loading data", path, detail)
+            shown = path or type(obj).__name__
+            _log.error("Could not load %s: %s", shown, exc)
+            detail = next((reason for kind, reason in _REFUSALS if isinstance(exc, kind)), None)
+            if detail is not None:
+                self._show_load_message("Error loading data", shown, detail)
                 why = (detail or "The log says why.") if self._log_path else str(exc)
-                self._report_error(f"Could not load {Path(path).name}. {why}")
+                self._report_error(f"Could not load {Path(shown).name}. {why}")
                 return False
             ask_for_stir = (
                 isinstance(exc, StirNotFoundError)

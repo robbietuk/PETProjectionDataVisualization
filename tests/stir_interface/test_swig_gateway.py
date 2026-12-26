@@ -40,6 +40,26 @@ def test_open_reads_through_stir_and_names_the_handle():
     assert gw.wrap(FakeProjData()).name == "ProjData object"
 
 
+@pytest.mark.parametrize(
+    ("doc_dir", "version"),
+    [
+        ("/opt/stir/share/doc/STIR-6.5", (6, 5)),
+        ("/env/share/doc/STIR-6.10" + "\0" * 40, (6, 10)),  # as conda-forge's STIR gives it
+        ("C:\\STIR-7.0-build\\documentation\\doc\\STIR-6.6", (6, 6)),  # the folder of STIR itself is the last
+        ("/usr/share/doc", None),
+    ],
+    ids=["install", "padded", "windows", "no version"],
+)
+def test_stir_version_is_read_from_the_folder_compiled_into_stir(doc_dir: str, version: tuple[int, int] | None):
+    stir = make_fake_stir(FakeProjData())
+    stir.get_STIR_doc_dir = lambda: doc_dir
+    assert SwigStirGateway(stir).stir_version == version
+
+
+def test_stir_version_is_unknown_when_stir_does_not_tell():
+    assert SwigStirGateway(make_fake_stir(FakeProjData())).stir_version is None
+
+
 def test_open_error_becomes_oserror_with_filename():
     gw, _ = gateway()
     with pytest.raises(OSError, match=r"missing\.hs"):

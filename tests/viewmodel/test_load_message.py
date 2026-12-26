@@ -10,7 +10,13 @@ import pytest
 
 from fakes import small_demo
 from helpers import as_is, need
-from pet_projection_data_visualization.model import CompressedDataError, HeaderGuess, HeaderMismatchError, HeaderReport
+from pet_projection_data_visualization.model import (
+    CompressedDataError,
+    HeaderGuess,
+    HeaderMismatchError,
+    HeaderReport,
+    TofTooLargeError,
+)
 from pet_projection_data_visualization.sources import ArraySource
 from pet_projection_data_visualization.viewmodel import LoadMessage, ViewerViewModel
 
@@ -71,6 +77,35 @@ def test_compressed_data_is_named_on_screen_and_explained_in_the_log(caplog: pyt
     why = "The data is compressed." if log_path else "uncompress it with the scanner's software"
     assert vm.error == f"Could not load scan.hs. {why}"  # without a log the explanation has to be on screen
     assert "scanner's software" in caplog.text
+
+
+@pytest.mark.parametrize("log_path", ["/logs/viewer.log", ""])
+def test_too_large_tof_data_is_named_on_screen_and_explained_in_the_log(
+    caplog: pytest.LogCaptureFixture, log_path: str
+):
+    def refuse(_path: object) -> ArraySource:
+        raise TofTooLargeError("STIR 6.5 reads the wrong values")
+
+    vm = ViewerViewModel(refuse, log_path=log_path)
+    assert not vm.load("scan.hs") and not vm.loaded
+    path = str(Path("scan.hs").absolute())
+    short = "The TOF data is too large for this version of STIR."
+    assert vm.load_message == LoadMessage("Error loading data", path, log_path, short)
+    assert vm.error == f"Could not load scan.hs. {short if log_path else 'STIR 6.5 reads the wrong values'}"
+    assert "STIR 6.5 reads the wrong values" in caplog.text
+
+
+def test_a_refused_object_is_named_by_its_type():
+    class ProjDataFromStream:
+        pass
+
+    def refuse(_obj: object) -> ArraySource:
+        raise TofTooLargeError("too large")
+
+    vm = ViewerViewModel(refuse)
+    assert not vm.load(ProjDataFromStream())
+    assert need(vm.load_message).path == "ProjDataFromStream"
+    assert vm.error == "Could not load ProjDataFromStream. too large"
 
 
 def test_impossible_values_warn(caplog: pytest.LogCaptureFixture):
