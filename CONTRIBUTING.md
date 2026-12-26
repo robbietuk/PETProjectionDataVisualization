@@ -173,11 +173,18 @@ version such as `2026.12.1.dev5+g1a2b3c4`.
 Releases are cut by [release.yml](.github/workflows/release.yml):
 
 1. After every merge to `main` with entries under `## [Unreleased]`, it opens or updates one pull request,
-   **Release YEAR.MONTH.N**, which moves those entries under the next version. Leave it open for as long as you like.
+   **Release YEAR.MONTH.N**, which moves those entries under the next version and retakes the pictures in the README.
+   The pictures that changed are shown in its description. Leave it open for as long as you like.
 2. **Merge that pull request to release.** The workflow then tests the merged commit on every platform, builds the
    installers, installs and starts each one, and last creates the tag and a GitHub Release with the CHANGELOG section
    as its notes and these files attached: an installer each for Windows, macOS (Apple silicon and Intel) and Linux,
    and the wheel and source archive.
+
+After the release, the README agent ([agent-readme.yml](.github/workflows/agent-readme.yml)) compares the README's text
+with the app and, if something is out of date, opens a pull request with the corrections.
+
+The pictures come from `python scripts/screenshots.py --readme` (needs `pip install -e ".[test]"`, and the Inter font to
+look the same). To add one, add it to `README_PICTURES` there and show it in the README; the tests check that both agree.
 
 Merges without Unreleased entries (docs, CI, tests) release nothing. The tag comes last, so a release that fails
 leaves none: re-run the failed jobs of that run. If the fix needs a new commit, merge it and start the workflow by
