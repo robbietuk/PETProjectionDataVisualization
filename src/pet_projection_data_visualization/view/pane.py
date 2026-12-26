@@ -32,6 +32,7 @@ from ..viewmodel import (
 )
 from . import components as ui
 from ._compat import override
+from .elevation import ShadowedSplitter
 from .styling import (
     fit_graphics_width,
     let_title_shrink,
@@ -41,12 +42,14 @@ from .styling import (
     style_line_roi,
     style_plot,
 )
-from .theme import DARK, GAP, Palette
+from .theme import DARK, GAP, GUTTER, Palette
 from .tof_plot import TofViewBox
 
 pg.setConfigOptions(imageAxisOrder="row-major", antialias=True)  # numpy rows -> screen rows
 
-PLOT_COLUMN_WIDTH = 300  # fixed width of the profile plot column: what the plots show never resizes the image
+PLOT_COLUMN_WIDTH = (
+    300 + 2 * GUTTER
+)  # fixed width of the profile plot column, with room for the shadows of its cards: what the plots show never resizes the image
 NO_PROFILE = "hover over the image"
 NO_LINE_PROFILE = "hover over the image, or choose Free and drag the line"
 FROZEN_ELSEWHERE = "the frozen LOR is not on this image (Esc releases it)"
@@ -151,10 +154,11 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.chips = ui.ChipRow()
         header.addWidget(self.title_label, 1)
         header.addWidget(self.chips)
+        header.setContentsMargins(0, 0, GUTTER, 0)
         col.addLayout(header)
 
-        body = QtWidgets.QHBoxLayout()
-        body.setSpacing(GAP)
+        body = self._body = QtWidgets.QHBoxLayout()
+        body.setSpacing(0)  # the plot column brings its own margins
         body.addWidget(self._build_image_area(), 1)  # the image takes the extra space
         body.addWidget(self._build_plot_column())
         col.addLayout(body, 1)
@@ -164,7 +168,6 @@ class ProjectionDataPane(QtWidgets.QWidget):
         col = QtWidgets.QVBoxLayout(area)
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(8)
-        image_card = ui.Card()
         self.glw = _ImageArea()
         self.plot = self.glw.addPlot(row=0, col=0)
         self.plot.setAspectLocked(False)
@@ -212,8 +215,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         image_row.setSpacing(GAP)
         image_row.addWidget(self.glw, 1)
         image_row.addWidget(self._build_level_panel())
-        image_card.body.addLayout(image_row, 1)
-        col.addWidget(image_card, 1)
+        col.addLayout(image_row, 1)  # on the sheet itself, not in a box: the largest thing on the screen
         self.metrics = ui.MetricGrid(columns=6)
         col.addWidget(self.metrics)
         return area
@@ -263,10 +265,14 @@ class ProjectionDataPane(QtWidgets.QWidget):
     def _build_plot_column(self) -> QtWidgets.QWidget:
         """The profile plots, stacked in a vertical splitter so each can be resized, in a column of fixed width:
         new titles, tick labels or plots never widen it and shrink the image."""
-        self.plot_splitter = QtWidgets.QSplitter(QtCore.Qt.Orientation.Vertical)
+        self.plot_splitter = ShadowedSplitter(QtCore.Qt.Orientation.Vertical)
+        self.plot_splitter.setHandleWidth(GUTTER)
+        self.plot_splitter.setContentsMargins(GUTTER, 4, GUTTER, GUTTER)  # the scroll area clips the shadows
         self.plot_splitter.setChildrenCollapsible(False)
         self.plot_splitter.addWidget(self._build_tof_dock())
         self.plot_splitter.addWidget(self._build_line_dock())
+        for card in (self.tof_dock, self.line_dock):
+            self.plot_splitter.shadows.add(card)
         # the width is set on a plain widget around the splitter: a QSplitter resets its maximum size when shown
         self.plot_column = QtWidgets.QWidget()
         self.plot_column.setObjectName("PlotColumn")
@@ -279,6 +285,8 @@ class ProjectionDataPane(QtWidgets.QWidget):
         scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
         scroll.setWidget(self.plot_splitter)
+        for see_through in (scroll.viewport(), self.plot_splitter):  # the sheet shows between the cards
+            see_through.setAutoFillBackground(False)
         holder.addWidget(scroll)
         return self.plot_column
 
@@ -324,7 +332,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
             "Line profile: along the row or column through the cursor, or along a free line"
         )
         self.line_mode_control.choiceChanged.connect(self._on_line_mode)
-        self.overlay_switch = QtWidgets.QCheckBox("per TOF bin")
+        self.overlay_switch = ui.Switch("per TOF bin")
         self.overlay_switch.setToolTip(
             "Also draw one faint curve per TOF bin along the same line.\n"
             "On very large data they are left out while the slices play."
@@ -464,7 +472,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         b = self.bindings.bind
         b("title", lambda: self.title_label.setText(self.vm.title))
         b(("tof_available", "show_tof_profile"), self._paint_tof_available)
-        b("colormap", lambda: self.hist.gradient.setColorMap(colormap(self.vm.colormap)))
+        b("colormap", self._paint_colormap)
         b("image", self._draw_image)
         b(("levels", "level_mode"), self._paint_levels)  # after the image, as before
         b("level_mode", lambda: self.level_control.set_choice(self.vm.level_mode))
@@ -533,6 +541,10 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self._place_readout()
         self._paint_title()
 
+    def _paint_colormap(self) -> None:
+        self.hist.gradient.setColorMap(colormap(self.vm.colormap))
+        self.hist.gradient.showTicks(False)  # a handle per colour (256 for viridis) is only a hatched stripe
+
     def _paint_title(self) -> None:
         if (im := self.vm.image) is not None:
             set_elided_title(self.plot, im.title)
@@ -544,7 +556,9 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.line_dock.setVisible(self.vm.show_line_profile)
         self.overlay_switch.setVisible(self.vm.tof_available)
         tof_shown = self.vm.tof_available and self.vm.show_tof_profile
-        self.plot_column.setVisible(tof_shown or self.vm.show_line_profile)  # no plots: the image takes the room
+        shown = tof_shown or self.vm.show_line_profile
+        self.plot_column.setVisible(shown)  # no plots: the image takes the room
+        self._body.setContentsMargins(0, 0, 0 if shown else GUTTER, 0)  # the column has its own margin
 
     def _paint_line_axis_names(self) -> None:
         row, column = self.vm.line_axis_names
