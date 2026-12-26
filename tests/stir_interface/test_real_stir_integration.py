@@ -37,7 +37,7 @@ def _non_tof_path() -> str:
     if env:
         return env
     try:
-        return os.path.join(stir.get_STIR_examples_dir(), "recon_demo", "smalllong.hs")
+        return str(pathlib.Path(stir.get_STIR_examples_dir()) / "recon_demo" / "smalllong.hs")
     except Exception:  # noqa: BLE001 - no example data: the tests that need it are skipped
         return ""
 
@@ -58,7 +58,7 @@ def projdata(request) -> str:
     if request.param == "tof":
         return request.getfixturevalue("tof_file")[0]
     path = _non_tof_path()
-    if not os.path.exists(path):
+    if not path or not pathlib.Path(path).exists():      # Path("") is the current folder
         pytest.skip("no non-TOF projection data file available")
     return path
 

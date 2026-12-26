@@ -66,7 +66,7 @@ def test_invalid_selection_rejected(ds):
         ds.slice(dataclasses.replace(sel(ds), view=999))
 
 
-@pytest.mark.parametrize("mode,fn", [(TofMode.SUM, np.sum), (TofMode.MEAN, np.mean), (TofMode.MAX, np.max)])
+@pytest.mark.parametrize(("mode", "fn"), [(TofMode.SUM, np.sum), (TofMode.MEAN, np.mean), (TofMode.MAX, np.max)])
 @pytest.mark.parametrize("segment", [-1, 0, 1])
 def test_tof_reductions_match_numpy(ds, demo, mode, fn, segment):
     bins = np.stack([demo.get_segment(segment, k) for k in demo.info.tof_bins])
@@ -161,7 +161,7 @@ def test_tof_profile_peaks_where_the_phantom_says():
     {"segment": 0, "view": 0, "axial": 0, "tangential": 8},
 ])
 def test_tof_profile_rejects_out_of_range_lor(ds, kwargs):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="is outside"):
         ds.tof_profile(**kwargs)
 
 

@@ -27,7 +27,7 @@ LOG = """# Changelog
 """
 
 
-@pytest.mark.parametrize("tag, ok", [("v1.0.0", True), ("v2.10.3", True), ("v2.0.0rc1", True), ("1.0.0", False),
+@pytest.mark.parametrize(("tag", "ok"), [("v1.0.0", True), ("v2.10.3", True), ("v2.0.0rc1", True), ("1.0.0", False),
                                      ("v1.0", False), ("v01.0.0", False), ("vX", False), ("v1.0.0-beta", False)])
 def test_only_semantic_version_tags_are_accepted(tag, ok):
     assert bool(rn.TAG.match(tag)) is ok
@@ -101,9 +101,9 @@ def test_a_release_candidate_uses_its_own_section_or_unreleased(tmp_path):
 def test_changelog_headings_are_well_formed():
     import re
     text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    heads = re.findall(r"^## (.*)$", text, re.M)
+    heads = re.findall(r"^## (.*)$", text, re.MULTILINE)
     assert heads and heads[0] == "[Unreleased]"
     for h in heads[1:]:
         assert re.fullmatch(r"\[\d+\.\d+\.\d+((a|b|rc)\d+)?\] - \d{4}-\d{2}-\d{2}", h), h
-    for sub in re.findall(r"^### (.*)$", text, re.M):
+    for sub in re.findall(r"^### (.*)$", text, re.MULTILINE):
         assert sub in {"Added", "Changed", "Deprecated", "Removed", "Fixed", "Security"}, sub

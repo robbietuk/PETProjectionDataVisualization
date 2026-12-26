@@ -69,7 +69,7 @@ def test_tangential_slice_rows_are_views_columns_are_axial(ds):
     assert img.data[0, -1] == value(VIEWS[0], AXIAL[-1], 1)
 
 
-@pytest.mark.parametrize("mode, fixed", [(SliceMode.SINOGRAM, {"axial": 7}), (SliceMode.VIEWGRAM, {"view": 5}),
+@pytest.mark.parametrize(("mode", "fixed"), [(SliceMode.SINOGRAM, {"axial": 7}), (SliceMode.VIEWGRAM, {"view": 5}),
                                          (SliceMode.TANGENTIAL, {"tangential": -2})])
 def test_every_pixel_maps_back_to_its_own_bin(ds, mode, fixed):
     img = _slice(ds, mode, **fixed)

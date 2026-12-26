@@ -24,7 +24,7 @@ def test_every_token_is_a_hex_colour(palette):
 
 
 @pytest.mark.parametrize("palette", PALETTES.values(), ids=lambda p: p.name)
-@pytest.mark.parametrize("fg,bg", TEXT_PAIRS)
+@pytest.mark.parametrize(("fg", "bg"), TEXT_PAIRS)
 def test_text_pairs_meet_wcag_aa(palette, fg, bg):
     ratio = contrast_ratio(getattr(palette, fg), getattr(palette, bg))
     assert ratio >= 4.5, f"{palette.name}: {fg} on {bg} is {ratio:.2f}:1"
@@ -46,7 +46,7 @@ def test_contrast_ratio_known_values():
     assert contrast_ratio("#000000", "#ffffff") == pytest.approx(21.0)
     assert contrast_ratio("#777777", "#777777") == pytest.approx(1.0)
     assert contrast_ratio("#ffffff", "#000000") == contrast_ratio("#000000", "#ffffff")
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="expected #rrggbb"):
         theme.luminance("red")
 
 

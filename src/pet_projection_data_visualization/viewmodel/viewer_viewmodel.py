@@ -104,7 +104,8 @@ def clean_path(text: str) -> str:
     text = (text or "").strip()
     if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
         text = text[1:-1].strip()
-    return os.path.expanduser(text) if text else ""
+    # not Path.expanduser(), which raises for an unknown user and also rewrites the rest of the path
+    return os.path.expanduser(text) if text else ""  # noqa: PTH111
 
 
 def _min_span(value: float) -> float:

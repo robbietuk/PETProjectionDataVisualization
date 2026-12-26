@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import os
 import sys
+from pathlib import Path
 
 
 def _setup_bundle() -> None:
@@ -26,10 +27,12 @@ def _setup_bundle() -> None:
     # version), so use the copy inside the bundle.
     # A user's own STIR_CONFIG_DIR is kept only if it really holds the tables; a stale or mistyped one
     # would otherwise make every .hs fail to load.
-    config = os.path.join(base, "stir_config")
+    config = Path(base) / "stir_config"
     user = os.environ.get("STIR_CONFIG_DIR", "")
-    if os.path.isdir(config) and not os.path.isfile(os.path.join(user, "radionuclide_info.json")):
-        os.environ["STIR_CONFIG_DIR"] = config
+    # os.path.isfile, because Path.is_file raises for a folder that may not be read (before Python 3.14)
+    user_has_tables = os.path.isfile(Path(user) / "radionuclide_info.json")  # noqa: PTH113
+    if config.is_dir() and not user_has_tables:
+        os.environ["STIR_CONFIG_DIR"] = str(config)
     # The bundle carries its own STIR; a STIR_PYTHON_PATH meant for another install would load a
     # second, ABI-incompatible copy of the SWIG module. (--stir-path still overrides on purpose.)
     os.environ.pop("STIR_PYTHON_PATH", None)
@@ -46,13 +49,13 @@ def _self_test(argv: list[str]) -> int:
         return 2
 
     log_path = os.environ.get("PETPDV_SELF_TEST_LOG")
-    log = open(log_path, "w", encoding="utf-8") if log_path else None
+    log = Path(log_path).open("w", encoding="utf-8") if log_path else None  # noqa: SIM115 - closed in finally
     saved = sys.stdout, sys.stderr
     if log is not None:
         sys.stdout = sys.stderr = log
     try:
         bundle: str = getattr(sys, "_MEIPASS")  # noqa: B009 - not in the sys stub: PyInstaller adds it
-        smoke = runpy.run_path(os.path.join(bundle, "ci_smoke.py"), run_name="ci_smoke")
+        smoke = runpy.run_path(str(Path(bundle) / "ci_smoke.py"), run_name="ci_smoke")
         rc: int = smoke["main"](argv)
         import stir
 
@@ -78,9 +81,9 @@ def _self_test(argv: list[str]) -> int:
 def _loaded_native_libraries() -> list[str]:
     """Paths of the shared libraries loaded into this process."""
     if sys.platform.startswith("linux"):
-        with open("/proc/self/maps", encoding="utf-8", errors="replace") as f:
+        with Path("/proc/self/maps").open(encoding="utf-8", errors="replace") as f:
             paths = {ln.split(None, 5)[5].strip() for ln in f if len(ln.split(None, 5)) == 6}
-        return sorted(p for p in paths if p.startswith("/") and ".so" in os.path.basename(p))
+        return sorted(p for p in paths if p.startswith("/") and ".so" in Path(p).name)
     if sys.platform == "darwin":
         import ctypes
 
@@ -102,11 +105,11 @@ def _loaded_native_libraries() -> list[str]:
         if not psapi.EnumProcessModules(kernel32.GetCurrentProcess(), modules, ctypes.sizeof(modules),
                                         ctypes.byref(needed)):
             return []
-        buf, out = ctypes.create_unicode_buffer(32768), []
-        for module in modules[: min(len(modules), needed.value // ctypes.sizeof(wintypes.HMODULE))]:
-            if module and kernel32.GetModuleFileNameW(module, buf, len(buf)):
-                out.append(buf.value)
-        return sorted(out)
+        buf = ctypes.create_unicode_buffer(32768)
+        count = min(len(modules), needed.value // ctypes.sizeof(wintypes.HMODULE))
+        # GetModuleFileNameW writes each name into buf, which is read before the next call
+        return sorted(buf.value for module in modules[:count]
+                      if module and kernel32.GetModuleFileNameW(module, buf, len(buf)))
     return []
 
 
@@ -115,7 +118,7 @@ def main() -> int:
     if os.environ.get("PETPDV_SELF_TEST") == "1":
         return _self_test(sys.argv[1:])
     if sys.stdout is None:  # windowed Windows executable: give stray writes somewhere to go
-        sys.stdout = sys.stderr = open(os.devnull, "w")
+        sys.stdout = sys.stderr = Path(os.devnull).open("w")  # noqa: SIM115 - open until exit
     from pet_projection_data_visualization.cli import main as cli_main
 
     return cli_main()

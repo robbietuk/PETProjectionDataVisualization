@@ -83,7 +83,7 @@ def _system_library(path: str) -> bool:
     if sys.platform == "darwin":
         return p.startswith(("/usr/lib/", "/system/"))
     if sys.platform == "win32":
-        root = os.environ.get("SystemRoot", r"C:\Windows").replace("\\", "/").lower().rstrip("/")
+        root = os.environ.get("SYSTEMROOT", r"C:\Windows").replace("\\", "/").lower().rstrip("/")
         return p.startswith(root + "/")
     return p.startswith(("/lib/", "/lib64/", "/usr/lib/", "/usr/lib64/"))
 

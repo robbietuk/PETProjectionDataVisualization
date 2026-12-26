@@ -40,11 +40,11 @@ def test_lookup_errors_are_explicit():
 
 
 def test_invalid_option_sets_are_rejected():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="at least one choice"):
         ChoiceOptions.from_values([])
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="must be unique"):
         ChoiceOptions.from_values([1, 1])
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="same length"):
         ChoiceOptions.from_values([1, 2], ["a"])
 
 
@@ -116,7 +116,7 @@ def test_unknown_or_empty_binding_is_rejected():
     reg = BindingRegistry(Tiny())
     with pytest.raises(KeyError):
         reg.bind("zzz", lambda: None)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="at least one property"):
         reg.bind((), lambda: None)
 
 

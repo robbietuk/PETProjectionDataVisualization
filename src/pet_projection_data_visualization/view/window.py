@@ -57,8 +57,8 @@ def _uses_key(widget: QtWidgets.QWidget, key: QtCore.Qt.Key) -> bool:
     if key == Key.Key_Space:
         return isinstance(widget, text_entry)
     if key == Key.Key_L:                   # a letter: typed into text fields, type-ahead in combo boxes
-        return isinstance(widget, (QtWidgets.QComboBox,) + text_entry)
-    return isinstance(widget, (QtWidgets.QAbstractSlider, QtWidgets.QComboBox) + text_entry)
+        return isinstance(widget, (QtWidgets.QComboBox, *text_entry))
+    return isinstance(widget, (QtWidgets.QAbstractSlider, QtWidgets.QComboBox, *text_entry))
 
 
 @contextlib.contextmanager

@@ -436,7 +436,7 @@ def _asymmetric_source():
     return src
 
 
-@pytest.mark.parametrize("mode, rows, cols", [(SliceMode.SINOGRAM, ("view", 2, 5), ("tangential", -2, 2)),
+@pytest.mark.parametrize(("mode", "rows", "cols"), [(SliceMode.SINOGRAM, ("view", 2, 5), ("tangential", -2, 2)),
                                               (SliceMode.VIEWGRAM, ("axial", 5, 7), ("tangential", -2, 2)),
                                               (SliceMode.TANGENTIAL, ("view", 2, 5), ("axial", 5, 7))])
 def test_row_0_is_drawn_at_the_top_and_column_0_at_the_left(shown, app, mode, rows, cols):

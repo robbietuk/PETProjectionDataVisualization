@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Regression tests for the second independent code review (findings numbered as in that review)."""
-import os
 import re
 import sys
 import warnings
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -140,7 +140,7 @@ def _stir_as_array(demo):
 
 def test_6_npz_in_stir_as_array_layout_round_trips(tmp_path):
     demo = small_demo()
-    arr, order, counts = _stir_as_array(demo)
+    arr, _order, counts = _stir_as_array(demo)
     f = tmp_path / "export.npz"
     np.savez(f, as_array=arr, axial_counts=counts)
     src = ArraySource.from_file(f)
@@ -152,9 +152,9 @@ def test_6_npz_in_stir_as_array_layout_round_trips(tmp_path):
 
 def test_6_as_array_layout_errors_are_explicit(tmp_path):
     demo = small_demo()
-    arr, order, counts = _stir_as_array(demo)
+    arr, _order, counts = _stir_as_array(demo)
     with pytest.raises(ValueError, match="add up to"):
-        ArraySource.from_stir_as_array(arr, counts[:-1] + [counts[-1] + 1])
+        ArraySource.from_stir_as_array(arr, [*counts[:-1], counts[-1] + 1])
     f = tmp_path / "x.npz"
     np.savez(f, as_array=arr)
     with pytest.raises(ValueError, match="axial_counts"):
@@ -234,7 +234,8 @@ def test_10_clean_path_strips_quotes_and_expands_home(monkeypatch, tmp_path):
     monkeypatch.setenv("USERPROFILE", home)          # Windows
     assert clean_path('  "C:\\\\data\\\\x.hs"  ') == "C:\\\\data\\\\x.hs"
     expanded = clean_path("'~/a b.hs'")
-    assert expanded == os.path.expanduser("~/a b.hs") and expanded.startswith(home) and expanded.endswith("a b.hs")
+    assert expanded == str(Path("~/a b.hs").expanduser()) and expanded.startswith(home) and expanded.endswith("a b.hs")
+    assert clean_path("~no-such-user-here/x.hs") == "~no-such-user-here/x.hs"      # kept, not an error
     assert clean_path("   ") == ""
 
 

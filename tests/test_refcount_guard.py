@@ -24,7 +24,7 @@ def _pyside_requirements():
     return [Requirement(d) for d in deps if Requirement(d).name.lower() == "pyside6"]
 
 
-@pytest.mark.parametrize("python, ok, bad", [
+@pytest.mark.parametrize(("python", "ok", "bad"), [
     ("3.11", ["6.6.0", "6.11.3", "6.13.0"], ["6.12.0", "6.12.1", "6.5.3"]),
     ("3.12", ["6.6.0", "6.12.0", "6.13.0"], ["6.5.3"]),
     ("3.13", ["6.12.0"], ["6.5.3"]),

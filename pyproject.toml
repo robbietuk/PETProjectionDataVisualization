@@ -110,7 +110,22 @@ select = [
     "C4",                   # comprehensions and literals
     "PLW1510",              # subprocess.run says whether a failure raises
     "BLE001",               # `except Exception` needs a noqa that says why
-    "RUF100",               # noqa comments that suppress nothing
+    "RUF",                  # Ruff's own checks, such as noqa comments that suppress nothing
+    "SIM", "PERF", "FURB",  # simpler or faster ways to write the same
+    "PIE", "RET", "RSE",    # needless code around returns, raises and literals
+    "PTH",                  # pathlib instead of os.path and open()
+    "PT",                   # pytest style, such as pytest.raises that would accept any ValueError
+    "NPY",                  # numpy calls that are deprecated or gone
+    "ISC",                  # strings joined by a missing comma
+    "DTZ",                  # dates without a time zone
+    "G", "LOG",             # logging calls
+    "T10",                  # debugger calls left in
+    "PGH",                  # noqa and type: ignore comments that name no rule
+    "W",                    # whitespace
+]
+ignore = [
+    "RUF001", "RUF002", "RUF003",  # look-alike characters: the interface text uses en dashes on purpose
+    "PT018",                       # assert a and b: the tests group related checks on one line
 ]
 
 [tool.pyrefly]

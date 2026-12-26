@@ -40,7 +40,7 @@ def test_open_reads_through_stir_and_names_the_handle():
 
 def test_open_error_becomes_oserror_with_filename():
     gw, _ = gateway()
-    with pytest.raises(OSError, match="missing.hs"):
+    with pytest.raises(OSError, match=r"missing\.hs"):
         gw.open("missing.hs")
 
 

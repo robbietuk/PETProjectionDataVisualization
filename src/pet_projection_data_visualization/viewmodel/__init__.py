@@ -14,6 +14,20 @@ from .options import (
 )
 from .viewer_viewmodel import DimensionState, DisplayImage, TofProfile, ViewerViewModel
 
-__all__ = ["BindingRegistry", "COLORMAPS", "COLORMAP_OPTIONS", "ChoiceOptions", "DimensionState", "DisplayImage",
-           "LEVEL_MODE_OPTIONS", "LevelMode", "ObservableObject", "Observed", "SLICE_MODE_OPTIONS",
-           "TOF_MODE_OPTIONS", "TofProfile", "ViewerViewModel", "observed_names"]
+__all__ = [
+    "COLORMAPS",
+    "COLORMAP_OPTIONS",
+    "LEVEL_MODE_OPTIONS",
+    "SLICE_MODE_OPTIONS",
+    "TOF_MODE_OPTIONS",
+    "BindingRegistry",
+    "ChoiceOptions",
+    "DimensionState",
+    "DisplayImage",
+    "LevelMode",
+    "ObservableObject",
+    "Observed",
+    "TofProfile",
+    "ViewerViewModel",
+    "observed_names",
+]

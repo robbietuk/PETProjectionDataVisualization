@@ -16,6 +16,7 @@ import os
 import sys
 import warnings
 from collections.abc import Callable
+from pathlib import Path
 from types import ModuleType
 from typing import Any, Final, TypeAlias, TypeVar
 
@@ -34,22 +35,33 @@ StirObject: TypeAlias = Any  # pyrefly: ignore[explicit-any]
 _T = TypeVar("_T")
 
 
+# pathlib would change what these two do: Path.resolve() follows links, so another folder would go on sys.path;
+# Path.expanduser() raises for an unknown user; Path.is_dir() raises for a folder that may not be read (before
+# Python 3.14).
+def _absolute(path: str) -> str:
+    return os.path.abspath(os.path.expanduser(path))  # noqa: PTH100, PTH111
+
+
+def _is_dir(path: str) -> bool:
+    return os.path.isdir(path)  # noqa: PTH112
+
+
 def _add_windows_dll_dirs(python_dir: str) -> None:
     """Python >= 3.8 on Windows ignores PATH for extension-module dependencies, so register the
     install prefix's bin/lib directories explicitly (``<prefix>/python`` -> ``<prefix>/bin``, ``lib``)."""
     add = getattr(os, "add_dll_directory", None)
     if add is None:
         return
-    prefix = os.path.dirname(python_dir.rstrip("\\/"))
+    prefix = Path(python_dir.rstrip("\\/")).parent
     for sub in ("bin", "lib"):
-        d = os.path.join(prefix, sub)
-        if os.path.isdir(d):
+        d = str(prefix / sub)
+        if _is_dir(d):
             add(d)
 
 
 def _module_dir(module: ModuleType) -> str | None:
     f = getattr(module, "__file__", None)
-    return os.path.dirname(os.path.dirname(os.path.abspath(f))) if f else None
+    return str(Path(_absolute(f)).parent.parent) if f else None
 
 
 def import_stir(extra_path: str | None = None) -> ModuleType:
@@ -63,15 +75,15 @@ def import_stir(extra_path: str | None = None) -> ModuleType:
     """
     path = extra_path
     if path is None and os.environ.get(ENV_VAR):
-        env_path = os.path.abspath(os.path.expanduser(os.environ[ENV_VAR]))
-        if os.path.isdir(env_path):
+        env_path = _absolute(os.environ[ENV_VAR])
+        if _is_dir(env_path):
             path = env_path
         else:
             warnings.warn(f"${ENV_VAR}={os.environ[ENV_VAR]!r} is not a directory; ignoring it", RuntimeWarning,
                           stacklevel=2)
     if path:
-        path = os.path.abspath(os.path.expanduser(path))
-        if not os.path.isdir(path):
+        path = _absolute(path)
+        if not _is_dir(path):
             raise StirNotFoundError(f"STIR python path does not exist: {path}")
         loaded = sys.modules.get("stir")
         if loaded is not None:
