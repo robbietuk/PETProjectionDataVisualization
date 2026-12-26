@@ -70,15 +70,35 @@ def test_data_without_segment_0_and_with_axial_positions_from_3(monkeypatch):
 
 
 @pytest.mark.parametrize("method", ["get_max_view_num", "get_max_tangential_pos_num"])
-def test_a_header_with_far_too_many_bins_is_not_read_bin_by_bin(method, monkeypatch):
-    def fail(self, b):
-        raise AssertionError("must not be asked")
+def test_a_header_with_far_too_many_bins_is_not_read_bin_by_bin(method, monkeypatch, caplog):
+    asked = []
+
+    def ask(self, b):
+        asked.append(b)
+        raise RuntimeError("one is enough")
 
     monkeypatch.setattr(FakeProjData, method, lambda self: 2**31 - 2)
-    monkeypatch.setattr(FakeProjDataInfo, "get_s", fail)
-    monkeypatch.setattr(FakeProjDataInfo, "get_phi", fail)
+    monkeypatch.setattr(FakeProjDataInfo, "get_s", ask)
+    monkeypatch.setattr(FakeProjDataInfo, "get_phi", ask)
     info = source(FakeProjData(scanner=FakeScanner())).info
     assert info.geometry is None and info.geometry_note == UNREADABLE_GEOMETRY
+    assert not asked and not caplog.records  # refused before the first bin, not by a failure
+
+
+class ProjDataInfoBlocksOnCylindricalNoArcCorr:
+    """Named as in STIR 6.5, where Python cannot ask it for its scanner."""
+
+
+class ProjDataInfoGenericNoArcCorr:
+    """Like the one above."""
+
+
+@pytest.mark.parametrize("info_type", [ProjDataInfoBlocksOnCylindricalNoArcCorr, ProjDataInfoGenericNoArcCorr])
+def test_other_scanner_types_are_known_by_the_type_of_their_info(info_type, monkeypatch):
+    pd = FakeProjData(scanner=FakeScanner())
+    monkeypatch.setattr(pd, "get_proj_data_info", info_type)
+    info = source(pd).info
+    assert info.geometry is None and info.geometry_note == CYLINDRICAL_ONLY
 
 
 def test_compressed_data_off_the_rings_opens_without_geometry(monkeypatch):
