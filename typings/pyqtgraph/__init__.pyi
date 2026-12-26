@@ -6,7 +6,7 @@
 # inferred types are unusable under strict checking. This stub declares exactly the part of the API the viewer
 # uses, with the argument forms the viewer passes. It is not installed and never imported at run time.
 # Extend it when the view starts using more of pyqtgraph.
-from typing import overload
+from typing import Callable, overload
 
 from typing_extensions import override  # stubs are never run: typeshed's stub of it is enough
 
@@ -34,6 +34,8 @@ class AxisItem(GraphicsObject):
 
 class LabelItem(QtWidgets.QGraphicsWidget):
     text: str
+    item: QtWidgets.QGraphicsTextItem
+    updateMin: Callable[[], None]            # a method, which styling.let_title_shrink wraps
     def setAttr(self, attr: str, value: object) -> None: ...
 
 class MouseClickEvent:

@@ -24,7 +24,7 @@ from ..viewmodel import (LEVEL_MODE_OPTIONS, LINE_MODE_OPTIONS, BindingRegistry,
                          ProjectionPaneViewModel)
 from . import components as ui
 from ._compat import override
-from .styling import fit_graphics_width, style_graphics_widget, style_histogram, style_line_roi, style_plot
+from .styling import fit_graphics_width, let_title_shrink, set_elided_title, style_graphics_widget, style_histogram, style_line_roi, style_plot
 from .theme import DARK, GAP, Palette
 from .tof_plot import TofViewBox
 
@@ -149,6 +149,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.glw = _ImageArea()
         self.plot = self.glw.addPlot(row=0, col=0)
         self.plot.setAspectLocked(False)
+        let_title_shrink(self.plot)
         self.plot.invertY(True)          # like imshow: row 0 on top
         # Shown as a fixed image (axes and ticks kept): no wheel/drag zoom or pan, no context menu,
         # no auto-range button. The range is set to the image extent in _draw_image.
@@ -491,8 +492,16 @@ class ProjectionDataPane(QtWidgets.QWidget):
     @override
     def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:  # noqa: N802 - Qt override
         if watched is self.glw and event.type() == QtCore.QEvent.Type.Resize:
-            QtCore.QTimer.singleShot(0, self._place_readout)     # once the plot inside has been resized too
+            QtCore.QTimer.singleShot(0, self._on_image_resized)     # once the plot inside has been resized too
         return False
+
+    def _on_image_resized(self) -> None:
+        self._place_readout()
+        self._paint_title()
+
+    def _paint_title(self) -> None:
+        if (im := self.vm.image) is not None:
+            set_elided_title(self.plot, im.title)
 
     def _paint_tof_available(self) -> None:
         self.tof_dock.setVisible(self.vm.tof_available and self.vm.show_tof_profile)
@@ -636,7 +645,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.img.setRect(QtCore.QRectF(im.x0, im.y0, im.width, im.height))
         self.plot.setLabel("bottom", im.col_label)
         self.plot.setLabel("left", im.row_label)
-        self.plot.setTitle(im.title)
+        self._paint_title()
         fit_graphics_width(self.glw)       # the plot title or the axes may have changed
         key = (im.data.shape, im.row_label, im.col_label, im.x0, im.y0, im.width, im.height)
         if key != self._geometry_key:

@@ -519,3 +519,23 @@ def test_dragging_the_free_line_keeps_it_where_the_profile_reads(win, app, modif
     app.processEvents()
     ends = [pane.free_roi.mapToParent(h.pos()) for h in pane.free_roi.getHandles()]
     assert [c for p in ends for c in (p.x(), p.y())] == pytest.approx(vm.free_line)
+
+
+def test_a_long_slice_title_is_shortened_and_never_widens_the_window(win, app):
+    win.resize(100, 700)                                          # as narrow as it gets
+    for _ in range(5):
+        app.processEvents()
+    width, pane, label = win.width(), win.pane, win.pane.plot.titleLabel
+    for mode in SliceMode:
+        for tof_button in win.tof_mode_control._buttons:
+            win.vm.pane.set_slice_mode(mode)
+            tof_button.click()
+            for _ in range(3):
+                app.processEvents()
+            assert win.width() <= width + 8                       # tick labels may differ, the title does not count
+            assert label.item.boundingRect().width() <= label.size().width() + 1
+    assert label.text.endswith("\u2026")
+    win.resize(1600, 840)
+    for _ in range(5):
+        app.processEvents()
+    assert label.text == pane.vm.image.title

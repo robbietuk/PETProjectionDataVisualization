@@ -62,6 +62,30 @@ def style_graphics_widget(widget: pg.GraphicsView, palette: Palette) -> None:
     widget.setBackground(palette.surface)
 
 
+def let_title_shrink(plot_item: pg.PlotItem) -> None:
+    """Do not let the width of the plot's title set the minimum width of the plot, and so of the window.
+    pyqtgraph's label claims its whole text every time it is measured; use ``set_elided_title`` with this."""
+    label = plot_item.titleLabel
+    measure = label.updateMin
+
+    def update_min() -> None:
+        measure()
+        label.setMinimumWidth(0)
+
+    label.updateMin = update_min
+
+
+def set_elided_title(plot_item: pg.PlotItem, title: str) -> None:
+    """Show ``title``, shortened with ``…`` to the width the plot has for it (once it has been laid out)."""
+    label = plot_item.titleLabel
+    room = label.size().width()
+    plot_item.setTitle(title)
+    text = title
+    while room > 0 and label.item.boundingRect().width() > room and len(text) > 1:
+        text = text[:min(len(text) - 1, int(len(text) * room / label.item.boundingRect().width()))].rstrip()
+        plot_item.setTitle(text + "…")
+
+
 def fit_graphics_width(widget: pg.GraphicsLayoutWidget) -> None:
     """Give ``widget`` the minimum width its plots really need (axes, title, histogram).
 
