@@ -199,6 +199,18 @@ class SwigProjData:
                for seg in segments},
             min_tof=lay.min_tof, k=k)
 
+    def _check_exists(self, segment: int, tof_bin: int, axial: int | None = None) -> None:
+        """Raise ``IndexError`` for a bin the data does not have. STIR does not check: it reads beyond its
+        tables, and with what it finds there it may allocate many GB before it fails."""
+        lay = self._layout
+        if segment not in lay.axial_ranges:
+            raise IndexError(f"segment {segment} is outside {lay.min_segment}..{lay.max_segment}")
+        if not lay.min_tof <= tof_bin <= lay.max_tof:
+            raise IndexError(f"TOF bin {tof_bin} is outside {lay.min_tof}..{lay.max_tof}")
+        lo, hi = lay.axial_ranges[segment]
+        if axial is not None and not lo <= axial <= hi:
+            raise IndexError(f"axial position {axial} is outside {lo}..{hi} of segment {segment}")
+
     def _segment_by_view(self, segment: int, tof_bin: int) -> StirObject:
         # The (segment, timing_pos) overload is declared on ProjData *and* overridden by every subclass
         # (ProjDataInMemory, ProjDataFromStream, ...). The SegmentIndices overload is an inline on ProjData
@@ -210,6 +222,7 @@ class SwigProjData:
 
     def read_sinogram(self, segment: int, axial: int, tof_bin: int) -> npt.NDArray[np.float32]:
         """One sinogram (views, tangential), via ``ProjData.get_sinogram(ax_pos, segment, False, timing_pos)``."""
+        self._check_exists(segment, tof_bin, axial)
         sino = self._pd.get_sinogram(axial, segment, False, tof_bin)
         arr = np.asarray(sino.as_array(), dtype=np.float32)
         lay = self._layout
@@ -220,6 +233,7 @@ class SwigProjData:
         return arr
 
     def read_segment(self, segment: int, tof_bin: int) -> npt.NDArray[np.float32]:
+        self._check_exists(segment, tof_bin)
         seg = self._segment_by_view(segment, tof_bin)
         arr = np.asarray(seg.as_array(), dtype=np.float32)
         lay = self._layout
