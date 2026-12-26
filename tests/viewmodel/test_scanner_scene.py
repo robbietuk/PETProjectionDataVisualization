@@ -3,10 +3,12 @@
 
 import dataclasses
 import itertools
+from collections.abc import Sequence
 
 import numpy as np
 import pytest
 
+from helpers import need
 from pet_projection_data_visualization.model import Selection, SliceMode, TofMode
 from pet_projection_data_visualization.viewmodel.scanner_boxes import build_boxes
 from pet_projection_data_visualization.viewmodel.scanner_scene import RING_REACH, Role, build_scene
@@ -30,7 +32,7 @@ def lines(scene, role):
 def lors_of(g, sel):
     """The two ends of every LOR of the slice, one bin at a time."""
     first = g.min_axial[sel.segment]
-    ranges = {
+    ranges: dict[str, Sequence[int]] = {
         "axial": range(first, first + len(g.m[sel.segment])),
         "view": range(g.min_view, g.min_view + len(g.phi)),
         "tangential": range(g.min_tangential, g.min_tangential + len(g.s)),
@@ -103,10 +105,11 @@ def test_tangential_slice_through_the_axis_has_only_fans():
 
 def test_viewgram_lors_are_split_at_the_panel():
     scene = scene_of(SMALL, select(SliceMode.VIEWGRAM, 1))
-    assert scene.panel is not None and len(scene.lines) == 2 * 5 * 3
+    panel = need(scene.panel)
+    assert len(scene.lines) == 2 * 5 * 3
     for line in scene.lines:
-        away = (line.points - scene.panel.corners[0]) @ scene.panel.normal
-        assert sorted(np.abs(away))[0] == pytest.approx(0, abs=1e-9)  # one end on the panel
+        away = (line.points - panel.corners[0]) @ panel.normal
+        assert np.abs(away).min() == pytest.approx(0, abs=1e-9)  # one end on the panel
         assert np.sign(away[np.abs(away).argmax()]) == line.side
 
 
@@ -121,7 +124,7 @@ def test_the_marker_crosses_the_panel_at_its_own_pixel(s):
         lor = {"segment": 1, "view": 5, "axial": axial, "tangential": g.min_tangential + i}
         scene = build_scene(g, boxes, select(SliceMode.VIEWGRAM, 1), lor)
         ((a, b),) = lines(scene, Role.MARKER)
-        panel = scene.panel
+        panel = need(scene.panel)
         origin, x, y = panel.corners[0], panel.corners[1] - panel.corners[0], panel.corners[3] - panel.corners[0]
         t = (origin - a) @ panel.normal / ((b - a) @ panel.normal)
         crossing = a + t * (b - a) - origin
@@ -149,7 +152,7 @@ def test_mashed_views_leave_no_gaps_in_a_tangential_slice():
     few, many = geometry(views=4, detectors=512), geometry(views=180, detectors=512)
     sel = select(SliceMode.TANGENTIAL, view=0)
     boxes = build_boxes(few)
-    lit = build_scene(few, boxes, sel, None).lit.reshape(boxes.sectors, -1).any(axis=1)
+    lit = np.any(build_scene(few, boxes, sel, None).lit.reshape(boxes.sectors, -1), axis=1)
     assert np.count_nonzero(np.diff(np.append(lit, lit[0]).astype(int))) <= 2  # one unbroken run
     assert lit.sum() >= 0.7 * build_scene(many, boxes, sel, None).lit.reshape(boxes.sectors, -1).any(axis=1).sum()
 
@@ -195,8 +198,8 @@ def test_bin_numbers_need_not_start_at_zero(mode):
     a = scene_of(SMALL, select(mode, 1), LOR)
     b = scene_of(shifted, select(mode, 1, axial=22, view=15), {**LOR, "axial": 22, "view": 15})
     np.testing.assert_array_equal(a.lit, b.lit)
-    for one, other in zip(a.lines, b.lines, strict=True):
-        np.testing.assert_array_equal(one.points, other.points)
+    for one, two in zip(a.lines, b.lines, strict=True):
+        np.testing.assert_array_equal(one.points, two.points)
 
 
 @pytest.mark.parametrize("segment", [-1, 1])
@@ -247,11 +250,12 @@ def test_bins_outside_the_ring_are_left_out(mode, segment):
     wide, narrow = geometry(s=BEYOND), geometry(s=BEYOND[6:-6])
     a, b = (scene_of(g, select(mode, segment)) for g in (wide, narrow))
     np.testing.assert_array_equal(a.lit, b.lit)
-    for one, other in zip(a.lines, b.lines, strict=True):
-        np.testing.assert_allclose(one.points, other.points)
+    for one, two in zip(a.lines, b.lines, strict=True):
+        np.testing.assert_allclose(one.points, two.points)
     if a.panel is not None:
-        np.testing.assert_allclose(a.panel.corners, b.panel.corners)
-        assert [BEYOND[i] for i in a.panel.columns] == [BEYOND[6:-6][i] for i in b.panel.columns]
+        other = need(b.panel)
+        np.testing.assert_allclose(a.panel.corners, other.corners)
+        assert [BEYOND[i] for i in a.panel.columns] == [BEYOND[6:-6][i] for i in other.columns]
 
 
 def test_a_tangential_slice_or_lor_outside_the_ring_is_empty():

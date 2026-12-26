@@ -303,7 +303,7 @@ class ScannerView(QtWidgets.QWidget):
         # projected together: a tangential slice has dozens of lines, and most of the time went into numpy calls
         ends = np.cumsum([len(line.points) for line in lines])[:-1]
         together = self._project(np.concatenate([line.points for line in lines]), extent)
-        for line, screen in zip(lines, np.split(together, ends)):
+        for line, screen in zip(lines, np.split(together, ends), strict=True):
             painter.setPen(pens[line.role])
             painter.setBrush(QtCore.Qt.BrushStyle.NoBrush)
             painter.drawPolyline(_polygon(screen))

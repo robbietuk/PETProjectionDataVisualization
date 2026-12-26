@@ -5,6 +5,8 @@ import numpy as np
 
 from pet_projection_data_visualization.model import ScannerGeometry
 
+EVEN = tuple(np.linspace(-60, 60, 13))  # tangential positions
+
 
 def geometry(
     detectors=64,
@@ -15,7 +17,7 @@ def geometry(
     tilt=0.0,
     views=32,
     segments=1,
-    s=tuple(np.linspace(-60, 60, 13)),
+    s=EVEN,
     phi0=0.0,
     k=(40.0, 0.0, -40.0),
     min_view=0,

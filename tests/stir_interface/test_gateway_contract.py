@@ -7,7 +7,8 @@ The real-STIR variant lives in test_real_stir_integration.py and reuses ``check_
 import numpy as np
 import pytest
 
-from fakes import FakeHandle, FakeProjData, FakeProjDataIndicesOnly, FakeScanner, known, make_fake_stir, small_demo
+from fakes import FakeHandle, FakeProjData, FakeProjDataIndicesOnly, FakeScanner, make_fake_stir, small_demo
+from helpers import need
 from pet_projection_data_visualization.model import ScannerGeometry
 from pet_projection_data_visualization.stir_interface import ProjDataLayout, StirProjDataHandle
 from pet_projection_data_visualization.stir_interface.swig_gateway import SwigStirGateway
@@ -32,7 +33,7 @@ def check_handle_contract(h: StirProjDataHandle) -> None:
                 (lay.min_view, lo, lay.min_tangential),
                 (lay.max_view, hi, lay.max_tangential),
             ):
-                assert known(geometry.lor_ends(seg, view, axial, tangential)).shape == (2, 3)
+                assert need(geometry.lor_ends(seg, view, axial, tangential)).shape == (2, 3)
         assert (geometry.k is not None) == (lay.max_tof > lay.min_tof)
     else:
         assert isinstance(geometry, str) and geometry

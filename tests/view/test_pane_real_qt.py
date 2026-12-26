@@ -550,15 +550,16 @@ def test_the_scanner_view_shows_the_viewgram_in_the_images_colours(win):
     vm.set_slice_mode(SliceMode.VIEWGRAM)
     vm.set_colormap("grey")
     vm.set_manual_levels(1e6, 2e6)  # everything is below the levels: black
-    assert view._image.shape[:2] == vm.image.data.shape and not view._image[..., :3].any()
+    shown = need(view._image)
+    assert shown.shape[:2] == need(vm.image).data.shape and not shown[..., :3].any()
     vm.set_manual_levels(-2e6, -1e6)
-    assert (view._image == 255).all()
+    assert (need(view._image) == 255).all()
     vm.set_colormap("viridis")
-    assert not (view._image == 255).all()  # only the colours changed
-    before = view._image
+    assert not (need(view._image) == 255).all()  # only the colours changed
+    before = need(view._image)
     win.pane.hist.gradient.loadPreset("thermal")  # chosen on the colour bar itself
-    assert not np.array_equal(view._image, before)
-    before = view._image
+    assert not np.array_equal(need(view._image), before)
+    before = need(view._image)
     vm.set_show_scanner_view(False)
     vm.step("view", 1)
     vm.set_show_scanner_view(True)

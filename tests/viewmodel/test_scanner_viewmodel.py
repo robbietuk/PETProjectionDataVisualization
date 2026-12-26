@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from fakes import non_tof_source, small_demo
+from helpers import need
 from pet_projection_data_visualization.model import (
     CYLINDRICAL_ONLY,
     NO_GEOMETRY,
@@ -81,7 +82,7 @@ def test_loading_while_hidden_then_showing_uses_the_new_scanner(vm):
     pane_with(small_demo(axial_base=16), vm)
     assert vm.scanner_scene is None
     vm.set_show_scanner_view(True)
-    assert len(vm.scanner_scene.lit) == len(vm.scanner_boxes)
+    assert len(need(vm.scanner_scene).lit) == len(vm.scanner_boxes)
     assert vm.scanner_boxes.cell_edges[-1] == vm.dataset.info.geometry.axial_length / 2
 
 
@@ -95,14 +96,14 @@ def test_data_without_geometry_shows_its_note(vm):
     assert vm.scanner_note == "" and vm.scanner_scene is not None
 
 
-def counting(monkeypatch, name):
-    calls, real = [], getattr(pane_viewmodel, name)
+def counting(monkeypatch, name, real):
+    calls = []
     monkeypatch.setattr(pane_viewmodel, name, lambda *args: calls.append(1) or real(*args))
     return calls
 
 
 def test_hidden_view_builds_nothing(vm, monkeypatch):
-    calls = counting(monkeypatch, "build_slice")
+    calls = counting(monkeypatch, "build_slice", pane_viewmodel.build_slice)
     vm.set_show_scanner_view(False)
     vm.step("axial", 1)
     vm.hover_at(2, 4)
@@ -110,7 +111,10 @@ def test_hidden_view_builds_nothing(vm, monkeypatch):
 
 
 def test_boxes_are_built_once_per_data_set_and_the_slice_once_per_slice(monkeypatch):
-    boxes, slices = counting(monkeypatch, "build_boxes"), counting(monkeypatch, "build_slice")
+    boxes, slices = (
+        counting(monkeypatch, "build_boxes", pane_viewmodel.build_boxes),
+        counting(monkeypatch, "build_slice", pane_viewmodel.build_slice),
+    )
     vm = pane_with(small_demo())
     for view in range(10):
         vm.set_slice_mode(SliceMode.VIEWGRAM)
@@ -137,10 +141,14 @@ def test_a_failing_scene_does_not_stop_the_slice_and_is_logged(monkeypatch, capl
     assert "ValueError: no" in caplog.text
 
 
-def test_a_file_whose_first_slice_fails_keeps_the_old_scanner(vm):
+def test_a_file_whose_first_slice_fails_keeps_the_old_scanner(vm, monkeypatch):
     source, boxes = small_demo(axial_base=16), vm.scanner_boxes
-    source.get_segment = lambda *_args: (_ for _ in ()).throw(OSError("disk went away"))
-    with pytest.raises(OSError):
+
+    def fail(*_args):
+        raise OSError("disk went away")
+
+    monkeypatch.setattr(source, "get_segment", fail)
+    with pytest.raises(OSError, match="disk went away"):
         pane_with(source, vm)
     assert vm.scanner_boxes is boxes and vm.scanner_scene is not None
 
@@ -172,7 +180,7 @@ def test_view_angle_comes_from_the_geometry_not_the_view_number():
     vm = ProjectionPaneViewModel()
     assert vm.view_angle is None
     source = small_demo()
-    geometry = source.info.geometry
+    geometry = need(source.info.geometry)
     shifted = dataclasses.replace(geometry, phi=tuple(phi - 0.07 for phi in geometry.phi))
     source.info = dataclasses.replace(source.info, geometry=shifted)
     pane_with(source, vm).set_slice_mode(SliceMode.VIEWGRAM)
@@ -193,7 +201,7 @@ def test_a_slice_with_every_view_has_only_the_frozen_lors_angle(vm):
 
 
 def test_a_geometry_of_other_bins_is_refused_at_once(caplog):
-    geometry = small_demo().info.geometry
+    geometry = need(small_demo().info.geometry)
     vm = pane_with(demo_with(geometry=dataclasses.replace(geometry, phi=geometry.phi[:3])))
     assert vm.scanner_boxes is None and vm.scanner_note == UNREADABLE_GEOMETRY and vm.view_angle is None
     assert "not that of the data's bins" in caplog.text
@@ -213,7 +221,7 @@ def test_another_segment_at_the_same_position_gets_its_own_shapes(vm):
 
 
 def test_the_cursor_outside_the_ring_marks_nothing():
-    geometry = small_demo().info.geometry
+    geometry = need(small_demo().info.geometry)
     s = tuple(
         2.0 * geometry.radius * t / abs(geometry.min_tangential)
         for t in range(geometry.min_tangential, geometry.min_tangential + len(geometry.s))
@@ -225,6 +233,8 @@ def test_the_cursor_outside_the_ring_marks_nothing():
     assert vm.readout and not markers(vm)
     vm.set_slice_mode(SliceMode.TANGENTIAL)
     vm.set_value("tangential", geometry.min_tangential)
-    assert not vm.scanner_scene.lines and not vm.scanner_scene.lit.any()
+    outside = need(vm.scanner_scene)
+    assert not outside.lines and not outside.lit.any()
     vm.set_value("tangential", 0)
-    assert vm.scanner_scene.lines and vm.scanner_scene.lit.any()
+    inside = need(vm.scanner_scene)
+    assert inside.lines and inside.lit.any()

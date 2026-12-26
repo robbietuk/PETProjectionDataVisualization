@@ -15,7 +15,7 @@ import pytest
 
 stir = pytest.importorskip("stir")
 
-from fakes import known  # noqa: E402 - only with stir
+from helpers import need  # noqa: E402 - only with stir
 from pet_projection_data_visualization.model import CYLINDRICAL_ONLY, ScannerGeometry  # noqa: E402 - only with stir
 from pet_projection_data_visualization.stir_interface.swig_gateway import SwigStirGateway  # noqa: E402 - only with stir
 
@@ -90,7 +90,7 @@ def test_forward_projected_point_lies_on_the_predicted_lor(name, max_ring_differ
             # the LOR of the nearest bin: where it passes the point, its z (moved to the mean m) is the point's z
             tangential = lay.min_tangential + int(np.abs(s - mean_s).argmin())
             axial = g.min_axial[segment]
-            a, b = known(g.lor_ends(segment, view, axial, tangential))
+            a, b = need(g.lor_ends(segment, view, axial, tangential))
             t = float((np.array([x, y]) - a[:2]) @ (b - a)[:2] / ((b - a)[:2] @ (b - a)[:2]))
             on_lor = a + t * (b - a)
             assert math.hypot(on_lor[0] - x, on_lor[1] - y) < bin_size * 1.5  # nearest bin, not the mean s
@@ -99,7 +99,7 @@ def test_forward_projected_point_lies_on_the_predicted_lor(name, max_ring_differ
                 per_bin = np.array([part[i].sum() for part in by_tof])
                 mean_k = (per_bin * np.array(g.k)).sum() / per_bin.sum()
                 assert -mean_k == pytest.approx(-x * math.sin(phi) + y * math.cos(phi), abs=half_tof)
-                part = known(g.tof_part(segment, view, axial, tangential, lay.min_tof + int(per_bin.argmax())))
+                part = need(g.tof_part(segment, view, axial, tangential, lay.min_tof + int(per_bin.argmax())))
                 inside = float((on_lor - part[0]) @ (part[1] - part[0]) / ((part[1] - part[0]) @ (part[1] - part[0])))
                 assert -0.25 < inside < 1.25  # near an edge the next TOF bin can win
             checked += 1
@@ -167,7 +167,7 @@ def test_merged_rings_are_the_ones_stir_merges(name, span, max_ring_difference):
     for (segment, axial), rings in expected.items():
         first, last = (
             np.rint(z / g.ring_spacing + (g.num_rings - 1) / 2).astype(int)
-            for z in known(g.ring_z(segment, np.array([g.m[segment][axial - g.min_axial[segment]]])))
+            for z in need(g.ring_z(segment, np.array([g.m[segment][axial - g.min_axial[segment]]])))
         )
         assert {(min(a, b), max(a, b)) for a, b in zip(first.tolist(), last.tolist(), strict=True)} == rings
         assert np.mean(last - first) * g.h[segment] >= 0

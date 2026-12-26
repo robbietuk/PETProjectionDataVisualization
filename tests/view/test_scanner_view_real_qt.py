@@ -4,6 +4,7 @@
 import dataclasses
 import os
 import sys
+from typing import cast
 
 import numpy as np
 import pytest
@@ -341,7 +342,7 @@ def test_lors_pass_in_front_of_the_viewgram_only_on_the_near_side(vm):
 
 
 @pytest.mark.parametrize(
-    "mode, segment, part",
+    ("mode", "segment", "part"),
     [
         (SliceMode.SINOGRAM, 0, "fills"),
         (SliceMode.SINOGRAM, 0, Role.OUTLINE),
@@ -398,7 +399,7 @@ def test_the_axes_in_the_corner_are_named_and_turned_like_the_scanner(vm):
             texts[text] = (where.center().x(), where.center().y())
 
     view.set_camera(ALONG_AXIS)  # from the bed: x right, y down, z to the eye
-    view._draw_axes(Recorder())
+    view._draw_axes(cast(QtGui.QPainter, Recorder()))
     assert texts["x"][0] > texts["z"][0] + 10 and texts["x"][1] == pytest.approx(texts["z"][1])
     assert texts["y"][1] > texts["z"][1] + 10 and texts["y"][0] == pytest.approx(texts["z"][0])
 

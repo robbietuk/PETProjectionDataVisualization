@@ -344,8 +344,10 @@ class ProjectionDataPane(QtWidgets.QWidget):
             ("Side", "Look at the scanner from the side", lambda: SIDE),
             (
                 "Face view",
-                "Look along the lines of response of the viewgram on screen, or of the frozen LOR: a "
-                "viewgram is seen face on. The camera does not follow later views",
+                (
+                    "Look along the lines of response of the viewgram on screen, or of the frozen LOR: a "
+                    "viewgram is seen face on. The camera does not follow later views"
+                ),
                 self._facing_current_view,
             ),
         ):

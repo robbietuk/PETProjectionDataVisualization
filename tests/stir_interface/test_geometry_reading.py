@@ -4,7 +4,8 @@
 import numpy as np
 import pytest
 
-from fakes import FakeProjData, FakeProjDataInfo, FakeScanner, known, make_fake_stir
+from fakes import FakeProjData, FakeProjDataInfo, FakeScanner, make_fake_stir
+from helpers import need
 from pet_projection_data_visualization.model import CYLINDRICAL_ONLY, NO_GEOMETRY, UNREADABLE_GEOMETRY, ScannerGeometry
 from pet_projection_data_visualization.stir_interface import open_stir_source
 from pet_projection_data_visualization.stir_interface.swig_gateway import SwigStirGateway
@@ -44,7 +45,7 @@ def test_non_tof_data_has_no_tof_positions(monkeypatch):
     pd = FakeProjData(scanner=FakeScanner())
     monkeypatch.setattr(pd, "get_min_tof_pos_num", lambda: 0)
     monkeypatch.setattr(pd, "get_max_tof_pos_num", lambda: 0)
-    assert known(source(pd).info.geometry).k is None
+    assert need(source(pd).info.geometry).k is None
 
 
 @pytest.mark.parametrize(

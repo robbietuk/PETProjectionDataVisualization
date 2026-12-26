@@ -9,7 +9,7 @@ from scanner_geometries import geometry
 
 
 @pytest.mark.parametrize(
-    "detectors, rings, crystals, radius, spacing, expected",
+    ("detectors", "rings", "crystals", "radius", "spacing", "expected"),
     [
         (576, 24, (9, 6), 414.5, 6.54, (64, 4)),  # Discovery 690: not merged
         (504, 64, (9, 8), 335.0, 4.0625, (56, 4)),  # mMR: 448 blocks become 224
@@ -31,7 +31,7 @@ def test_box_counts(detectors, rings, crystals, radius, spacing, expected):
 
 
 @pytest.mark.parametrize("tilt", [0.0, 0.3, -2.0])
-@pytest.mark.parametrize("detectors, crystals", [(576, 9), (592, 8), (594, 8), (504, 9)])
+@pytest.mark.parametrize(("detectors", "crystals"), [(576, 9), (592, 8), (594, 8), (504, 9)])
 def test_every_crystal_centre_is_inside_its_own_sector(detectors, crystals, tilt):
     boxes = build_boxes(geometry(detectors, 280, (crystals, 8), tilt=tilt))
     psi = tilt + 2 * np.pi * np.arange(detectors) / detectors
