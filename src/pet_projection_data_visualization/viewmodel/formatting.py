@@ -25,12 +25,14 @@ def describe_dataset(info: ProjDataInfo) -> str:
     ]
     if size := describe_size_difference(info.header):
         lines.append(f"Data file:   {size}")
+    elif info.header is not None and info.header.size_difference is None:
+        lines.append("Data file:   size not checked against the header")
     return "\n".join(lines)
 
 
 def describe_size_difference(header: HeaderReport | None) -> str:
-    """How the data file's size differs from what the header says; empty when it does not."""
-    if header is None or header.size_difference == 0:
+    """How the data file's size differs from what the header says; empty when it does not or is unknown."""
+    if header is None or not header.size_difference:
         return ""
     if header.size_difference >= 1:
         return f"{1 + header.size_difference:.1f} times as long as the header says"
@@ -39,28 +41,29 @@ def describe_size_difference(header: HeaderReport | None) -> str:
     return f"{amount} {'shorter' if header.size_difference < 0 else 'longer'} than the header says"
 
 
-def describe_load_warning(header: HeaderReport | None, misread: bool) -> str:
-    """What the user should know about how the data was read; empty when there is nothing."""
+def needs_attention(header: HeaderReport | None, misread: bool) -> bool:
+    """Is it likely enough that the data is shown wrongly to interrupt the user?"""
+    return misread or (header is not None and (bool(header.guesses) or header.too_long))
+
+
+def describe_header_check(header: HeaderReport | None, misread: bool) -> str:
+    """All that the header check found, for the log; empty when there is nothing."""
     parts: list[str] = []
-    if header is not None and header.guesses:
-        lines = ["The header does not say how the numbers are stored, so STIR guessed:"]
+    if header is not None:
         for guess in header.guesses:
-            why = f"'{guess.found}' is not recognised" if guess.found else "missing"
-            lines.append(f"\N{BULLET} {guess.keyword}: {why}, read as {guess.assumed}")
-        parts.append("\n".join(lines))
-    if header is not None and header.too_long:
-        parts.append(
-            f"The data file is {describe_size_difference(header)}. The matrix sizes or the number of bytes "
-            "per pixel may be wrong."
-        )
+            why = f"has the value '{guess.found}', which STIR does not know" if guess.found else "is missing"
+            parts.append(f"The header line '{guess.keyword}' {why}: STIR read the data as {guess.assumed}.")
+        if size := describe_size_difference(header):
+            parts.append(
+                f"The data file is {size}. Check the matrix sizes, the number of bytes per pixel and the data "
+                "offset in the header, and that the data file is complete."
+            )
     if misread:
         parts.append(
-            "The values are far too large or too small for projection data. The number format or the byte "
-            "order in the header is probably wrong."
+            "The values do not look like projection data: nearly all are far too large, far too small, or "
+            "numbers that a wrong type gives. Check the number format and the byte order in the header."
         )
-    if parts:
-        parts.append("If the image looks wrong, correct the header and open the file again.")
-    return "\n\n".join(parts)
+    return "\n".join(f"- {part}" for part in parts)
 
 
 _FORMAT_BY_SUFFIX = {".hs": "Interfile (read with STIR)", ".npy": "numpy .npy", ".npz": "numpy .npz"}

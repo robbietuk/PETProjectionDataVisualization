@@ -37,6 +37,7 @@ from ..viewmodel import (
 )
 from . import components as ui
 from ._compat import override
+from .load_message_dialog import LoadMessageDialog
 from .pane import ProjectionDataPane
 from .rail import IconRail
 from .stir_setup_dialog import StirSetupDialog
@@ -95,7 +96,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.palette_tokens = palette
         self.resize(1320, 840)
         self._stir_setup_pending = False  # the STIR setup window is scheduled or open
-        self.load_warning_box: QtWidgets.QMessageBox | None = None  # the pop-up about the loaded file, while open
+        self.load_message_dialog: LoadMessageDialog | None = None  # while open
         self._build_menu()
         self._build_layout()
         self._timer = QtCore.QTimer(self)
@@ -565,31 +566,26 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.save_settings()  # a restart ends this process without closing the window
         self._run(self.vm.finish_stir_setup)  # after Save: restart, or load the file again
 
-    def _on_load_warning(self) -> None:
-        box, self.load_warning_box = self.load_warning_box, None
-        if box is not None:  # it was about the previous file
-            box.close()
-        if self.vm.load_warning:  # opened from the event loop: the file may be loaded before the window shows
-            QtCore.QTimer.singleShot(0, self._show_load_warning)
+    def _on_load_message(self) -> None:
+        dialog, self.load_message_dialog = self.load_message_dialog, None
+        if dialog is not None:  # it was about the previous file
+            dialog.close()
+        if self.vm.load_message is not None:  # from the event loop: a file may be loaded before the window shows
+            QtCore.QTimer.singleShot(0, self._show_load_message)
 
-    def _show_load_warning(self) -> None:
-        if not self.vm.load_warning or self.load_warning_box is not None:
+    def _show_load_message(self) -> None:
+        message = self.vm.load_message
+        if message is None or self.load_message_dialog is not None:
             return
-        box = self.load_warning_box = QtWidgets.QMessageBox(self)
-        box.setAttribute(QtCore.Qt.WidgetAttribute.WA_DeleteOnClose)
-        box.setIcon(QtWidgets.QMessageBox.Icon.Warning)
-        box.setWindowTitle("Check the header")
-        box.setTextFormat(QtCore.Qt.TextFormat.PlainText)  # it holds text from the file
-        box.setText("This file may be shown wrongly")
-        box.setInformativeText(self.vm.load_warning)
+        dialog = self.load_message_dialog = LoadMessageDialog(message, self)
 
         def closed(_result: int) -> None:
-            if box is self.load_warning_box:  # closed by the user, not replaced
-                self.load_warning_box = None
-                self.vm.dismiss_load_warning()
+            if dialog is self.load_message_dialog:  # closed by the user, not replaced
+                self.load_message_dialog = None
+                self.vm.dismiss_load_message()
 
-        box.finished.connect(closed)
-        box.open()
+        dialog.finished.connect(closed)
+        dialog.open()
 
     def _on_timer(self) -> None:
         self.vm.pane.tick()
@@ -609,7 +605,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         b("stir_status", lambda: self.stir_label.setText(self.vm.stir_status))
         b("stir_available", self._paint_stir_available)
         b("stir_setup_file", self._on_stir_setup_requested)
-        b("load_warning", self._on_load_warning)
+        b("load_message", self._on_load_message)
         b(("data_summary", "loaded"), self.rail.refresh_peek)  # a peek on screen follows the data
 
         pane = self.vm.pane

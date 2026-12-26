@@ -17,6 +17,10 @@ _SAMPLE = 1_000_000  # values looked at
 _MIN_VALUES = 20  # fewer non-zero values say nothing
 
 
+class HeaderMismatchError(OSError):
+    """The header does not describe its data file."""
+
+
 @dataclass(frozen=True)
 class HeaderGuess:
     """A header line that is missing (``found`` is empty) or not understood, and what is used instead."""
@@ -31,21 +35,34 @@ class HeaderReport:
     """How well the header of a file describes its data file."""
 
     guesses: tuple[HeaderGuess, ...] = ()
-    # (actual - expected) / expected size of the data; 0 when they agree or the size was not checked
-    size_difference: float = 0.0
+    # (actual - expected) / expected size of the data; None when the size could not be checked
+    size_difference: float | None = 0.0
     too_long: bool = False  # so much longer that the header may be wrong
+    integer_bytes: int | None = None  # bytes per value if the header says integers
 
 
-def values_look_misread(values: npt.NDArray[np.float32]) -> bool:
+def values_look_misread(values: npt.NDArray[np.float32], integer_bytes: int | None = None) -> bool:
     """Do ``values`` look like numbers read with the wrong type or byte order?
 
     Deliberately loose: True only for what no real data has, noisy or not. That is nearly every value
     being vanishingly small, or huge and vanishingly small values side by side. Zeros, NaN and infinity
-    are ignored: empty bins and divisions by zero are normal. Other misreadings are not noticed."""
-    step = max(1, values.size // _SAMPLE) | 1  # odd, so it does not keep to a few columns of an even width
-    sample = np.abs(values.reshape(-1)[::step])
+    are ignored: empty bins and divisions by zero are normal. Other misreadings are not noticed.
+
+    With ``integer_bytes`` the values were read as integers of that size, which are never huge or tiny. Then
+    it is True when nearly all are multiples of 256 (2 bytes) or 65536 (4 bytes), as small counts are in the
+    wrong byte order, or when nearly all 4-byte ones are where ordinary floats end up."""
+    sample = values.reshape(-1)
+    if sample.size > _SAMPLE:  # at random: regular steps could keep to a few columns
+        sample = sample[np.random.default_rng(0).integers(0, sample.size, _SAMPLE)]
+    sample = np.abs(sample)
     sample = sample[np.isfinite(sample) & (sample > 0)]
     if sample.size < _MIN_VALUES:
         return False
+    if integer_bytes in (2, 4):
+        if sample.min() == sample.max():  # one value says too little
+            return False
+        swapped = np.mean(sample % (256 if integer_bytes == 2 else 65536) == 0) > 0.99
+        floats = integer_bytes == 4 and np.mean((sample > 5e8) & (sample < 2.2e9)) > 0.99
+        return bool(swapped or floats)
     huge, tiny = float(np.mean(sample > HUGE)), float(np.mean(sample < TINY))
     return tiny > 0.99 or (huge > 0.05 and tiny > 0.05)

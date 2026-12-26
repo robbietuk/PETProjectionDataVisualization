@@ -1,14 +1,16 @@
 # SPDX-License-Identifier: Apache-2.0
 """The header check, without STIR."""
 
+import sys
 from pathlib import Path
 
 import pytest
 
 from fakes import FakeGateway
-from pet_projection_data_visualization.model import HeaderGuess, HeaderReport
+from helpers import need
+from pet_projection_data_visualization.model import HeaderGuess, HeaderMismatchError, HeaderReport
 from pet_projection_data_visualization.stir_interface import open_stir_source
-from pet_projection_data_visualization.stir_interface.interfile_header import HeaderMismatchError, InterfileHeader
+from pet_projection_data_visualization.stir_interface.interfile_header import InterfileHeader
 
 BINS = 1000
 LINES = {
@@ -40,8 +42,7 @@ def header(path: str) -> InterfileHeader:
 
 def test_a_matching_header_has_nothing_to_report(tmp_path: Path):
     h = header(write(tmp_path))
-    h.check_before_opening()
-    assert h.check(BINS) == HeaderReport()
+    assert h.why_not_opened() is None and h.check(BINS) == HeaderReport()
 
 
 @pytest.mark.parametrize("percent", [-5, -3, 3, 5])
@@ -72,12 +73,59 @@ def test_the_data_offset_does_not_count_as_data(tmp_path: Path, keyword: str):
 
 
 @pytest.mark.parametrize(
-    "line", ["data offset in bytes[2] := 4000", "number of time frames := 2", "%number of scan data types := 1"]
+    "line",
+    [
+        "data offset in bytes[2] := 4000",
+        "number of time frames := 2",
+        "number of energy windows := 2",
+        "%number of scan data types := 1",
+    ],
 )
 def test_several_data_sets_in_one_file_may_be_longer(tmp_path: Path, line: str):
     path = write(tmp_path, size=8 * BINS)
     Path(path).write_text(Path(path).read_text("utf-8").replace("!END", f"{line}\n!END"), "utf-8")
     assert header(path).check(BINS).too_long == line.endswith("1")  # only one data set
+
+
+@pytest.mark.parametrize(("bins", "too_long"), [(BINS, False), (BINS // 2, True)])
+def test_the_first_data_set_ends_where_the_second_starts(tmp_path: Path, bins: int, too_long: bool):
+    offsets = {"data offset in bytes[1]": "100", "data offset in bytes[2]": str(100 + 4 * BINS)}
+    path = write(tmp_path, size=100 + 8 * BINS, **offsets)
+    assert header(path).check(bins).too_long is too_long
+    with pytest.raises(HeaderMismatchError, match="too short"):
+        header(path).check(2 * BINS)  # the file is long enough, the first data set is not
+
+
+def test_a_compressed_file_is_named_as_such(tmp_path: Path):
+    compressed = {"%compression": "on"}
+    with pytest.raises(HeaderMismatchError, match="is compressed"):
+        header(write(tmp_path, size=10, **compressed)).check(BINS)
+    assert header(write(tmp_path, **{"%compression": "off"})).check(BINS) == HeaderReport()
+
+
+@pytest.mark.parametrize("value", ["4 ; float32", "+4", "4 bytes"])
+def test_numbers_are_read_as_stir_reads_them(tmp_path: Path, value: str):
+    path = write(tmp_path, size=2 * BINS, number_of_bytes_per_pixel=value, **{"data offset in bytes": "0 bytes"})
+    with pytest.raises(HeaderMismatchError, match="too short"):
+        header(path).check(BINS)
+
+
+def test_a_size_that_cannot_be_checked_is_unknown_not_equal(tmp_path: Path):
+    report = header(write(tmp_path, **{"data offset in bytes": "none"})).check(BINS)
+    assert report.size_difference is None and not report.too_long
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="other systems do not store file names as UTF-8 bytes")
+@pytest.mark.parametrize("name", ["M\u00fcller.s", "scan_\u00c5.s", "\u6771\u4eac.s"])
+def test_a_data_file_name_may_have_any_letters(tmp_path: Path, name: str):
+    (tmp_path / name).write_bytes(bytes(4 * BINS))
+    h = header(write(tmp_path, size=None, name_of_data_file=name))
+    assert h.why_not_opened() is None and h.check(BINS) == HeaderReport()
+
+
+@pytest.mark.parametrize(("number_format", "expected"), [("float", None), ("signed integer", 4), (None, 4)])
+def test_integers_are_told_from_floats(tmp_path: Path, number_format: str | None, expected: int | None):
+    assert header(write(tmp_path, number_format=number_format)).check(BINS).integer_bytes == expected
 
 
 def test_missing_lines_are_reported_with_what_stir_assumes(tmp_path: Path):
@@ -110,13 +158,13 @@ def test_siemens_headers_spell_the_byte_order_differently(tmp_path: Path):
 @pytest.mark.parametrize("keyword", ["name of data file", "number of bytes per pixel"])
 def test_lines_stir_cannot_do_without_are_named(tmp_path: Path, keyword: str):
     changes: dict[str, str | None] = {keyword: None}
-    with pytest.raises(HeaderMismatchError, match=f"no '{keyword}' line"):
-        header(write(tmp_path, 4 * BINS, "!INTERFILE :=", **changes)).check_before_opening()
+    h = header(write(tmp_path, 4 * BINS, "!INTERFILE :=", **changes))
+    assert f"no '{keyword}' line" in need(h.why_not_opened())
 
 
 def test_a_missing_data_file_is_named(tmp_path: Path):
-    with pytest.raises(HeaderMismatchError, match=r"scan\.s.*does not exist"):
-        header(write(tmp_path, size=None)).check_before_opening()
+    why = need(header(write(tmp_path, size=None)).why_not_opened())
+    assert "scan.s" in why and "does not exist" in why
 
 
 def test_what_this_reader_does_not_know_is_left_to_stir(tmp_path: Path):
@@ -124,16 +172,31 @@ def test_what_this_reader_does_not_know_is_left_to_stir(tmp_path: Path):
     assert InterfileHeader.read(str(tmp_path / "gone.hs")) is None
     (tmp_path / "empty.hs").write_text("", "utf-8")
     assert InterfileHeader.read(str(tmp_path / "empty.hs")) is None
-    variable = header(write(tmp_path, size=1, name_of_data_file="${HOME}/scan.s"))
-    variable.check_before_opening()
-    assert variable.check(BINS).size_difference == 0
+
+
+def test_environment_variables_are_filled_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("PET_TEST_NAME", "scan")
+    monkeypatch.delenv("PET_TEST_UNSET", raising=False)
+    path = write(tmp_path, size=1, name_of_data_file="${PET_TEST_NAME}${PET_TEST_UNSET}.s")
+    with pytest.raises(HeaderMismatchError, match="too short"):
+        header(path).check(BINS)
 
 
 def test_comments_and_continued_lines(tmp_path: Path):
     path = write(tmp_path)
-    text = Path(path).read_text("utf-8").replace("!END", "; number format := bit\nnumber \\\nformat := \n!END")
+    text = (
+        Path(path)
+        .read_text("utf-8")
+        .replace("!END", "; number format := bit\nnumber \\\nformat := unsigned integer\n!END")
+    )
     Path(path).write_text(text, "utf-8")
-    assert [g.keyword for g in header(path).check(BINS).guesses] == ["number format"]
+    assert header(path).values["number format"] == "unsigned integer"
+
+
+def test_a_line_without_a_value_does_not_replace_an_earlier_one(tmp_path: Path):
+    path = write(tmp_path)
+    Path(path).write_text(Path(path).read_text("utf-8").replace("!END", "name of data file :=\n!END"), "utf-8")
+    assert header(path).check(BINS) == HeaderReport()
 
 
 def test_open_stir_source_checks_the_file(tmp_path: Path):
@@ -141,11 +204,20 @@ def test_open_stir_source_checks_the_file(tmp_path: Path):
     bins = gateway.source.info.total_bins
     path = write(tmp_path, size=4 * bins, number_format=None)
     source = open_stir_source(path, gateway=gateway)
-    assert source.info.header == HeaderReport((HeaderGuess("number format", "unsigned integer"),))
+    assert source.info.header == HeaderReport((HeaderGuess("number format", "unsigned integer"),), integer_bytes=4)
     with pytest.raises(HeaderMismatchError):
         open_stir_source(write(tmp_path, size=2 * bins), gateway=gateway)
-    (tmp_path / "scan.s").unlink()
-    gateway.opened.clear()
-    with pytest.raises(HeaderMismatchError):
-        open_stir_source(path, gateway=gateway)
-    assert gateway.opened == []  # STIR is not asked
+
+
+class RefusingGateway(FakeGateway):
+    def open(self, filename: str):
+        raise OSError("Unsupported file format? Aborting.")
+
+
+def test_the_reason_is_named_only_when_stir_refuses_the_file(tmp_path: Path):
+    path = write(tmp_path, size=None)
+    with pytest.raises(HeaderMismatchError, match="does not exist"):
+        open_stir_source(path, gateway=RefusingGateway())
+    assert need(open_stir_source(path, gateway=FakeGateway()).info.header).size_difference is None
+    with pytest.raises(OSError, match="Unsupported"):  # nothing wrong that this reader can see
+        open_stir_source(write(tmp_path), gateway=RefusingGateway())

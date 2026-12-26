@@ -60,6 +60,37 @@ def test_misread_values_are_flagged(name: str):
     assert values_look_misread(MISREAD[name].astype(np.float32))
 
 
+INTEGERS = {name: REAL[name] for name in ("few counts", "counts", "many counts", "randoms subtracted", "all zero")}
+
+
+@pytest.mark.parametrize("name", INTEGERS)
+@pytest.mark.parametrize("size", [2, 4])
+def test_real_integers_are_never_flagged(name: str, size: int):
+    if size == 4 or INTEGERS[name].max() < 2**15:
+        assert not values_look_misread(INTEGERS[name].astype(f"<i{size}").astype(np.float32), size)
+
+
+def test_one_repeated_integer_is_not_flagged():
+    assert not values_look_misread(np.full(N, 65536, dtype=np.float32), 4)
+
+
+@pytest.mark.parametrize("size", [2, 4])
+def test_integers_in_the_wrong_byte_order_are_flagged(size: int):
+    assert values_look_misread(COUNTS.astype(f"<i{size}").view(f">i{size}").astype(np.float32), size)
+
+
+@pytest.mark.parametrize("values", [COUNTS, RNG.normal(0, 1, N), RNG.lognormal(0, 0.5, N)])
+def test_floats_read_as_integers_are_flagged(values: np.ndarray):
+    assert values_look_misread(values.astype("<f4").view("<i4").astype(np.float32), 4)
+
+
+def test_large_data_is_not_sampled_in_columns():
+    width = 343  # a regular step of the same size would see the first column only
+    big = np.zeros((width * 100, width), dtype=np.float32)
+    big[:, 1:] = 1e-40
+    assert values_look_misread(big)
+
+
 def test_only_data_with_a_header_is_checked():
     odd = ArraySource({0: np.full((4, 3, 5), 1e-40, dtype=np.float32)})
     dataset = ProjDataset(odd)

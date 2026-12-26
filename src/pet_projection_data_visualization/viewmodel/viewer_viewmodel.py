@@ -12,12 +12,14 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import logging
 import os
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Concatenate, ParamSpec, TypeVar, cast
 
-from ..model import ProjDataset, ProjDataSource, StirNotFoundError
+from ..model import HeaderMismatchError, ProjDataset, ProjDataSource, StirNotFoundError
 from ..model.dataset import DEFAULT_CACHE_BYTES
 from . import formatting
 from .formatting import clean_path
@@ -30,6 +32,8 @@ DEFAULT_TITLE = "STIR projection data viewer"
 NO_STIR_PROBE = "STIR status not checked in this configuration"
 MAX_RECENT_FILES = 8
 
+_log = logging.getLogger(__name__)
+
 # what ``load`` accepts: a path, a ``stir.ProjData`` or a ``ProjDataSource``; only the factory looks inside
 SourceFactory = Callable[[object], ProjDataSource]
 # () -> (STIR can be used, one line saying where it is or why not); the composition root supplies it
@@ -37,6 +41,16 @@ StirProbe = Callable[[], tuple[bool, str]]
 
 _P = ParamSpec("_P")
 _R = TypeVar("_R")
+
+
+@dataclass(frozen=True)
+class LoadMessage:
+    """A pop-up about a file. It is short on purpose: the log has the explanation."""
+
+    title: str
+    text: str
+    path: str
+    log_path: str  # "" when there is no log file
 
 
 def _why_stir_failed(exc: Exception) -> str | None:
@@ -75,8 +89,8 @@ class ViewerViewModel(ObservableObject):
     stir_status: Observed[str] = Observed(NO_STIR_PROBE)
     # a STIR file that could not be opened because ``stir`` is missing: the view opens the setup window
     stir_setup_file: Observed[str | None] = Observed(None)
-    # the loaded file may be shown wrongly, and why: the view shows it in a pop-up. "" for nothing to say
-    load_warning: Observed[str] = Observed("")
+    # the last file does not match its header: it was refused, or may be shown wrongly. For a pop-up
+    load_message: Observed[LoadMessage | None] = Observed(None)
 
     def __init__(
         self,
@@ -85,15 +99,18 @@ class ViewerViewModel(ObservableObject):
         stir_probe: StirProbe | None = None,
         stir_setup: StirSetupService | None = None,
         cache_bytes: int | None = DEFAULT_CACHE_BYTES,
+        log_path: str = "",
     ) -> None:
         """``stir_probe`` reports whether STIR can be used and where it is (see ``refresh_stir_status``);
         ``stir_setup`` is what the STIR setup window works with (None: no such window). ``cache_bytes`` is
-        the memory budget of each loaded data set's caches (None: unlimited)."""
+        the memory budget of each loaded data set's caches (None: unlimited). ``log_path`` is the file that
+        this package's log messages go to, for pointing the user to it ("": there is none)."""
         super().__init__()
         if cache_bytes is not None and cache_bytes < 0:
             raise ValueError("cache_bytes must be >= 0")
         self._factory = source_factory
         self._cache_bytes = cache_bytes
+        self._log_path = log_path
         self._demo_factory = demo_factory
         self._stir_probe = stir_probe
         self._stir_service = stir_setup
@@ -124,11 +141,19 @@ class ViewerViewModel(ObservableObject):
     def load(self, obj: object) -> bool:
         """Load a path, ``stir.ProjData`` or ``ProjDataSource`` through the injected factory into the pane.
         On failure the previous data stays, ``error`` is set and False is returned."""
+        self.load_message = None  # it was about the previous file
+        path = str(Path(obj).absolute()) if isinstance(obj, (str, os.PathLike)) else ""
         try:
             dataset = ProjDataset(self._factory(obj), cache_bytes=self._cache_bytes)
             self.error = None  # before showing it: a profile that cannot be read reports an error
             was_locked = self.pane.show_dataset(dataset)
         except Exception as exc:  # noqa: BLE001 - any loader failure is reported, not raised
+            _log.error("Could not load %s: %s", path or type(obj).__name__, exc)
+            if isinstance(exc, HeaderMismatchError):
+                self._show_load_message("Error loading data", "Error loading data", path)
+                why = "The log says why." if self._log_path else str(exc)
+                self._report_error(f"Could not load {Path(path).name}. {why}")
+                return False
             ask_for_stir = (
                 isinstance(exc, StirNotFoundError)
                 and isinstance(obj, (str, os.PathLike))
@@ -158,8 +183,11 @@ class ViewerViewModel(ObservableObject):
             self.status += f"  (the data file is {size})"
         selection = self.pane.selection
         misread = selection is not None and dataset.looks_misread(selection)
-        self.load_warning = formatting.describe_load_warning(dataset.info.header, misread)
-        self._mark_changed("load_warning")  # warn again when the file is opened again
+        _log.info("Loaded %s", path or dataset.info.name)
+        if notes := formatting.describe_header_check(dataset.info.header, misread):
+            _log.warning("%s may be shown wrongly.\n%s", path or dataset.info.name, notes)
+            if formatting.needs_attention(dataset.info.header, misread):
+                self._show_load_message("Data opened with warnings", "Data opened with warnings", path)
         return True
 
     @_command
@@ -215,9 +243,9 @@ class ViewerViewModel(ObservableObject):
         return self.load(setup.file)
 
     @_command
-    def dismiss_load_warning(self) -> None:
+    def dismiss_load_message(self) -> None:
         """The user closed the pop-up."""
-        self.load_warning = ""
+        self.load_message = None
 
     @_command
     def clear_error(self) -> None:
@@ -231,6 +259,10 @@ class ViewerViewModel(ObservableObject):
         self._report_error(message)
 
     # ---- internals ---------------------------------------------------------------------
+    def _show_load_message(self, title: str, text: str, path: str) -> None:
+        self.load_message = LoadMessage(title, text, path, self._log_path)
+        self._mark_changed("load_message")  # show it again when the same file is opened again
+
     def _remember(self, path: str) -> None:
         """Put ``path`` first in ``recent_files``; the same file (also typed differently) is listed once.
         A relative path is made absolute: the list outlives this session and its working folder."""

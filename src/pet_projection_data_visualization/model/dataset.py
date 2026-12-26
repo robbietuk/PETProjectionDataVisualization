@@ -93,7 +93,8 @@ class ProjDataset:
         segment? Always False for data without a header."""
         if self.info.header is None:
             return False
-        return values_look_misread(self.segment_array(selection.segment, selection.tof_mode, selection.tof))
+        values = self.segment_array(selection.segment, selection.tof_mode, selection.tof)
+        return values_look_misread(values, self.info.header.integer_bytes)
 
     def segment_array(
         self, segment: int, tof_mode: TofMode = TofMode.BIN, tof_bin: int | None = None

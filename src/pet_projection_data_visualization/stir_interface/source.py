@@ -10,6 +10,7 @@ from dataclasses import replace
 import numpy as np
 import numpy.typing as npt
 
+from ..model.header import HeaderMismatchError
 from ..model.info import ProjDataInfo
 from .gateway import StirGateway, StirProjDataHandle
 from .interfile_header import InterfileHeader
@@ -54,9 +55,13 @@ def open_stir_source(
         return StirProjDataSource(gateway.wrap(obj))
     filename = os.fspath(obj)
     header = InterfileHeader.read(filename)
-    if header is not None:
-        header.check_before_opening()
-    source = StirProjDataSource(gateway.open(filename))
+    try:
+        source = StirProjDataSource(gateway.open(filename))
+    except OSError as exc:
+        why = None if header is None else header.why_not_opened()
+        if why is None:
+            raise
+        raise HeaderMismatchError(why) from exc
     if header is not None:
         source.info = replace(source.info, header=header.check(source.info.total_bins))
     return source

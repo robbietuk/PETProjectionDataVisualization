@@ -1,0 +1,99 @@
+# SPDX-License-Identifier: Apache-2.0
+"""What the view model says about a header that does not match its data: a short message, and the rest in the log."""
+
+import dataclasses
+import logging
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from fakes import small_demo
+from helpers import as_is, need
+from pet_projection_data_visualization.model import HeaderGuess, HeaderMismatchError, HeaderReport
+from pet_projection_data_visualization.sources import ArraySource
+from pet_projection_data_visualization.viewmodel import LoadMessage, ViewerViewModel
+
+GUESSES = (HeaderGuess("number format", "unsigned integer"), HeaderGuess("imagedata byte order", "BIGENDIAN", "small"))
+
+
+def with_header(source: ArraySource, header: HeaderReport) -> ArraySource:
+    source.info = dataclasses.replace(source.info, header=header)
+    return source
+
+
+def vm_opening(source: ArraySource) -> ViewerViewModel:
+    return ViewerViewModel(lambda _path: source, log_path="/logs/viewer.log")
+
+
+def test_a_good_file_has_no_message(caplog: pytest.LogCaptureFixture):
+    vm = ViewerViewModel(as_is)
+    assert vm.load(with_header(small_demo(), HeaderReport())) and vm.load_message is None
+    assert vm.load(small_demo()) and vm.load_message is None
+    assert "Data file:" not in vm.pane.info_text and "header" not in vm.status
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+
+def test_guessed_lines_open_with_a_short_message_and_are_explained_in_the_log(caplog: pytest.LogCaptureFixture):
+    vm = vm_opening(with_header(small_demo(), HeaderReport(GUESSES)))
+    assert vm.load("scan.hs") and vm.loaded and vm.error is None
+    path = str(Path("scan.hs").absolute())
+    text = "Data opened with warnings"
+    assert vm.load_message == LoadMessage(text, text, path, "/logs/viewer.log")
+    assert path in caplog.text
+    assert "'number format' is missing: STIR read the data as unsigned integer" in caplog.text
+    assert "'imagedata byte order' has the value 'small'" in caplog.text
+
+
+def test_a_refused_file_says_error_loading_data_and_why_in_the_log(caplog: pytest.LogCaptureFixture):
+    def refuse(_path: object) -> ArraySource:
+        raise HeaderMismatchError("4,000 bytes and the file has 10")
+
+    vm = ViewerViewModel(refuse, log_path="/logs/viewer.log")
+    assert not vm.load("scan.hs")
+    message = need(vm.load_message)
+    assert message.text == "Error loading data" and message.path == str(Path("scan.hs").absolute())
+    assert vm.error == "Could not load scan.hs. The log says why." and "4,000 bytes" in caplog.text
+    vm = ViewerViewModel(refuse)  # without a log file the reason stays on screen
+    vm.load("scan.hs")
+    assert "4,000 bytes" in need(vm.error)
+
+
+def test_impossible_values_warn(caplog: pytest.LogCaptureFixture):
+    source = ArraySource({0: np.full((6, 4, 7), 1e-40, dtype=np.float32)})
+    vm = vm_opening(with_header(source, HeaderReport()))
+    assert vm.load("scan.hs") and vm.load_message is not None
+    assert "do not look like projection data" in caplog.text
+
+
+def test_a_much_longer_file_warns(caplog: pytest.LogCaptureFixture):
+    vm = vm_opening(with_header(small_demo(), HeaderReport(size_difference=1.0, too_long=True)))
+    assert vm.load("scan.hs") and vm.load_message is not None
+    assert "2.0 times as long as the header says" in caplog.text
+
+
+def test_the_message_is_dismissed_replaced_and_repeated():
+    vm = ViewerViewModel(as_is)
+    source = with_header(small_demo(), HeaderReport(GUESSES))
+    vm.load(source)
+    notes: list[frozenset[str]] = []
+    vm.subscribe(lambda names: notes.append(frozenset(names)))
+    vm.load(source)
+    assert "load_message" in notes[-1]  # the same file again: shown again
+    vm.dismiss_load_message()
+    assert vm.load_message is None
+    vm.load(source)
+    vm.load(small_demo())
+    assert vm.load_message is None
+
+
+def test_a_small_size_difference_is_named_without_a_pop_up(caplog: pytest.LogCaptureFixture):
+    vm = ViewerViewModel(as_is)
+    vm.load(with_header(small_demo(), HeaderReport(size_difference=-0.028)))
+    assert vm.load_message is None and "2.8% shorter" in caplog.text
+    assert "Data file:   2.8% shorter than the header says" in vm.pane.info_text
+    assert "2.8% shorter than the header says" in vm.status
+    vm.load(with_header(small_demo(), HeaderReport(size_difference=None)))
+    assert "size not checked against the header" in vm.pane.info_text and "header" not in vm.status
+    vm.load(with_header(small_demo(), HeaderReport(size_difference=1e-6)))
+    assert "less than 0.1% longer" in vm.status
