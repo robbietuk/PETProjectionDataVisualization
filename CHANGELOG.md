@@ -12,6 +12,12 @@ first release, everything under Unreleased below is the work since the viewer wa
 
 ### Added
 
+- **Narrow windows.** The window can now be about 770 px wide with TOF data, so it fits half of a 1920 px
+  screen. When there is no room for them, the profile plots fold into a *Profiles* tab at the right edge, which
+  pops them out over the window, and the image type tabs move above the sliders.
+- **Light and dark switch.** A sun and moon switch at the right of the top bar changes between the two themes,
+  with or without data loaded. It replaces the theme choice in the *Display* flyout; *View > Light theme* and
+  `--theme` still work.
 - **Viewer.** A PySide6 + pyqtgraph viewer for STIR projection data with three slice modes:
   sinogram, viewgram and tangential. The image is fixed, with no zoom or pan, and shows bin-number
   axes on the left and bottom.
@@ -76,8 +82,7 @@ first release, everything under Unreleased below is the work since the viewer wa
   display settings, or the profile and animation settings. A flyout opened with a click stays open
   until you click elsewhere in the window or press Esc. Enter or Space on a focused icon opens it
   and moves the focus into it, and Esc gives the focus back. The *Data* flyout lists the files
-  opened this session and shows whether STIR was found and where. *Display* has a Dark | Light
-  theme switch, in step with *View > Light theme*. *Settings* can hide the TOF profile plot and
+  opened this session and shows whether STIR was found and where. *Settings* can hide the TOF profile plot and
   lists the keyboard shortcuts.
 - **Slice toolbar with per-axis play (#36, phase 3).** The toolbar under the image has image type
   tabs (Sinogram | Viewgram | Tangential) and one compact row for each axis the image does not show:
@@ -153,6 +158,10 @@ These came out of two independent code reviews, before the split from STIR:
 
 ### Changed
 
+- **Layered look.** The viewer has depth: the image lies on one sheet, and the profile plots and the slice
+  toolbar are raised above it with soft shadows, in new neutral gray (dark) and blue-gray (light) palettes
+  with a teal accent. The image and the slice metrics lost their boxes, the check boxes are drawn as switches
+  with a knob, and the row of 256 colour handles beside the colour bar is hidden.
 - **New layout (#36, phase 1).** The left column of cards is replaced by a narrow icon rail
   (Data, Info, Display, Settings); clicking an icon opens its controls in a flyout beside it and
   clicking again closes it. The image gets most of the window, the TOF profile moves to a
