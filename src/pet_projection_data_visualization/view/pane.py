@@ -38,6 +38,7 @@ pg.setConfigOptions(imageAxisOrder="row-major", antialias=True)  # numpy rows ->
 PLOT_COLUMN_WIDTH = 300       # fixed width of the profile plot column: what the plots show never resizes the image
 NO_PROFILE = "hover over the image"
 NO_LINE_PROFILE = "hover over the image, or choose Free and drag the line"
+FROZEN_ELSEWHERE = "the frozen LOR is not on this image (Esc releases it)"
 REFERENCE_ROOM = 3.0          # the TOF plot shows its reference line up to this many times the highest bin
 OVERLAY_ALPHA = 70            # 0-255: the per-TOF-bin curves are faint, behind the profile of the image
 READOUT_MARGIN = 8            # between the readout and the edges of the image
@@ -504,7 +505,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         b("show_tof_overlay", lambda: ui.silently(
             self.overlay_switch, lambda: self.overlay_switch.setChecked(self.vm.show_tof_overlay)))
         b(("free_line", "show_line_profile"), self._paint_free_line)
-        b("line_profile", self._paint_line_profile)
+        b(("line_profile", "frozen_at"), self._paint_line_profile)
         b(("line_profile", "show_line_profile", "line_mode"), self._paint_line_path)
         b("frozen_at", self._paint_frozen)
         b("tof_marker", self._paint_tof_marker)
@@ -594,10 +595,10 @@ class ProjectionDataPane(QtWidgets.QWidget):
         if prof is None:
             self.line_curve.setData([], [])
             self._set_overlay(())
-            self.line_title.setText(NO_LINE_PROFILE)
+            self.line_title.setText(NO_LINE_PROFILE if self.vm.frozen_at is None else FROZEN_ELSEWHERE)
             return
-        extent = (prof.x_label, prof.x[0], prof.x[-1])
-        if extent != self._line_extent:          # another axis or length: a zoom made for the old one would hide the curve
+        extent = (self.vm.data_number, prof.x_label, prof.x[0], prof.x[-1])
+        if extent != self._line_extent:          # other data, axis or length: a zoom made for the old one would hide the curve
             self._line_extent = extent
             self.line_plot.getPlotItem().vb.enableAutoRange()
         self.line_curve.setData(list(prof.x), list(prof.y))

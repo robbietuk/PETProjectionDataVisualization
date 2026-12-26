@@ -106,6 +106,9 @@ def format_metrics(stats: SliceStats) -> tuple[tuple[str, str], ...]:
 _MODE_CHIP = {SliceMode.SINOGRAM: "Sinogram", SliceMode.VIEWGRAM: "Viewgram", SliceMode.TANGENTIAL: "Tangential"}
 
 
+LOG_CHIP = "log(1 + x)"        # shown with the log display: the colour bar and the levels are not counts then
+
+
 def context_chips(info: ProjDataInfo, sel: Selection) -> tuple[str, ...]:
     """Short labels naming what is on screen: mode, segment, fixed position, TOF state."""
     chips = [_MODE_CHIP[sel.slice_mode], f"segment {sel.segment}",

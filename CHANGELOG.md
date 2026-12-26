@@ -40,6 +40,7 @@ under Unreleased below is the work since the viewer was split out of STIR's `exa
   segment. When a slider, spin box or text field has focus, the key goes to that widget instead.
   Space presses a button or check box reached with Tab; clicking one with the mouse leaves Space to play.
   Left/Right choose another option of a switch, such as Row | Column | Free, reached with Tab.
+- **Log display.** A `log(1 + x)` label above the image says when the colours and levels are not counts.
 - **Finding STIR.** `--stir-path`, then `STIR_PYTHON_PATH`, then a plain `import stir`. A bad
   environment variable gives a warning and falls back to `import stir`.
 - **Command line.** The `pet-projection-data-visualization` command and

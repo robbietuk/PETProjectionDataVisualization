@@ -9,7 +9,7 @@ import pytest
 
 from fakes import SinogramCountingSource, non_tof_source, small_demo
 from pet_projection_data_visualization.model import ProjDataset, SliceMode, TofMode
-from pet_projection_data_visualization.viewmodel import LineMode, ProjectionPaneViewModel
+from pet_projection_data_visualization.viewmodel import LevelMode, LineMode, ProjectionPaneViewModel
 from pet_projection_data_visualization.viewmodel.profiles import (default_free_line, fit_free_line, keep_free_line_inside,
                                                                     line_axis_names)
 
@@ -480,3 +480,44 @@ def test_an_unreadable_tof_bin_costs_only_the_curves_per_bin(monkeypatch):
     pane.set_show_tof_overlay(False)
     pane.set_show_tof_overlay(True)                                             # switching it on again retries
     assert len(pane.line_profile.overlay) == 5
+
+
+def test_a_hidden_tof_profile_is_not_read(monkeypatch):
+    from pet_projection_data_visualization.model import ProjDataset
+    reads = []
+    read = ProjDataset.tof_profile
+    monkeypatch.setattr(ProjDataset, "tof_profile", lambda self, *a, **k: (reads.append(a), read(self, *a, **k))[1])
+    pane, _ = _pane()
+    im = pane.image
+    pane.set_show_tof_profile(False)
+    reads.clear()
+    for i in range(4):
+        pane.hover_at(im.x0 + i + 0.5, im.y0 + 1.5)
+    assert reads == [] and pane.tof_profile is None and pane.line_profile is not None
+    pane.set_show_tof_profile(True)                               # shown again: at once, for the same LOR
+    assert len(reads) == 1 and f"tangential {pane._profile_lor['tangential']}" in pane.tof_profile.title
+
+
+def test_the_free_line_follows_a_segment_whose_axial_positions_start_elsewhere():
+    from dataclasses import replace
+    pane, _ = _pane()
+    pane.set_slice_mode(SliceMode.VIEWGRAM)
+    pane.set_line_mode(LineMode.FREE)
+    image = pane._slice
+    pane._slice = replace(image, row_origin=image.row_origin + 100)     # as many positions, other numbers
+    pane._update_free_line()
+    _, y0, _, y1 = pane.free_line
+    top = image.row_origin + 100 - 0.5
+    assert top <= min(y0, y1) and max(y0, y1) <= top + image.shape[0]
+
+
+def test_the_log_display_is_named_on_screen_with_and_without_locked_levels():
+    pane, _ = _pane()
+    assert not any("log" in chip for chip in pane.context)
+    pane.set_log_display(True)
+    assert pane.context[-1] == "log(1 + x)"
+    pane.set_level_mode(LevelMode.LOCKED)
+    assert "(log)" in pane.context[-1]
+    pane.set_level_mode(LevelMode.ADAPTIVE)
+    pane.set_log_display(False)
+    assert not any("log" in chip for chip in pane.context)

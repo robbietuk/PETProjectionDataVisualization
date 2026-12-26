@@ -543,6 +543,30 @@ def test_presets_are_reachable_with_tab_and_hidden_with_the_note(win, app):
     assert win.pane.scanner_presets.isHidden()
 
 
+def test_the_line_plot_says_when_the_frozen_lor_is_not_on_the_image(win, app):
+    pane = win.vm.pane
+    pane.set_slice_mode(SliceMode.VIEWGRAM)
+    pane.set_value("segment", 0)
+    _cursor_at(win, 0.5, 0.97)
+    pane.toggle_freeze()
+    pane.set_value("segment", 1)                               # fewer axial positions
+    assert pane.line_profile is None and "Esc releases it" in win.pane.line_title.text()
+    pane.hover_leave()
+    pane.release_freeze()
+    assert win.pane.line_title.text().startswith("hover over the image")
+
+
+def test_new_data_of_the_same_size_is_not_drawn_with_the_old_zoom(win, app):
+    view = win.pane.line_plot.getPlotItem().vb
+    for scale in (1.0, 1000.0):
+        assert win.vm.load(_tof_source([scale, 2 * scale]))
+        _cursor_at(win, 0.5, 0.5)
+        app.processEvents()
+        peak = max(win.vm.pane.line_profile.y)
+        assert view.viewRange()[1][0] <= peak <= view.viewRange()[1][1]
+        view.setYRange(0, scale / 100)                         # the user zooms in
+
+
 # ---- the mouse over the image ----
 def _on_screen(pane, x, y):
     """The widget position of a point in axis coordinates."""
