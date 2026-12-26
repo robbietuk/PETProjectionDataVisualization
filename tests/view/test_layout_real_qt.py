@@ -255,3 +255,9 @@ def test_space_works_the_controls_of_a_flyout(win, app):
     QtTest.QTest.keyClick(bounce, QtCore.Qt.Key.Key_Space)
     app.processEvents()
     assert bounce.isChecked() and not win.vm.pane.playing
+    win.rail.open(None)
+    overlay = win.pane.overlay_switch                         # a check box outside the flyouts
+    overlay.setFocus()
+    QtTest.QTest.keyClick(overlay, QtCore.Qt.Key.Key_Space)
+    app.processEvents()
+    assert win.vm.pane.show_tof_overlay and not win.vm.pane.playing

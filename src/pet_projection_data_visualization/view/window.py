@@ -49,8 +49,8 @@ def _uses_key(widget: QtWidgets.QWidget, key: QtCore.Qt.Key) -> bool:
     """Does ``widget`` (the focused one) have its own meaning for ``key``?"""
     Key = QtCore.Qt.Key
     text_entry = (QtWidgets.QLineEdit, QtWidgets.QAbstractSpinBox, QtWidgets.QPlainTextEdit, QtWidgets.QTextEdit)
-    if key == Key.Key_Space:                # a focused rail button opens its flyout, like any push button
-        return isinstance(widget, text_entry) or is_rail_button(widget)
+    if key == Key.Key_Space:                # a check box toggles; a rail button opens its flyout
+        return isinstance(widget, text_entry + (QtWidgets.QCheckBox,)) or is_rail_button(widget)
     if key == Key.Key_Escape:              # closes the flyout or releases the profiles, wherever the focus is
         return False
     if key in (Key.Key_L, Key.Key_F):      # a letter: typed into text fields, type-ahead in combo boxes
@@ -362,7 +362,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
     def _on_shortcut(self, key: QtCore.Qt.Key) -> None:
         focus = self.focusWidget()       # this window's focus child (also right when the window is not active)
         in_flyout = (key == QtCore.Qt.Key.Key_Space and isinstance(focus, QtWidgets.QAbstractButton)
-                     and self.rail.flyouts.isAncestorOf(focus))     # its check boxes and buttons have no other key
+                     and self.rail.flyouts.isAncestorOf(focus))     # its buttons have no other key
         if focus is not None and (in_flyout or _uses_key(focus, key)):
             sc = self._shortcuts[key]
             sc.setEnabled(False)          # or the re-sent key would trigger this shortcut again
