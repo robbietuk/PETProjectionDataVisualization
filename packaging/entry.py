@@ -46,12 +46,12 @@ def _self_test(argv: list[str]) -> int:
         return 2
 
     log_path = os.environ.get("PETPDV_SELF_TEST_LOG")
-    log = open(log_path, "w", encoding="utf-8") if log_path else None  # noqa: SIM115
+    log = open(log_path, "w", encoding="utf-8") if log_path else None
     saved = sys.stdout, sys.stderr
     if log is not None:
         sys.stdout = sys.stderr = log
     try:
-        bundle: str = getattr(sys, "_MEIPASS")     # not in the sys stub: PyInstaller adds it
+        bundle: str = getattr(sys, "_MEIPASS")  # noqa: B009 - not in the sys stub: PyInstaller adds it
         smoke = runpy.run_path(os.path.join(bundle, "ci_smoke.py"), run_name="ci_smoke")
         rc: int = smoke["main"](argv)
         import stir
@@ -63,7 +63,7 @@ def _self_test(argv: list[str]) -> int:
         print(f"STIR_CONFIG_DIR={os.environ.get('STIR_CONFIG_DIR')}")
         print(f"exit status {rc}")
         return rc
-    except BaseException:
+    except BaseException:  # noqa: BLE001 - whatever stops it, also a SystemExit, belongs in the report
         import traceback
 
         traceback.print_exc()  # into the log, which is all a windowed executable has
@@ -115,7 +115,7 @@ def main() -> int:
     if os.environ.get("PETPDV_SELF_TEST") == "1":
         return _self_test(sys.argv[1:])
     if sys.stdout is None:  # windowed Windows executable: give stray writes somewhere to go
-        sys.stdout = sys.stderr = open(os.devnull, "w")  # noqa: SIM115
+        sys.stdout = sys.stderr = open(os.devnull, "w")
     from pet_projection_data_visualization.cli import main as cli_main
 
     return cli_main()

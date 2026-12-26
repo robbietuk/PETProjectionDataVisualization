@@ -35,7 +35,7 @@ def _track(tmp_path, mode, open_issue):
     env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
            "FAKE_LOG": str(log), "FAKE_OPEN": open_issue}
     r = subprocess.run(["bash", str(SCRIPT), mode, "stir-master", "CI against STIR master is failing", str(body)],
-                       env=env, capture_output=True, text=True)
+                       check=False, env=env, capture_output=True, text=True)
     calls = log.read_text().splitlines() if log.exists() else []
     return r.returncode, calls
 
@@ -76,7 +76,7 @@ def test_a_pass_without_an_open_issue_changes_nothing(tmp_path):
 @needs_bash
 def test_bad_arguments_are_rejected(tmp_path):
     assert _track(tmp_path, "maybe", "")[0] == 2
-    assert subprocess.run(["bash", str(SCRIPT), "fail"], capture_output=True).returncode == 2
+    assert subprocess.run(["bash", str(SCRIPT), "fail"], check=False, capture_output=True).returncode == 2
 
 
 def test_workflow_triggers_permissions_and_build_options():

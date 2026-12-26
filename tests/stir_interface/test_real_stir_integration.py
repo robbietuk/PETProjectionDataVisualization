@@ -16,12 +16,12 @@ import pytest
 
 stir = pytest.importorskip("stir")
 
+from test_gateway_contract import check_handle_contract  # noqa: E402
+
 from pet_projection_data_visualization.model import ProjDataset, Selection, SliceMode, TofMode  # noqa: E402
 from pet_projection_data_visualization.stir_interface import open_stir_source  # noqa: E402
 from pet_projection_data_visualization.stir_interface.swig_gateway import SwigStirGateway  # noqa: E402
 from pet_projection_data_visualization.viewmodel import ViewerViewModel  # noqa: E402
-
-from test_gateway_contract import check_handle_contract  # noqa: E402
 
 SCRIPT = pathlib.Path(__file__).resolve().parents[2] / "scripts" / "make_tof_projdata.py"
 
@@ -39,7 +39,7 @@ def _non_tof_path() -> str:
         return env
     try:
         return os.path.join(stir.get_STIR_examples_dir(), "recon_demo", "smalllong.hs")
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 - no example data: the tests that need it are skipped
         return ""
 
 

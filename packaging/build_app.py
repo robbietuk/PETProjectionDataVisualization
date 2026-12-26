@@ -114,7 +114,7 @@ def self_test(bundle: Path, args: list[str], tag: str, out_dir: Path) -> None:
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PETPDV_SELF_TEST="1", PETPDV_SELF_TEST_LOG=str(log))
     env.pop("STIR_CONFIG_DIR", None)  # test the bundle's own config, not the build machine's
     print(f"== self-test ({tag})", flush=True)
-    proc = subprocess.run([str(executable(bundle)), *args, "--out", str(png)], env=env, timeout=300)
+    proc = subprocess.run([str(executable(bundle)), *args, "--out", str(png)], check=False, env=env, timeout=300)
     report = log.read_text(encoding="utf-8", errors="replace") if log.exists() else "(no report)"
     print(report, flush=True)
     if proc.returncode != 0:

@@ -152,13 +152,13 @@ def test_tof_profile_peaks_where_the_phantom_says():
 
 
 @pytest.mark.parametrize("kwargs", [
-    dict(segment=9, view=0, axial=0, tangential=0),
-    dict(segment=0, view=-1, axial=0, tangential=0),        # would wrap to the last view in numpy
-    dict(segment=0, view=12, axial=0, tangential=0),
-    dict(segment=0, view=0, axial=-1, tangential=0),
-    dict(segment=0, view=0, axial=8, tangential=0),
-    dict(segment=0, view=0, axial=0, tangential=-8),
-    dict(segment=0, view=0, axial=0, tangential=8),
+    {"segment": 9, "view": 0, "axial": 0, "tangential": 0},
+    {"segment": 0, "view": -1, "axial": 0, "tangential": 0},        # would wrap to the last view in numpy
+    {"segment": 0, "view": 12, "axial": 0, "tangential": 0},
+    {"segment": 0, "view": 0, "axial": -1, "tangential": 0},
+    {"segment": 0, "view": 0, "axial": 8, "tangential": 0},
+    {"segment": 0, "view": 0, "axial": 0, "tangential": -8},
+    {"segment": 0, "view": 0, "axial": 0, "tangential": 8},
 ])
 def test_tof_profile_rejects_out_of_range_lor(ds, kwargs):
     with pytest.raises(ValueError):

@@ -9,13 +9,13 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6 import QtCore, QtWidgets  # noqa: E402
+from PySide6 import QtCore, QtWidgets
 
-from fakes import non_tof_source, small_demo  # noqa: E402
-from pet_projection_data_visualization.model import SliceMode, TofMode  # noqa: E402
-from pet_projection_data_visualization.view.styling import apply_theme  # noqa: E402
-from pet_projection_data_visualization.view.window import SIDEBAR_WIDTH, ViewerWindow  # noqa: E402
-from pet_projection_data_visualization.viewmodel import LevelMode, ViewerViewModel  # noqa: E402
+from fakes import non_tof_source, small_demo
+from pet_projection_data_visualization.model import SliceMode, TofMode
+from pet_projection_data_visualization.view.styling import apply_theme
+from pet_projection_data_visualization.view.window import SIDEBAR_WIDTH, ViewerWindow
+from pet_projection_data_visualization.viewmodel import LevelMode, ViewerViewModel
 
 
 @pytest.fixture(scope="module")
@@ -156,6 +156,7 @@ def test_typed_level_and_path_controls(win, tmp_path):
 def test_level_edits_handle_tiny_values_and_snap_back_on_rejection(app):
     """Review finding: 6 fixed decimals showed 1e-8-sized data as 0/0, and a rejected bound stayed displayed."""
     import numpy as np
+
     from pet_projection_data_visualization.sources import ArraySource
     vm = ViewerViewModel(lambda o: o)
     w = ViewerWindow(vm)

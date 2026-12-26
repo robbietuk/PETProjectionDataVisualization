@@ -52,7 +52,7 @@ def test_guard_makes_none_true_false_effectively_immortal_and_is_idempotent():
     assert all(guard.EXTRA_REFERENCES <= c < 2 * guard.EXTRA_REFERENCES for c in counts), counts
     assert guard.protect_singletons()
     after = [sys.getrefcount(o) for o in guard.SINGLETONS]
-    assert all(abs(a - c) < 1000 for a, c in zip(after, counts)), (counts, after)
+    assert all(abs(a - c) < 1000 for a, c in zip(after, counts, strict=True)), (counts, after)
 
 
 @pytest.mark.skipif(guard.needs_guard(), reason="only where the objects are already immortal")

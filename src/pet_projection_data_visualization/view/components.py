@@ -10,7 +10,8 @@ Shared behaviour is written once:
 """
 from __future__ import annotations
 
-from typing import Callable, Generic, Hashable, Iterable, TypeVar
+from collections.abc import Callable, Hashable, Iterable
+from typing import Generic, TypeVar
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -159,12 +160,12 @@ class ElidedLabel(QtWidgets.QLabel):
                                              self.contentsRect().width())
 
     @override
-    def minimumSizeHint(self) -> QtCore.QSize:  # noqa: N802 - Qt override
+    def minimumSizeHint(self) -> QtCore.QSize:
         hint = super().minimumSizeHint()
         return QtCore.QSize(min(hint.width(), self.fontMetrics().horizontalAdvance("Mmm…")), hint.height())
 
     @override
-    def paintEvent(self, event: QtGui.QPaintEvent) -> None:  # noqa: N802 - Qt override
+    def paintEvent(self, event: QtGui.QPaintEvent) -> None:
         painter = QtGui.QPainter(self)
         try:
             painter.drawText(self.contentsRect(), int(self.alignment() | QtCore.Qt.AlignmentFlag.AlignVCenter),
@@ -173,7 +174,7 @@ class ElidedLabel(QtWidgets.QLabel):
             painter.end()
 
     @override
-    def resizeEvent(self, event: QtGui.QResizeEvent) -> None:  # noqa: N802 - Qt override
+    def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
         super().resizeEvent(event)
         self.setToolTip(self.text() if self.is_elided() else "")
 
@@ -195,7 +196,7 @@ class Chip(QtWidgets.QFrame):
         self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Fixed, QtWidgets.QSizePolicy.Policy.Fixed)
 
     @override
-    def sizeHint(self) -> QtCore.QSize:  # noqa: N802 - Qt override
+    def sizeHint(self) -> QtCore.QSize:
         return super().sizeHint().expandedTo(self.minimumSize())
 
 
@@ -221,7 +222,7 @@ class ChipRow(QtWidgets.QWidget):
             chip = Chip("")
             self._row.insertWidget(len(self._chips), chip)
             self._chips.append(chip)
-        for chip, text in zip(self._chips, texts):
+        for chip, text in zip(self._chips, texts, strict=False):  # spare chips are hidden below
             chip.label.setText(text)
             chip.setVisible(True)
         for chip in self._chips[len(texts):]:
@@ -272,7 +273,7 @@ class MetricGrid(QtWidgets.QWidget):
             n = len(self._tiles)
             self._grid.addWidget(tile, n // self._shown_columns, n % self._shown_columns)
             self._tiles.append(tile)
-        for tile, (name, value) in zip(self._tiles, pairs):
+        for tile, (name, value) in zip(self._tiles, pairs, strict=False):  # spare tiles are hidden below
             tile.name.setText(name)
             tile.value.setText(value)
             tile.setVisible(True)
@@ -309,12 +310,12 @@ class MetricGrid(QtWidgets.QWidget):
             self._grid.setColumnStretch(c, 1 if c < columns else 0)
 
     @override
-    def minimumSizeHint(self) -> QtCore.QSize:  # noqa: N802 - Qt override
+    def minimumSizeHint(self) -> QtCore.QSize:
         hint = super().minimumSizeHint()
         return QtCore.QSize(min(hint.width(), self._row_width(self._min_columns)), hint.height())
 
     @override
-    def resizeEvent(self, event: QtGui.QResizeEvent) -> None:  # noqa: N802 - Qt override
+    def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
         super().resizeEvent(event)
         self._reflow(event.size().width())
 
@@ -450,28 +451,28 @@ class SidePanel(QtWidgets.QScrollArea):
             self.setMaximumWidth(width)
 
     @override
-    def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:  # noqa: N802 - Qt override
+    def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
         if watched is self.widget() and event.type() == QtCore.QEvent.Type.LayoutRequest:
             self._fit_maximum()          # the content's minimum may have changed (fonts, style, texts)
         return super().eventFilter(watched, event)
 
     @override
-    def showEvent(self, event: QtGui.QShowEvent) -> None:  # noqa: N802 - Qt override
+    def showEvent(self, event: QtGui.QShowEvent) -> None:
         self._fit_maximum()              # the content is polished by now, so its minimum is final
         super().showEvent(event)
 
     @override
-    def changeEvent(self, event: QtCore.QEvent) -> None:  # noqa: N802 - Qt override
+    def changeEvent(self, event: QtCore.QEvent) -> None:
         super().changeEvent(event)
         if event.type() in (QtCore.QEvent.Type.StyleChange, QtCore.QEvent.Type.FontChange):
             self._fit_maximum()          # the frame and the scroll bar may have changed size
 
     @override
-    def minimumSizeHint(self) -> QtCore.QSize:  # noqa: N802 - Qt override
+    def minimumSizeHint(self) -> QtCore.QSize:
         return QtCore.QSize(self._needed_width(), super().minimumSizeHint().height())
 
     @override
-    def sizeHint(self) -> QtCore.QSize:  # noqa: N802 - Qt override
+    def sizeHint(self) -> QtCore.QSize:
         return QtCore.QSize(self.maximumWidth(), super().sizeHint().height())
 
 

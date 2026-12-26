@@ -111,7 +111,7 @@ def test_qt_free_layers_import_without_loading_qt_or_stir(modules):
         "    __import__(m)\n"
         "bad = sorted(m for m in sys.modules if m.split('.')[0] in {'PySide6', 'pyqtgraph', 'stir', 'matplotlib'})\n"
         "assert not bad, bad\n")
-    r = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, "-I", "-c", code], check=False, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
 
 
@@ -150,7 +150,7 @@ def test_theme_and_shared_viewmodel_logic_import_without_qt():
         "    __import__(m)\n"
         "bad = sorted(m for m in sys.modules if m.split('.')[0] in {'PySide6', 'pyqtgraph', 'stir'})\n"
         "assert not bad, bad\n")
-    r = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, "-I", "-c", code], check=False, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
 
 

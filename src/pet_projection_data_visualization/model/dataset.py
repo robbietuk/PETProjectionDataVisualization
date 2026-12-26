@@ -14,7 +14,6 @@ from .info import ProjDataInfo, ProjDataSource
 from .selection import Selection, SliceMode, TofMode
 from .slices import SliceImage, SliceStats, compute_stats, finite_range
 
-
 DEFAULT_CACHE_BYTES = 1 << 30          # 1 GiB for raw segments, the same again at most for reductions
 
 

@@ -8,13 +8,13 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6 import QtCore, QtWidgets  # noqa: E402
+from PySide6 import QtCore, QtWidgets
 
-from pet_projection_data_visualization.model import SliceMode  # noqa: E402
-from pet_projection_data_visualization.view import components as ui  # noqa: E402
-from pet_projection_data_visualization.view.styling import apply_theme  # noqa: E402
-from pet_projection_data_visualization.view.theme import CHIP_HEIGHT, DARK, LIGHT  # noqa: E402
-from pet_projection_data_visualization.viewmodel import COLORMAP_OPTIONS, SLICE_MODE_OPTIONS  # noqa: E402
+from pet_projection_data_visualization.model import SliceMode
+from pet_projection_data_visualization.view import components as ui
+from pet_projection_data_visualization.view.styling import apply_theme
+from pet_projection_data_visualization.view.theme import CHIP_HEIGHT, DARK, LIGHT
+from pet_projection_data_visualization.viewmodel import COLORMAP_OPTIONS, SLICE_MODE_OPTIONS
 
 
 @pytest.fixture(scope="module")
