@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from typing import cast
 
@@ -13,39 +14,58 @@ from ._refcount_guard import protect_singletons
 from .model.dataset import DEFAULT_CACHE_BYTES
 from .sources import make_demo_source
 from .sources.loader import make_source
-from .stir_interface.stir_config import StirSetupActions, is_frozen
+from .stir_interface import probe_stir
+from .stir_interface.stir_config import CONFIG_DIR_ENV_VAR, StirSetupActions, config_dir, is_frozen
 from .view._compat import override
 from .view.styling import apply_theme
 from .view.theme import DEFAULT_PALETTE, PALETTES
-from .view.window import ViewerWindow
+from .view.window import ViewerWindow, saved_theme
 from .viewmodel import ViewerViewModel
+
+SETTINGS_ORGANISATION = "PETProjectionDataVisualization"
+SETTINGS_APPLICATION = "viewer"
+
+
+def open_settings() -> QtCore.QSettings:
+    """Where the viewer remembers its settings between sessions: an INI file in the user's configuration
+    folder (e.g. ``~/.config/PETProjectionDataVisualization/viewer.ini`` on Linux), or in
+    ``$PET_PDV_CONFIG_DIR``, next to the saved STIR path."""
+    if os.environ.get(CONFIG_DIR_ENV_VAR):
+        return QtCore.QSettings(str(config_dir() / f"{SETTINGS_APPLICATION}.ini"), QtCore.QSettings.Format.IniFormat)
+    return QtCore.QSettings(
+        QtCore.QSettings.Format.IniFormat, QtCore.QSettings.Scope.UserScope, SETTINGS_ORGANISATION, SETTINGS_APPLICATION
+    )
 
 
 def build(
     stir_path: str | None = None,
     theme: str = DEFAULT_PALETTE.name,
+    settings: QtCore.QSettings | None = None,
     restart_on_save: bool = False,
     cache_bytes: int | None = DEFAULT_CACHE_BYTES,
 ) -> tuple[ViewerViewModel, ViewerWindow]:
-    """Create the view model (with the real loader, demo data and STIR setup window) and its window.
+    """Create the view model (with the real loader, demo data and STIR setup window) and its window. With
+    ``settings`` the window restores the last session's settings and saves its own when it closes.
 
     ``restart_on_save``: after the STIR setup window saves a path that needs the library path (Linux, macOS),
     restart the viewer so it takes effect. Only for a viewer started from the command line: a restart would end the
     Python session that called ``launch``."""
     protect_singletons()  # also here for callers that build their own window (idempotent)
+    # with settings, a restarted viewer finds the theme in use there; it may have changed since the start
     stir_setup = StirSetupActions(
         cli_path=stir_path,
-        theme=theme,
+        theme=theme if settings is None else None,
         restartable=restart_on_save,
         cache_mib=None if cache_bytes is None else cache_bytes >> 20,
     )
     vm = ViewerViewModel(
         source_factory=lambda obj: make_source(obj, stir_setup.stir_path),
         demo_factory=make_demo_source,
+        stir_probe=lambda: probe_stir(stir_setup.stir_path),
         stir_setup=None if is_frozen() else stir_setup,  # the packaged app has its own STIR
         cache_bytes=cache_bytes,
     )
-    return vm, ViewerWindow(vm, PALETTES[theme])
+    return vm, ViewerWindow(vm, PALETTES[theme], settings)
 
 
 class FileOpenHandler(QtCore.QObject):
@@ -106,12 +126,13 @@ def launch(
     projdata: object = None,
     stir_path: str | None = None,
     demo: bool = False,
-    theme: str = DEFAULT_PALETTE.name,
+    theme: str | None = None,
     restart_on_save: bool = False,
     cache_bytes: int | None = DEFAULT_CACHE_BYTES,
 ) -> int:
-    """Open the viewer. ``projdata`` may be a path, a ``stir.ProjData`` or a ``ProjDataSource``.
-    ``cache_bytes`` bounds the memory used to cache segments (None: unlimited).
+    """Open the viewer. ``projdata`` may be a path, a ``stir.ProjData`` or a ``ProjDataSource``. ``theme``
+    None uses the theme of the last session (dark the first time). ``cache_bytes`` bounds the memory used
+    to cache segments (None: unlimited).
 
     Blocks until the window is closed; returns the Qt exit code. A load failure is shown in the window.
     ``restart_on_save`` is for the command line, see ``build``.
@@ -119,10 +140,12 @@ def launch(
     protect_singletons()  # Python 3.11 + PySide6 6.12 would otherwise abort mid-session (see the module)
     # an existing instance is the GUI application of the caller (e.g. an IPython Qt event loop)
     app = cast(QtWidgets.QApplication, QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv[:1]))
+    settings = open_settings()
+    theme = theme or saved_theme(settings) or DEFAULT_PALETTE.name
     if theme not in PALETTES:
         raise ValueError(f"unknown theme {theme!r}; choose from {sorted(PALETTES)}")
     apply_theme(app, PALETTES[theme])
-    vm, window = build(stir_path, theme, restart_on_save, cache_bytes)
+    vm, window = build(stir_path, theme, settings, restart_on_save, cache_bytes)
     if sys.platform == "darwin":  # only macOS sends QFileOpenEvent
         install_file_open_handler(app, vm, window)
     if demo:

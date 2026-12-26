@@ -11,12 +11,31 @@ from pet_projection_data_visualization._refcount_guard import protect_singletons
 
 _exit_status = 0
 
+# Qt's offscreen platform finds no fonts on Windows and draws every character as a wide box, so every label
+# and button is far wider than in the application. Point it at the system's fonts before Qt starts.
+if sys.platform == "win32" and os.environ.get("QT_QPA_PLATFORM", "offscreen") == "offscreen":
+    os.environ.setdefault("QT_QPA_FONTDIR", str(Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"))
 # a hung test fails with a traceback instead of running into the CI job's timeout (see the module)
 pytest_plugins = ["_test_watchdog"]
 
 # PySide6 6.12.0 on Linux over-releases None/True/False; on Python 3.11 (not immortal yet) that aborts the
 # run with exit status 134. Same guard as the application uses in app.launch; see _refcount_guard.
 protect_singletons()
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _private_settings_folder(tmp_path_factory):
+    """``app.launch`` remembers settings in the user's configuration folder: never touch the real one."""
+    try:
+        from PySide6 import QtCore
+    # guardlint: ignore[exceptions/no-silent-fallback] these tests run without Qt too
+    except ImportError:  # no Qt: nothing can write settings
+        yield
+        return
+    folder = tmp_path_factory.mktemp("settings")
+    for scope in (QtCore.QSettings.Scope.UserScope, QtCore.QSettings.Scope.SystemScope):
+        QtCore.QSettings.setPath(QtCore.QSettings.Format.IniFormat, scope, str(folder))
+    yield
 
 
 @pytest.fixture(autouse=True)

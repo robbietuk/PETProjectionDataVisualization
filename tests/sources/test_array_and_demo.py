@@ -5,7 +5,8 @@ from typing import Any
 import numpy as np
 import pytest
 
-from fakes import known, non_tof_source, shifted_tof_source, small_demo
+from fakes import non_tof_source, shifted_tof_source, small_demo
+from helpers import need
 from pet_projection_data_visualization.sources import ArraySource, make_demo_source
 
 
@@ -101,14 +102,14 @@ def test_numpy_data_has_no_geometry():
 
 def test_demo_geometry_covers_every_bin():
     info = make_demo_source().info
-    g = known(info.geometry)
+    g = need(info.geometry)
     assert g.invented
     for seg in info.segments:
         lo, hi = info.axial_range(seg)
         for axial in range(lo, hi + 1):
             for view in (info.min_view, info.max_view):
                 for tangential in (info.min_tangential, info.max_tangential):
-                    ends = known(g.lor_ends(seg, view, axial, tangential))
+                    ends = need(g.lor_ends(seg, view, axial, tangential))
                     np.testing.assert_allclose(np.hypot(ends[:, 0], ends[:, 1]), 410)
                     assert np.abs(ends[:, 2]).max() <= g.axial_length / 2
 
@@ -119,7 +120,7 @@ def test_demo_tof_positions_agree_with_the_phantom():
     src = make_demo_source()
     axial, tangential = 8, -12
     profile = [src.get_segment(0, k)[0, axial, tangential - src.info.min_tangential] for k in src.info.tof_bins]
-    part = known(known(src.info.geometry).tof_part(0, 0, axial, tangential, int(np.argmax(profile))))
+    part = need(need(src.info.geometry).tof_part(0, 0, axial, tangential, int(np.argmax(profile))))
     assert part[:, 1].min() <= 32 <= part[:, 1].max()
 
 
@@ -129,23 +130,23 @@ def test_info_with_geometry_can_be_compared_and_replaced():
 
 
 def test_a_very_wide_demo_still_fits_its_scanner():
-    g = known(make_demo_source(num_tangential=201).info.geometry)
+    g = need(make_demo_source(num_tangential=201).info.geometry)
     assert max(map(abs, g.s)) == pytest.approx(300)
 
 
 def test_a_demo_with_one_tof_bin_has_no_tof_positions():
-    assert known(make_demo_source(tof_bins=1).info.geometry).k is None
+    assert need(make_demo_source(tof_bins=1).info.geometry).k is None
 
 
 def test_shifted_tof_bins_keep_their_positions():
-    g = known(shifted_tof_source(-2).info.geometry)
-    expected = known(small_demo().info.geometry).tof_part(0, 0, 0, 0, 0)
-    np.testing.assert_allclose(known(g.tof_part(0, 0, 0, 0, -2)), known(expected))
+    g = need(shifted_tof_source(-2).info.geometry)
+    expected = need(small_demo().info.geometry).tof_part(0, 0, 0, 0, 0)
+    np.testing.assert_allclose(need(g.tof_part(0, 0, 0, 0, -2)), need(expected))
 
 
 def test_geometry_fits_only_the_data_it_was_made_for():
     info = make_demo_source().info
-    g = known(info.geometry)
+    g = need(info.geometry)
     assert info.geometry_fits()
     changes: tuple[dict[str, Any], ...] = (
         {"phi": g.phi[:3]},
@@ -163,5 +164,5 @@ def test_geometry_fits_only_the_data_it_was_made_for():
 
 @pytest.mark.parametrize("size", [{}, {"axial_base": 4}, {"num_segments": 13}])
 def test_every_demo_lor_ends_inside_the_invented_scanner(size):
-    g = known(make_demo_source(**size).info.geometry)
+    g = need(make_demo_source(**size).info.geometry)
     assert max(abs(m) + abs(g.h[seg]) for seg, row in g.m.items() for m in row) < g.axial_length / 2

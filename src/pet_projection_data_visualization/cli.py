@@ -53,7 +53,9 @@ def build_parser() -> argparse.ArgumentParser:
         "segments are dropped beyond it; 0 keeps only what is on screen",
     )
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
-    p.add_argument("--theme", choices=("dark", "light"), default="dark", help="colour scheme (default: dark)")
+    p.add_argument(
+        "--theme", choices=("dark", "light"), default=None, help="colour scheme (default: the one used last, else dark)"
+    )
     return p
 
 

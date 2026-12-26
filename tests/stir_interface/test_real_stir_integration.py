@@ -98,7 +98,7 @@ def test_view_model_loads_a_real_file(projdata: str):
     from pet_projection_data_visualization.sources.loader import make_source
 
     vm = ViewerViewModel(make_source)
-    assert vm.load(projdata) and vm.image is not None and vm.error is None
+    assert vm.load(projdata) and vm.pane.image is not None and vm.error is None
 
 
 def test_arrays_read_from_stir_are_freed(projdata):

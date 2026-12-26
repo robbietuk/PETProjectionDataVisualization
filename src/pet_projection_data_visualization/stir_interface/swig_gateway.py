@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import functools
 import importlib
+import importlib.machinery
+import importlib.util
 import logging
 import math
 import os
@@ -178,6 +180,49 @@ def import_stir(
 
 def _origin(attempt: ResolvedStirPath | None) -> str:
     return "" if attempt is None else f" from {attempt.location.python_dir} (given by {attempt.source.value})"
+
+
+STIR_MISSING_HINT = (
+    "Interfile (.hs) files need it. Open one to choose where STIR is installed, or start the viewer "
+    "with --stir-path. To install STIR: conda install -c conda-forge stir"
+)
+
+
+def probe_stir(
+    extra_path: str | None = None, environ: Mapping[str, str] | None = None, config_file: Path | None = None
+) -> tuple[bool, str]:
+    """Can ``import_stir`` find ``stir``, and where? Looks in the same places in the same order, without
+    importing it (importing the compiled module is slow), so (True, ...) means found, loaded when a file needs it."""
+    loaded = sys.modules.get("stir")
+    if loaded is not None:
+        return True, f"STIR loaded from {_module_dir(loaded) or 'an unknown location'}"
+    explicit = bool(extra_path and extra_path.strip())
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # import_stir warns about places that do not exist
+        saved = None if explicit or is_frozen() else load_saved_path(config_file)
+        candidates = stir_candidates(extra_path, os.environ if environ is None else environ, saved)
+    problem = None
+    for candidate in candidates:
+        folder, origin = candidate.location.python_dir, candidate.source.value
+        if not is_dir(folder):
+            reason: str | None = f"STIR python path from {origin} does not exist: {folder}"
+        elif not has_stir(Path(folder)):
+            reason = f"STIR not found in {folder} ({origin})"
+        else:
+            reason = python_mismatch(candidate.location)
+        if reason is None:
+            return True, f"STIR found in {folder} ({origin}); loaded when a file needs it"
+        problem = problem or reason
+    if explicit:  # an explicit request: import_stir looks nowhere else
+        return False, problem or f"STIR not found. {STIR_MISSING_HINT}"
+    try:
+        spec = importlib.util.find_spec("stir")
+    # guardlint: ignore[exceptions/no-silent-fallback] the status line then says that STIR was not found
+    except (ImportError, ValueError):
+        spec = None
+    if spec is None or spec.origin is None:  # no origin: only a folder of that name, not a Python package
+        return False, problem or f"STIR not found. {STIR_MISSING_HINT}"
+    return True, f"STIR found in {Path(spec.origin).parent}; loaded when a file needs it"
 
 
 def _try(fn: Callable[[], _T]) -> _T | None:

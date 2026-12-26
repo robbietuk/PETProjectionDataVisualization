@@ -8,6 +8,7 @@ Holds no UI state; the same dataset can answer any number of different selection
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 
 import numpy as np
 import numpy.typing as npt
@@ -147,13 +148,13 @@ class ProjDataset:
     def slice(self, sel: Selection) -> SliceImage:
         if not sel.is_valid_for(self.info):
             raise ValueError(f"selection {sel} is outside the data ranges")
-        arr = self.segment_array(sel.segment, sel.tof_mode, sel.tof)
+        plane = self._plane(self.segment_array(sel.segment, sel.tof_mode, sel.tof), sel)
         i = self.info
         a_lo, _ = i.axial_range(sel.segment)
         tof_txt = self._tof_title(sel)
         if sel.slice_mode is SliceMode.SINOGRAM:
             return SliceImage(
-                arr[:, sel.axial - a_lo, :],
+                plane,
                 f"Sinogram  segment {sel.segment}, axial {sel.axial}{tof_txt}",
                 "view",
                 "tangential",
@@ -162,7 +163,7 @@ class ProjDataset:
             )
         if sel.slice_mode is SliceMode.VIEWGRAM:
             return SliceImage(
-                arr[sel.view - i.min_view, :, :],
+                plane,
                 f"Viewgram  segment {sel.segment}, view {sel.view}{tof_txt}",
                 "axial",
                 "tangential",
@@ -170,13 +171,53 @@ class ProjDataset:
                 i.min_tangential,
             )
         return SliceImage(
-            arr[:, :, sel.tangential - i.min_tangential],
+            plane,
             f"Tangential slice  segment {sel.segment}, tangential {sel.tangential}{tof_txt}",
             "view",
             "axial",
             i.min_view,
             a_lo,
         )
+
+    def _plane(self, arr: npt.NDArray[np.float32], sel: Selection) -> npt.NDArray[np.float32]:
+        """The slice of ``sel`` out of a segment, shape (views, axial, tangential). A view, not a copy."""
+        if sel.slice_mode is SliceMode.SINOGRAM:
+            return arr[:, sel.axial - self.info.axial_range(sel.segment)[0], :]
+        if sel.slice_mode is SliceMode.VIEWGRAM:
+            return arr[sel.view - self.info.min_view, :, :]
+        return arr[:, :, sel.tangential - self.info.min_tangential]
+
+    def tof_slices(self, sel: Selection, image: SliceImage) -> tuple[SliceImage, ...]:
+        """``image`` (the slice of ``sel``) in every TOF bin. Keeping them keeps no segment in memory.
+        Sinograms are read one at a time where the source can, not as whole segments. The segment on
+        screen stays the one in use."""
+        keep = self.tof_slices_are_cheap(sel)
+        if sel.slice_mode is SliceMode.SINOGRAM and not (keep and self._sinogram_reader() is None):
+            return tuple(replace(image, data=plane) for plane in self._profile_sinograms(sel.segment, sel.axial))
+        before = self._start_streaming(sel.segment)
+        slices: list[SliceImage] = []
+        for k in self.info.tof_bins:
+            key = (sel.segment, k)
+            arr = self._raw.get(key) if keep else self._stream_segment(*key, before)
+            if arr is None:  # all bins fit: keep them like a segment that was asked for, for the next slice
+                arr = self._read_segment(*key)
+                self._raw.put(key, arr)
+            slices.append(replace(image, data=self._plane(arr, sel).copy()))  # the cache may drop the segment
+        return tuple(slices)
+
+    def tof_slices_are_cheap(self, sel: Selection, all_segments: bool = False) -> bool:
+        """Can ``tof_slices`` be asked for one slice after another (of every segment: ``all_segments``) without
+        reading a lot again and again? Not if the TOF bins are too large for the cache together, next to
+        what else is in use: the reduction on screen and the sinograms of a TOF profile."""
+        if self.cache_bytes is None or (sel.slice_mode is SliceMode.SINOGRAM and self._sinogram_reader() is not None):
+            return True
+        i = self.info
+        arrays = i.num_tof_bins + (sel.tof_mode is not TofMode.BIN)
+        values = (
+            sum(int(np.prod(i.expected_shape(s))) for s in (i.segments if all_segments else [sel.segment])) * arrays
+        )
+        values += i.num_tof_bins * i.num_views * i.num_tangential
+        return values * np.dtype(np.float32).itemsize <= self.cache_bytes
 
     def _tof_title(self, sel: Selection) -> str:
         if not self.info.is_tof:

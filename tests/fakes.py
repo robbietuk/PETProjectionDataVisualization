@@ -6,21 +6,13 @@ from __future__ import annotations
 import dataclasses
 import math
 import types
-from typing import TypeVar
 
 import numpy as np
 
+from helpers import need
 from pet_projection_data_visualization.model import ProjDataInfo
 from pet_projection_data_visualization.sources import ArraySource, make_demo_source
 from pet_projection_data_visualization.stir_interface import ProjDataLayout
-
-T = TypeVar("T")
-
-
-def known(value: T | None) -> T:
-    """``value``, for a test that needs it to be there, such as a line of response of a bin inside the ring."""
-    assert value is not None
-    return value
 
 
 def small_demo(**kw) -> ArraySource:
@@ -43,7 +35,7 @@ def shifted_tof_source(min_tof: int, **kw) -> ArraySource:
         min_tof=min_tof,
         max_tof=min_tof + n - 1,
         name=f"tof from {min_tof}",
-        geometry=dataclasses.replace(known(src.info.geometry), min_tof=min_tof),
+        geometry=dataclasses.replace(need(src.info.geometry), min_tof=min_tof),
     )
     return src
 
