@@ -61,8 +61,10 @@ jobs:
         fetch-depth: 0          # tags, for the version (hatch-vcs)
 
     - name: Setup conda environment
+      id: conda
+      continue-on-error: true   # a failed download gets a second try below
       uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3.2.1
-      with:
+      with: &conda
         environment-name: stir-viewer
         create-args: >-
           python=${{ matrix.python-version }}
@@ -74,6 +76,16 @@ jobs:
           pip
         cache-environment: true
         cache-downloads: true
+
+    - name: Wait before trying the conda set-up again
+      if: steps.conda.outcome == 'failure'
+      shell: bash               # the login shell needs the environment that is missing
+      run: sleep 10
+
+    - name: Setup conda environment (second try)
+      if: steps.conda.outcome == 'failure'
+      uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3.2.1
+      with: *conda
 
     - name: Qt system libraries (Linux)
       if: runner.os == 'Linux'
