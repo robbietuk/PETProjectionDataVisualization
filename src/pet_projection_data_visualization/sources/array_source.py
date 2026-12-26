@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Robert Twyman Skelly. Originally developed in STIR (https://github.com/UCL/STIR).
 """Source backed by numpy arrays and ``.npy``/``.npz`` files (no STIR needed)."""
+
 from __future__ import annotations
 
 import os
 import re
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Mapping
 
 import numpy as np
 import numpy.typing as npt
@@ -34,8 +35,9 @@ class ArraySource:
     views, tangential positions and number of TOF bins.
     """
 
-    def __init__(self, segments: Mapping[int, npt.ArrayLike], name: str = "array data",
-                 extra: dict[str, str] | None = None) -> None:
+    def __init__(
+        self, segments: Mapping[int, npt.ArrayLike], name: str = "array data", extra: dict[str, str] | None = None
+    ) -> None:
         if not segments:
             raise ValueError("need at least one segment")
         self._data: dict[int, npt.NDArray[np.float32]] = {}
@@ -54,16 +56,21 @@ class ArraySource:
             if a.shape[0] != ref.shape[0] or a.shape[1] != ref.shape[1] or a.shape[3] != ref.shape[3]:
                 raise ValueError(
                     f"segment {seg} has shape {a.shape}, inconsistent with segment {keys[0]} {ref.shape} "
-                    "(TOF bins, views and tangential positions must match)")
+                    "(TOF bins, views and tangential positions must match)"
+                )
         n_tof, n_view, _, n_tang = (int(n) for n in ref.shape)
         self.info = ProjDataInfo(
             name=name,
-            min_segment=keys[0], max_segment=keys[-1],
-            min_view=0, max_view=n_view - 1,
+            min_segment=keys[0],
+            max_segment=keys[-1],
+            min_view=0,
+            max_view=n_view - 1,
             # STIR convention: tangential positions are centred on zero
-            min_tangential=-(n_tang // 2), max_tangential=-(n_tang // 2) + n_tang - 1,
+            min_tangential=-(n_tang // 2),
+            max_tangential=-(n_tang // 2) + n_tang - 1,
             axial_ranges={s: (0, self._data[s].shape[2] - 1) for s in keys},
-            min_tof=0, max_tof=n_tof - 1,
+            min_tof=0,
+            max_tof=n_tof - 1,
             extra=dict(extra or {}),
         )
         if keys != list(range(keys[0], keys[-1] + 1)):
@@ -79,9 +86,14 @@ class ArraySource:
 
     # ---- STIR's own numpy export --------------------------------------------
     @classmethod
-    def from_stir_as_array(cls, data: npt.ArrayLike, axial_counts: npt.ArrayLike,
-                           segment_numbers: npt.ArrayLike | None = None,
-                           name: str = "array data", extra: dict[str, str] | None = None) -> ArraySource:
+    def from_stir_as_array(
+        cls,
+        data: npt.ArrayLike,
+        axial_counts: npt.ArrayLike,
+        segment_numbers: npt.ArrayLike | None = None,
+        name: str = "array data",
+        extra: dict[str, str] | None = None,
+    ) -> ArraySource:
         """Split the array returned by STIR's ``ProjData.as_array()`` into segments.
 
         That array is ``(tof, sinograms, views, tangential)`` (3D without the TOF axis in old STIR
@@ -98,18 +110,23 @@ class ArraySource:
         counts = [int(c) for c in np.atleast_1d(axial_counts)]
         if any(c < 1 for c in counts):
             raise ValueError(f"axial counts must be positive, got {counts}")
-        segs = (standard_segment_sequence(len(counts)) if segment_numbers is None
-                else [int(s) for s in np.atleast_1d(segment_numbers)])
+        segs = (
+            standard_segment_sequence(len(counts))
+            if segment_numbers is None
+            else [int(s) for s in np.atleast_1d(segment_numbers)]
+        )
         if len(segs) != len(counts):
             raise ValueError(f"{len(segs)} segment numbers but {len(counts)} axial counts")
         if sum(counts) != arr.shape[1]:
-            raise ValueError(f"axial counts add up to {sum(counts)} sinograms, but the array has "
-                             f"{arr.shape[1]} (shape {arr.shape}: expected (tof, sinograms, views, tangential))")
+            raise ValueError(
+                f"axial counts add up to {sum(counts)} sinograms, but the array has "
+                f"{arr.shape[1]} (shape {arr.shape}: expected (tof, sinograms, views, tangential))"
+            )
         segments: dict[int, npt.NDArray[np.float32]] = {}
         start = 0
-        for seg, n in zip(segs, counts):
+        for seg, n in zip(segs, counts, strict=True):
             # (tof, axial, view, tang) -> (tof, view, axial, tang)
-            segments[seg] = arr[:, start:start + n].transpose(0, 2, 1, 3)
+            segments[seg] = arr[:, start : start + n].transpose(0, 2, 1, 3)
             start += n
         return cls(segments, name=name, extra=extra)
 
@@ -120,27 +137,33 @@ class ArraySource:
         path = Path(path)
         suffix = path.suffix.lower()
         if suffix == ".npy":
-            return cls({0: np.load(path)}, name=path.name,
-                       extra={"format": "numpy .npy (treated as segment 0)"})
+            return cls({0: np.load(path)}, name=path.name, extra={"format": "numpy .npy (treated as segment 0)"})
         if suffix == ".npz":
             with np.load(path) as z:
                 if "as_array" in z.files:
                     if "axial_counts" not in z.files:
-                        raise ValueError(f"{path.name} has 'as_array' but no 'axial_counts' "
-                                         "(number of axial positions per segment, see the README)")
+                        raise ValueError(
+                            f"{path.name} has 'as_array' but no 'axial_counts' "
+                            "(number of axial positions per segment, see the README)"
+                        )
                     unknown = set(z.files) - {"as_array", "axial_counts", "segment_numbers"}
                     if unknown:
                         raise ValueError(f"unexpected keys {sorted(unknown)} in {path.name}")
                     return cls.from_stir_as_array(
-                        z["as_array"], z["axial_counts"],
+                        z["as_array"],
+                        z["axial_counts"],
                         z["segment_numbers"] if "segment_numbers" in z.files else None,
-                        name=path.name, extra={"format": "numpy .npz (STIR ProjData.as_array layout)"})
+                        name=path.name,
+                        extra={"format": "numpy .npz (STIR ProjData.as_array layout)"},
+                    )
                 segs: dict[int, npt.NDArray[np.generic]] = {}
                 for key in z.files:
                     m = re.fullmatch(r"segment_(-?\d+)", key)
                     if not m:
-                        raise ValueError(f"unexpected key {key!r} in {path.name}; use 'segment_<n>', "
-                                         "or 'as_array' + 'axial_counts' for STIR's ProjData.as_array() layout")
+                        raise ValueError(
+                            f"unexpected key {key!r} in {path.name}; use 'segment_<n>', "
+                            "or 'as_array' + 'axial_counts' for STIR's ProjData.as_array() layout"
+                        )
                     segs[int(m.group(1))] = z[key]
             return cls(segs, name=path.name, extra={"format": "numpy .npz"})
         raise ValueError(f"unsupported array file type: {path.suffix}")

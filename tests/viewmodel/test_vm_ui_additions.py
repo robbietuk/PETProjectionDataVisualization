@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 from fakes import non_tof_source, small_demo
+from helpers import as_is, need
 from pet_projection_data_visualization.model import ProjDataset, Selection, SliceMode, TofMode
 from pet_projection_data_visualization.model.slices import SliceStats
 from pet_projection_data_visualization.viewmodel import ViewerViewModel, formatting
 
 
 def make_vm(src=None):
-    vm = ViewerViewModel(lambda o: o)
+    vm = ViewerViewModel(as_is)
     if src is not None:
         vm.load(src)
     return vm
@@ -46,7 +47,7 @@ def test_context_chips_describe_mode_segment_position_and_tof():
 def test_error_can_be_dismissed_and_reappears_on_next_failure():
     vm = ViewerViewModel(lambda o: (_ for _ in ()).throw(OSError("bad")))
     vm.load("x")
-    assert "bad" in vm.error
+    assert "bad" in need(vm.error)
     vm.clear_error()
     assert vm.error is None
     seen = []
@@ -60,7 +61,7 @@ def test_clear_error_notifies_once_and_is_harmless_without_error():
     seen = []
     vm.subscribe(seen.append)
     vm.clear_error()
-    assert seen == []                       # nothing changed, nothing notified
+    assert seen == []  # nothing changed, nothing notified
 
 
 def test_format_metrics_handles_nan_stats():

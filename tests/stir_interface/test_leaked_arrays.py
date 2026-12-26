@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """``ArrayReader`` with stand-ins for STIR's ``as_array``; the real one is in test_real_stir_integration.py."""
+
 import ctypes
 import sys
 import weakref
@@ -33,7 +34,7 @@ def test_leaked_arrays_are_freed_and_correct():
         got = reader.read(as_array)
         np.testing.assert_array_equal(got, [[0, 1, 2], [3, 4, 5]])
         del got
-    assert len(arrays) == 5 and all(a() is None for a in arrays)       # two of them in the trial
+    assert len(arrays) == 5 and all(a() is None for a in arrays)  # two of them in the trial
 
 
 def test_a_leaked_array_of_another_type_is_freed_after_conversion():
@@ -51,6 +52,7 @@ def test_a_leaked_array_of_another_type_is_freed_after_conversion():
 def test_a_failing_trial_does_not_fail_the_read():
     def broken():
         raise RuntimeError("no sinogram")
+
     freed = []
 
     def as_array():
@@ -67,6 +69,7 @@ def test_a_failing_trial_does_not_fail_the_read():
 def test_correct_arrays_are_left_alone():
     def as_array():
         return np.ones((2, 3), np.float32)
+
     assert not returns_leaked_arrays(as_array)
     reader, made = ArrayReader(), []
     for _ in range(3):
@@ -84,12 +87,12 @@ def test_arrays_that_someone_else_holds_are_left_alone():
     reader = ArrayReader()
     for _ in range(5):
         reader.read(FakeArray(kept).as_array)
-    after = sys.getrefcount(kept)       # counted outside the assert, which adds some itself
+    after = sys.getrefcount(kept)  # counted outside the assert, which adds some itself
     assert after == before
 
     leaking = ArrayReader()
-    leaking.read(leaky)                              # the trial shows the fault ...
-    leaking.read(lambda: np.ones(3, np.float32))     # ... but this array has nothing to give back
+    leaking.read(leaky)  # the trial shows the fault ...
+    leaking.read(lambda: np.ones(3, np.float32))  # ... but this array has nothing to give back
     held = [np.ones(3, np.float32)] * 3
     before = sys.getrefcount(held[0])
     leaking.read(lambda: held[0])
@@ -97,7 +100,7 @@ def test_arrays_that_someone_else_holds_are_left_alone():
     assert after == before
 
 
-def test_the_gateway_frees_segments_and_sinograms():
+def test_the_gateway_frees_segments_and_sinograms(monkeypatch):
     pd, freed = FakeProjData(), []
 
     class Leaky(FakeArray):
@@ -110,8 +113,14 @@ def test_the_gateway_frees_segments_and_sinograms():
         def get_sinogram(self, axial):
             return Leaky(self._a[:, axial, :])
 
-    pd.get_segment_by_view = lambda segment, tof=0: Leaky(pd.data[(segment, tof)])
-    pd.get_sinogram = lambda axial, segment, odd=False, tof=0: Leaky(pd.data[(segment, tof)][:, axial, :])
+    def segment_by_view(segment, tof=0):
+        return Leaky(pd.data[(segment, tof)])
+
+    def sinogram(axial, segment, odd=False, tof=0):
+        return Leaky(pd.data[(segment, tof)][:, axial, :])
+
+    monkeypatch.setattr(pd, "get_segment_by_view", segment_by_view)
+    monkeypatch.setattr(pd, "get_sinogram", sinogram)
     handle = SwigStirGateway(stir_module=make_fake_stir(pd)).wrap(pd)
     for _ in range(2):
         np.testing.assert_array_equal(handle.read_segment(1, -1), pd.data[(1, -1)])

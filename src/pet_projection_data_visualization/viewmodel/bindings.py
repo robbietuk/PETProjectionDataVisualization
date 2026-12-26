@@ -6,11 +6,12 @@ A view registers ``registry.bind("colormap", update_fn)`` once; the registry sub
 model and calls each binding at most once per notification, in registration order, only if one of
 its property names changed. Replaces the long ``if "x" in names`` chain a window would otherwise have.
 """
+
 from __future__ import annotations
 
-from typing import Callable, Iterable
+from collections.abc import Callable, Iterable
 
-from .observable import Observed, ObservableObject
+from .observable import ObservableObject, Observed
 
 
 def observed_names(obj_or_type: object) -> tuple[str, ...]:

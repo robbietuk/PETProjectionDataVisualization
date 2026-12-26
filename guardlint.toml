@@ -1,0 +1,4 @@
+# guardlint: its default rules, and this project's own in lint/rules.py. Run by pre-commit (see CONTRIBUTING.md, "guardlint").
+# guardlint-baseline.json records the findings from before guardlint was added, so only new ones fail.
+[python-plugins]
+paths = ["lint/rules.py"]

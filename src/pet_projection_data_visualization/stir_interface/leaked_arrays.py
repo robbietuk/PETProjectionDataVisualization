@@ -14,11 +14,12 @@ Giving back a reference that is not spare would crash Python, so it is done only
 
 With a STIR that does not have the fault, nothing is done.
 """
+
 from __future__ import annotations
 
 import ctypes
 import sys
-from typing import Callable
+from collections.abc import Callable
 
 import numpy as np
 import numpy.typing as npt
@@ -44,8 +45,12 @@ def returns_leaked_arrays(make: Callable[[], object]) -> bool:
     if sys.implementation.name != "cpython":
         return False
     (a, count_a), (b, count_b) = _counted(make), _counted(make)
-    leaked = (isinstance(a, np.ndarray) and isinstance(b, np.ndarray) and a is not b
-              and count_a == count_b == _normal_count() + 1)
+    leaked = (
+        isinstance(a, np.ndarray)
+        and isinstance(b, np.ndarray)
+        and a is not b
+        and count_a == count_b == _normal_count() + 1
+    )
     if leaked:
         _give_back(a)
         _give_back(b)
@@ -53,12 +58,14 @@ def returns_leaked_arrays(make: Callable[[], object]) -> bool:
 
 
 class ArrayReader:
-    """Calls ``as_array`` functions, and frees what they return once it is no longer used."""
+    """Calls ``as_array`` functions, and frees what they return once the caller lets go of it."""
 
     def __init__(self) -> None:
-        self._leaks: bool | None = None      # not tried yet
+        self._leaks: bool | None = None  # not tried yet
 
-    def read(self, as_array: Callable[[], object], trial: Callable[[], object] | None = None) -> npt.NDArray[np.float32]:
+    def read(
+        self, as_array: Callable[[], object], trial: Callable[[], object] | None = None
+    ) -> npt.NDArray[np.float32]:
         """The result of ``as_array()`` as float32. ``trial`` is a cheaper ``as_array`` of the same library
         for the trial at the first read (default: ``as_array`` itself)."""
         if self._leaks is None:
@@ -73,6 +80,6 @@ class ArrayReader:
         if trial is not None:
             try:
                 return returns_leaked_arrays(trial)
-            except Exception:       # the trial is only a cheaper stand-in: its failure must not fail the read
+            except Exception:  # noqa: BLE001 - only a cheaper stand-in: its failure must not fail the read
                 pass
         return returns_leaked_arrays(as_array)

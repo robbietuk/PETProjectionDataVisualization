@@ -6,17 +6,26 @@ Rules of this file: widgets send user input to view-model commands, and redraw f
 properties when told they changed (declaratively, through a ``BindingRegistry``). No selection
 logic, no data access, no formatting; colours come from the active ``Palette``.
 """
+
 from __future__ import annotations
 
 import contextlib
-from typing import Callable, Generator, ParamSpec, TypeVar, cast
+from collections.abc import Callable, Generator
+from typing import ParamSpec, TypeVar, cast
 
 import numpy as np
 import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from ..viewmodel import (COLORMAP_OPTIONS, LEVEL_MODE_OPTIONS, SLICE_MODE_OPTIONS, TOF_MODE_OPTIONS,
-                         BindingRegistry, LevelMode, ViewerViewModel)
+from ..viewmodel import (
+    COLORMAP_OPTIONS,
+    LEVEL_MODE_OPTIONS,
+    SLICE_MODE_OPTIONS,
+    TOF_MODE_OPTIONS,
+    BindingRegistry,
+    LevelMode,
+    ViewerViewModel,
+)
 from . import components as ui
 from .stir_setup_dialog import StirSetupDialog
 from .styling import apply_theme, fit_graphics_width, style_graphics_widget, style_histogram, style_plot
@@ -25,10 +34,12 @@ from .tof_plot import TofViewBox
 
 pg.setConfigOptions(imageAxisOrder="row-major", antialias=True)  # numpy rows -> screen rows
 
-SIDEBAR_WIDTH = 340            # the widest the side panel gets; it narrows down to its content's minimum
-LEVEL_LOCK_TIP = ("Colour levels (L): Adaptive recomputes Min/Max for every slice; Locked keeps Min/Max and the "
-                  "colour bar constant while you change view, axial position, segment, TOF bin, slice mode or "
-                  "log display. Typing a level or dragging the histogram locks at the new values.")
+SIDEBAR_WIDTH = 340  # the widest the side panel gets; it narrows down to its content's minimum
+LEVEL_LOCK_TIP = (
+    "Colour levels (L): Adaptive recomputes Min/Max for every slice; Locked keeps Min/Max and the "
+    "colour bar constant while you change view, axial position, segment, TOF bin, slice mode or "
+    "log display. Typing a level or dragging the histogram locks at the new values."
+)
 
 _P = ParamSpec("_P")
 _T = TypeVar("_T")
@@ -49,9 +60,9 @@ def _uses_key(widget: QtWidgets.QWidget, key: QtCore.Qt.Key) -> bool:
     text_entry = (QtWidgets.QLineEdit, QtWidgets.QAbstractSpinBox, QtWidgets.QPlainTextEdit, QtWidgets.QTextEdit)
     if key == Key.Key_Space:
         return isinstance(widget, text_entry)
-    if key == Key.Key_L:                   # a letter: typed into text fields, type-ahead in combo boxes
-        return isinstance(widget, (QtWidgets.QComboBox,) + text_entry)
-    return isinstance(widget, (QtWidgets.QAbstractSlider, QtWidgets.QComboBox) + text_entry)
+    if key == Key.Key_L:  # a letter: typed into text fields, type-ahead in combo boxes
+        return isinstance(widget, (QtWidgets.QComboBox, *text_entry))
+    return isinstance(widget, (QtWidgets.QAbstractSlider, QtWidgets.QComboBox, *text_entry))
 
 
 @contextlib.contextmanager
@@ -73,9 +84,9 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.resize(1320, 840)
         self._geometry_key: tuple[object, ...] | None = None
         self._applying_levels = False
-        self._levels_from_histogram = False     # set while a histogram drag is handed to the view model
+        self._levels_from_histogram = False  # set while a histogram drag is handed to the view model
         self._painted_levels: tuple[float, float] | None = None
-        self._stir_setup_pending = False         # the STIR setup window is scheduled or open
+        self._stir_setup_pending = False  # the STIR setup window is scheduled or open
         self._build_menu()
         self._build_layout()
         self._pixel_label = QtWidgets.QLabel("")
@@ -118,15 +129,17 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.sidebar = self._build_sidebar()
         row.addWidget(self.sidebar)
         self.pages = QtWidgets.QStackedWidget()
-        self.empty = ui.EmptyState("No projection data loaded",
-                                   "Open an Interfile header (.hs), a .npy/.npz array, or try the synthetic TOF demo.")
+        self.empty = ui.EmptyState(
+            "No projection data loaded",
+            "Open an Interfile header (.hs), a .npy/.npz array, or try the synthetic TOF demo.",
+        )
         self.empty.add_action("Open file...", self._open_file, primary=True)
         self.empty.add_action("Load demo data", lambda: self._run(self.vm.load_demo))
         self.pages.addWidget(self.empty)
         self.pages.addWidget(self._build_viewer_page())
         main = QtWidgets.QVBoxLayout()
         main.setSpacing(GAP)
-        self.banner = ui.Banner()          # outside the pages: visible even if the first load fails
+        self.banner = ui.Banner()  # outside the pages: visible even if the first load fails
         self.banner.dismissed.connect(lambda: self.vm.clear_error())
         main.addWidget(self.banner)
         main.addWidget(self.pages, 1)
@@ -186,22 +199,23 @@ class ViewerWindow(QtWidgets.QMainWindow):
         display = self.display_card = ui.Card("Display")
         self.cmap_control = ui.ChoiceCombo(COLORMAP_OPTIONS)
         self.cmap_control.choiceChanged.connect(self._slot(lambda: self.vm.set_colormap))
-        self.level_control = ui.SegmentedControl(LEVEL_MODE_OPTIONS)      # Adaptive | Locked
+        self.level_control = ui.SegmentedControl(LEVEL_MODE_OPTIONS)  # Adaptive | Locked
         self.level_control.setAccessibleName("Colour levels: adaptive or locked")
         self.level_control.setToolTip(LEVEL_LOCK_TIP)
         self.level_control.choiceChanged.connect(self._slot(lambda: self.vm.set_level_mode))
         self.global_button = QtWidgets.QPushButton("Lock to global range")
         self.global_button.setAccessibleName("Lock colour levels to the global range of the data set")
-        self.global_button.setToolTip("Lock Min/Max at the range of the whole data set in the current TOF mode "
-                                      "(reads every segment once).")
+        self.global_button.setToolTip(
+            "Lock Min/Max at the range of the whole data set in the current TOF mode (reads every segment once)."
+        )
         self.global_button.clicked.connect(lambda: self._run(self.vm.lock_global_range))
         display.body.addWidget(ui.LabeledRow("Colour map", self.cmap_control))
-        display.body.addWidget(self.level_control)          # full width, like the other mode controls
+        display.body.addWidget(self.level_control)  # full width, like the other mode controls
         display.body.addWidget(self.global_button)
         self.level_edits: dict[str, ui.NumberEdit] = {}
         for key, label in (("low", "Min level"), ("high", "Max level")):
-            edit = ui.NumberEdit()                   # any magnitude, e.g. 1e-8; commits on Enter/focus-out
-            edit.setMinimumWidth(96)                 # a minimum, not a fixed width: the panel can narrow
+            edit = ui.NumberEdit()  # any magnitude, e.g. 1e-8; commits on Enter/focus-out
+            edit.setMinimumWidth(96)  # a minimum, not a fixed width: the panel can narrow
             edit.valueEdited.connect(self._level_bound_slot(key))
             self.level_edits[key] = edit
             display.body.addWidget(ui.LabeledRow(label, edit))
@@ -214,7 +228,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.info_view = QtWidgets.QPlainTextEdit()
         self.info_view.setReadOnly(True)
         self.info_view.setLineWrapMode(QtWidgets.QPlainTextEdit.LineWrapMode.NoWrap)
-        self.info_view.setObjectName("Mono")             # monospace comes from the stylesheet
+        self.info_view.setObjectName("Mono")  # monospace comes from the stylesheet
         self.info_view.setMinimumHeight(180)
         info.body.addWidget(self.info_view)
         col.addWidget(info)
@@ -226,6 +240,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
 
         def on_change(value: int) -> None:
             self._run(self.vm.set_value, dim, value)
+
         ctrl.userChanged.connect(on_change)
         card.body.addWidget(ctrl)
         return ctrl
@@ -237,7 +252,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         col.setSpacing(GAP)
         header = QtWidgets.QHBoxLayout()
         header.setSpacing(GAP)
-        self.title_label = ui.ElidedLabel("")     # a long title is elided; the chips keep their size
+        self.title_label = ui.ElidedLabel("")  # a long title is elided; the chips keep their size
         self.title_label.setObjectName("Title")
         self.chips = ui.ChipRow()
         header.addWidget(self.title_label, 1)
@@ -248,7 +263,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.glw = pg.GraphicsLayoutWidget()
         self.plot = self.glw.addPlot(row=0, col=0)
         self.plot.setAspectLocked(False)
-        self.plot.invertY(True)          # like imshow: row 0 on top
+        self.plot.invertY(True)  # like imshow: row 0 on top
         # Shown as a fixed image (axes and ticks kept): no wheel/drag zoom or pan, no context menu,
         # no auto-range button. The range is set to the image extent in _draw_image.
         self.plot.setMouseEnabled(x=False, y=False)
@@ -271,7 +286,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         # x (TOF bin) is fixed to the data set's bins; wheel, drag, double-click and "A" act on y (counts)
         self.tof_view = TofViewBox()
         self.tof_plot = pg.PlotWidget(viewBox=self.tof_view)
-        self.tof_plot.getPlotItem().setMenuEnabled(False)    # its x-axis entries would move the TOF bins out of view
+        self.tof_plot.getPlotItem().setMenuEnabled(False)  # its x-axis entries would move the TOF bins out of view
         self.tof_plot.setLabel("bottom", "TOF bin")
         self.tof_plot.setLabel("left", "counts")
         self.tof_plot.setTitle("hover over the image")
@@ -305,16 +320,17 @@ class ViewerWindow(QtWidgets.QMainWindow):
             self._shortcuts[key] = sc
 
     def _on_shortcut(self, key: QtCore.Qt.Key) -> None:
-        focus = self.focusWidget()       # this window's focus child (also right when the window is not active)
+        focus = self.focusWidget()  # this window's focus child (also right when the window is not active)
         if focus is not None and _uses_key(focus, key):
             sc = self._shortcuts[key]
-            sc.setEnabled(False)          # or the re-sent key would trigger this shortcut again
+            sc.setEnabled(False)  # or the re-sent key would trigger this shortcut again
             code = int(getattr(key, "value", key))
-            text = chr(code).lower() if 0x20 <= code < 0x7F else ""    # Space, letters: what the key types
+            text = chr(code).lower() if 0x20 <= code < 0x7F else ""  # Space, letters: what the key types
             try:
                 for kind in (QtCore.QEvent.Type.KeyPress, QtCore.QEvent.Type.KeyRelease):
                     QtWidgets.QApplication.sendEvent(
-                        focus, QtGui.QKeyEvent(kind, key, QtCore.Qt.KeyboardModifier.NoModifier, text))
+                        focus, QtGui.QKeyEvent(kind, key, QtCore.Qt.KeyboardModifier.NoModifier, text)
+                    )
             finally:
                 sc.setEnabled(True)
             return
@@ -338,7 +354,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.tof_curve.setSymbolBrush(p.curve)
         self.tof_curve.setSymbolPen(p.curve)
         self.tof_marker_line.setPen(pg.mkPen(p.marker, width=2))
-        fit_graphics_width(self.glw)       # the plot title or the axes may have changed
+        fit_graphics_width(self.glw)  # the plot title or the axes may have changed
 
     # ------------------------------------------------------------------ user input -> commands
     def _run(self, command: Callable[_P, object], *args: _P.args, **kwargs: _P.kwargs) -> None:
@@ -359,7 +375,8 @@ class ViewerWindow(QtWidgets.QMainWindow):
 
     def _open_file(self) -> None:
         path, _ = QtWidgets.QFileDialog.getOpenFileName(
-            self, "Open projection data", "", "Projection data (*.hs *.npy *.npz);;All files (*)")
+            self, "Open projection data", "", "Projection data (*.hs *.npy *.npz);;All files (*)"
+        )
         if path:
             self._run(self.vm.load, path)
 
@@ -368,12 +385,14 @@ class ViewerWindow(QtWidgets.QMainWindow):
             self._run(self.vm.load_path, self.path_edit.text())
 
     def _save_image(self) -> None:
-        path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Save image", "slice.png",
-                                                        "PNG image (*.png);;All files (*)")
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(
+            self, "Save image", "slice.png", "PNG image (*.png);;All files (*)"
+        )
         if not path:
             return
         try:
             from pyqtgraph.exporters import ImageExporter
+
             ImageExporter(self.plot).export(path)
         except Exception as exc:  # noqa: BLE001 - show it in the banner, don't crash the viewer
             self.vm.report_error(f"Could not save the image: {exc}")
@@ -392,7 +411,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
             StirSetupDialog(setup, self).exec()
         finally:
             self._stir_setup_pending = False
-        self._run(self.vm.finish_stir_setup)      # after Save: restart, or load the file again
+        self._run(self.vm.finish_stir_setup)  # after Save: restart, or load the file again
 
     def _on_timer(self) -> None:
         self.vm.tick()
@@ -419,14 +438,16 @@ class ViewerWindow(QtWidgets.QMainWindow):
         b = self.bindings.bind
         b("window_title", lambda: self.setWindowTitle(self.vm.window_title))
         b("status", lambda: self.statusBar().showMessage(self.vm.status))
-        b("source_path", lambda: self.path_edit.setText(self.vm.source_path))   # a real path or empty
+        b("source_path", lambda: self.path_edit.setText(self.vm.source_path))  # a real path or empty
         b("source_label", lambda: self.title_label.setText(self.vm.source_label))
         b("loaded", self._show_page)
         b("loaded", lambda: self.act_save.setEnabled(self.vm.loaded))
         b("loaded", self._enable_controls)
         b("error", lambda: self.banner.show_message(self.vm.error))
-        b("tof_available", lambda: (self.tof_box.setVisible(self.vm.tof_available),
-                                    self.tof_dock.setVisible(self.vm.tof_available)))
+        b(
+            "tof_available",
+            lambda: (self.tof_box.setVisible(self.vm.tof_available), self.tof_dock.setVisible(self.vm.tof_available)),
+        )
         b("dimensions", self._paint_dimensions)
         b("slice_mode", lambda: self.mode_control.set_choice(self.vm.slice_mode))
         b("tof_mode", lambda: self.tof_mode_control.set_choice(self.vm.tof_mode))
@@ -437,7 +458,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         b("level_mode", self._paint_level_mode)
         b("log_display", lambda: ui.silently(self.log_switch, lambda: self.log_switch.setChecked(self.vm.log_display)))
         b("image", self._draw_image)
-        b(("levels", "level_mode"), self._paint_levels)       # after the image, as before
+        b(("levels", "level_mode"), self._paint_levels)  # after the image, as before
         b("info_text", lambda: self.info_view.setPlainText(self.vm.info_text))
         b("pixel_text", lambda: self._pixel_label.setText(self.vm.pixel_text))
         b("tof_range", self._paint_tof_range)
@@ -493,14 +514,14 @@ class ViewerWindow(QtWidgets.QMainWindow):
             self.hist.setLevels(*levels)
             if self.vm.level_mode is LevelMode.LOCKED:
                 if self._levels_from_histogram or levels == self._painted_levels:
-                    self.hist.vb.updateAutoRange()       # settle a pending adaptive range before reading it
+                    self.hist.vb.updateAutoRange()  # settle a pending adaptive range before reading it
                     lo, hi = self.hist.getHistogramRange()
                     self.hist.setHistogramRange(min(lo, levels[0]), max(hi, levels[1]), padding=0)
                 else:
                     self.hist.setHistogramRange(*levels)
             else:
                 self.hist.autoHistogramRange()
-            for key, value in zip(("low", "high"), levels):
+            for key, value in zip(("low", "high"), levels, strict=True):
                 self.level_edits[key].set_value(value)
         finally:
             self._applying_levels = False
@@ -508,7 +529,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
 
     def _paint_tof_range(self) -> None:
         r = self.vm.tof_range
-        if r is not None:                         # non-TOF data hides the plot
+        if r is not None:  # non-TOF data hides the plot
             self.tof_view.set_tof_range(*r)
 
     def _paint_tof_profile(self) -> None:
@@ -537,9 +558,8 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.plot.setLabel("bottom", im.col_label)
         self.plot.setLabel("left", im.row_label)
         self.plot.setTitle(im.title)
-        fit_graphics_width(self.glw)       # the plot title or the axes may have changed
+        fit_graphics_width(self.glw)  # the plot title or the axes may have changed
         key = (im.data.shape, im.row_label, im.col_label, im.x0, im.y0, im.width, im.height)
         if key != self._geometry_key:
             self._geometry_key = key
-            self.plot.setRange(xRange=(im.x0, im.x0 + im.width), yRange=(im.y0, im.y0 + im.height),
-                               padding=0)
+            self.plot.setRange(xRange=(im.x0, im.x0 + im.width), yRange=(im.y0, im.y0 + im.height), padding=0)

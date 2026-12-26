@@ -1,30 +1,39 @@
 # SPDX-License-Identifier: Apache-2.0
 """Colour scheme and stylesheet: pure Python, runs without Qt."""
+
 import re
 
 import pytest
 
 from pet_projection_data_visualization.view import theme
-from pet_projection_data_visualization.view.theme import DARK, LIGHT, PALETTES, TEXT_PAIRS, build_stylesheet, contrast_ratio
+from pet_projection_data_visualization.view.theme import (
+    DARK,
+    LIGHT,
+    PALETTES,
+    TEXT_PAIRS,
+    Palette,
+    build_stylesheet,
+    contrast_ratio,
+)
 
 HEX = re.compile(r"^#[0-9a-f]{6}$")
 
 
 @pytest.mark.parametrize("palette", PALETTES.values(), ids=lambda p: p.name)
-def test_every_token_is_a_hex_colour(palette):
+def test_every_token_is_a_hex_colour(palette: Palette):
     colours = theme.palette_colours(palette)
     assert colours and all(HEX.match(v) for v in colours.values()), colours
 
 
 @pytest.mark.parametrize("palette", PALETTES.values(), ids=lambda p: p.name)
-@pytest.mark.parametrize("fg,bg", TEXT_PAIRS)
-def test_text_pairs_meet_wcag_aa(palette, fg, bg):
+@pytest.mark.parametrize(("fg", "bg"), TEXT_PAIRS)
+def test_text_pairs_meet_wcag_aa(palette: Palette, fg, bg):
     ratio = contrast_ratio(getattr(palette, fg), getattr(palette, bg))
     assert ratio >= 4.5, f"{palette.name}: {fg} on {bg} is {ratio:.2f}:1"
 
 
 @pytest.mark.parametrize("palette", PALETTES.values(), ids=lambda p: p.name)
-def test_surfaces_are_distinguishable(palette):
+def test_surfaces_are_distinguishable(palette: Palette):
     assert contrast_ratio(palette.canvas, palette.surface) > 1.02
     assert contrast_ratio(palette.surface, palette.raised) > 1.02
     assert contrast_ratio(palette.surface, palette.border) > 1.1
@@ -39,12 +48,12 @@ def test_contrast_ratio_known_values():
     assert contrast_ratio("#000000", "#ffffff") == pytest.approx(21.0)
     assert contrast_ratio("#777777", "#777777") == pytest.approx(1.0)
     assert contrast_ratio("#ffffff", "#000000") == contrast_ratio("#000000", "#ffffff")
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="expected #rrggbb"):
         theme.luminance("red")
 
 
 @pytest.mark.parametrize("palette", PALETTES.values(), ids=lambda p: p.name)
-def test_stylesheet_uses_only_palette_colours_and_braces_balance(palette):
+def test_stylesheet_uses_only_palette_colours_and_braces_balance(palette: Palette):
     css = build_stylesheet(palette)
     assert css.count("{") == css.count("}") and "{{" not in css and "}}" not in css
     allowed = set(theme.palette_colours(palette).values())
@@ -61,13 +70,14 @@ def test_stylesheet_covers_every_component_object_name():
 
 
 def test_light_and_dark_stylesheets_differ_only_in_colours():
-    strip = lambda s: re.sub(r"#[0-9a-fA-F]{6}\b", "#X", s)       # noqa: E731
+    strip = lambda s: re.sub(r"#[0-9a-fA-F]{6}\b", "#X", s)  # noqa: E731
     assert strip(build_stylesheet(DARK)) == strip(build_stylesheet(LIGHT))
 
 
 def test_theme_module_does_not_import_qt():
     import ast
     import inspect
+
     tree = ast.parse(inspect.getsource(theme))
     roots = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
     roots |= {n.module.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module}
@@ -92,9 +102,11 @@ def test_disabled_text_and_monospace_rules_exist():
 
 
 @pytest.mark.parametrize("palette", PALETTES.values(), ids=lambda p: p.name)
-def test_subtle_roles_sit_between_the_surface_and_the_strong_ones(palette):
+def test_subtle_roles_sit_between_the_surface_and_the_strong_ones(palette: Palette):
     # card outlines are quieter than control outlines, but still visible on a card
-    assert 1.1 < contrast_ratio(palette.surface, palette.border_subtle) < contrast_ratio(palette.surface, palette.border)
+    assert (
+        1.1 < contrast_ratio(palette.surface, palette.border_subtle) < contrast_ratio(palette.surface, palette.border)
+    )
     # the chip fill is told apart from the card behind it, and text stays readable on it
     assert contrast_ratio(palette.surface, palette.accent_subtle) > 1.1
     assert ("text", "accent_subtle") in TEXT_PAIRS and ("on_accent", "accent_hover") in TEXT_PAIRS

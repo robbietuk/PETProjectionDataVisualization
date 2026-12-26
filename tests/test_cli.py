@@ -7,7 +7,7 @@ from pet_projection_data_visualization.cli import build_parser
 def test_positional_and_old_style_filename_options():
     p = build_parser()
     assert p.parse_args(["a.hs"]).path == "a.hs"
-    assert p.parse_args(["-f", "b.hs"]).filename == "b.hs"          # the old tool's option
+    assert p.parse_args(["-f", "b.hs"]).filename == "b.hs"  # the old tool's option
     assert p.parse_args(["--filename", "c.hs"]).filename == "c.hs"
 
 
@@ -33,19 +33,54 @@ def test_version_option_prints_the_package_version(capsys):
     import re
 
     from pet_projection_data_visualization import __version__
+
     with pytest.raises(SystemExit) as e:
         build_parser().parse_args(["--version"])
     out = capsys.readouterr().out.strip()
     assert e.value.code == 0 and out.endswith(__version__)
     # PEP 440, as produced by hatch-vcs from a vX.Y.Z tag (plus .devN+g<hash> between tags)
-    assert re.fullmatch(r"\d+\.\d+\.\d+((a|b|rc)\d+)?(\.dev\d+)?(\+[0-9A-Za-z.]+)?|\d+\.\d+(\.dev\d+)?(\+[0-9A-Za-z.]+)?",
-                        __version__), __version__
+    assert re.fullmatch(
+        r"\d+\.\d+\.\d+((a|b|rc)\d+)?(\.dev\d+)?(\+[0-9A-Za-z.]+)?|\d+\.\d+(\.dev\d+)?(\+[0-9A-Za-z.]+)?", __version__
+    ), __version__
+
+
+def test_cache_size_option_in_mib():
+    p = build_parser()
+    assert p.parse_args([]).cache_size == 1024 and p.parse_args(["--cache-size", "256"]).cache_size == 256
+    assert p.parse_args(["--cache-size", "0"]).cache_size == 0
+    for bad in ("-1", "lots", "1.5"):
+        with pytest.raises(SystemExit):
+            p.parse_args(["--cache-size", bad])
+
+
+def test_cli_default_cache_size_is_the_model_default():
+    from pet_projection_data_visualization.cli import DEFAULT_CACHE_MIB
+    from pet_projection_data_visualization.model.dataset import DEFAULT_CACHE_BYTES
+
+    assert DEFAULT_CACHE_MIB * (1 << 20) == DEFAULT_CACHE_BYTES
+
+
+def test_main_passes_the_cache_size_in_bytes(monkeypatch):
+    import sys
+    import types
+
+    from pet_projection_data_visualization.cli import main
+
+    calls = []
+    monkeypatch.setitem(
+        sys.modules,
+        "pet_projection_data_visualization.app",
+        types.SimpleNamespace(launch=lambda *a, **kw: calls.append((a, kw)) or 0),
+    )
+    assert main(["--demo", "--cache-size", "3"]) == 0
+    assert calls[0][1]["cache_bytes"] == 3 << 20
 
 
 def test_main_launches_with_restart_on_save(monkeypatch):
     """Only a viewer started from the command line may restart itself after the STIR setup."""
     import pet_projection_data_visualization.app as app
     from pet_projection_data_visualization.cli import main
+
     seen = {}
     monkeypatch.setattr(app, "launch", lambda *a, **k: seen.update(k, args=a) or 0)
     assert main(["--stir-path", "/s", "a.hs"]) == 0
@@ -58,24 +93,29 @@ def test_build_wires_the_stir_setup_into_the_view_model(monkeypatch):
     from PySide6 import QtWidgets
 
     from pet_projection_data_visualization.app import build
+    from pet_projection_data_visualization.stir_interface.stir_config import StirSetupActions
+
     _ = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    vm, win = build("/cli/stir", restart_on_save=True)
+    vm, win = build("/cli/stir", restart_on_save=True, cache_bytes=5 << 20)
     try:
         service = vm._stir_service
+        assert isinstance(service, StirSetupActions)
         assert service.stir_path == "/cli/stir" and service._restartable and service.initial_path() == "/cli/stir"
+        assert service._cache_mib == 5 and vm._cache_bytes == 5 << 20
     finally:
         win.close()
 
 
-@pytest.mark.parametrize("broken", ["app", "stir_interface.stir_config"])       # Qt, or already numpy
+@pytest.mark.parametrize("broken", ["app", "stir_interface.stir_config"])  # Qt, or already numpy
 def test_main_undoes_a_restart_whose_library_path_breaks_the_viewer(monkeypatch, broken):
     import sys
 
     from pet_projection_data_visualization import cli
     from pet_projection_data_visualization.cli import main
+
     undone = []
     monkeypatch.setattr(cli, "restart_without_library_path", undone.append)
-    monkeypatch.setitem(sys.modules, f"pet_projection_data_visualization.{broken}", None)     # its import fails
+    monkeypatch.setitem(sys.modules, f"pet_projection_data_visualization.{broken}", None)  # its import fails
     with pytest.raises(ImportError):
         main(["a.hs"])
     assert undone == [["a.hs"]]
@@ -89,6 +129,7 @@ def test_the_packaged_app_has_no_setup_window(monkeypatch):
     from PySide6 import QtWidgets
 
     from pet_projection_data_visualization.app import build
+
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     _ = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     vm, win = build()
@@ -102,6 +143,8 @@ def test_the_restart_helpers_need_only_the_standard_library():
     """They must work when the library path of a restart breaks numpy or Qt."""
     import subprocess
     import sys
-    code = ("import sys\nsys.modules['numpy'] = sys.modules['PySide6'] = None\n"
-            "import pet_projection_data_visualization.cli")
+
+    code = (
+        "import sys\nsys.modules['numpy'] = sys.modules['PySide6'] = None\nimport pet_projection_data_visualization.cli"
+    )
     subprocess.run([sys.executable, "-c", code], check=True)

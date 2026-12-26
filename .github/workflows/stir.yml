@@ -2,6 +2,8 @@
 # login shell so the environment is active) and on how STIR runs its Python tests:
 # pytest with real projection data, then an example run.
 # conda-forge's `stir` 6.4.0 is built for linux-64, linux-aarch64, osx-64, osx-arm64 and win-64, Python 3.11 to 3.14.
+# Pull requests run each Python once, spread over the operating systems; pushes to main, releases and manual
+# runs test all twelve combinations (see test.yml).
 name: real STIR
 
 on:
@@ -10,12 +12,18 @@ on:
       - main
   pull_request:
     # pull requests into any branch (stacked PRs included): every PR is tested once, before merging
+    paths-ignore: ['**.md', 'docs/**', '.vscode/**']
   workflow_dispatch:
   # build.yml calls this before publishing a release
   workflow_call:
 
 permissions:
   contents: read
+
+# a new push to a pull request cancels the runs of its older commits; every other run is kept
+concurrency:
+  group: real-stir-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   # STIR release the test data is taken from (raw files from github.com/UCL/STIR)
@@ -31,19 +39,27 @@ jobs:
     timeout-minutes: 30
     strategy:
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
-        python-version: ["3.11", "3.12", "3.13", "3.14"]   # every Python conda-forge stir is built for
+        # every Python conda-forge stir is built for
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || '["ubuntu-24.04", "macos-latest", "windows-latest"]') }}
+        python-version: ${{ fromJSON(github.event_name == 'pull_request' && '["3.11", "3.14"]' || '["3.11", "3.12", "3.13", "3.14"]') }}
+        include:
+          # the pull request's Windows and macOS jobs; in the full matrix they are already there
+          - os: windows-latest
+            python-version: "3.12"
+          - os: macos-latest
+            python-version: "3.13"
       fail-fast: false
     name: stir-${{ matrix.os }}-py${{ matrix.python-version }}
     env:
       QT_QPA_PLATFORM: offscreen
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
+        persist-credentials: false
         fetch-depth: 0          # tags, for the version (hatch-vcs)
 
     - name: Setup conda environment
-      uses: mamba-org/setup-micromamba@v2
+      uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3.2.1
       with:
         environment-name: stir-viewer
         create-args: >-
@@ -78,27 +94,21 @@ jobs:
         echo "::notice title=STIR::$(micromamba list stir --json | python -c 'import json,sys; print([p["version"] for p in json.load(sys.stdin) if p["name"]=="stir"])') config in $(cat .stir_config_dir); activation set ${STIR_CONFIG_DIR:-nothing}"
 
     - name: Fetch STIR test data
-      run: |
-        mkdir -p stir_data
-        base=https://raw.githubusercontent.com/UCL/STIR/${STIR_DATA_TAG}
-        for f in examples/recon_demo/smalllong.hs examples/recon_demo/smalllong.s \
-                 recon_test_pack/Utahscat600k_ca_seg4.hs recon_test_pack/Utahscat600k_ca_seg4.s; do
-          curl -fsSL --retry 3 -o "stir_data/$(basename "$f")" "$base/$f"
-        done
-        ls -l stir_data
+      run: >-
+        bash scripts/ci_fetch_stir_data.sh stir_data
+        examples/recon_demo/smalllong.hs examples/recon_demo/smalllong.s
+        recon_test_pack/Utahscat600k_ca_seg4.hs recon_test_pack/Utahscat600k_ca_seg4.s
 
     - name: pytest with real STIR
       run: |
         source scripts/ci_stir_env.sh
-        for hs in stir_data/smalllong.hs stir_data/Utahscat600k_ca_seg4.hs; do
-          echo "::group::pytest on $hs"
-          # -rs lists skips; the real-STIR tests must not be among them
-          STIR_TEST_PROJDATA="$hs" python -m pytest -ra --junitxml="pytest-$(basename "$hs" .hs).xml" 2>&1 | tee -a pytest.log
-          echo "::endgroup::"
-        done
-        STIR_TEST_PROJDATA=stir_data/smalllong.hs python -m pytest -q tests/stir_interface/test_real_stir_integration.py -rs \
-          | tee real_stir.log
-        if grep -q "SKIPPED" real_stir.log; then echo "real-STIR tests were skipped"; exit 1; fi
+        # the whole suite once, then the tests that read the file again on a second one
+        STIR_TEST_PROJDATA=stir_data/smalllong.hs python -m pytest -ra --junitxml=pytest-smalllong.xml 2>&1 | tee pytest.log
+        STIR_TEST_PROJDATA=stir_data/Utahscat600k_ca_seg4.hs python -m pytest -ra --junitxml=pytest-Utahscat600k_ca_seg4.xml \
+          tests/stir_interface 2>&1 | tee -a pytest.log
+        # -ra lists the skipped tests; the real-STIR tests must have run
+        grep -q "[1-9][0-9]* passed" pytest.log
+        if grep -E "SKIPPED.*test_real_stir_integration" pytest.log; then echo "::error::real-STIR tests were skipped"; exit 1; fi
 
     - name: Report pytest failures as annotations
       if: failure()
@@ -111,12 +121,11 @@ jobs:
 
     - name: Upload test results for debugging
       if: failure()
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: stir-${{ matrix.os }}-py${{ matrix.python-version }}
         path: |
           pytest-*.xml
-          real_stir.log
           pytest.log
           ci_smoke.png
         retention-days: 7

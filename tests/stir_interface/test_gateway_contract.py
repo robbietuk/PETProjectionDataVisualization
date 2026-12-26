@@ -3,6 +3,7 @@
 
 The real-STIR variant lives in test_real_stir_integration.py and reuses ``check_handle_contract``.
 """
+
 import numpy as np
 import pytest
 
@@ -31,8 +32,8 @@ def check_handle_contract(h: StirProjDataHandle) -> None:
             assert a.dtype == np.float32
             assert a.shape == (n_view, hi - lo + 1, n_tang)
             assert np.isfinite(a).all()
-            np.testing.assert_array_equal(a, h.read_segment(seg, tof))      # repeatable
-    with pytest.raises(Exception):                                          # noqa: B017 - any failure is fine
+            np.testing.assert_array_equal(a, h.read_segment(seg, tof))  # repeatable
+    with pytest.raises(Exception):  # noqa: B017, PT011 - any failure is fine
         h.read_segment(lay.max_segment + 5, lay.min_tof)
 
     # one sinogram must equal the corresponding slice of the segment
@@ -58,7 +59,10 @@ def _swig_over_fake_stir_indices_only():
     return SwigStirGateway(stir_module=make_fake_stir(pd)).wrap(pd)
 
 
-@pytest.mark.parametrize("make", [_fake_handle, _swig_over_fake_stir, _swig_over_fake_stir_indices_only],
-                         ids=["fake-handle", "swig-gateway-fake-stir", "swig-gateway-segment-indices-only"])
+@pytest.mark.parametrize(
+    "make",
+    [_fake_handle, _swig_over_fake_stir, _swig_over_fake_stir_indices_only],
+    ids=["fake-handle", "swig-gateway-fake-stir", "swig-gateway-segment-indices-only"],
+)
 def test_handle_contract(make):
     check_handle_contract(make())
