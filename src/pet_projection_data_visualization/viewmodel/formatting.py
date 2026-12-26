@@ -103,16 +103,6 @@ def dataset_summary(info: ProjDataInfo) -> str:
     )
 
 
-_EXACT_PIXEL = 2.0**24  # float32, which the pixels are, holds every whole number up to here
-_EXACT_SUM = 2.0**53  # and float64, which they are added up in, up to here
-
-
-def format_count(value: float, exact_up_to: float = _EXACT_PIXEL) -> str:
-    """``value`` with every digit if it is a whole number of at most ``exact_up_to``, else with 6 digits.
-    Larger whole numbers may have been rounded already, so all their digits would look exact without being so."""
-    return f"{value:.0f}" if value.is_integer() and abs(value) <= exact_up_to else f"{value:.6g}"
-
-
 def describe_slice(image: SliceImage, stats: SliceStats) -> str:
     rows, cols = image.shape
     pixels_exact = max(abs(stats.minimum), abs(stats.maximum)) <= _EXACT_PIXEL
@@ -127,6 +117,16 @@ def describe_slice(image: SliceImage, stats: SliceStats) -> str:
             f"non-zero:    {100 * stats.nonzero_fraction:.1f} %",
         ]
     )
+
+
+_EXACT_PIXEL = 2.0**24  # float32, which the pixels are, holds every whole number up to here
+_EXACT_SUM = 2.0**53  # and float64, which they are added up in, up to here
+
+
+def format_count(value: float, exact_up_to: float = _EXACT_PIXEL) -> str:
+    """``value`` with every digit if it is a whole number of at most ``exact_up_to``, else with 6 digits.
+    Larger whole numbers may have been rounded already, so all their digits would look exact without being so."""
+    return f"{value:.0f}" if value.is_integer() and abs(value) <= exact_up_to else f"{value:.6g}"
 
 
 def format_pixel(image: SliceImage, row: int, col: int, value: float) -> str:
