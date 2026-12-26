@@ -19,8 +19,9 @@ def test_timeout_seconds(raw, expected):
     assert timeout_seconds({} if raw is None else {ENV_VAR: raw}) == expected
 
 
-def _run_child_pytest(tmp_path: pathlib.Path, body: str, timeout: str) -> subprocess.CompletedProcess[str]:
-    (tmp_path / "test_child.py").write_text(f"import time\n\n\ndef test_child():\n    {body}\n")
+def _run_child_pytest(tmp_path: pathlib.Path, body: str, timeout: str,
+                      header: str = "") -> subprocess.CompletedProcess[str]:
+    (tmp_path / "test_child.py").write_text(f"import time\n{header}\n\ndef test_child():\n    {body}\n")
     env = {**os.environ, ENV_VAR: timeout,
            "PYTHONPATH": os.pathsep.join([str(TESTS_DIR), os.environ.get("PYTHONPATH", "")])}
     return subprocess.run(
@@ -39,3 +40,17 @@ def test_a_quick_test_is_not_affected(tmp_path):
     result = _run_child_pytest(tmp_path, "time.sleep(0.01)", timeout="5")
     assert result.returncode == 0, result.stdout + result.stderr
     assert "1 passed" in result.stdout
+
+
+def test_a_hang_during_collection_ends_the_run(tmp_path):
+    result = _run_child_pytest(tmp_path, "pass", timeout="1", header="time.sleep(60)")
+    assert result.returncode != 0
+    assert "Timeout" in result.stderr and "test_child" in result.stderr, result.stderr
+
+
+def test_a_hang_after_the_last_test_ends_the_run(tmp_path):
+    # An atexit handler runs after pytest has finished, while the interpreter shuts down. (stdout is not
+    # checked: the watchdog ends the process without flushing Python's buffers.)
+    result = _run_child_pytest(tmp_path, "atexit.register(time.sleep, 60)", timeout="1", header="import atexit")
+    assert result.returncode != 0
+    assert "Timeout" in result.stderr, result.stderr
