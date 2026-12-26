@@ -161,7 +161,7 @@ class IconRail(QtWidgets.QFrame):
             self.peek.setVisible(False)
             return
         self._peeking = key
-        self.peek.setText(self._peek_text[key]())
+        self.peek.setText(ui.breakable(self._peek_text[key]()))
         self.peek.adjustSize()
         button = self.buttons[key]
         top = button.mapTo(self._host, QtCore.QPoint(0, 0)).y()

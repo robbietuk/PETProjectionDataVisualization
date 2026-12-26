@@ -164,10 +164,9 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self._build_info_flyout(self.rail.add_flyout(
             "info", "Info", "Data set", "Data set: scanner, dimensions and all metadata",
             peek=lambda: self.vm.pane.summary if self.vm.loaded else "No data loaded"))
-        self.display_card = self.rail.add_flyout(
+        self._build_display_flyout(self.rail.add_flyout(
             "display", "Display", "Display", "Display: colour map, log display and theme",
-            peek=self._display_peek)
-        self._build_display_flyout(self.display_card)
+            peek=self._display_peek))
         self._build_settings_flyout(self.rail.add_flyout(
             "settings", "Settings", "Profiles and settings",
             "Profiles and settings: profile plots, animation speed and keyboard shortcuts",
@@ -213,7 +212,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         card.body.addWidget(_section("Recent files"))
         self.recent_list = QtWidgets.QVBoxLayout()           # one button per file, rebuilt when the list changes
         self.recent_list.setSpacing(2)
-        self.recent_buttons: list[QtWidgets.QPushButton] = []
+        self.recent_buttons: list[ui.ElidedButton] = []
         self.no_recent_label = QtWidgets.QLabel("No files opened yet")
         self.no_recent_label.setObjectName("Muted")
         self.recent_list.addWidget(self.no_recent_label)
@@ -244,7 +243,8 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.theme_control.setAccessibleName("Theme")
         self.theme_control.set_choice(self.palette_tokens.name)
         self.theme_control.choiceChanged.connect(self._on_theme_chosen)
-        display.body.addWidget(ui.LabeledRow("Colour map", self.cmap_control))
+        self.cmap_row = ui.LabeledRow("Colour map", self.cmap_control)
+        display.body.addWidget(self.cmap_row)
         display.body.addWidget(self.log_switch)
         display.body.addWidget(ui.LabeledRow("Theme", self.theme_control))
 
@@ -503,7 +503,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         b("window_title", lambda: self.setWindowTitle(self.vm.window_title))
         b("status", lambda: self.statusBar().showMessage(self.vm.status))
         b("source_path", lambda: self.path_edit.setText(self.vm.source_path))   # a real path or empty
-        b("source_label", lambda: self.loaded_label.setText(self.vm.source_label))
+        b("source_label", lambda: self.loaded_label.setText(ui.breakable(self.vm.source_label)))
         b("loaded", self._show_page)
         b("loaded", lambda: self.act_save.setEnabled(self.vm.loaded))
         b("loaded", self._enable_controls)
@@ -543,8 +543,8 @@ class ViewerWindow(QtWidgets.QMainWindow):
             QtCore.QTimer.singleShot(0, self._restore_panel_sizes)   # once the pane shows its plots
 
     def _enable_controls(self) -> None:
-        for card in (self.toolbar, self.display_card):
-            card.setEnabled(self.vm.loaded)
+        for widget in (self.toolbar, self.cmap_row, self.log_switch):      # the theme needs no data
+            widget.setEnabled(self.vm.loaded)
 
     def _paint_rows(self) -> None:
         rows = {row.name: row for row in self.vm.pane.axis_rows}
@@ -569,10 +569,11 @@ class ViewerWindow(QtWidgets.QMainWindow):
     def _paint_recent_files(self) -> None:
         for button in self.recent_buttons:
             self.recent_list.removeWidget(button)
+            button.hide()                         # deleted later: until then it would lie over the new list
             button.deleteLater()
         self.recent_buttons = []
         for path in self.vm.recent_files:
-            button = QtWidgets.QPushButton(os.path.basename(path) or path)
+            button = ui.ElidedButton(os.path.basename(path) or path)
             button.setProperty("variant", "ghost")
             button.setProperty("align", "left")
             button.setToolTip(path)

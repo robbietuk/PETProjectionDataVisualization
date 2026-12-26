@@ -29,7 +29,7 @@ from .observable import Observed, ObservableObject
 from .options import COLORMAPS, LevelMode
 from .playback import PlayMode, next_play_value
 from .profiles import (FreeLine, LineMode, LineProfile, Lor, TofProfile, default_free_line, image_position,
-                       fit_free_line, line_axis_names, line_profile_for, lor_at, tof_profile)
+                       fit_free_line, keep_free_line_inside, line_axis_names, line_profile_for, lor_at, tof_profile)
 from .readout import DEFAULT_CORNER, Corner, readout_corner
 
 DIM_LABELS = {
@@ -376,7 +376,11 @@ class ProjectionPaneViewModel(ObservableObject):
         line = (float(x0), float(y0), float(x1), float(y1))
         if self.line_mode is not LineMode.FREE or not all(np.isfinite(line)) or not self._ready():
             return
-        self.free_line = self._free_line_drawn = line
+        assert self._slice is not None and self.free_line is not None, "Free mode always has a line"
+        inside = keep_free_line_inside(line, self.free_line, self._slice)
+        self.free_line = self._free_line_drawn = inside
+        if inside != line:
+            self._mark_changed("free_line")       # draw it back inside, also if it has not changed here
         self._update_line_profile()
 
     @_command
@@ -412,6 +416,7 @@ class ProjectionPaneViewModel(ObservableObject):
             return
         self._frozen = None
         self.frozen_at = None
+        self._last_pixel = None           # the next hover redraws the profiles, also on the pixel it left
         self._on_status("Profiles follow the cursor")
         if self._ready():
             self._update_profiles()

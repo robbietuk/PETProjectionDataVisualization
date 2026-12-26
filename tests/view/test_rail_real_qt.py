@@ -207,7 +207,9 @@ def test_a_mouse_click_on_a_rail_button_does_not_move_the_focus_into_the_flyout(
 def test_data_flyout_lists_recent_files_and_opens_them(win):
     assert win.recent_buttons == [] and not win.no_recent_label.isHidden()
     win.vm.load("/scans/first.hs")
+    replaced = win.recent_buttons[0]
     win.vm.load("/scans/second.npz")
+    assert replaced.isHidden()
     assert [b.text() for b in win.recent_buttons] == ["second.npz", "first.hs"]
     assert win.recent_buttons[1].toolTip() == os.path.abspath("/scans/first.hs") and win.no_recent_label.isHidden()
     win.recent_buttons[1].click()
@@ -309,3 +311,28 @@ def test_a_hidden_window_does_not_leave_its_watcher_on_the_application(app):
     assert not rail.watching_app
     host.deleteLater()
     QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+
+
+def test_long_file_names_stay_recognisable_in_the_data_flyout_and_its_peek(win):
+    name = "patient_0123_FDG_listmode_scatter_corrected_attenuation_corrected_frame"
+    for end in ("_v1.hs", "_v2.hs", "_A&B.hs"):
+        win.vm.load(f"/scans/{name}{end}")
+    win.rail.open("data")
+    QtWidgets.QApplication.processEvents()
+    texts = [b.text() for b in win.recent_buttons]
+    assert texts[0].endswith("A&&B.hs") and texts[1].endswith("_v2.hs") and texts[2].endswith("_v1.hs")
+    for button in win.recent_buttons:
+        assert "\u2026" in button.text() and button.text().startswith("patient")
+        assert button.fontMetrics().horizontalAdvance(button.text().replace("&&", "&")) <= button.width()
+    win.rail.open(None)
+    win.rail.show_peek("data")
+    peek = win.rail.peek
+    widest = peek.fontMetrics().boundingRect(0, 0, peek.width(), 2000, QtCore.Qt.TextFlag.TextWordWrap, peek.text())
+    assert f"{name}_A&B.hs" in peek.text().replace("\u200b", "") and widest.width() <= peek.width()
+
+
+def test_the_theme_can_be_changed_before_any_data_is_loaded(app):
+    window = ViewerWindow(ViewerViewModel(_factory))
+    assert window.theme_control.isEnabled()
+    assert not window.cmap_control.isEnabled() and not window.log_switch.isEnabled()
+    window.close()
