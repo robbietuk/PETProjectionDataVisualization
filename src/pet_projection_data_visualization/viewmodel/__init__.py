@@ -12,6 +12,7 @@ from .options import (
     ChoiceOptions,
     LevelMode,
 )
+from .stir_setup import StirSetupService, StirSetupViewModel
 from .viewer_viewmodel import DimensionState, DisplayImage, TofProfile, ViewerViewModel
 
 __all__ = [
@@ -27,6 +28,8 @@ __all__ = [
     "LevelMode",
     "ObservableObject",
     "Observed",
+    "StirSetupService",
+    "StirSetupViewModel",
     "TofProfile",
     "ViewerViewModel",
     "observed_names",

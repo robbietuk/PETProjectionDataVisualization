@@ -133,7 +133,7 @@ def test_nonexistent_path_is_reported(monkeypatch):
 
 def test_explicit_path_is_searched_first_and_env_var_is_honoured(tmp_path, monkeypatch):
     (tmp_path / "stir").mkdir()
-    (tmp_path / "stir" / "__init__.py").write_text("MARK = 'from tmp'\n")
+    (tmp_path / "stir" / "__init__.py").write_text("class ProjData: pass\nMARK = 'from tmp'\n")
     monkeypatch.delitem(sys.modules, "stir", raising=False)
     monkeypatch.setattr(sys, "path", list(sys.path))
     assert import_stir(str(tmp_path)).MARK == "from tmp"
