@@ -526,7 +526,10 @@ class ProjectionPaneViewModel(ObservableObject):
             return
         if mode is LevelMode.LOCKED:
             if self.image is None or not _has_range(self.image.data):
-                self._on_status("Colour levels not locked: this slice has no range of values. Type Min and Max instead")
+                self._on_status(
+                    "Colour levels not locked: every bin was shown with the same value. "
+                    "Lock on a slice with counts, or use Global range"
+                )
                 self._mark_changed("level_mode")  # snap the switch back
                 return
             lo, hi = self._shown_levels()
