@@ -62,7 +62,8 @@ class ByteBudget:
         """The next time on the clock that orders the entries by last use."""
         return next(self._clock)
 
-    def _enforce(self, newest: _Evictable, key: Hashable) -> None:
+    def enforce(self, newest: _Evictable | None = None, key: Hashable = None) -> None:
+        """Drop entries until the rest fits, but not ``key`` of ``newest`` (the entry just added)."""
         if self.max_bytes is None or self.nbytes <= self.max_bytes:
             return
         victims = [((not spare, tick), c, k) for c in self._caches for k, spare, tick, _ in c.entries()
@@ -72,21 +73,23 @@ class ByteBudget:
             if self.nbytes <= self.max_bytes:
                 return
 
-    def _make_room(self, size: int, stale_before: int | None) -> bool:
-        """Whether ``size`` more bytes fit, after dropping spare entries last used before ``stale_before``
-        if that is needed and enough. Nothing is dropped when it is not enough."""
+    def make_room(self, size: int, cache: _Evictable | None = None, before: int | None = None,
+                  spare_only: bool = False) -> bool:
+        """Whether ``size`` more bytes fit, after dropping entries of ``cache`` if that is needed and enough
+        (nothing is dropped when it is not): spare ones first, then, unless ``spare_only``, the others, the
+        least recently used first and only those last used before ``before`` (a ``tick``)."""
         if self.max_bytes is None:
             return True
         excess = self.nbytes + size - self.max_bytes
         if excess <= 0:
             return True
-        if stale_before is None:
+        if cache is None:
             return False
-        victims = [(tick, c, k, nbytes) for c in self._caches for k, spare, tick, nbytes in c.entries()
-                   if spare and tick < stale_before and k != c.pinned]
+        victims = [(not spare, tick, k, nbytes) for k, spare, tick, nbytes in cache.entries()
+                   if k != cache.pinned and (spare or not spare_only) and (before is None or tick < before)]
         if sum(v[3] for v in victims) < excess:
             return False
-        for _, cache, k, nbytes in sorted(victims, key=lambda v: v[0]):
+        for _, _, k, nbytes in sorted(victims, key=lambda v: v[:2]):
             cache.drop(k)
             excess -= nbytes
             if excess <= 0:
@@ -149,16 +152,14 @@ class LRUCache(Generic[V]):
             victims = [k for k in self._d if k != key and k != self.pinned]
             if victims:
                 self.drop(min(victims, key=lambda k: (not self._d[k].spare, self._d[k].tick)))
-        self.budget._enforce(self, key)
+        self.budget.enforce(self, key)
 
-    def keep_spare(self, key: Hashable, value: V, stale_before: int | None = None) -> bool:
-        """Add an entry that may be useful later, only if there is room; returns whether it was added.
-
-        It is dropped before any entry that was asked for (``put`` or ``get``). To make room, only spare
-        entries last used before ``stale_before`` (a ``ByteBudget.tick``) are dropped, or none at all."""
+    def keep_spare(self, key: Hashable, value: V) -> bool:
+        """Add an entry that may be useful later, only if there is room for it (see ``ByteBudget.make_room``);
+        returns whether it was added. It is dropped before any entry that was asked for (``put`` or ``get``)."""
         if key in self._d or (self.maxsize is not None and len(self._d) >= self.maxsize):
             return False
-        if not self.budget._make_room(_nbytes(value), stale_before):
+        if not self.budget.make_room(_nbytes(value)):
             return False
         self._store(key, value, spare=True)
         return True
