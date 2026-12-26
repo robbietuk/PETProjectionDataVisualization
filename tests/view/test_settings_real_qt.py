@@ -127,9 +127,6 @@ def test_launch_uses_the_saved_theme_unless_one_is_given(app: QtWidgets.QApplica
     finally:
         settings.remove("window/theme")
         settings.sync()
-        for window in QtWidgets.QApplication.topLevelWidgets():
-            if isinstance(window, ViewerWindow):
-                _dispose(window)
     assert themes == ["light", "dark"]
 
 

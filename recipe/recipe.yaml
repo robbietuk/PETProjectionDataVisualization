@@ -33,7 +33,7 @@ requirements:
   run:
     - python >=${{ python_min }}
     - numpy >=1.24.3
-    - pyside6 >=6.6.1
+    - pyside6 >=6.6
     - pyqtgraph >=0.13.7
     # STIR's SWIG python bindings; not on PyPI, so absent from pyproject.toml.
     - stir

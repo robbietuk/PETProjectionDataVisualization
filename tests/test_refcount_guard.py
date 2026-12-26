@@ -28,8 +28,8 @@ def _pyside_requirements():
 @pytest.mark.parametrize(
     ("python", "ok", "bad"),
     [
-        ("3.11", ["6.6.1", "6.11.3", "6.13.0"], ["6.12.0", "6.12.1", "6.6.0", "6.5.3"]),
-        ("3.12", ["6.6.1", "6.12.0", "6.13.0"], ["6.6.0", "6.5.3"]),
+        ("3.11", ["6.6.0", "6.11.3", "6.13.0"], ["6.12.0", "6.12.1", "6.5.3"]),
+        ("3.12", ["6.6.0", "6.12.0", "6.13.0"], ["6.5.3"]),
         ("3.13", ["6.12.0"], ["6.5.3"]),
     ],
 )
@@ -84,11 +84,5 @@ def test_launch_and_build_apply_the_guard_before_any_painting(monkeypatch):
 
     monkeypatch.setattr(app_module.QtWidgets.QApplication, "instance", staticmethod(instance))
     monkeypatch.setattr(app_module.QtWidgets.QApplication, "exec", lambda self: 0)
-    windows = []
-    real_build = app_module.build
-    monkeypatch.setattr(app_module, "build", lambda *a, **k: windows.append(real_build(*a, **k)) or windows[-1])
     assert app_module.launch() == 0
     assert calls[:2] == ["guard", "qapplication"] and calls.count("guard") == 2  # launch, then build
-    for _, window in windows:
-        window._timer.stop()
-        window.close()

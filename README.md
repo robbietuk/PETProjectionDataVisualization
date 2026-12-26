@@ -194,7 +194,7 @@ STIR it uses. conda-forge's STIR needs this to read `.hs` files.
 
 ### 3. From Python
 
-`launch` blocks until the window is closed. It takes a filename, a `stir.ProjData` object you already have
+`launch` blocks until the window is closed, then frees the memory and the file it used. It takes a filename, a `stir.ProjData` object you already have
 (for example one you just forward projected into), or nothing:
 
 ```python
@@ -393,7 +393,7 @@ accepted). The old tool is still part of STIR as `stir.projdata_visualisation` a
   global range* keep what they read only while there is room. Peak memory is roughly the cache plus four segments'
   worth of working arrays while a TOF reduction runs (measured on synthetic data with 33 TOF bins:
   `python scripts/measure_memory.py`). Hovering reads single sinograms, not whole segments.
-* Tested in CI with PySide6 >= 6.6.1 and pyqtgraph >= 0.13.7 on Linux, macOS and Windows (Python 3.11 to 3.15), and against real STIR from conda-forge (Python 3.11 to 3.14).
+* Tested in CI with PySide6 >= 6.6 and pyqtgraph >= 0.13.7 on Linux, macOS and Windows (Python 3.11 to 3.15), and against real STIR from conda-forge (Python 3.11 to 3.14).
 * PySide6 6.12.0 on Linux gives back references to `None`, `True` and `False` that it never took (about 64 per
   repaint of the colour bar, measured on Python 3.11; 6.8.3 to 6.11.3, and 6.12.0 on macOS and Windows, are fine).
   From Python 3.12 those objects are immortal and nothing happens, but on Python 3.11 the viewer aborted after a few
