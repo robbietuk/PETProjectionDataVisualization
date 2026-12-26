@@ -21,7 +21,7 @@ def test_timeout_seconds(raw, expected):
 
 
 def _run_child_pytest(tmp_path: pathlib.Path, body: str, timeout: str) -> subprocess.CompletedProcess[str]:
-    (tmp_path / "test_child.py").write_text(f"import time\n\n\ndef test_child():\n    {body}\n")
+    (tmp_path / "test_child.py").write_text(f"import time\n\n\ndef test_child():\n    {body}\n", encoding="utf-8")
     env = {**os.environ, ENV_VAR: timeout,
            "PYTHONPATH": os.pathsep.join([str(TESTS_DIR), os.environ.get("PYTHONPATH", "")])}
     return subprocess.run(

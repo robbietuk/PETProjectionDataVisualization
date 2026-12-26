@@ -29,6 +29,7 @@ def _non_tof_path() -> str:
         return env
     try:
         return str(pathlib.Path(stir.get_STIR_examples_dir()) / "recon_demo" / "smalllong.hs")
+    # guardlint: ignore[exceptions/no-silent-fallback] the tests that need the file are then reported as skipped
     except Exception:  # noqa: BLE001 - no example data: the tests that need it are skipped
         return ""
 
@@ -57,6 +58,7 @@ def projdata(request) -> str:
 def _stir_segment(pd, segment: int, tof_bin: int):
     try:
         return pd.get_segment_by_view(segment, tof_bin)
+    # guardlint: ignore[exceptions/no-silent-fallback] the other overload; if that fails too, it raises
     except TypeError:
         return pd.get_segment_by_view(stir.SegmentIndices(segment, tof_bin))
 

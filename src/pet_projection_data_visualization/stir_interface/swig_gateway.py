@@ -44,7 +44,7 @@ __all__ = ["ENV_VAR", "SwigProjData", "SwigStirGateway", "import_stir"]
 # The SWIG-generated ``stir`` module ships no type information, so the module and every object it returns
 # (ProjData, segments, sinograms, ...) are dynamic. This alias is the one place in the package where ``Any``
 # is allowed; everything this file hands to other layers is converted to plain Python / numpy types first.
-StirObject: TypeAlias = Any  # pyrefly: ignore[explicit-any]
+StirObject: TypeAlias = Any  # pyrefly: ignore[explicit-any]  # SWIG has no types, see above
 
 _T = TypeVar("_T")
 
@@ -172,6 +172,7 @@ def _try(fn: Callable[[], _T]) -> _T | None:
     """Best-effort call for optional metadata; STIR API details vary between versions."""
     try:
         return fn()
+    # guardlint: ignore[exceptions/no-silent-fallback] the line is then missing from the details shown; the data is not affected
     except Exception:  # noqa: BLE001 - metadata only, never fatal
         return None
 
@@ -224,6 +225,7 @@ class SwigProjData:
         # only, which C++ name hiding (and so SWIG) does not carry over to the subclasses; it is the fallback.
         try:
             return self._pd.get_segment_by_view(segment, tof_bin)
+        # guardlint: ignore[exceptions/no-silent-fallback] the other overload; if that fails too, it raises
         except TypeError:
             return self._pd.get_segment_by_view(self._stir.SegmentIndices(segment, tof_bin))
 

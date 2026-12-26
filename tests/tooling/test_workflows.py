@@ -62,14 +62,14 @@ printf '%s' "$1" > "$out"
 def _fetch(tmp_path, failures):
     curl = tmp_path / "bin" / "curl"
     curl.parent.mkdir()
-    curl.write_text(FAKE_CURL)
+    curl.write_text(FAKE_CURL, encoding="utf-8")
     curl.chmod(0o755)
     log, dest = tmp_path / "curl.log", tmp_path / "data"
     env = {**os.environ, "PATH": f"{curl.parent}{os.pathsep}{os.environ['PATH']}", "FAKE_LOG": str(log),
            "FAKE_FAILURES": str(failures), "RETRY_WAIT": "0", "STIR_DATA_TAG": "rel_1", "STIR_DATA_URL": "https://x"}
     r = subprocess.run(["bash", str(ROOT / "scripts" / "ci_fetch_stir_data.sh"), str(dest), "a/b.hs", "c/d.s"],
                        check=False, env=env, capture_output=True, text=True)
-    return r.returncode, {p.name: p.read_text() for p in dest.iterdir()}, len(log.read_text().splitlines())
+    return r.returncode, {p.name: p.read_text(encoding="utf-8") for p in dest.iterdir()}, len(log.read_text(encoding="utf-8").splitlines())
 
 
 @needs_bash

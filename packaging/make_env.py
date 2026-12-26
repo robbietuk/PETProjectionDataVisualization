@@ -22,7 +22,7 @@ def read_specs(path: Path = ENV_FILE) -> list[str]:
     """The ``dependencies:`` list of a conda environment file (plain specs only, comments dropped)."""
     specs: list[str] = []
     in_deps = False
-    for line in path.read_text().splitlines():
+    for line in path.read_text(encoding="utf-8").splitlines():
         text = line.split("#", 1)[0].rstrip()
         if not text:
             continue

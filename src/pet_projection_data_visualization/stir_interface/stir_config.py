@@ -84,11 +84,11 @@ class ResolvedStirPath:
 # used and saved; Path.expanduser() raises for an unknown user; Path.is_dir() and is_file() raise for a folder that
 # may not be read (before Python 3.14).
 def absolute_path(path: str) -> str:
-    return os.path.abspath(os.path.expanduser(path))  # noqa: PTH100, PTH111
+    return os.path.abspath(os.path.expanduser(path))  # noqa: PTH100, PTH111 - see above
 
 
 def is_dir(path: str) -> bool:
-    return os.path.isdir(path)  # noqa: PTH112
+    return os.path.isdir(path)  # noqa: PTH112 - see above
 
 
 def current_python() -> str:
@@ -127,6 +127,7 @@ def config_file_path(environ: Mapping[str, str] | None = None, platform: str | N
 def _read_config(file: Path) -> dict[str, object]:
     try:
         text = file.read_text(encoding="utf-8")
+    # guardlint: ignore[exceptions/no-silent-fallback] nothing has been saved yet, which is normal
     except FileNotFoundError:
         return {}
     except (OSError, UnicodeDecodeError) as exc:

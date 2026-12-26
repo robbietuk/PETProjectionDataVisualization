@@ -48,7 +48,8 @@ Only these two files in `.vscode/` are tracked; others, such as `settings.json`,
 ## Linting
 
 [pre-commit](https://pre-commit.com) runs every check on the code, on `git commit` and in CI: whitespace, YAML
-and TOML, [Ruff](https://docs.astral.sh/ruff/) (lint), and Pyrefly (types, next section).
+and TOML, [Ruff](https://docs.astral.sh/ruff/) (lint), Pyrefly (types) and guardlint (this project's own rules). The last two
+have their own sections below.
 
 ```sh
 pre-commit run --all-files                          # everything CI's pre-commit job runs
@@ -98,6 +99,26 @@ fixture returns, so it checks nothing that is done with a parameter that has no 
   returns the value, or fails the test if it is `None`.
 - Replace a method with `monkeypatch.setattr(obj, "name", fake)` rather than by assigning to it.
 - Suppressions follow the same rule as in the package. A test that passes a wrong value on purpose needs one.
+
+## guardlint
+
+[guardlint](https://github.com/robbietuk/guardlint) checks what Ruff and Pyrefly can't, such as an `except` that
+hides an error, or a suppression with no reason. It runs as a pre-commit hook with its default rules and this project's
+own, which are in `lint/rules.py`. The settings are in `guardlint.toml`.
+
+```sh
+pre-commit run guardlint --all-files                # the check, and each rule on its own examples
+pip install guardlint==0.3.0                        # for the commands below; the version pre-commit uses
+guardlint exceptions                                # every exception with its reason
+guardlint baseline                                  # take fixed findings out of the baseline
+```
+
+- Fix the cause of a finding. If the rule does not apply there, say why, at the end of the line or on the line above:
+  `# guardlint: ignore[plugin/rule] <reason>`.
+- `guardlint-baseline.json` records the findings from before guardlint was added. They do not fail the check until
+  their code changes. Then fix them, or write an exception. Do not record new ones; only a new rule may add to it,
+  with `guardlint baseline --allow-more <plugin/rule>`.
+- A review comment that keeps coming back can become a rule in `lint/rules.py`, with a bad and a good example.
 
 ## Pull requests
 

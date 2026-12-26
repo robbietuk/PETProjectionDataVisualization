@@ -29,7 +29,7 @@ Run all of these from the repository root. CI runs the same checks.
 
 ```sh
 pip install -e ".[test]" pre-commit          # once
-pre-commit run --all-files                   # ruff, Pyrefly, whitespace, YAML/TOML
+pre-commit run --all-files                   # ruff, Pyrefly, guardlint, whitespace, YAML/TOML
 QT_QPA_PLATFORM=offscreen python -m pytest -q
 ```
 
@@ -38,6 +38,9 @@ QT_QPA_PLATFORM=offscreen python -m pytest -q
 - Type hints everywhere in the package. Pyrefly checks it in strict mode, and the tests with its default checks
   (CONTRIBUTING.md, "Type checking"); do not add `# pyrefly: ignore` without a reason in
   the same comment.
+- For each guardlint finding, fix the code, or, if the rule does not apply there, put
+  `# guardlint: ignore[plugin/rule] <reason>` on that line. Never add findings to `guardlint-baseline.json`
+  (CONTRIBUTING.md, "guardlint").
 
 ## Pull requests
 

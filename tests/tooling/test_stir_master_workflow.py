@@ -26,17 +26,17 @@ def _track(tmp_path, mode, open_issue):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     gh = bin_dir / "gh"
-    gh.write_text(FAKE_GH)
+    gh.write_text(FAKE_GH, encoding="utf-8")
     gh.chmod(0o755)
     body = tmp_path / "body.md"
-    body.write_text("run URL and STIR SHA\n")
+    body.write_text("run URL and STIR SHA\n", encoding="utf-8")
     log = tmp_path / "gh.log"
     log.unlink(missing_ok=True)
     env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
            "FAKE_LOG": str(log), "FAKE_OPEN": open_issue}
     r = subprocess.run(["bash", str(SCRIPT), mode, "stir-master", "CI against STIR master is failing", str(body)],
                        check=False, env=env, capture_output=True, text=True)
-    calls = log.read_text().splitlines() if log.exists() else []
+    calls = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
     return r.returncode, calls
 
 
@@ -81,7 +81,7 @@ def test_bad_arguments_are_rejected(tmp_path):
 
 def test_workflow_triggers_permissions_and_build_options():
     yaml = pytest.importorskip("yaml")
-    wf = yaml.safe_load(WORKFLOW.read_text())
+    wf = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     on = wf.get("on", wf.get(True))                              # YAML 1.1 reads a bare `on` as True
     assert set(on) == {"schedule", "workflow_dispatch"}
     assert on["schedule"][0]["cron"].split()[2:4] == ["*", "*"]  # weekly: a fixed weekday
@@ -92,6 +92,6 @@ def test_workflow_triggers_permissions_and_build_options():
     for option in ("-DBUILD_SWIG_PYTHON=ON", "-DDISABLE_ITK=ON", "-DDISABLE_CERN_ROOT=ON",
                    "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache"):
         assert option in build
-    text = WORKFLOW.read_text()
+    text = WORKFLOW.read_text(encoding="utf-8")
     assert "scripts/ci_tracking_issue.sh" in text and SCRIPT.exists()
     assert "${{ inputs.stir_ref" not in text.replace("STIR_REF: ${{ inputs.stir_ref", "")  # input only via env

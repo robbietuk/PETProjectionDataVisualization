@@ -30,7 +30,7 @@ def _setup_bundle() -> None:
     config = Path(base) / "stir_config"
     user = os.environ.get("STIR_CONFIG_DIR", "")
     # os.path.isfile, because Path.is_file raises for a folder that may not be read (before Python 3.14)
-    user_has_tables = os.path.isfile(Path(user) / "radionuclide_info.json")  # noqa: PTH113
+    user_has_tables = os.path.isfile(Path(user) / "radionuclide_info.json")  # noqa: PTH113 - see above
     if config.is_dir() and not user_has_tables:
         os.environ["STIR_CONFIG_DIR"] = str(config)
     # The bundle carries its own STIR; a STIR_PYTHON_PATH meant for another install would load a

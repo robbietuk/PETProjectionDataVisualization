@@ -36,6 +36,7 @@ def max_timing_poss(scanner: StirObject) -> int:
         return 0
     try:
         return int(getter())
+    # guardlint: ignore[exceptions/no-silent-fallback] 0 means "not TOF", and find_tof_scanner raises if none is left
     except Exception:  # noqa: BLE001 - an unknown scanner may not answer at all
         return 0
 
@@ -61,6 +62,7 @@ def _empty_segment(stir: ModuleType, pd: StirObject, segment: int, tof_bin: int)
     # same two overloads as SwigProjData._segment_by_view: (segment, make_odd, timing_pos), then SegmentIndices
     try:
         return pd.get_empty_segment_by_view(segment, False, tof_bin)
+    # guardlint: ignore[exceptions/no-silent-fallback] the other overload; if that fails too, it raises
     except TypeError:
         return pd.get_empty_segment_by_view(stir.SegmentIndices(segment, tof_bin))
 
@@ -68,6 +70,7 @@ def _empty_segment(stir: ModuleType, pd: StirObject, segment: int, tof_bin: int)
 def _exam_info(stir: ModuleType) -> StirObject:
     try:
         return stir.ExamInfo(stir.ImagingModality(stir.ImagingModality.PT))
+    # guardlint: ignore[exceptions/no-silent-fallback] a default ExamInfo is enough for generated data
     except Exception:  # noqa: BLE001 - older bindings: default ExamInfo
         return stir.ExamInfo()
 

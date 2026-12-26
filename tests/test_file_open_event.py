@@ -72,7 +72,7 @@ def test_several_files_at_once_load_only_the_last(app: QtWidgets.QApplication, v
 def test_file_open_event_for_a_bad_file_shows_the_error(app: QtWidgets.QApplication, viewer: Viewer, tmp_path):
     vm, _, _ = viewer
     bad = tmp_path / "nonsense.npy"
-    bad.write_text("not an array")
+    bad.write_text("not an array", encoding="utf-8")
     _open(app, str(bad))
     app.processEvents()
     assert not vm.loaded and vm.error and "Could not load" in vm.error
