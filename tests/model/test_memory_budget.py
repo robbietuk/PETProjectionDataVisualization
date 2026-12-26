@@ -171,8 +171,8 @@ def test_room_is_made_only_if_that_is_enough():
     now = c.budget.tick()
     c.touch("old2")
     room = c.budget.make_room
-    assert not room(100) and not room(200, c, now, spare_only=True) and not room(401, c) and len(c) == 4
-    assert room(100, c, now, spare_only=True) and "old1" not in c and len(c) == 3
+    assert not room(100) and not room(400, c, now) and not room(401, c) and len(c) == 4
+    assert room(100, c, now) and "old1" not in c and len(c) == 3                     # spare ones first
     assert room(300, c, now) and "a" not in c and "b" not in c and "old2" in c       # 100 were free
     assert room(400, c) and len(c) == 0
 
@@ -229,17 +229,30 @@ def test_stepping_after_a_global_range_does_not_read_again_if_the_results_fit(be
     assert src.reads == reads
 
 
-def test_reducing_another_segment_after_playback_reads_its_bins_once():
+@pytest.mark.parametrize("extra, rereads", [(3, 0), (0.5, 3)])     # 0.5: as 33 bins of 30.6 MiB in 1 GiB
+def test_reducing_another_segment_after_playback_reads_its_bins_once(extra, rereads):
     src = CountingSource(LazyTofSource())
     n = src.info.num_tof_bins
-    ds = ProjDataset(src, cache_bytes=(n + 3) * seg_bytes(src))
+    ds = ProjDataset(src, cache_bytes=int((n + extra) * seg_bytes(src)))
     for k in src.info.tof_bins:
         ds.segment_array(0, TofMode.BIN, k)
     ds.segment_array(1, TofMode.BIN, 0)
     reads = src.reads
     for mode in REDUCTIONS:
         ds.segment_array(1, mode)
-    assert src.reads == reads + n - 1
+    assert src.reads <= reads + n - 1 + rereads      # each result may take the place of a bin
+
+
+def test_playback_after_hovering_does_not_read_every_bin_on_every_loop():
+    src = SinogramCountingSource(LazyTofSource())
+    n = src.info.num_tof_bins
+    ds = ProjDataset(src, cache_bytes=(n + 1) * seg_bytes(src))
+    ds.segment_array(0, TofMode.BIN, src.info.min_tof)
+    ds.tof_profile(0, 0, 5, 0)                       # its sinograms are larger than the free room
+    for _ in range(4):
+        for k in src.info.tof_bins:
+            ds.segment_array(0, TofMode.BIN, k)
+    assert src.reads == n
 
 
 def test_global_ranges_of_all_modes_read_the_data_once_if_it_fits():

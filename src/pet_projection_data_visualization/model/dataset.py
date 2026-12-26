@@ -69,25 +69,20 @@ class ProjDataset:
 
     def _stream_segment(self, segment: int, tof_bin: int, before: int | None = None) -> npt.NDArray[np.float32]:
         """As ``_cached_or_read``, and kept as a spare entry if there is room. With ``before`` (a clock tick),
-        spare bins last used earlier make way for it."""
+        bins last used earlier make way for it."""
         arr = self._cached_or_read(segment, tof_bin)
         if (segment, tof_bin) not in self._raw:
             if before is not None:
-                self.budget.make_room(arr.nbytes, self._raw, before, spare_only=True)
+                self.budget.make_room(arr.nbytes, self._raw, before)
             self._raw.keep_spare((segment, tof_bin), arr)
         return arr
 
-    def _prepare_bins(self, segment: int, results: int) -> int:
-        """Get ready to stream all bins of the segment being viewed. If they and ``results`` more arrays of
-        the same size can all be cached, other segments' bins make way for them, viewed ones too.
-        Returns the ``before`` for ``_stream_segment``."""
+    def _start_streaming(self, segment: int) -> int:
+        """Mark the cached bins of the segment being viewed as just used. Returns the ``before`` for
+        ``_stream_segment`` that lets the bins of other segments, but not its own, make way."""
         start = self.budget.tick()
-        missing = 0
         for k in self.info.tof_bins:
             self._raw.touch((segment, k))
-            missing += (segment, k) not in self._raw
-        nbytes = int(np.prod(self.info.expected_shape(segment))) * 4      # float32
-        self.budget.make_room((missing + results) * nbytes, self._raw, start)
         return start
 
     def segment_array(self, segment: int, tof_mode: TofMode = TofMode.BIN, tof_bin: int | None = None) -> npt.NDArray[np.float32]:
@@ -105,29 +100,30 @@ class ProjDataset:
         if tof_mode is TofMode.BIN:
             arr = self._read_segment(segment, tof_bin)
         else:
-            arr = self._reduce(segment, tof_mode)
-            self.budget.make_room(arr.nbytes, self._raw)      # a result costs many reads, a bin only one
+            before = self._start_streaming(segment)
+            arr = self._reduce(segment, tof_mode, before)
+            # a result costs many reads, a bin only one: drop bins for it, those of other segments first
+            if not self.budget.make_room(arr.nbytes, self._raw, before):
+                self.budget.make_room(arr.nbytes, self._raw)
         cache.put(key, arr)
         self._pin(cache, key)      # only now: if the read fails, the previous segment stays in use
         return arr
 
     def _pin(self, cache: LRUCache[npt.NDArray[np.float32]], key: tuple[int, int | TofMode]) -> None:
-        """Make ``key`` the segment in use, and let go of the one before and of a TOF profile elsewhere."""
-        self._raw.pinned = self._reduced.pinned = None
-        cache.pinned = key
-        profile = self._sinograms.pinned
-        if isinstance(profile, tuple) and profile[0] != key[0]:
-            self._sinograms.pinned = None
+        """Make ``key`` the segment in use. If it was not, let go of the one before and of the TOF profile
+        hovered in it (pinned during playback, its sinograms could push out the bins being played)."""
+        if cache.pinned != key:
+            self._raw.pinned = self._reduced.pinned = self._sinograms.pinned = None
+            cache.pinned = key
         self.budget.enforce()      # what was in use before may no longer fit
 
-    def _reduce(self, segment: int, tof_mode: TofMode, viewed: bool = True) -> npt.NDArray[np.float32]:
+    def _reduce(self, segment: int, tof_mode: TofMode, before: int | None = None) -> npt.NDArray[np.float32]:
         """Sum, mean or max over the TOF bins of one segment, not cached.
 
         The bins are streamed: bins already cached are used, the others are read, accumulated and, unless
-        there is room for them in the cache, dropped. For the segment being ``viewed``, other segments'
-        bins make way. Next to the cache, only the accumulator (float64 for Sum and Mean, so 30+ bins add
-        up without float32 rounding) and one bin are alive at a time."""
-        before = self._prepare_bins(segment, results=1) if viewed else None
+        there is room for them in the cache, dropped (``before``: see ``_stream_segment``). Next to the
+        cache, only the accumulator (float64 for Sum and Mean, so 30+ bins add up without float32
+        rounding) and one bin are alive at a time."""
         acc = None
         for k in self.info.tof_bins:
             part = self._stream_segment(segment, k, before)
@@ -197,7 +193,7 @@ class ProjDataset:
         key = (segment, tof_mode)
         arr = self._reduced.peek(key)
         if arr is None:
-            arr = self._reduce(segment, tof_mode, viewed=False)
+            arr = self._reduce(segment, tof_mode)
             self.budget.make_room(arr.nbytes, self._raw)
             self._reduced.keep_spare(key, arr)
         return arr
@@ -219,7 +215,7 @@ class ProjDataset:
         self._sinograms.pinned = key           # not evicted while hovering in this sinogram
         self.budget.enforce()
         if done < i.num_tof_bins:
-            before = self._prepare_bins(segment, results=0) if self._sinogram_reader() is None else None
+            before = self._start_streaming(segment) if self._sinogram_reader() is None else None
             for n in range(done, i.num_tof_bins):
                 self._partial = (key, n)
                 stack[n] = self._sinogram(segment, axial, i.min_tof + n, before)

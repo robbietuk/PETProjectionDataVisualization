@@ -73,11 +73,10 @@ class ByteBudget:
             if self.nbytes <= self.max_bytes:
                 return
 
-    def make_room(self, size: int, cache: _Evictable | None = None, before: int | None = None,
-                  spare_only: bool = False) -> bool:
+    def make_room(self, size: int, cache: _Evictable | None = None, before: int | None = None) -> bool:
         """Whether ``size`` more bytes fit, after dropping entries of ``cache`` if that is needed and enough
-        (nothing is dropped when it is not): spare ones first, then, unless ``spare_only``, the others, the
-        least recently used first and only those last used before ``before`` (a ``tick``)."""
+        (nothing is dropped when it is not): spare ones first, then the least recently used, and
+        only those last used before ``before`` (a ``tick``)."""
         if self.max_bytes is None:
             return True
         excess = self.nbytes + size - self.max_bytes
@@ -86,7 +85,7 @@ class ByteBudget:
         if cache is None:
             return False
         victims = [(not spare, tick, k, nbytes) for k, spare, tick, nbytes in cache.entries()
-                   if k != cache.pinned and (spare or not spare_only) and (before is None or tick < before)]
+                   if k != cache.pinned and (before is None or tick < before)]
         if sum(v[3] for v in victims) < excess:
             return False
         for _, _, k, nbytes in sorted(victims, key=lambda v: v[:2]):
