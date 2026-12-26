@@ -1,0 +1,1826 @@
+From f6a6ec9be4b44a2b780e80a43e43846349ad08d3 Mon Sep 17 00:00:00 2001
+From: agent <agent@example.invalid>
+Date: Fri, 25 Dec 2026 10:52:26 -0800
+Subject: [PATCH 1/4] Look up STIR in a saved per-user setting as well
+
+Lookup order is now --stir-path, $STIR_PYTHON_PATH, the saved path in the per-user config file, then a plain 'import stir'. The new stir_interface/stir_config.py (no Qt, no stir) also has the import test (in a child process, with Python-version mismatch detection), the environment for a restart and the guarded restart itself.
+
+StirNotFoundError moves to model/ so the view model can recognise it.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../model/__init__.py                         |   4 +-
+ .../model/errors.py                           |  11 +
+ .../stir_interface/gateway.py                 |   4 +-
+ .../stir_interface/stir_config.py             | 308 ++++++++++++++++++
+ .../stir_interface/swig_gateway.py            |  44 ++-
+ tests/conftest.py                             |   8 +
+ tests/stir_interface/test_stir_config.py      | 227 +++++++++++++
+ tests/stir_interface/test_swig_gateway.py     |  47 +++
+ 8 files changed, 626 insertions(+), 27 deletions(-)
+ create mode 100644 src/pet_projection_data_visualization/model/errors.py
+ create mode 100644 src/pet_projection_data_visualization/stir_interface/stir_config.py
+ create mode 100644 tests/stir_interface/test_stir_config.py
+
+diff --git a/src/pet_projection_data_visualization/model/__init__.py b/src/pet_projection_data_visualization/model/__init__.py
+index b26b8b9..2766b7f 100644
+--- a/src/pet_projection_data_visualization/model/__init__.py
++++ b/src/pet_projection_data_visualization/model/__init__.py
+@@ -3,9 +3,11 @@
+ """MODEL layer: pure domain logic. Imports only the standard library and numpy: no Qt, no STIR,
+ no view-model code (enforced by tests/test_architecture.py)."""
+ from .dataset import ProjDataset
++from .errors import StirNotFoundError
+ from .info import ProjDataInfo, ProjDataSource
+ from .selection import DIMENSIONS, Selection, SliceMode, TofMode
+ from .slices import SliceImage, SliceStats, compute_stats, finite_range
+ 
+ __all__ = ["DIMENSIONS", "ProjDataInfo", "ProjDataSource", "ProjDataset", "Selection",
+-           "SliceImage", "SliceMode", "SliceStats", "TofMode", "compute_stats", "finite_range"]
++           "SliceImage", "SliceMode", "SliceStats", "StirNotFoundError", "TofMode", "compute_stats",
++           "finite_range"]
+diff --git a/src/pet_projection_data_visualization/model/errors.py b/src/pet_projection_data_visualization/model/errors.py
+new file mode 100644
+index 0000000..4d2f2a5
+--- /dev/null
++++ b/src/pet_projection_data_visualization/model/errors.py
+@@ -0,0 +1,11 @@
++# SPDX-License-Identifier: Apache-2.0
++"""Errors that more than one layer needs to recognise.
++
++``StirNotFoundError`` lives here, not in ``stir_interface``, so the view model can tell "STIR is missing"
++from other load failures (and offer the STIR setup window) without importing the STIR interface.
++"""
++from __future__ import annotations
++
++
++class StirNotFoundError(ImportError):
++    """The STIR Python module could not be imported."""
+diff --git a/src/pet_projection_data_visualization/stir_interface/gateway.py b/src/pet_projection_data_visualization/stir_interface/gateway.py
+index f3535f2..f897609 100644
+--- a/src/pet_projection_data_visualization/stir_interface/gateway.py
++++ b/src/pet_projection_data_visualization/stir_interface/gateway.py
+@@ -13,9 +13,9 @@ from typing import Protocol, runtime_checkable
+ import numpy as np
+ import numpy.typing as npt
+ 
++from ..model.errors import StirNotFoundError
+ 
+-class StirNotFoundError(ImportError):
+-    """The STIR Python module could not be imported."""
++__all__ = ["ProjDataLayout", "StirGateway", "StirNotFoundError", "StirProjDataHandle"]
+ 
+ 
+ @dataclass(frozen=True)
+diff --git a/src/pet_projection_data_visualization/stir_interface/stir_config.py b/src/pet_projection_data_visualization/stir_interface/stir_config.py
+new file mode 100644
+index 0000000..bab3135
+--- /dev/null
++++ b/src/pet_projection_data_visualization/stir_interface/stir_config.py
+@@ -0,0 +1,308 @@
++# SPDX-License-Identifier: Apache-2.0
++"""Where to find STIR: the saved setting, the lookup order, the import test and the restart.
++
++No Qt and no ``import stir`` in this file (the import test runs in a child process), so all of it is
++unit-tested without STIR. The STIR setup window (``view/stir_setup_dialog.py``) reaches these functions
++only through callables that ``app.py`` injects into the view model.
++
++Lookup order (``resolve_stir_path``):
++
++1. the command line, ``--stir-path DIR``;
++2. the environment variable ``$STIR_PYTHON_PATH``;
++3. the path saved by the setup window, in a per-user config file (``config_file_path``);
++4. none of these: whatever a plain ``import stir`` finds (e.g. conda-forge ``stir``).
++
++A path may be the STIR install prefix (the folder that contains ``python/stir``) or that ``python`` folder.
++"""
++from __future__ import annotations
++
++import json
++import os
++import re
++import subprocess
++import sys
++import warnings
++from dataclasses import dataclass
++from enum import Enum
++from pathlib import Path
++from typing import Callable, Final, Mapping, Sequence, cast
++
++ENV_VAR: Final = "STIR_PYTHON_PATH"
++CONFIG_DIR_ENV: Final = "PET_PDV_CONFIG_DIR"       # overrides the config folder (tests, portable setups)
++RESTART_GUARD: Final = "PET_PDV_STIR_RESTARTED"     # set in the restarted process, so it restarts only once
++APP_NAME: Final = "PETProjectionDataVisualization"
++CONFIG_FILE_NAME: Final = "settings.json"
++CONFIG_KEY: Final = "stir_path"
++CHECK_TIMEOUT_S: Final = 60.0
++
++# a command and its environment -> (exit status, stdout + stderr)
++RunFn = Callable[[Sequence[str], Mapping[str, str]], tuple[int, str]]
++# os.execve's signature: executable, argv, environment
++ExecFn = Callable[[str, list[str], dict[str, str]], object]
++
++
++class StirPathOrigin(Enum):
++    CLI = "--stir-path"
++    ENV = f"${ENV_VAR}"
++    CONFIG = "the saved STIR path"
++
++
++@dataclass(frozen=True)
++class ResolvedStirPath:
++    path: str                 # the directory that contains the ``stir`` package
++    origin: StirPathOrigin
++
++
++@dataclass(frozen=True)
++class StirCheck:
++    """The result of ``check_stir_import``."""
++    ok: bool
++    message: str
++    python_mismatch: bool = False
++
++
++# ---- paths ------------------------------------------------------------------------------------
++def python_dir_for(path: str) -> str:
++    """The folder to put on ``sys.path`` for ``path``: ``path`` itself if it contains ``stir/``, else
++    ``path/python`` if that contains ``stir/`` (``path`` is the install prefix), else ``path`` unchanged."""
++    path = os.path.abspath(os.path.expanduser(path.strip()))
++    if not os.path.isdir(os.path.join(path, "stir")) and os.path.isdir(os.path.join(path, "python", "stir")):
++        return os.path.join(path, "python")
++    return path
++
++
++def install_prefix(python_dir: str) -> str:
++    """``<prefix>/python`` -> ``<prefix>``."""
++    return os.path.dirname(python_dir.rstrip("\\/"))
++
++
++def library_dirs(python_dir: str, platform: str | None = None) -> list[str]:
++    """Existing folders with STIR's shared libraries: ``<prefix>/lib``, and on Windows ``<prefix>/bin`` first."""
++    platform = sys.platform if platform is None else platform
++    subs = ("bin", "lib") if platform == "win32" else ("lib",)
++    prefix = install_prefix(python_dir)
++    return [d for d in (os.path.join(prefix, s) for s in subs) if os.path.isdir(d)]
++
++
++def config_dir(environ: Mapping[str, str] | None = None, platform: str | None = None) -> Path:
++    """The platform's standard per-user config folder for this application (what ``QStandardPaths``'s
++    ``AppConfigLocation`` and ``platformdirs`` use), unless ``$PET_PDV_CONFIG_DIR`` names another one."""
++    environ = os.environ if environ is None else environ
++    platform = sys.platform if platform is None else platform
++    if environ.get(CONFIG_DIR_ENV):
++        return Path(environ[CONFIG_DIR_ENV]).expanduser()
++    home = Path(environ.get("HOME") or os.path.expanduser("~"))
++    if platform == "win32":
++        base = environ.get("APPDATA")
++        return (Path(base) if base else home / "AppData" / "Roaming") / APP_NAME
++    if platform == "darwin":
++        return home / "Library" / "Application Support" / APP_NAME
++    base = environ.get("XDG_CONFIG_HOME")
++    return (Path(base) if base else home / ".config") / APP_NAME
++
++
++def config_file_path(environ: Mapping[str, str] | None = None, platform: str | None = None) -> Path:
++    return config_dir(environ, platform) / CONFIG_FILE_NAME
++
++
++# ---- the saved setting -----------------------------------------------------------------------------
++def _read_config(config_file: Path) -> dict[str, object]:
++    """The saved settings. A missing file is no settings; an unreadable or broken one is too, with a warning
++    (the viewer must still start, and the setup window can write a new one)."""
++    if not config_file.is_file():
++        return {}
++    try:
++        data: object = json.loads(config_file.read_text(encoding="utf-8"))
++    except (OSError, ValueError) as exc:
++        warnings.warn(f"ignoring the settings file {config_file}: {exc}", RuntimeWarning, stacklevel=2)
++        return {}
++    if not isinstance(data, dict):
++        warnings.warn(f"ignoring the settings file {config_file}: not a JSON object", RuntimeWarning,
++                      stacklevel=2)
++        return {}
++    entries = cast(dict[object, object], data)       # what json.loads gives for an object
++    return {str(k): v for k, v in entries.items()}
++
++
++def load_saved_path(config_file: Path | None = None) -> str | None:
++    """The saved STIR path, or None if there is none (a broken config file counts as none)."""
++    value = _read_config(config_file or config_file_path()).get(CONFIG_KEY)
++    return value if isinstance(value, str) and value.strip() else None
++
++
++def save_path(path: str, config_file: Path | None = None) -> Path:
++    """Save the STIR path (normalised with ``python_dir_for``), keeping any other settings in the file.
++    Returns the config file. Raises ``OSError`` if it cannot be written."""
++    config_file = config_file or config_file_path()
++    data = _read_config(config_file)
++    data[CONFIG_KEY] = python_dir_for(path)
++    config_file.parent.mkdir(parents=True, exist_ok=True)
++    config_file.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
++    return config_file
++
++
++# ---- the lookup order --------------------------------------------------------------------------
++def resolve_stir_path(cli: str | None, environ: Mapping[str, str], saved: str | None) -> ResolvedStirPath | None:
++    """The STIR path to use: the command line, then ``$STIR_PYTHON_PATH``, then the saved path.
++
++    The command line is an explicit request and is returned even if it does not exist (``import_stir``
++    reports that). The other two are defaults: one that is not a directory is skipped with a warning.
++    None means "no path: let a plain ``import stir`` look"."""
++    if cli and cli.strip():
++        return ResolvedStirPath(python_dir_for(cli), StirPathOrigin.CLI)
++    for value, origin in ((environ.get(ENV_VAR), StirPathOrigin.ENV), (saved, StirPathOrigin.CONFIG)):
++        if not value or not value.strip():
++            continue
++        path = python_dir_for(value)
++        if os.path.isdir(path):
++            return ResolvedStirPath(path, origin)
++        label = f"{origin.value}={value!r}" if origin is StirPathOrigin.ENV else f"{origin.value} {value!r}"
++        warnings.warn(f"{label} is not a directory; ignoring it", RuntimeWarning, stacklevel=2)
++    return None
++
++
++# ---- environment for a process that should find STIR ---------------------------------------------
++def _prepend(environ: Mapping[str, str], name: str, dirs: Sequence[str], sep: str) -> str:
++    old = [p for p in environ.get(name, "").split(sep) if p]
++    return sep.join([*dirs, *(p for p in old if p not in dirs)])
++
++
++def library_path_variable(platform: str | None = None) -> str | None:
++    """The variable the dynamic loader reads at process start: Linux and macOS only."""
++    platform = sys.platform if platform is None else platform
++    if platform.startswith("linux"):
++        return "LD_LIBRARY_PATH"
++    if platform == "darwin":
++        return "DYLD_LIBRARY_PATH"
++    return None
++
++
++def stir_environment(python_dir: str, environ: Mapping[str, str] | None = None,
++                     platform: str | None = None) -> dict[str, str]:
++    """A copy of ``environ`` with ``python_dir`` on ``PYTHONPATH`` and ``<prefix>/lib`` on the library path."""
++    environ = os.environ if environ is None else environ
++    platform = sys.platform if platform is None else platform
++    sep = ";" if platform == "win32" else ":"
++    env = dict(environ)
++    env["PYTHONPATH"] = _prepend(environ, "PYTHONPATH", [python_dir], sep)
++    var = library_path_variable(platform)
++    libs = library_dirs(python_dir, platform)
++    if var is not None and libs:
++        env[var] = _prepend(environ, var, libs, sep)
++    return env
++
++
++# ---- restart -----------------------------------------------------------------------------------
++def restart_needed(platform: str | None = None) -> bool:
++    """Linux and macOS read the library path only when a process starts, so a new path needs a restart.
++    Windows does not: ``os.add_dll_directory`` works in the running process."""
++    return library_path_variable(platform) is not None
++
++
++def can_restart(environ: Mapping[str, str] | None = None, platform: str | None = None) -> bool:
++    """A restart is needed and this process is not itself the result of one (so it never loops)."""
++    environ = os.environ if environ is None else environ
++    return restart_needed(platform) and not environ.get(RESTART_GUARD)
++
++
++def restart_command(args: Sequence[str], executable: str | None = None) -> list[str]:
++    """``python -m pet_projection_data_visualization ARGS``: the same viewer, in the same Python."""
++    return [executable or sys.executable, "-m", "pet_projection_data_visualization", *args]
++
++
++def restart_with(python_dir: str, args: Sequence[str], *, environ: Mapping[str, str] | None = None,
++                 platform: str | None = None, executable: str | None = None,
++                 exec_fn: ExecFn = os.execve) -> bool:
++    """Replace this process by the viewer started with ``args``, with STIR on ``PYTHONPATH`` and the
++    library path. Returns False (and does nothing) if no restart is needed or this process was already
++    restarted once. With the real ``os.execve`` it does not return otherwise."""
++    environ = os.environ if environ is None else environ
++    if not can_restart(environ, platform):
++        return False
++    env = stir_environment(python_dir, environ, platform)
++    env[RESTART_GUARD] = "1"
++    argv = restart_command(args, executable)
++    sys.stdout.flush()
++    sys.stderr.flush()
++    exec_fn(argv[0], argv, env)
++    return True
++
++
++# ---- testing a path ----------------------------------------------------------------------------
++# run with -I: only the folder under test is searched, not the current directory or user site-packages
++_CHECK_CODE: Final = (
++    "import os, sys\n"
++    "for d in sys.argv[2:]:\n"
++    "    os.add_dll_directory(d)\n"
++    "sys.path.insert(0, sys.argv[1])\n"
++    "import stir\n"
++    "print(getattr(stir, '__file__', None) or sys.argv[1])\n"
++)
++_PY_TAG = re.compile(r"(?:cpython-|cp)3(\d+)")
++_MISMATCH_HINTS = ("python version mismatch", "undefined symbol: _py", "undefined symbol: py",
++                   "module compiled against", "symbol not found", "pyinit__stir", "python3", "python 3")
++
++
++def _run(argv: Sequence[str], env: Mapping[str, str]) -> tuple[int, str]:
++    """Run the import check. A timeout or a failure to start Python is a failed check: its message is
++    returned, and shown to the user as the result of Test."""
++    try:
++        r = subprocess.run(list(argv), env=dict(env), capture_output=True, text=True, timeout=CHECK_TIMEOUT_S,
++                           check=False)
++    except subprocess.TimeoutExpired as exc:
++        return -1, f"importing stir took longer than {CHECK_TIMEOUT_S:.0f} s ({exc})"
++    except OSError as exc:
++        return -1, f"could not start Python: {exc}"
++    return r.returncode, r.stdout + r.stderr
++
++
++def built_for_python(python_dir: str) -> str | None:
++    """The Python version (e.g. ``"3.11"``) STIR's compiled module in ``python_dir/stir`` was built for,
++    read from its file name (``_stir.cpython-311-x86_64-linux-gnu.so``, ``_stir.cp311-win_amd64.pyd``);
++    None if there is no such tag."""
++    package = os.path.join(python_dir, "stir")
++    if not os.path.isdir(package):
++        return None
++    for name in sorted(os.listdir(package)):
++        if name.startswith("_stir") and (m := _PY_TAG.search(name)):
++            return f"3.{m.group(1)}"
++    return None
++
++
++def _last_line(text: str) -> str:
++    lines = [ln.strip() for ln in text.strip().splitlines() if ln.strip()]
++    return lines[-1] if lines else "no output"
++
++
++def check_stir_import(path: str, *, environ: Mapping[str, str] | None = None, platform: str | None = None,
++                      python_version: tuple[int, int] | None = None, executable: str | None = None,
++                      run: RunFn = _run) -> StirCheck:
++    """Try ``import stir`` from ``path`` in a new Python process (a compiled module cannot be imported
++    twice in one process, and a failed attempt must not affect the viewer), and say what happened."""
++    if not path.strip():
++        return StirCheck(False, "Enter the folder STIR is installed in.")
++    python_dir = python_dir_for(path)
++    if not os.path.isdir(python_dir):
++        return StirCheck(False, f"The folder {python_dir} does not exist.")
++    if not os.path.isdir(os.path.join(python_dir, "stir")):
++        return StirCheck(False, f"There is no 'stir' package in {python_dir}. Choose the STIR install folder "
++                                "(the one that contains python/stir) or its python folder.")
++    major, minor = python_version or (sys.version_info.major, sys.version_info.minor)
++    running = f"{major}.{minor}"
++    built = built_for_python(python_dir)
++    if built is not None and built != running:
++        return StirCheck(False, f"Python version mismatch: STIR in {python_dir} was built for Python {built}, "
++                                f"but the viewer runs on Python {running}. Install the viewer in a Python "
++                                f"{built} environment, or build STIR for Python {running}.",
++                         python_mismatch=True)
++    platform = sys.platform if platform is None else platform
++    env = stir_environment(python_dir, environ, platform)
++    dll_dirs = library_dirs(python_dir, platform) if platform == "win32" else []
++    code, output = run([executable or sys.executable, "-I", "-c", _CHECK_CODE, python_dir, *dll_dirs], env)
++    if code == 0:
++        return StirCheck(True, f"STIR imported successfully from {_last_line(output)}.")
++    reason = _last_line(output)
++    if any(hint in output.lower() for hint in _MISMATCH_HINTS) and "_stir" in output.lower():
++        return StirCheck(False, f"STIR does not match this Python ({running}); it was probably built for "
++                                f"another Python version. {reason}", python_mismatch=True)
++    return StirCheck(False, f"Could not import STIR from {python_dir}: {reason}")
+diff --git a/src/pet_projection_data_visualization/stir_interface/swig_gateway.py b/src/pet_projection_data_visualization/stir_interface/swig_gateway.py
+index e20acce..2db7093 100644
+--- a/src/pet_projection_data_visualization/stir_interface/swig_gateway.py
++++ b/src/pet_projection_data_visualization/stir_interface/swig_gateway.py
+@@ -3,10 +3,10 @@
+ """Gateway to the real ``stir`` SWIG module. This is the ONLY file that touches ``stir`` objects.
+ 
+ ``stir`` is a compiled extension that is not on PyPI, so it is imported lazily. Lookup order,
+-see ``import_stir``:
++see ``import_stir`` and ``stir_config.resolve_stir_path``:
+ 
+-1. an explicit directory (``--stir-path`` / ``STIR_PYTHON_PATH``), i.e. the
+-   ``<CMAKE_INSTALL_PREFIX>/python`` of a source build;
++1. an explicit directory: ``--stir-path``, then ``$STIR_PYTHON_PATH``, then the path saved by the STIR setup
++   window, i.e. the ``<CMAKE_INSTALL_PREFIX>/python`` of a source build (or the prefix itself);
+ 2. whatever ``import stir`` finds in the active environment (e.g. conda-forge ``stir``).
+ """
+ from __future__ import annotations
+@@ -16,14 +16,15 @@ import os
+ import sys
+ import warnings
+ from types import ModuleType
+-from typing import Any, Callable, Final, TypeAlias, TypeVar
++from typing import Any, Callable, TypeAlias, TypeVar
+ 
+ import numpy as np
+ import numpy.typing as npt
+ 
+ from .gateway import ProjDataLayout, StirNotFoundError
++from .stir_config import ENV_VAR, library_dirs, load_saved_path, resolve_stir_path
+ 
+-ENV_VAR: Final = "STIR_PYTHON_PATH"
++__all__ = ["ENV_VAR", "StirObject", "SwigProjData", "SwigStirGateway", "import_stir"]
+ 
+ # The SWIG-generated ``stir`` module ships no type information, so the module and every object it returns
+ # (ProjData, segments, sinograms, ...) are dynamic. This alias is the one place in the package where ``Any``
+@@ -39,11 +40,8 @@ def _add_windows_dll_dirs(python_dir: str) -> None:
+     add = getattr(os, "add_dll_directory", None)
+     if add is None:
+         return
+-    prefix = os.path.dirname(python_dir.rstrip("\\/"))
+-    for sub in ("bin", "lib"):
+-        d = os.path.join(prefix, sub)
+-        if os.path.isdir(d):
+-            add(d)
++    for d in library_dirs(python_dir, "win32"):
++        add(d)
+ 
+ 
+ def _module_dir(module: ModuleType) -> str | None:
+@@ -52,24 +50,21 @@ def _module_dir(module: ModuleType) -> str | None:
+ 
+ 
+ def import_stir(extra_path: str | None = None) -> ModuleType:
+-    """Import and return the ``stir`` module.
++    """Import and return the ``stir`` module. The folder comes from ``resolve_stir_path``:
+ 
+     * ``extra_path`` (``--stir-path``) is an explicit request: it must exist, and is searched first.
+-    * ``$STIR_PYTHON_PATH`` is a default: if it does not exist a warning is issued and the normal
+-      ``import stir`` is tried instead.
++    * ``$STIR_PYTHON_PATH``, then the path saved by the STIR setup window, are defaults: one that does not
++      exist is skipped with a warning.
++    * With none of these, the normal ``import stir`` is tried.
+     * A ``stir`` that is already imported cannot be replaced (it is a compiled extension); if it comes from
+-      somewhere else than ``extra_path`` a warning says which one is used.
++      somewhere else than the chosen path a warning says which one is used.
++
++    The folder may be the install prefix or its ``python`` folder. On Windows its ``bin`` and ``lib`` folders
++    are registered for DLL loading, whichever of the three it came from.
+     """
+-    path = extra_path
+-    if path is None and os.environ.get(ENV_VAR):
+-        env_path = os.path.abspath(os.path.expanduser(os.environ[ENV_VAR]))
+-        if os.path.isdir(env_path):
+-            path = env_path
+-        else:
+-            warnings.warn(f"${ENV_VAR}={os.environ[ENV_VAR]!r} is not a directory; ignoring it", RuntimeWarning,
+-                          stacklevel=2)
++    resolved = resolve_stir_path(extra_path, os.environ, load_saved_path())
++    path = resolved.path if resolved is not None else None
+     if path:
+-        path = os.path.abspath(os.path.expanduser(path))
+         if not os.path.isdir(path):
+             raise StirNotFoundError(f"STIR python path does not exist: {path}")
+         loaded = sys.modules.get("stir")
+@@ -89,7 +84,8 @@ def import_stir(extra_path: str | None = None) -> ModuleType:
+         raise StirNotFoundError(
+             "Could not import the 'stir' module.\n"
+             "  * conda:        conda install -c conda-forge stir   (then run inside that environment)\n"
+-            "  * source build: pass --stir-path <install prefix>/python (or set STIR_PYTHON_PATH) and make\n"
++            "  * source build: open a .hs file in the viewer and save the STIR folder in the setup window, or\n"
++            "                  pass --stir-path <install prefix>/python (or set STIR_PYTHON_PATH) and make\n"
+             "                  sure the STIR shared libraries are on LD_LIBRARY_PATH / DYLD_LIBRARY_PATH / PATH.\n"
+             f"  Original error: {exc}"
+         ) from exc
+diff --git a/tests/conftest.py b/tests/conftest.py
+index f72f5e1..a864d94 100644
+--- a/tests/conftest.py
++++ b/tests/conftest.py
+@@ -14,6 +14,14 @@ _exit_status = 0
+ protect_singletons()
+ 
+ 
++@pytest.fixture(autouse=True)
++def _isolated_stir_config(tmp_path_factory, monkeypatch):
++    """Never read or write the developer's own saved STIR path: every test gets an empty config folder."""
++    from pet_projection_data_visualization.stir_interface.stir_config import CONFIG_DIR_ENV, RESTART_GUARD
++    monkeypatch.setenv(CONFIG_DIR_ENV, str(tmp_path_factory.mktemp("config")))
++    monkeypatch.delenv(RESTART_GUARD, raising=False)
++
++
+ def pytest_sessionfinish(session, exitstatus):
+     global _exit_status
+     _exit_status = int(exitstatus)
+diff --git a/tests/stir_interface/test_stir_config.py b/tests/stir_interface/test_stir_config.py
+new file mode 100644
+index 0000000..2d0f1eb
+--- /dev/null
++++ b/tests/stir_interface/test_stir_config.py
+@@ -0,0 +1,227 @@
++# SPDX-License-Identifier: Apache-2.0
++"""The STIR lookup order, the saved setting, the import test and the restart, all without real STIR."""
++import json
++import os
++import sys
++from pathlib import Path
++
++import pytest
++
++from pet_projection_data_visualization.stir_interface import stir_config as sc
++from pet_projection_data_visualization.stir_interface.stir_config import (ENV_VAR, RESTART_GUARD, StirPathOrigin,
++                                                                          resolve_stir_path)
++
++
++def fake_install(root: Path, mark: str = "fake", *, compiled: str | None = None, body: str | None = None) -> Path:
++    """``root/python/stir/__init__.py`` plus ``root/lib`` and ``root/bin``, like a STIR source-build install."""
++    pkg = root / "python" / "stir"
++    pkg.mkdir(parents=True)
++    (pkg / "__init__.py").write_text(body if body is not None else f"MARK = {mark!r}\n", encoding="utf-8")
++    if compiled:
++        (pkg / compiled).write_bytes(b"")
++    (root / "lib").mkdir()
++    (root / "bin").mkdir()
++    return root
++
++
++# ---- lookup order -------------------------------------------------------------------------------
++@pytest.fixture
++def installs(tmp_path):
++    return {name: fake_install(tmp_path / name, name) for name in ("cli", "env", "cfg")}
++
++
++def test_command_line_wins_over_everything(installs):
++    r = resolve_stir_path(str(installs["cli"]), {ENV_VAR: str(installs["env"])}, str(installs["cfg"]))
++    assert r.origin is StirPathOrigin.CLI and r.path == str(installs["cli"] / "python")
++
++
++def test_environment_variable_comes_second(installs):
++    r = resolve_stir_path(None, {ENV_VAR: str(installs["env"] / "python")}, str(installs["cfg"]))
++    assert r.origin is StirPathOrigin.ENV and r.path == str(installs["env"] / "python")
++
++
++def test_saved_path_comes_third(installs):
++    r = resolve_stir_path(None, {}, str(installs["cfg"]))
++    assert r.origin is StirPathOrigin.CONFIG and r.path == str(installs["cfg"] / "python")
++
++
++def test_nothing_set_means_plain_import():
++    assert resolve_stir_path(None, {}, None) is None
++    assert resolve_stir_path("  ", {ENV_VAR: ""}, " ") is None
++
++
++def test_invalid_env_and_saved_paths_are_skipped_with_a_warning(installs, tmp_path):
++    missing = str(tmp_path / "nope")
++    with pytest.warns(RuntimeWarning, match=ENV_VAR):
++        r = resolve_stir_path(None, {ENV_VAR: missing}, str(installs["cfg"]))
++    assert r.origin is StirPathOrigin.CONFIG
++    with pytest.warns(RuntimeWarning, match="saved STIR path"):
++        assert resolve_stir_path(None, {}, missing) is None
++
++
++def test_command_line_path_is_returned_even_if_missing(tmp_path):
++    """An explicit request: import_stir reports it instead of silently looking elsewhere."""
++    r = resolve_stir_path(str(tmp_path / "nope"), {}, None)
++    assert r.origin is StirPathOrigin.CLI and r.path == str(tmp_path / "nope")
++
++
++def test_prefix_or_python_folder_are_both_accepted(tmp_path):
++    root = fake_install(tmp_path / "inst")
++    assert sc.python_dir_for(str(root)) == str(root / "python")
++    assert sc.python_dir_for(str(root / "python")) == str(root / "python")
++    assert sc.python_dir_for(f'  {root / "other"}  ') == str(root / "other")
++
++
++# ---- config file -------------------------------------------------------------------------------
++def test_config_folder_is_the_platform_standard_one(tmp_path):
++    env = {"HOME": str(tmp_path), "APPDATA": str(tmp_path / "Roaming")}
++    assert sc.config_dir(env, "win32") == tmp_path / "Roaming" / sc.APP_NAME
++    assert sc.config_dir(env, "darwin") == tmp_path / "Library" / "Application Support" / sc.APP_NAME
++    assert sc.config_dir(env, "linux") == tmp_path / ".config" / sc.APP_NAME
++    assert sc.config_dir({**env, "XDG_CONFIG_HOME": str(tmp_path / "x")}, "linux") == tmp_path / "x" / sc.APP_NAME
++    assert sc.config_dir({**env, sc.CONFIG_DIR_ENV: str(tmp_path / "o")}, "linux") == tmp_path / "o"
++    assert sc.config_file_path(env, "linux").name == "settings.json"
++
++
++def test_save_then_load_round_trip(tmp_path):
++    root = fake_install(tmp_path / "inst")
++    cfg = tmp_path / "deep" / "settings.json"
++    assert sc.load_saved_path(cfg) is None
++    assert sc.save_path(str(root), cfg) == cfg
++    assert sc.load_saved_path(cfg) == str(root / "python")
++
++
++def test_save_keeps_other_settings(tmp_path):
++    cfg = tmp_path / "settings.json"
++    cfg.write_text(json.dumps({"theme": "light"}), encoding="utf-8")
++    sc.save_path(str(tmp_path), cfg)
++    assert json.loads(cfg.read_text(encoding="utf-8"))["theme"] == "light"
++
++
++def test_default_config_file_is_used_without_an_argument(tmp_path):
++    """The conftest points $PET_PDV_CONFIG_DIR at an empty folder for every test."""
++    assert sc.config_file_path().parent == Path(os.environ[sc.CONFIG_DIR_ENV])
++    sc.save_path(str(tmp_path))
++    assert sc.load_saved_path() == str(tmp_path)
++
++
++@pytest.mark.parametrize("content", ["{not json", "[1, 2]"])
++def test_broken_config_is_ignored_with_a_warning(tmp_path, content):
++    cfg = tmp_path / "settings.json"
++    cfg.write_text(content, encoding="utf-8")
++    with pytest.warns(RuntimeWarning, match="ignoring the settings file"):
++        assert sc.load_saved_path(cfg) is None
++
++
++def test_non_string_saved_value_is_ignored(tmp_path):
++    cfg = tmp_path / "settings.json"
++    cfg.write_text(json.dumps({"stir_path": 3}), encoding="utf-8")
++    assert sc.load_saved_path(cfg) is None
++
++
++# ---- environment and restart ---------------------------------------------------------------------
++@pytest.mark.parametrize("platform, var", [("linux", "LD_LIBRARY_PATH"), ("darwin", "DYLD_LIBRARY_PATH")])
++def test_stir_environment_sets_pythonpath_and_library_path(tmp_path, platform, var):
++    python_dir = str(fake_install(tmp_path / "inst") / "python")
++    env = sc.stir_environment(python_dir, {var: "/old", "PYTHONPATH": "/pp", "KEEP": "1"}, platform)
++    assert env["PYTHONPATH"] == f"{python_dir}:/pp"
++    assert env[var] == f"{tmp_path / 'inst' / 'lib'}:/old"
++    assert env["KEEP"] == "1"
++
++
++def test_windows_environment_has_no_library_variable(tmp_path):
++    python_dir = str(fake_install(tmp_path / "inst") / "python")
++    env = sc.stir_environment(python_dir, {}, "win32")
++    assert env["PYTHONPATH"] == python_dir
++    assert "LD_LIBRARY_PATH" not in env and "DYLD_LIBRARY_PATH" not in env
++    assert sc.library_dirs(python_dir, "win32") == [str(tmp_path / "inst" / s) for s in ("bin", "lib")]
++
++
++@pytest.mark.parametrize("platform, var", [("linux", "LD_LIBRARY_PATH"), ("darwin", "DYLD_LIBRARY_PATH")])
++def test_restart_execs_the_viewer_once_with_the_stir_environment(tmp_path, platform, var):
++    python_dir = str(fake_install(tmp_path / "inst") / "python")
++    calls = []
++    assert sc.restart_with(python_dir, ["--theme", "dark", "a.hs"], environ={}, platform=platform,
++                           executable="/py", exec_fn=lambda *a: calls.append(a))
++    exe, argv, env = calls[0]
++    assert exe == "/py" and argv == ["/py", "-m", "pet_projection_data_visualization", "--theme", "dark", "a.hs"]
++    assert env[var] == str(tmp_path / "inst" / "lib") and env["PYTHONPATH"] == python_dir
++    assert env[RESTART_GUARD] == "1"
++    # the restarted process carries the guard, so it never restarts again
++    assert not sc.restart_with(python_dir, [], environ=env, platform=platform, exec_fn=lambda *a: calls.append(a))
++    assert len(calls) == 1
++
++
++def test_no_restart_on_windows(tmp_path):
++    calls = []
++    assert not sc.restart_with(str(tmp_path), [], environ={}, platform="win32", exec_fn=lambda *a: calls.append(a))
++    assert calls == [] and not sc.restart_needed("win32") and sc.restart_needed("linux")
++
++
++@pytest.mark.skipif(sys.platform == "win32", reason="os.execve-based restart is for Linux and macOS")
++def test_restarted_process_finds_the_fake_stir(tmp_path):
++    """The environment a restart would use really makes ``import stir`` work in a new process."""
++    import subprocess
++    python_dir = str(fake_install(tmp_path / "inst", "restarted") / "python")
++    env = sc.stir_environment(python_dir, {"PATH": os.environ.get("PATH", "")})
++    out = subprocess.run([sys.executable, "-c", "import stir; print(stir.MARK)"], env=env, cwd=tmp_path,
++                         capture_output=True, text=True, check=True).stdout
++    assert out.strip() == "restarted"
++
++
++# ---- the Test button -----------------------------------------------------------------------------
++def test_check_succeeds_with_a_fake_stir(tmp_path):
++    root = fake_install(tmp_path / "inst")
++    result = sc.check_stir_import(str(root))
++    assert result.ok, result.message
++    assert "imported successfully" in result.message
++
++
++def test_check_reports_an_import_error(tmp_path):
++    root = fake_install(tmp_path / "inst", body="raise ImportError('libstir.so: cannot open shared object')\n")
++    result = sc.check_stir_import(str(root))
++    assert not result.ok and not result.python_mismatch
++    assert "libstir.so" in result.message
++
++
++def test_check_reports_a_python_version_mismatch_from_the_file_name(tmp_path):
++    root = fake_install(tmp_path / "inst", compiled="_stir.cpython-39-x86_64-linux-gnu.so")
++    result = sc.check_stir_import(str(root), python_version=(3, 12), run=lambda argv, env: pytest.fail("ran"))
++    assert not result.ok and result.python_mismatch
++    assert "Python 3.9" in result.message and "Python 3.12" in result.message
++
++
++def test_check_reports_a_python_version_mismatch_from_the_import_error(tmp_path):
++    root = fake_install(tmp_path / "inst")
++    result = sc.check_stir_import(str(root), run=lambda argv, env: (
++        1, "ImportError: Python version mismatch: module was compiled for Python 3.10 (_stir)"))
++    assert not result.ok and result.python_mismatch
++
++
++def test_matching_compiled_module_is_not_a_mismatch(tmp_path):
++    root = fake_install(tmp_path / "inst", compiled="_stir.cp312-win_amd64.pyd")
++    assert sc.built_for_python(str(root / "python")) == "3.12"
++    result = sc.check_stir_import(str(root), python_version=(3, 12), run=lambda argv, env: (0, "/x/stir\n"))
++    assert result.ok
++
++
++def test_check_passes_the_folder_and_environment_to_the_child(tmp_path):
++    root = fake_install(tmp_path / "inst")
++    seen = {}
++
++    def run(argv, env):
++        seen.update(argv=list(argv), env=dict(env))
++        return 0, ""
++    sc.check_stir_import(str(root), environ={}, platform="linux", executable="/py", run=run)
++    assert seen["argv"][:3] == ["/py", "-I", "-c"] and seen["argv"][4] == str(root / "python")
++    assert seen["env"]["LD_LIBRARY_PATH"] == str(root / "lib")
++
++
++@pytest.mark.parametrize("make, text", [
++    (lambda p: "", "Enter the folder"),
++    (lambda p: str(p / "missing"), "does not exist"),
++    (lambda p: str(p), "no 'stir' package"),
++])
++def test_check_explains_a_wrong_folder(tmp_path, make, text):
++    result = sc.check_stir_import(make(tmp_path))
++    assert not result.ok and text in result.message
+diff --git a/tests/stir_interface/test_swig_gateway.py b/tests/stir_interface/test_swig_gateway.py
+index 4079da5..e86f561 100644
+--- a/tests/stir_interface/test_swig_gateway.py
++++ b/tests/stir_interface/test_swig_gateway.py
+@@ -141,3 +141,50 @@ def test_explicit_path_is_searched_first_and_env_var_is_honoured(tmp_path, monke
+     monkeypatch.setenv(ENV_VAR, str(tmp_path))
+     assert import_stir().MARK == "from tmp"
+     monkeypatch.delitem(sys.modules, "stir", raising=False)
++
++
++def _fake_stir_prefix(root, mark):
++    (root / "python" / "stir").mkdir(parents=True)
++    (root / "python" / "stir" / "__init__.py").write_text(f"MARK = {mark!r}\n", encoding="utf-8")
++    (root / "bin").mkdir()
++    (root / "lib").mkdir()
++    return root
++
++
++@pytest.fixture
++def fresh_stir(monkeypatch):
++    monkeypatch.delitem(sys.modules, "stir", raising=False)
++    monkeypatch.setattr(sys, "path", list(sys.path))
++    monkeypatch.delenv(ENV_VAR, raising=False)
++    yield
++    sys.modules.pop("stir", None)
++
++
++def test_saved_path_is_used_when_nothing_else_is_set(tmp_path, fresh_stir):
++    from pet_projection_data_visualization.stir_interface.stir_config import save_path
++    save_path(str(_fake_stir_prefix(tmp_path / "saved", "saved")))       # the install prefix is accepted too
++    assert import_stir().MARK == "saved"
++
++
++def test_env_var_wins_over_saved_path(tmp_path, monkeypatch, fresh_stir):
++    from pet_projection_data_visualization.stir_interface.stir_config import save_path
++    save_path(str(_fake_stir_prefix(tmp_path / "saved", "saved")))
++    monkeypatch.setenv(ENV_VAR, str(_fake_stir_prefix(tmp_path / "env", "env") / "python"))
++    assert import_stir().MARK == "env"
++
++
++@pytest.mark.parametrize("origin", ["cli", "env", "config"])
++def test_windows_dll_folders_are_registered_for_every_origin(tmp_path, monkeypatch, fresh_stir, origin):
++    from pet_projection_data_visualization.stir_interface.stir_config import save_path
++    root = _fake_stir_prefix(tmp_path / "inst", origin)
++    added = []
++    monkeypatch.setattr("os.add_dll_directory", added.append, raising=False)
++    cli = None
++    if origin == "cli":
++        cli = str(root)
++    elif origin == "env":
++        monkeypatch.setenv(ENV_VAR, str(root))
++    else:
++        save_path(str(root))
++    assert import_stir(cli).MARK == origin
++    assert added == [str(root / "bin"), str(root / "lib")]
+-- 
+2.38.1.windows.1
+
+
+From b53c251ba5e05aa62ad9a55963d3a3160de682e8 Mon Sep 17 00:00:00 2001
+From: agent <agent@example.invalid>
+Date: Fri, 25 Dec 2026 10:55:39 -0800
+Subject: [PATCH 2/4] Add the STIR setup window
+
+Opening a STIR file (.hs) when 'stir' cannot be imported now also opens a setup window: what is missing and why, a path box with Browse, a how-to, and Test and Save buttons. ViewerViewModel exposes it as the observable stir_setup (a StirSetupViewModel) and only sets it for StirNotFoundError; numpy files and the demo never need STIR. Test, Save and the restart are injected callables, so the view never touches the config or the STIR interface.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../view/stir_setup_dialog.py                 | 123 +++++++++++
+ .../view/window.py                            |  24 ++-
+ .../viewmodel/__init__.py                     |   3 +-
+ .../viewmodel/stir_setup.py                   |  94 +++++++++
+ .../viewmodel/viewer_viewmodel.py             |  25 ++-
+ tests/view/test_stir_setup_dialog_real_qt.py  | 121 +++++++++++
+ tests/viewmodel/test_stir_setup.py            | 191 ++++++++++++++++++
+ 7 files changed, 576 insertions(+), 5 deletions(-)
+ create mode 100644 src/pet_projection_data_visualization/view/stir_setup_dialog.py
+ create mode 100644 src/pet_projection_data_visualization/viewmodel/stir_setup.py
+ create mode 100644 tests/view/test_stir_setup_dialog_real_qt.py
+ create mode 100644 tests/viewmodel/test_stir_setup.py
+
+diff --git a/src/pet_projection_data_visualization/view/stir_setup_dialog.py b/src/pet_projection_data_visualization/view/stir_setup_dialog.py
+new file mode 100644
+index 0000000..67c908f
+--- /dev/null
++++ b/src/pet_projection_data_visualization/view/stir_setup_dialog.py
+@@ -0,0 +1,123 @@
++# SPDX-License-Identifier: Apache-2.0
++"""VIEW layer: the STIR setup window, bound to a ``StirSetupViewModel``.
++
++Shown by the main window when a STIR file (``.hs``) is opened and ``stir`` cannot be imported. Only
++widgets here: testing, saving and restarting are view-model commands.
++"""
++from __future__ import annotations
++
++import contextlib
++import os
++from typing import Callable, Generator
++
++from PySide6 import QtCore, QtGui, QtWidgets
++
++from ..viewmodel import BindingRegistry, StirSetupViewModel
++from .theme import GAP
++
++
++@contextlib.contextmanager
++def _wait_cursor() -> Generator[None, None, None]:
++    QtWidgets.QApplication.setOverrideCursor(QtGui.QCursor(QtCore.Qt.CursorShape.WaitCursor))
++    try:
++        yield
++    finally:
++        QtWidgets.QApplication.restoreOverrideCursor()
++
++
++class StirSetupDialog(QtWidgets.QDialog):
++    def __init__(self, setup: StirSetupViewModel, parent: QtWidgets.QWidget | None = None) -> None:
++        super().__init__(parent)
++        self.setup = setup
++        self.setWindowTitle("Set up STIR")
++        self.setMinimumWidth(560)
++        col = QtWidgets.QVBoxLayout(self)
++        col.setSpacing(GAP)
++
++        title = QtWidgets.QLabel(f"STIR is needed to open {os.path.basename(setup.file) or 'this file'}")
++        title.setObjectName("Title")
++        col.addWidget(title)
++        self.explanation = self._paragraph(setup.explanation)
++        col.addWidget(self.explanation)
++
++        row = QtWidgets.QHBoxLayout()
++        self.path_edit = QtWidgets.QLineEdit()
++        self.path_edit.setPlaceholderText("STIR install folder (contains python/stir)")
++        self.path_edit.setAccessibleName("STIR install folder")
++        self.path_edit.textEdited.connect(self._on_edited)
++        self.path_edit.returnPressed.connect(self._test)
++        self.browse_button = QtWidgets.QPushButton("Browse...")
++        self.browse_button.clicked.connect(self._browse)
++        row.addWidget(self.path_edit, 1)
++        row.addWidget(self.browse_button)
++        col.addLayout(row)
++
++        self.how_to = self._paragraph(setup.how_to)
++        col.addWidget(self.how_to)
++        self.result_label = self._paragraph("")
++        self.result_label.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
++        col.addWidget(self.result_label)
++
++        buttons = QtWidgets.QHBoxLayout()
++        self.test_button = QtWidgets.QPushButton("Test")
++        self.test_button.setToolTip("Try to import STIR from this folder")
++        self.test_button.clicked.connect(self._test)
++        self.save_button = QtWidgets.QPushButton("Save")
++        self.save_button.setProperty("variant", "primary")
++        self.save_button.setToolTip("Remember this folder for every start; the viewer restarts if it has to")
++        self.save_button.clicked.connect(self._save)
++        self.cancel_button = QtWidgets.QPushButton("Cancel")
++        self.cancel_button.clicked.connect(self.reject)
++        buttons.addStretch(1)
++        buttons.addWidget(self.test_button)
++        buttons.addWidget(self.save_button)
++        buttons.addWidget(self.cancel_button)
++        col.addLayout(buttons)
++
++        self.bindings = BindingRegistry(setup)
++        b = self.bindings.bind
++        b("path", self._paint_path)
++        b(("result", "result_ok", "python_mismatch"), self._paint_result)
++        b("finished", self._paint_finished)
++        self.bindings.start()
++
++    @staticmethod
++    def _paragraph(text: str) -> QtWidgets.QLabel:
++        label = QtWidgets.QLabel(text)
++        label.setWordWrap(True)
++        return label
++
++    # ---- user input -> commands
++    def _on_edited(self, text: str) -> None:
++        self.setup.set_path(text)
++
++    def _browse(self) -> None:
++        start = self.setup.path.strip() or os.path.expanduser("~")
++        folder = QtWidgets.QFileDialog.getExistingDirectory(self, "STIR install folder", start)
++        if folder:
++            self.setup.set_path(folder)
++
++    def _run(self, command: Callable[[], object]) -> None:
++        with _wait_cursor():
++            command()
++
++    def _test(self) -> None:
++        self._run(self.setup.test)
++
++    def _save(self) -> None:
++        self._run(self.setup.save)
++
++    # ---- view model -> widgets
++    def _paint_path(self) -> None:
++        if self.path_edit.text() != self.setup.path:
++            self.path_edit.setText(self.setup.path)
++
++    def _paint_result(self) -> None:
++        ok = self.setup.result_ok
++        mark = "" if ok is None or not self.setup.result else ("\u2713 " if ok else "\u2717 ")
++        self.result_label.setText(mark + self.setup.result)
++        self.result_label.setVisible(bool(self.setup.result))
++
++    def _paint_finished(self) -> None:
++        if self.setup.finished:
++            self.accept()
+diff --git a/src/pet_projection_data_visualization/view/window.py b/src/pet_projection_data_visualization/view/window.py
+index 6f4bfba..bb50f97 100644
+--- a/src/pet_projection_data_visualization/view/window.py
++++ b/src/pet_projection_data_visualization/view/window.py
+@@ -16,8 +16,9 @@ import pyqtgraph as pg
+ from PySide6 import QtCore, QtGui, QtWidgets
+ 
+ from ..viewmodel import (COLORMAP_OPTIONS, LEVEL_MODE_OPTIONS, SLICE_MODE_OPTIONS, TOF_MODE_OPTIONS,
+-                         BindingRegistry, LevelMode, ViewerViewModel)
++                         BindingRegistry, LevelMode, StirSetupViewModel, ViewerViewModel)
+ from . import components as ui
++from .stir_setup_dialog import StirSetupDialog
+ from .styling import apply_theme, fit_graphics_width, style_graphics_widget, style_histogram, style_plot
+ from .theme import DARK, GAP, LIGHT, Palette
+ from .tof_plot import TofViewBox
+@@ -74,6 +75,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
+         self._applying_levels = False
+         self._levels_from_histogram = False     # set while a histogram drag is handed to the view model
+         self._painted_levels: tuple[float, float] | None = None
++        self.stir_dialog: StirSetupDialog | None = None
+         self._build_menu()
+         self._build_layout()
+         self._pixel_label = QtWidgets.QLabel("")
+@@ -427,6 +429,26 @@ class ViewerWindow(QtWidgets.QMainWindow):
+         b("tof_marker", self._paint_tof_marker)
+         b("metrics", lambda: self.metrics.set_metrics(self.vm.metrics))
+         b("context", lambda: self.chips.set_chips(self.vm.context))
++        b("stir_setup", self._show_stir_setup)
++
++    def _show_stir_setup(self) -> None:
++        """A STIR file could not be opened because STIR is missing: open the setup window for it (window
++        modal, without blocking, so the error banner behind it is painted too)."""
++        setup = self.vm.stir_setup
++        if setup is None or (self.stir_dialog is not None and self.stir_dialog.setup is setup):
++            return
++        dialog = StirSetupDialog(setup, self)
++        dialog.setAttribute(QtCore.Qt.WidgetAttribute.WA_DeleteOnClose)
++        dialog.finished.connect(self._stir_setup_closed(setup))
++        self.stir_dialog = dialog
++        dialog.open()
++
++    def _stir_setup_closed(self, setup: StirSetupViewModel) -> Callable[[int], None]:
++        def closed(_result: int) -> None:
++            if self.stir_dialog is not None and self.stir_dialog.setup is setup:
++                self.stir_dialog = None
++            self.vm.close_stir_setup(setup)
++        return closed
+ 
+     def _show_page(self) -> None:
+         self.pages.setCurrentIndex(self.PAGE_VIEWER if self.vm.loaded else self.PAGE_EMPTY)
+diff --git a/src/pet_projection_data_visualization/viewmodel/__init__.py b/src/pet_projection_data_visualization/viewmodel/__init__.py
+index f3350c6..cf1101b 100644
+--- a/src/pet_projection_data_visualization/viewmodel/__init__.py
++++ b/src/pet_projection_data_visualization/viewmodel/__init__.py
+@@ -5,8 +5,9 @@ from .observable import ObservableObject, Observed
+ from .bindings import BindingRegistry, observed_names
+ from .options import (COLORMAP_OPTIONS, COLORMAPS, LEVEL_MODE_OPTIONS, SLICE_MODE_OPTIONS, TOF_MODE_OPTIONS,
+                       ChoiceOptions, LevelMode)
++from .stir_setup import StirCheckResult, StirSetupActions, StirSetupViewModel
+ from .viewer_viewmodel import DimensionState, DisplayImage, TofProfile, ViewerViewModel
+ 
+ __all__ = ["BindingRegistry", "COLORMAPS", "COLORMAP_OPTIONS", "ChoiceOptions", "DimensionState", "DisplayImage",
+            "LEVEL_MODE_OPTIONS", "LevelMode", "ObservableObject", "Observed", "SLICE_MODE_OPTIONS",
+-           "TOF_MODE_OPTIONS", "TofProfile", "ViewerViewModel", "observed_names"]
++           "StirCheckResult", "StirSetupActions", "StirSetupViewModel", "TOF_MODE_OPTIONS", "TofProfile", "ViewerViewModel", "observed_names"]
+diff --git a/src/pet_projection_data_visualization/viewmodel/stir_setup.py b/src/pet_projection_data_visualization/viewmodel/stir_setup.py
+new file mode 100644
+index 0000000..60d3775
+--- /dev/null
++++ b/src/pet_projection_data_visualization/viewmodel/stir_setup.py
+@@ -0,0 +1,94 @@
++# SPDX-License-Identifier: Apache-2.0
++"""VIEWMODEL for the STIR setup window: shown when a STIR file is opened and ``stir`` cannot be imported.
++
++The work (testing a folder, saving it, restarting) is done by callables that ``app.py`` injects as
++``StirSetupActions``, so this file knows nothing about config files, subprocesses or Qt.
++"""
++from __future__ import annotations
++
++from dataclasses import dataclass
++from typing import Callable
++
++from .observable import Observed, ObservableObject
++
++EXPLANATION = (
++    "This file needs STIR, the library that reads PET projection data, but the viewer cannot find "
++    "STIR's Python module ('stir'). STIR is not installed with the viewer from PyPI, so tell the viewer "
++    "where your STIR installation is. Numpy files and the demo data work without STIR.")
++HOW_TO = (
++    "Choose the folder STIR is installed in: the one that contains python/stir.\n"
++    "  \u2022 conda: the environment folder, e.g. ~/miniforge3/envs/stir (Windows: ...\\envs\\stir\\Library);"
++    " run 'conda env list' to see where it is.\n"
++    "  \u2022 source build: the CMAKE_INSTALL_PREFIX you built STIR with, e.g. ~/devel/install.\n"
++    "Test checks that STIR can be imported from there. Save remembers the folder for every start.")
++
++
++@dataclass(frozen=True)
++class StirCheckResult:
++    ok: bool
++    message: str
++    python_mismatch: bool = False
++
++
++@dataclass(frozen=True)
++class StirSetupActions:
++    """What the setup window can do, injected by the composition root."""
++    check: Callable[[str], StirCheckResult]     # try ``import stir`` from a folder
++    save: Callable[[str], str]                  # save the folder; returns where it was saved. May raise OSError
++    restart: Callable[[str, str], bool]         # (folder, file to reopen): restart the viewer with it.
++                                                # False: no restart (Windows, or already restarted once)
++    initial_path: Callable[[], str]             # what the path box starts with (e.g. the saved path)
++
++
++class StirSetupViewModel(ObservableObject):
++    path: Observed[str] = Observed("")
++    result: Observed[str] = Observed("")                 # what Test or Save reported
++    result_ok: Observed[bool | None] = Observed(None)    # None: nothing tested yet
++    python_mismatch: Observed[bool] = Observed(False)
++    finished: Observed[bool] = Observed(False)           # saved and applied: the window can close
++
++    def __init__(self, actions: StirSetupActions, file: str, on_saved: Callable[[str], object]) -> None:
++        super().__init__()
++        self._actions = actions
++        self._on_saved = on_saved
++        self.file = file                  # the STIR file that could not be opened
++        self.explanation = EXPLANATION
++        self.how_to = HOW_TO
++        self.path = actions.initial_path()
++
++    def set_path(self, text: str) -> None:
++        with self.transaction():
++            if text != self.path:
++                self.path = text
++                self._show(None, "")
++
++    def test(self) -> bool:
++        """Try ``import stir`` from the folder in the path box and show the result."""
++        with self.transaction():
++            result = self._actions.check(self.path.strip())
++            self._show(result.ok, result.message, result.python_mismatch)
++            return result.ok
++
++    def save(self) -> bool:
++        """Test the folder, and if STIR imports from it, save it and apply it: a restart (Linux, macOS) or
++        reopening the file in this process (Windows, or when the viewer already restarted once)."""
++        with self.transaction():
++            if not self.test():
++                return False
++            try:
++                where = self._actions.save(self.path.strip())
++            except OSError as exc:
++                self._show(False, f"Could not save the STIR path: {exc}")
++                return False
++            self._show(True, f"Saved in {where}.")
++        # outside the transaction: subscribers see "Saved" before a restart replaces the process
++        if not self._actions.restart(self.path.strip(), self.file):
++            with self.transaction():
++                self.finished = True
++            self._on_saved(self.file)
++        return True
++
++    def _show(self, ok: bool | None, message: str, mismatch: bool = False) -> None:
++        self.result_ok = ok
++        self.result = message
++        self.python_mismatch = mismatch
+diff --git a/src/pet_projection_data_visualization/viewmodel/viewer_viewmodel.py b/src/pet_projection_data_visualization/viewmodel/viewer_viewmodel.py
+index e96a250..0539b0f 100644
+--- a/src/pet_projection_data_visualization/viewmodel/viewer_viewmodel.py
++++ b/src/pet_projection_data_visualization/viewmodel/viewer_viewmodel.py
+@@ -16,12 +16,13 @@ from typing import Callable, Concatenate, ParamSpec, TypeVar
+ import numpy as np
+ import numpy.typing as npt
+ 
+-from ..model import (ProjDataset, ProjDataSource, Selection, SliceImage, SliceMode, SliceStats, TofMode,
+-                     finite_range)
++from ..model import (ProjDataset, ProjDataSource, Selection, SliceImage, SliceMode, SliceStats,
++                     StirNotFoundError, TofMode, finite_range)
+ from ..model.selection import DIMENSIONS
+ from . import formatting
+ from .observable import Observed, ObservableObject
+ from .options import COLORMAPS, LevelMode
++from .stir_setup import StirSetupActions, StirSetupViewModel
+ 
+ DIM_LABELS = {
+     "segment": "Segment",
+@@ -148,11 +149,15 @@ class ViewerViewModel(ObservableObject):
+     tof_profile: Observed[TofProfile | None] = Observed(None)
+     metrics: Observed[tuple[tuple[str, str], ...]] = Observed(())   # (label, value) for the current slice
+     context: Observed[tuple[str, ...]] = Observed(())   # chips describing the current selection
++    # set when a STIR file could not be opened because ``stir`` is missing: the view shows the setup window
++    stir_setup: Observed[StirSetupViewModel | None] = Observed(None)
+ 
+-    def __init__(self, source_factory: SourceFactory, demo_factory: Callable[[], ProjDataSource] | None = None) -> None:
++    def __init__(self, source_factory: SourceFactory, demo_factory: Callable[[], ProjDataSource] | None = None,
++                 stir_setup_actions: StirSetupActions | None = None) -> None:
+         super().__init__()
+         self._factory = source_factory
+         self._demo_factory = demo_factory
++        self._stir_actions = stir_setup_actions
+         self._dataset: ProjDataset | None = None
+         self._selection: Selection | None = None
+         self._slice: SliceImage | None = None
+@@ -183,6 +188,8 @@ class ViewerViewModel(ObservableObject):
+             rendered = self._render(dataset, selection, None)   # first slice must be readable
+         except Exception as exc:  # noqa: BLE001 - any loader failure is reported, not raised
+             self._report_error(f"Could not load projection data: {exc}")   # lock and levels stay as they were
++            if isinstance(exc, StirNotFoundError) and isinstance(obj, (str, os.PathLike)):
++                self._offer_stir_setup(os.fspath(obj))
+             return False
+         # A new data set starts adaptive: limits locked on another data set (other units, other scale)
+         # would show it saturated or black without saying why.
+@@ -221,6 +228,12 @@ class ViewerViewModel(ObservableObject):
+             return False
+         return self.load(self._demo_factory())
+ 
++    @_command
++    def close_stir_setup(self, setup: StirSetupViewModel) -> None:
++        """The STIR setup window for ``setup`` was closed (a newer one, e.g. after a failed retry, stays)."""
++        if self.stir_setup is setup:
++            self.stir_setup = None
++
+     @_command
+     def clear_error(self) -> None:
+         """The user dismissed the error banner."""
+@@ -408,6 +421,12 @@ class ViewerViewModel(ObservableObject):
+         assert levels is not None, "no data loaded"
+         return levels
+ 
++    def _offer_stir_setup(self, file: str) -> None:
++        """A STIR file (e.g. ``.hs``) could not be opened because ``stir`` cannot be imported: offer the setup
++        window, if this configuration has one. Numpy files and demo data never get here: they need no STIR."""
++        if self._stir_actions is not None:
++            self.stir_setup = StirSetupViewModel(self._stir_actions, file, self.load)
++
+     def _report_error(self, message: str) -> None:
+         self.error = message
+         self._mark_changed("error")      # notify even if the text repeats
+diff --git a/tests/view/test_stir_setup_dialog_real_qt.py b/tests/view/test_stir_setup_dialog_real_qt.py
+new file mode 100644
+index 0000000..a575f93
+--- /dev/null
++++ b/tests/view/test_stir_setup_dialog_real_qt.py
+@@ -0,0 +1,121 @@
++# SPDX-License-Identifier: Apache-2.0
++"""The STIR setup window with real PySide6, offscreen, and stubbed Test/Save/restart callables."""
++import os
++
++import numpy as np
++import pytest
++
++pytest.importorskip("PySide6")
++os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
++
++from PySide6 import QtWidgets  # noqa: E402 - after the offscreen platform is chosen
++
++from fakes import small_demo  # noqa: E402 - after the offscreen platform is chosen
++from pet_projection_data_visualization.model.errors import StirNotFoundError  # noqa: E402 - after the offscreen platform is chosen
++from pet_projection_data_visualization.view.stir_setup_dialog import StirSetupDialog  # noqa: E402 - after the offscreen platform is chosen
++from pet_projection_data_visualization.view.window import ViewerWindow  # noqa: E402 - after the offscreen platform is chosen
++from pet_projection_data_visualization.viewmodel import (StirCheckResult, StirSetupActions,  # noqa: E402 - after the offscreen platform is chosen
++                                                         ViewerViewModel)
++
++
++@pytest.fixture(scope="module")
++def app():
++    return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
++
++
++class Stubs:
++    def __init__(self):
++        self.stir_works = False      # what the source factory sees
++        self.check_ok = True
++        self.restarts = False
++        self.calls = []
++
++    def factory(self, obj):
++        if isinstance(obj, str) and obj.endswith(".hs") and not self.stir_works:
++            raise StirNotFoundError("Could not import the 'stir' module.")
++        return small_demo() if isinstance(obj, str) and obj.endswith(".hs") else obj
++
++    def check(self, path):
++        self.calls.append(("check", path))
++        if self.check_ok:
++            return StirCheckResult(True, f"STIR imported successfully from {path}.")
++        return StirCheckResult(False, "Python version mismatch: built for Python 3.9", True)
++
++    def save(self, path):
++        self.calls.append(("save", path))
++        return "/cfg/settings.json"
++
++    def restart(self, path, file):
++        self.calls.append(("restart", path, file))
++        if not self.restarts:
++            self.stir_works = True       # Windows: the saved path works in this process
++        return self.restarts
++
++    def actions(self):
++        return StirSetupActions(self.check, self.save, self.restart, lambda: "/saved/stir")
++
++
++@pytest.fixture
++def setup(app):
++    stubs = Stubs()
++    vm = ViewerViewModel(stubs.factory, demo_factory=small_demo, stir_setup_actions=stubs.actions())
++    win = ViewerWindow(vm)
++    yield stubs, vm, win
++    if win.stir_dialog is not None:
++        win.stir_dialog.reject()
++    win._timer.stop()
++    win.close()
++
++
++def test_window_opens_only_for_a_stir_file_without_stir(setup, tmp_path):
++    stubs, vm, win = setup
++    np.save(tmp_path / "a.npy", np.ones((2, 3, 4), np.float32))
++    vm.load_demo()
++    assert win.stir_dialog is None
++    vm.load("data.hs")
++    dialog = win.stir_dialog
++    assert isinstance(dialog, StirSetupDialog) and dialog.isVisible()
++    assert dialog.path_edit.text() == "/saved/stir"
++    assert "data.hs" in dialog.findChild(QtWidgets.QLabel, "Title").text()
++    assert "python/stir" in dialog.how_to.text() and "conda" in dialog.how_to.text()
++    assert "cannot find" in dialog.explanation.text()
++
++
++def test_test_button_shows_the_result(setup):
++    stubs, vm, win = setup
++    vm.load("data.hs")
++    dialog = win.stir_dialog
++    dialog.path_edit.setText("")
++    dialog.path_edit.textEdited.emit("/opt/stir")      # what typing sends
++    dialog.test_button.click()
++    assert stubs.calls[-1] == ("check", "/opt/stir")
++    assert "imported successfully" in dialog.result_label.text()
++    stubs.check_ok = False
++    dialog.test_button.click()
++    assert "Python version mismatch" in dialog.result_label.text()
++
++
++def test_save_without_restart_closes_and_opens_the_file(setup):
++    stubs, vm, win = setup
++    vm.load("data.hs")
++    win.stir_dialog.save_button.click()
++    assert ("save", "/saved/stir") in stubs.calls and ("restart", "/saved/stir", "data.hs") in stubs.calls
++    assert win.stir_dialog is None and vm.stir_setup is None
++    assert vm.loaded and vm.error is None
++
++
++def test_save_with_restart_leaves_the_rest_to_the_restart(setup):
++    stubs, vm, win = setup
++    stubs.restarts = True                # a fake: the real one replaces the process
++    vm.load("data.hs")
++    dialog = win.stir_dialog
++    dialog.save_button.click()
++    assert stubs.calls[-1] == ("restart", "/saved/stir", "data.hs")
++    assert "Saved in" in dialog.result_label.text() and not vm.loaded
++
++
++def test_cancel_closes_the_window_and_keeps_the_error(setup):
++    stubs, vm, win = setup
++    vm.load("data.hs")
++    win.stir_dialog.cancel_button.click()
++    assert win.stir_dialog is None and vm.stir_setup is None and vm.error
+diff --git a/tests/viewmodel/test_stir_setup.py b/tests/viewmodel/test_stir_setup.py
+new file mode 100644
+index 0000000..0a5665b
+--- /dev/null
++++ b/tests/viewmodel/test_stir_setup.py
+@@ -0,0 +1,191 @@
++# SPDX-License-Identifier: Apache-2.0
++"""The STIR setup window's view model, and when the viewer offers it."""
++import sys
++
++import numpy as np
++import pytest
++
++from fakes import small_demo
++from pet_projection_data_visualization.sources import make_demo_source
++from pet_projection_data_visualization.sources.loader import make_source
++from pet_projection_data_visualization.stir_interface.swig_gateway import ENV_VAR
++from pet_projection_data_visualization.viewmodel import (StirCheckResult, StirSetupActions, StirSetupViewModel,
++                                                         ViewerViewModel)
++
++
++class Actions:
++    """Records calls; ``ok``/``restarts``/``save_error`` choose what the injected functions do."""
++
++    def __init__(self, ok=True, restarts=False, save_error=None, initial=""):
++        self.ok, self.restarts, self.save_error, self.initial = ok, restarts, save_error, initial
++        self.calls = []
++
++    def check(self, path):
++        self.calls.append(("check", path))
++        return StirCheckResult(self.ok, "fine" if self.ok else "Python version mismatch", not self.ok)
++
++    def save(self, path):
++        self.calls.append(("save", path))
++        if self.save_error:
++            raise self.save_error
++        return "/cfg/settings.json"
++
++    def restart(self, path, file):
++        self.calls.append(("restart", path, file))
++        return self.restarts
++
++    def actions(self):
++        return StirSetupActions(self.check, self.save, self.restart, lambda: self.initial)
++
++
++@pytest.fixture
++def no_stir(monkeypatch):
++    monkeypatch.delenv(ENV_VAR, raising=False)
++    monkeypatch.setitem(sys.modules, "stir", None)     # makes `import stir` fail
++
++
++def viewer(actions):
++    return ViewerViewModel(source_factory=make_source, demo_factory=make_demo_source,
++                           stir_setup_actions=actions.actions())
++
++
++# ---- when the window is offered -------------------------------------------------------------------
++def test_hs_file_without_stir_offers_the_setup_window(tmp_path, no_stir):
++    hs = tmp_path / "data.hs"
++    hs.write_text("!INTERFILE :=\n", encoding="utf-8")
++    vm = viewer(Actions())
++    seen = []
++    vm.subscribe(seen.append)
++    assert not vm.load(str(hs))
++    assert isinstance(vm.stir_setup, StirSetupViewModel) and vm.stir_setup.file == str(hs)
++    assert "Could not import the 'stir' module" in vm.error        # the banner still says what happened
++    assert any("stir_setup" in names for names in seen)
++
++
++def test_every_failed_attempt_offers_it_again(tmp_path, no_stir):
++    hs = tmp_path / "data.hs"
++    hs.write_text("", encoding="utf-8")
++    vm = viewer(Actions())
++    vm.load(str(hs))
++    first = vm.stir_setup
++    vm.load(str(hs))
++    assert vm.stir_setup is not first
++
++
++def test_numpy_files_and_demo_never_offer_it(tmp_path, no_stir):
++    np.save(tmp_path / "a.npy", np.ones((2, 3, 4), np.float32))
++    vm = viewer(Actions())
++    assert vm.load(str(tmp_path / "a.npy"))
++    assert vm.load_demo()
++    assert vm.stir_setup is None
++
++
++def test_other_load_errors_do_not_offer_it(tmp_path, no_stir):
++    vm = viewer(Actions())
++    assert not vm.load(str(tmp_path / "missing.hs"))           # a typo, not a STIR problem
++    np.save(tmp_path / "bad.npy", np.ones(3))
++    assert not vm.load(str(tmp_path / "bad.npy"))
++    assert vm.stir_setup is None and vm.error
++
++
++def test_without_actions_only_the_banner_is_shown(tmp_path, no_stir):
++    hs = tmp_path / "data.hs"
++    hs.write_text("", encoding="utf-8")
++    vm = ViewerViewModel(make_source)
++    assert not vm.load(str(hs))
++    assert vm.stir_setup is None and vm.error
++
++
++def test_closing_clears_only_its_own_window(tmp_path, no_stir):
++    hs = tmp_path / "data.hs"
++    hs.write_text("", encoding="utf-8")
++    vm = viewer(Actions())
++    vm.load(str(hs))
++    old = vm.stir_setup
++    vm.load(str(hs))
++    vm.close_stir_setup(old)
++    assert vm.stir_setup is not None
++    vm.close_stir_setup(vm.stir_setup)
++    assert vm.stir_setup is None
++
++
++# ---- the window's commands ------------------------------------------------------------------------
++def setup_vm(actions, reloaded=None):
++    return StirSetupViewModel(actions.actions(), "/data/x.hs", (reloaded if reloaded is not None else []).append)
++
++
++def test_initial_path_and_texts():
++    vm = setup_vm(Actions(initial="/saved"))
++    assert vm.path == "/saved" and vm.result_ok is None
++    assert "STIR" in vm.explanation and "python/stir" in vm.how_to
++    assert "conda" in vm.how_to and "source build" in vm.how_to
++
++
++def test_test_reports_success_and_failure():
++    a = Actions()
++    vm = setup_vm(a)
++    vm.set_path("  /opt/stir ")
++    assert vm.test() and vm.result_ok and vm.result == "fine"
++    assert a.calls == [("check", "/opt/stir")]
++    a.ok = False
++    assert not vm.test()
++    assert vm.result_ok is False and vm.python_mismatch and "mismatch" in vm.result
++
++
++def test_editing_the_path_clears_the_old_result():
++    vm = setup_vm(Actions())
++    vm.test()
++    vm.set_path("/other")
++    assert vm.result_ok is None and vm.result == ""
++
++
++def test_save_with_restart_does_not_reload_in_process():
++    a, reloaded = Actions(restarts=True), []
++    vm = setup_vm(a, reloaded)
++    vm.set_path("/opt/stir")
++    assert vm.save()
++    assert a.calls == [("check", "/opt/stir"), ("save", "/opt/stir"), ("restart", "/opt/stir", "/data/x.hs")]
++    assert reloaded == [] and not vm.finished
++
++
++def test_save_without_restart_reopens_the_file():
++    a, reloaded = Actions(restarts=False), []
++    vm = setup_vm(a, reloaded)
++    vm.set_path("/opt/stir")
++    assert vm.save()
++    assert vm.finished and reloaded == ["/data/x.hs"] and "Saved in /cfg/settings.json" in vm.result
++
++
++def test_save_refuses_a_folder_that_fails_the_test():
++    a = Actions(ok=False)
++    vm = setup_vm(a)
++    assert not vm.save()
++    assert [c[0] for c in a.calls] == ["check"] and vm.result_ok is False
++
++
++def test_save_reports_a_write_error():
++    vm = setup_vm(Actions(save_error=PermissionError("read-only")))
++    assert not vm.save()
++    assert vm.result_ok is False and "read-only" in vm.result and not vm.finished
++
++
++def test_successful_reopen_after_save_closes_the_offer(tmp_path):
++    """End to end in the view model: the reopened file loads, so no new setup window appears."""
++    from pet_projection_data_visualization.model.errors import StirNotFoundError
++    state = {"stir": False}
++
++    def factory(obj):
++        if not state["stir"]:
++            raise StirNotFoundError("no stir")
++        return small_demo()
++
++    def restart(path, file):
++        state["stir"] = True           # e.g. Windows: the saved path now works in this process
++        return False
++    a = Actions()
++    vm = ViewerViewModel(factory, stir_setup_actions=StirSetupActions(a.check, a.save, restart, lambda: ""))
++    assert not vm.load("x.hs")
++    setup = vm.stir_setup
++    assert setup.save()
++    vm.close_stir_setup(setup)         # what the window does when it closes
++    assert vm.loaded and vm.error is None and vm.stir_setup is None
+-- 
+2.38.1.windows.1
+
+
+From 767b53aa4ba62d41b155127aa1ff5dfd9eb83ed1 Mon Sep 17 00:00:00 2001
+From: agent <agent@example.invalid>
+Date: Fri, 25 Dec 2026 10:56:43 -0800
+Subject: [PATCH 3/4] Wire the STIR setup window into the app and the command
+ line
+
+app.stir_setup_actions backs Test, Save and the restart with stir_interface.stir_config. Started from the command line, Save restarts the viewer once on Linux and macOS with PYTHONPATH and LD_LIBRARY_PATH / DYLD_LIBRARY_PATH set and reopens the file; elsewhere the file is reopened in the running process. --stir-path help names the new lookup order.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/pet_projection_data_visualization/app.py | 45 +++++++++++++--
+ src/pet_projection_data_visualization/cli.py |  8 ++-
+ tests/test_app_stir_setup.py                 | 60 ++++++++++++++++++++
+ tests/test_architecture.py                   |  5 +-
+ 4 files changed, 108 insertions(+), 10 deletions(-)
+ create mode 100644 tests/test_app_stir_setup.py
+
+diff --git a/src/pet_projection_data_visualization/app.py b/src/pet_projection_data_visualization/app.py
+index 98af2c1..eab63b4 100644
+--- a/src/pet_projection_data_visualization/app.py
++++ b/src/pet_projection_data_visualization/app.py
+@@ -3,6 +3,7 @@
+ """Composition root: the one place that wires model, sources, STIR interface, view model and view."""
+ from __future__ import annotations
+ 
++import os
+ import sys
+ from typing import cast
+ 
+@@ -11,17 +12,47 @@ from PySide6 import QtCore, QtGui, QtWidgets
+ from ._refcount_guard import protect_singletons
+ from .sources import make_demo_source
+ from .sources.loader import make_source
++from .stir_interface import stir_config
+ from .view._compat import override
+ from .view.styling import apply_theme
+ from .view.theme import DEFAULT_PALETTE, PALETTES
+ from .view.window import ViewerWindow
+-from .viewmodel import ViewerViewModel
++from .viewmodel import StirCheckResult, StirSetupActions, ViewerViewModel
+ 
+ 
+-def build(stir_path: str | None = None, theme: str = DEFAULT_PALETTE.name) -> tuple[ViewerViewModel, ViewerWindow]:
+-    """Create the view model (with the real loader and demo data) and its window."""
++def stir_setup_actions(theme: str = DEFAULT_PALETTE.name, restart: bool = False) -> StirSetupActions:
++    """What the STIR setup window does, backed by ``stir_interface.stir_config``.
++
++    ``restart``: after Save, restart the viewer (Linux and macOS, once) so the dynamic loader sees STIR's
++    ``lib`` folder; the command line sets it. Otherwise (Windows, or the viewer runs inside someone else's
++    Python session) the file is reopened in this process: ``import_stir`` finds the saved path, and on
++    Windows registers its ``bin`` and ``lib`` folders for DLL loading."""
++    def check(path: str) -> StirCheckResult:
++        r = stir_config.check_stir_import(path)
++        return StirCheckResult(r.ok, r.message, r.python_mismatch)
++
++    def save(path: str) -> str:
++        return str(stir_config.save_path(path))
++
++    def restart_with(path: str, file: str) -> bool:
++        if not restart:
++            return False
++        # --stir-path is left out on purpose: the saved path replaces the one that did not work
++        args = ["--theme", theme, *([file] if file else [])]
++        return stir_config.restart_with(stir_config.python_dir_for(path), args)
++
++    def initial_path() -> str:
++        return stir_config.load_saved_path() or os.environ.get(stir_config.ENV_VAR, "")
++
++    return StirSetupActions(check=check, save=save, restart=restart_with, initial_path=initial_path)
++
++
++def build(stir_path: str | None = None, theme: str = DEFAULT_PALETTE.name,
++          restart_after_stir_setup: bool = False) -> tuple[ViewerViewModel, ViewerWindow]:
++    """Create the view model (with the real loader, demo data and STIR setup window) and its window."""
+     protect_singletons()   # also here for callers that build their own window (idempotent)
+-    vm = ViewerViewModel(source_factory=lambda obj: make_source(obj, stir_path), demo_factory=make_demo_source)
++    vm = ViewerViewModel(source_factory=lambda obj: make_source(obj, stir_path), demo_factory=make_demo_source,
++                         stir_setup_actions=stir_setup_actions(theme, restart_after_stir_setup))
+     return vm, ViewerWindow(vm, PALETTES[theme])
+ 
+ 
+@@ -78,10 +109,12 @@ def install_file_open_handler(app: QtWidgets.QApplication, vm: ViewerViewModel,
+ 
+ 
+ def launch(projdata: object = None, stir_path: str | None = None, demo: bool = False,
+-           theme: str = DEFAULT_PALETTE.name) -> int:
++           theme: str = DEFAULT_PALETTE.name, restart_after_stir_setup: bool = False) -> int:
+     """Open the viewer. ``projdata`` may be a path, a ``stir.ProjData`` or a ``ProjDataSource``.
+ 
+     Blocks until the window is closed; returns the Qt exit code. A load failure is shown in the window.
++    ``restart_after_stir_setup`` lets a saved STIR path restart this process (the command line sets it;
++    leave it off when calling from your own Python session).
+     """
+     protect_singletons()   # Python 3.11 + PySide6 6.12 would otherwise abort mid-session (see the module)
+     # an existing instance is the GUI application of the caller (e.g. an IPython Qt event loop)
+@@ -89,7 +122,7 @@ def launch(projdata: object = None, stir_path: str | None = None, demo: bool = F
+     if theme not in PALETTES:
+         raise ValueError(f"unknown theme {theme!r}; choose from {sorted(PALETTES)}")
+     apply_theme(app, PALETTES[theme])
+-    vm, window = build(stir_path, theme)
++    vm, window = build(stir_path, theme, restart_after_stir_setup)
+     if sys.platform == "darwin":   # only macOS sends QFileOpenEvent
+         install_file_open_handler(app, vm, window)
+     if demo:
+diff --git a/src/pet_projection_data_visualization/cli.py b/src/pet_projection_data_visualization/cli.py
+index 840d36f..fb56d84 100644
+--- a/src/pet_projection_data_visualization/cli.py
++++ b/src/pet_projection_data_visualization/cli.py
+@@ -18,8 +18,9 @@ def build_parser() -> argparse.ArgumentParser:
+                    help="same as the positional PATH (option of the old stir.projdata_visualisation tool)")
+     p.add_argument("--demo", action="store_true", help="show a synthetic TOF data set (needs no STIR)")
+     p.add_argument("--stir-path", metavar="DIR",
+-                   help="directory containing the 'stir' python package, e.g. <install prefix>/python "
+-                        "(default: $STIR_PYTHON_PATH, else whatever 'import stir' finds)")
++                   help="directory containing the 'stir' python package, e.g. <install prefix>/python, or the "
++                        "install prefix itself. Default: $STIR_PYTHON_PATH, else the path saved in the STIR "
++                        "setup window, else whatever 'import stir' finds")
+     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+     p.add_argument("--theme", choices=("dark", "light"), default="dark", help="colour scheme (default: dark)")
+     return p
+@@ -28,7 +29,8 @@ def build_parser() -> argparse.ArgumentParser:
+ def main(argv: list[str] | None = None) -> int:
+     args = build_parser().parse_args(argv)
+     from .app import launch  # imported here so --help works without Qt
+-    return launch(args.filename or args.path, stir_path=args.stir_path, demo=args.demo, theme=args.theme)
++    return launch(args.filename or args.path, stir_path=args.stir_path, demo=args.demo, theme=args.theme,
++                  restart_after_stir_setup=True)
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/tests/test_app_stir_setup.py b/tests/test_app_stir_setup.py
+new file mode 100644
+index 0000000..5d729c7
+--- /dev/null
++++ b/tests/test_app_stir_setup.py
+@@ -0,0 +1,60 @@
++# SPDX-License-Identifier: Apache-2.0
++"""The composition root's STIR setup actions: real stir_config underneath, a fake STIR and a fake exec."""
++import pytest
++
++pytest.importorskip("PySide6")
++
++from pet_projection_data_visualization import app, cli  # noqa: E402 - only where Qt is installed
++from pet_projection_data_visualization.stir_interface import stir_config  # noqa: E402 - see above
++
++
++def fake_install(root):
++    (root / "python" / "stir").mkdir(parents=True)
++    (root / "python" / "stir" / "__init__.py").write_text("MARK = 1\n", encoding="utf-8")
++    (root / "lib").mkdir()
++    return root
++
++
++def test_check_and_save_use_the_real_config(tmp_path):
++    root = fake_install(tmp_path / "inst")
++    actions = app.stir_setup_actions()
++    assert actions.initial_path() == ""
++    result = actions.check(str(root))
++    assert result.ok, result.message
++    where = actions.save(str(root))
++    assert where == str(stir_config.config_file_path())
++    assert stir_config.load_saved_path() == str(root / "python")
++    assert actions.initial_path() == str(root / "python")          # the path is there on the next start
++
++
++def test_initial_path_falls_back_to_the_environment_variable(monkeypatch):
++    monkeypatch.setenv(stir_config.ENV_VAR, "/env/stir")
++    assert app.stir_setup_actions().initial_path() == "/env/stir"
++
++
++def test_no_restart_unless_asked(tmp_path, monkeypatch):
++    monkeypatch.setattr(stir_config, "restart_with", lambda *a, **k: pytest.fail("restarted"))
++    assert not app.stir_setup_actions(restart=False).restart(str(tmp_path), "x.hs")
++
++
++@pytest.mark.parametrize("platform", ["linux", "darwin"])
++def test_restart_relaunches_with_the_file_and_theme(tmp_path, monkeypatch, platform):
++    root = fake_install(tmp_path / "inst")
++    execs = []
++    real = stir_config.restart_with
++
++    def fake_restart(python_dir, args):
++        return real(python_dir, args, environ={}, platform=platform, executable="/py",
++                    exec_fn=lambda *a: execs.append(a))
++    monkeypatch.setattr(stir_config, "restart_with", fake_restart)
++    assert app.stir_setup_actions("light", restart=True).restart(str(root), "/d/x.hs")
++    exe, argv, env = execs[0]
++    assert argv == ["/py", "-m", "pet_projection_data_visualization", "--theme", "light", "/d/x.hs"]
++    assert env["PYTHONPATH"] == str(root / "python") and env[stir_config.RESTART_GUARD] == "1"
++
++
++def test_command_line_enables_the_restart(monkeypatch):
++    seen = {}
++    monkeypatch.setattr(app, "launch", lambda *a, **k: seen.update(k) or 0)
++    assert cli.main(["a.hs"]) == 0
++    assert seen["restart_after_stir_setup"] is True
+diff --git a/tests/test_architecture.py b/tests/test_architecture.py
+index 2242822..0a55e10 100644
+--- a/tests/test_architecture.py
++++ b/tests/test_architecture.py
+@@ -100,7 +100,10 @@ def test_swig_gateway_imports_stir_only_lazily():
+     ["pet_projection_data_visualization.sources"],
+     ["pet_projection_data_visualization.stir_interface"],
+     ["pet_projection_data_visualization.viewmodel"],
+-    ["pet_projection_data_visualization.model", "pet_projection_data_visualization.sources", "pet_projection_data_visualization.stir_interface",
++    # the STIR lookup, saved setting and setup-window logic: Qt-free, and they never import stir themselves
++    ["pet_projection_data_visualization.stir_interface.stir_config",
++     "pet_projection_data_visualization.viewmodel.stir_setup"],
++    ["pet_projection_data_visualization.model","pet_projection_data_visualization.sources", "pet_projection_data_visualization.stir_interface",
+      "pet_projection_data_visualization.viewmodel", "pet_projection_data_visualization.cli"],
+ ])
+ def test_qt_free_layers_import_without_loading_qt_or_stir(modules):
+-- 
+2.38.1.windows.1
+
+
+From a610db7ba6cf429f024388ef87e347945581f7f0 Mon Sep 17 00:00:00 2001
+From: agent <agent@example.invalid>
+Date: Fri, 25 Dec 2026 10:57:56 -0800
+Subject: [PATCH 4/4] Document the STIR setup window and the saved STIR path
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ CHANGELOG.md               |  9 +++++++++
+ README.md                  | 23 +++++++++++++++++++++++
+ docs/PLAN.md               |  6 ++++--
+ tests/test_architecture.py |  2 +-
+ 4 files changed, 37 insertions(+), 3 deletions(-)
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index e2a00e9..c7cd113 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -40,6 +40,15 @@ under Unreleased below is the work since the viewer was split out of STIR's `exa
+   segment. When a slider, spin box or text field has focus, the key goes to that widget instead.
+ - **Finding STIR.** `--stir-path`, then `STIR_PYTHON_PATH`, then a plain `import stir`. A bad
+   environment variable gives a warning and falls back to `import stir`.
++- **STIR setup window.** Opening a `.hs` file when `stir` cannot be imported opens a setup window
++  (numpy files and the demo never do). It says what is missing, takes the STIR install folder (typed or
++  with Browse; the prefix or its `python` folder), explains where conda and source builds put it, and has
++  **Test**, which tries the import and reports a Python-version mismatch, and **Save**, which writes the
++  path to a per-user config file (`settings.json` in the platform's standard config folder) that is read at
++  every start. The lookup order is now `--stir-path`, `STIR_PYTHON_PATH`, the saved path, then
++  `import stir`. After Save the viewer restarts itself once on Linux and macOS, with `PYTHONPATH` and
++  `LD_LIBRARY_PATH` / `DYLD_LIBRARY_PATH` set, and reopens the file; on Windows it reopens the file
++  straight away, with STIR's `bin` and `lib` folders registered for DLL loading.
+ - **Command line.** The `pet-projection-data-visualization` command and
+   `python -m pet_projection_data_visualization`, with `--version`, `--demo`, `--theme`,
+   `--stir-path` and the old tool's `-f FILE`.
+diff --git a/README.md b/README.md
+index 3fbb5b2..8553949 100644
+--- a/README.md
++++ b/README.md
+@@ -115,6 +115,29 @@ If loading fails, the reason is shown in a banner at the top of the window and t
+ stays on screen. The most common message, *Could not import the 'stir' module*, means the viewer cannot see
+ STIR's Python bindings: use the conda environment, or `--stir-path` / `STIR_PYTHON_PATH` as above.
+ 
++#### The STIR setup window
++
++When you open a `.hs` file and `stir` cannot be imported, the viewer also opens a **Set up STIR** window
++(numpy files and the demo never need it). Enter the folder STIR is installed in, the one that contains
++`python/stir` (a conda environment folder, or the `CMAKE_INSTALL_PREFIX` of a source build), or use
++**Browse...**. **Test** tries `import stir` from there in a separate Python process and says what went wrong,
++including a Python-version mismatch. **Save** stores the folder in a per-user settings file, read at every start:
++
++| Platform | Settings file |
++|---|---|
++| Linux | `$XDG_CONFIG_HOME/PETProjectionDataVisualization/settings.json` (default `~/.config/...`) |
++| macOS | `~/Library/Application Support/PETProjectionDataVisualization/settings.json` |
++| Windows | `%APPDATA%\PETProjectionDataVisualization\settings.json` |
++
++`PET_PDV_CONFIG_DIR` points the viewer at another folder. Linux and macOS read the library path only when a
++process starts, so after Save the viewer restarts itself once, with `PYTHONPATH` and `LD_LIBRARY_PATH` /
++`DYLD_LIBRARY_PATH` set, and reopens the file (only when started from the command line; from your own Python
++session, restart it yourself). On Windows the file is reopened straight away, with STIR's `bin` and `lib`
++folders registered for DLL loading.
++
++STIR is looked for in this order: `--stir-path`, then `STIR_PYTHON_PATH`, then the saved folder, then
++whatever a plain `import stir` finds.
++
+ ### 3. From Python
+ 
+ `launch` blocks until the window is closed. It takes a filename, a `stir.ProjData` object you already have
+diff --git a/docs/PLAN.md b/docs/PLAN.md
+index 8127bfb..11378ac 100644
+--- a/docs/PLAN.md
++++ b/docs/PLAN.md
+@@ -12,8 +12,10 @@ confined to one gateway (`stir_interface/swig_gateway.py`) behind a `ProjDataSou
+ 
+ Lookup order in `import_stir()`:
+ 
+-1. `--stir-path DIR` or `$STIR_PYTHON_PATH`: the `<CMAKE_INSTALL_PREFIX>/python` of a source build
+-   (shared libraries must also be findable: `LD_LIBRARY_PATH` / `DYLD_LIBRARY_PATH` / `PATH`).
++1. `--stir-path DIR`, then `$STIR_PYTHON_PATH`, then the folder saved by the STIR setup window
++   (`stir_interface/stir_config.py`): the `<CMAKE_INSTALL_PREFIX>/python` of a source build, or the prefix
++   (shared libraries must also be findable: `LD_LIBRARY_PATH` / `DYLD_LIBRARY_PATH` / `PATH`; after Save the
++   viewer restarts once with these set on Linux and macOS).
+ 2. Whatever `import stir` finds: the conda-forge `stir` package, which ships the Python bindings
+    (builds cover Python 3.10 - 3.14, so a `>=3.11` floor is fine).
+ 3. No STIR: `.npy`/`.npz` files and `--demo` still work, which also keeps the core testable in CI
+diff --git a/tests/test_architecture.py b/tests/test_architecture.py
+index 0a55e10..03fa4ff 100644
+--- a/tests/test_architecture.py
++++ b/tests/test_architecture.py
+@@ -103,7 +103,7 @@ def test_swig_gateway_imports_stir_only_lazily():
+     # the STIR lookup, saved setting and setup-window logic: Qt-free, and they never import stir themselves
+     ["pet_projection_data_visualization.stir_interface.stir_config",
+      "pet_projection_data_visualization.viewmodel.stir_setup"],
+-    ["pet_projection_data_visualization.model","pet_projection_data_visualization.sources", "pet_projection_data_visualization.stir_interface",
++    ["pet_projection_data_visualization.model", "pet_projection_data_visualization.sources", "pet_projection_data_visualization.stir_interface",
+      "pet_projection_data_visualization.viewmodel", "pet_projection_data_visualization.cli"],
+ ])
+ def test_qt_free_layers_import_without_loading_qt_or_stir(modules):
+-- 
+2.38.1.windows.1
+

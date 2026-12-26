@@ -1,0 +1,1145 @@
+From 0759b54314a5bc8f056627ee06658e03e1a6ffc5 Mon Sep 17 00:00:00 2001
+From: agent <agent@example.invalid>
+Date: Fri, 25 Dec 2026 12:10:29 -0800
+Subject: [PATCH 1/5] Let LRU caches share one byte budget
+
+CacheBudget keeps one least-recently-used order across every cache on it,
+so the dataset can bound raw, reduced and sinogram caches together.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../model/cache.py                            | 96 +++++++++++++++----
+ tests/model/test_slices_and_cache.py          | 51 +++++++++-
+ 2 files changed, 129 insertions(+), 18 deletions(-)
+
+diff --git a/src/pet_projection_data_visualization/model/cache.py b/src/pet_projection_data_visualization/model/cache.py
+index a68850b..5c7d218 100644
+--- a/src/pet_projection_data_visualization/model/cache.py
++++ b/src/pet_projection_data_visualization/model/cache.py
+@@ -1,9 +1,10 @@
+ # SPDX-License-Identifier: Apache-2.0
+ # Copyright 2026 Robert Twyman Skelly. Originally developed in STIR (https://github.com/UCL/STIR).
++"""Least-recently-used caches that can share one byte budget."""
+ from __future__ import annotations
+ 
+ from collections import OrderedDict
+-from typing import Generic, Hashable, TypeVar
++from typing import Generic, Hashable, Protocol, TypeVar
+ 
+ V = TypeVar("V")
+ 
+@@ -12,47 +13,108 @@ def _nbytes(value: object) -> int:
+     return int(getattr(value, "nbytes", 0))
+ 
+ 
++class _Owner(Protocol):
++    def _drop(self, key: Hashable) -> None: ...
++
++
++class CacheBudget:
++    """A byte budget shared by one or more ``LRUCache``s, with one least-recently-used order across all of them.
++
++    When the total goes over ``max_bytes`` the least recently used entry of *any* cache on the budget is dropped,
++    except the most recently added one, which is always kept (so a single entry larger than the budget can
++    still be shown). ``max_bytes=None`` means unlimited; the bytes are still counted.
++    ``peak`` is the largest total ever held after a ``put`` finished evicting.
++    """
++
++    def __init__(self, max_bytes: int | None = None) -> None:
++        if max_bytes is not None and max_bytes < 0:
++            raise ValueError("max_bytes must be >= 0")
++        self.max_bytes = max_bytes
++        self._order: OrderedDict[tuple[_Owner, Hashable], int] = OrderedDict()
++        self._bytes = 0
++        self.peak = 0
++
++    @property
++    def nbytes(self) -> int:
++        return self._bytes
++
++    def __len__(self) -> int:
++        return len(self._order)
++
++    def _touch(self, owner: _Owner, key: Hashable) -> None:
++        self._order.move_to_end((owner, key))
++
++    def _add(self, owner: _Owner, key: Hashable, nbytes: int) -> None:
++        self._order[(owner, key)] = nbytes
++        self._bytes += nbytes
++
++    def _remove(self, owner: _Owner, key: Hashable) -> None:
++        self._bytes -= self._order.pop((owner, key))
++
++    def _enforce(self) -> None:
++        while (self.max_bytes is not None and self._bytes > self.max_bytes and len(self._order) > 1):
++            (owner, key), size = self._order.popitem(last=False)
++            self._bytes -= size
++            owner._drop(key)
++        self.peak = max(self.peak, self._bytes)
++
++
+ class LRUCache(Generic[V]):
+-    """Small least-recently-used cache, bounded by entry count and (optionally) by total bytes.
++    """Small least-recently-used cache, bounded by entry count and by bytes.
+ 
+-    ``max_bytes`` counts ``value.nbytes`` (numpy arrays); the most recently added entry is always kept,
+-    even if it alone exceeds the budget, so a single large segment can still be displayed.
++    The bytes (``value.nbytes``, i.e. numpy arrays) are bounded either by this cache's own ``max_bytes`` or by
++    a ``CacheBudget`` shared with other caches (give one or the other). The most recently added entry is always
++    kept, even if it alone exceeds the budget, so a single large segment can still be displayed.
+     """
+ 
+-    def __init__(self, maxsize: int, max_bytes: int | None = None) -> None:
++    def __init__(self, maxsize: int, max_bytes: int | None = None, budget: CacheBudget | None = None) -> None:
+         if maxsize < 1:
+             raise ValueError("maxsize must be >= 1")
+-        if max_bytes is not None and max_bytes < 0:
+-            raise ValueError("max_bytes must be >= 0")
++        if budget is not None and max_bytes is not None:
++            raise ValueError("give max_bytes or a shared budget, not both")
+         self.maxsize = maxsize
+-        self.max_bytes = max_bytes
++        self.budget = budget if budget is not None else CacheBudget(max_bytes)
+         self._d: OrderedDict[Hashable, V] = OrderedDict()
+         self._bytes = 0
+ 
++    @property
++    def max_bytes(self) -> int | None:
++        return self.budget.max_bytes
++
+     @property
+     def nbytes(self) -> int:
++        """Bytes held by this cache (``budget.nbytes`` is the total of all caches on the budget)."""
+         return self._bytes
+ 
+     def get(self, key: Hashable) -> V | None:
+         if key in self._d:
+             self._d.move_to_end(key)
++            self.budget._touch(self, key)
+             return self._d[key]
+         return None
+ 
+     def put(self, key: Hashable, value: V) -> None:
+         if key in self._d:
+-            self._bytes -= _nbytes(self._d[key])
++            self._discard(key)
++        size = _nbytes(value)
+         self._d[key] = value
+-        self._bytes += _nbytes(value)
+-        self._d.move_to_end(key)
+-        while len(self._d) > 1 and (len(self._d) > self.maxsize
+-                                    or (self.max_bytes is not None and self._bytes > self.max_bytes)):
+-            _, old = self._d.popitem(last=False)
+-            self._bytes -= _nbytes(old)
++        self._bytes += size
++        self.budget._add(self, key, size)
++        while len(self._d) > self.maxsize:
++            self._discard(next(iter(self._d)))
++        self.budget._enforce()
++
++    def _discard(self, key: Hashable) -> None:
++        self.budget._remove(self, key)
++        self._drop(key)
++
++    def _drop(self, key: Hashable) -> None:
++        """Forget ``key`` (the budget has already let go of it)."""
++        self._bytes -= _nbytes(self._d.pop(key))
+ 
+     def clear(self) -> None:
+-        self._d.clear()
+-        self._bytes = 0
++        for key in list(self._d):
++            self._discard(key)
+ 
+     def __len__(self) -> int:
+         return len(self._d)
+diff --git a/tests/model/test_slices_and_cache.py b/tests/model/test_slices_and_cache.py
+index 53c5af8..f191dc7 100644
+--- a/tests/model/test_slices_and_cache.py
++++ b/tests/model/test_slices_and_cache.py
+@@ -3,7 +3,7 @@ import numpy as np
+ import pytest
+ 
+ from pet_projection_data_visualization.model import SliceImage, compute_stats
+-from pet_projection_data_visualization.model.cache import LRUCache
++from pet_projection_data_visualization.model.cache import CacheBudget, LRUCache
+ 
+ 
+ def image(rows=4, cols=6, row0=0, col0=-3):
+@@ -78,3 +78,52 @@ def test_finite_range():
+     from pet_projection_data_visualization.model import finite_range
+     assert finite_range(np.array([np.nan, 2.0, np.inf, -1.0])) == (-1.0, 2.0)
+     assert finite_range(np.array([np.nan, np.inf])) is None
++
++
++def b(n):
++    return np.zeros(n, dtype=np.uint8)
++
++
++def test_shared_budget_evicts_least_recently_used_across_caches():
++    budget = CacheBudget(300)
++    a, c = LRUCache(10, budget=budget), LRUCache(10, budget=budget)
++    a.put(1, b(100))
++    c.put(1, b(100))
++    a.put(2, b(100))
++    assert budget.nbytes == 300 and len(budget) == 3
++    assert a.get(1) is not None          # a/1 is now newer than c/1
++    c.put(2, b(100))                     # over budget: c/1 is the least recently used of all
++    assert 1 not in c and 1 in a and 2 in a and 2 in c
++    assert budget.nbytes == 300 == a.nbytes + c.nbytes and budget.peak == 300
++
++
++def test_shared_budget_keeps_only_the_newest_entry_when_it_alone_is_too_big():
++    budget = CacheBudget(150)
++    a, c = LRUCache(10, budget=budget), LRUCache(10, budget=budget)
++    a.put("x", b(100))
++    c.put("big", b(1000))
++    assert len(a) == 0 and "big" in c and budget.nbytes == 1000 and budget.peak == 1000
++    c.put("small", b(10))                # the big one goes as soon as something newer arrives
++    assert budget.nbytes == 10 and len(c) == 1
++
++
++def test_shared_budget_counts_replacements_count_evictions_and_clears():
++    budget = CacheBudget(None)
++    a, c = LRUCache(2, budget=budget), LRUCache(2, budget=budget)
++    a.put(1, b(10))
++    a.put(1, b(30))                      # replacing an entry does not count it twice
++    assert a.nbytes == budget.nbytes == 30
++    a.put(2, b(10))
++    a.put(3, b(10))                      # entry-count limit of `a` only
++    assert 1 not in a and budget.nbytes == 20
++    c.put(1, b(5))
++    a.clear()
++    assert len(a) == 0 and a.nbytes == 0 and budget.nbytes == 5 and len(budget) == 1
++
++
++def test_cache_takes_max_bytes_or_a_budget_not_both():
++    with pytest.raises(ValueError):
++        LRUCache(2, max_bytes=10, budget=CacheBudget(10))
++    with pytest.raises(ValueError):
++        CacheBudget(-1)
++    assert LRUCache(2, max_bytes=10).max_bytes == 10
+-- 
+2.38.1.windows.1
+
+
+From 3effc5dff7de96b5724e6550de910e346194d542 Mon Sep 17 00:00:00 2001
+From: agent <agent@example.invalid>
+Date: Fri, 25 Dec 2026 12:14:27 -0800
+Subject: [PATCH 2/5] Bound all of a dataset's caches with one byte budget
+
+- Raw bins, Sum/Mean/Max results and single sinograms now share one
+  1 GiB budget (before: 1 GiB each for raw and reduced, sinograms unbounded).
+- Sum/Mean/Max stream the TOF bins: bins already cached are used, the others
+  are read and dropped, so a segment is no longer held twice. The
+  accumulator is float32 and in place.
+- The global range reads without filling the caches, so the data on
+  screen stays cached.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../model/dataset.py                          |  99 ++++++----
+ tests/model/test_dataset.py                   |   6 +-
+ tests/model/test_memory_budget.py             | 176 ++++++++++++++++++
+ 3 files changed, 247 insertions(+), 34 deletions(-)
+ create mode 100644 tests/model/test_memory_budget.py
+
+diff --git a/src/pet_projection_data_visualization/model/dataset.py b/src/pet_projection_data_visualization/model/dataset.py
+index af2a0dd..2706c4b 100644
+--- a/src/pet_projection_data_visualization/model/dataset.py
++++ b/src/pet_projection_data_visualization/model/dataset.py
+@@ -9,63 +9,93 @@ from __future__ import annotations
+ import numpy as np
+ import numpy.typing as npt
+ 
+-from .cache import LRUCache
++from .cache import CacheBudget, LRUCache
+ from .info import ProjDataInfo, ProjDataSource
+ from .selection import Selection, SliceMode, TofMode
+ from .slices import SliceImage, SliceStats, compute_stats, finite_range
+ 
+ 
+-DEFAULT_CACHE_BYTES = 1 << 30          # 1 GiB for raw segments, the same again at most for reductions
++# Total for all of a data set's caches (raw TOF bins, Sum/Mean/Max results, single sinograms). Enough for all
++# TOF bins of the largest segment of a modern TOF scanner (e.g. 33 bins x 22 MiB), so playback does not re-read.
++DEFAULT_CACHE_BYTES = 1 << 30
+ 
+ 
+ class ProjDataset:
++    """Slices of a ``ProjDataSource``, with caches.
++
++    ``cache_bytes`` bounds the bytes held by *all* the caches together (``None``: unlimited). The least
++    recently used data is dropped first; the newest entry is always kept, even if it alone is larger, so a
++    budget of 0 keeps only the segment being shown. ``cache_segments`` also bounds the number of cached
++    segments (never below the number of TOF bins + 1, so playing through the bins of a segment fits).
++    """
++
+     def __init__(self, source: ProjDataSource, cache_segments: int = 8, cache_bytes: int | None = DEFAULT_CACHE_BYTES) -> None:
+         self.source = source
+         self.info: ProjDataInfo = source.info
+-        # (segment, tof_bin) -> array. Room for all bins of one segment (so TOF playback does not reload)
+-        # unless that exceeds ``cache_bytes``; then the least recently used bins are dropped and re-read.
+-        self._raw: LRUCache[npt.NDArray[np.float32]] = LRUCache(max(cache_segments, self.info.num_tof_bins + 1), cache_bytes)
+-        self._reduced: LRUCache[npt.NDArray[np.float32]] = LRUCache(cache_segments, cache_bytes)
++        self.budget = CacheBudget(cache_bytes)
++        # (segment, tof_bin) -> array
++        self._raw: LRUCache[npt.NDArray[np.float32]] = LRUCache(max(cache_segments, self.info.num_tof_bins + 1),
++                                                                budget=self.budget)
++        # (segment, tof_mode) -> Sum/Mean/Max over the TOF bins
++        self._reduced: LRUCache[npt.NDArray[np.float32]] = LRUCache(cache_segments, budget=self.budget)
+         # (segment, axial, tof_bin) -> sinogram (views, tangential), for cheap per-LOR TOF profiles
+-        self._sinograms: LRUCache[npt.NDArray[np.float32]] = LRUCache(max(64, 4 * self.info.num_tof_bins))
++        self._sinograms: LRUCache[npt.NDArray[np.float32]] = LRUCache(max(64, 4 * self.info.num_tof_bins),
++                                                                      budget=self.budget)
+         self._global: dict[TofMode, tuple[float, float]] = {}
+ 
++    @property
++    def cache_nbytes(self) -> int:
++        """Bytes held by all the caches of this data set."""
++        return self.budget.nbytes
++
+     # ---- raw and reduced segments ---------------------------------------------
++    def _read(self, segment: int, tof_bin: int) -> npt.NDArray[np.float32]:
++        """One (segment, TOF bin) from the cache if it is there, else from the source *without* caching it."""
++        cached = self._raw.get((segment, tof_bin))
++        if cached is not None:
++            return cached
++        arr = self.source.get_segment(segment, tof_bin)
++        expected = self.info.expected_shape(segment)
++        if arr.shape != expected:
++            raise ValueError(f"source returned shape {arr.shape} for segment {segment}, expected {expected}")
++        return arr
++
+     def _raw_segment(self, segment: int, tof_bin: int) -> npt.NDArray[np.float32]:
+         key = (segment, tof_bin)
+         arr = self._raw.get(key)
+         if arr is None:
+-            arr = self.source.get_segment(segment, tof_bin)
+-            expected = self.info.expected_shape(segment)
+-            if arr.shape != expected:
+-                raise ValueError(f"source returned shape {arr.shape} for segment {segment}, expected {expected}")
++            arr = self._read(segment, tof_bin)
+             self._raw.put(key, arr)
+         return arr
+ 
+-    def segment_array(self, segment: int, tof_mode: TofMode = TofMode.BIN, tof_bin: int | None = None) -> npt.NDArray[np.float32]:
+-        """One segment, shape (views, axial, tangential), after TOF selection or reduction."""
+-        if tof_mode is TofMode.BIN:
+-            return self._raw_segment(segment, self.info.min_tof if tof_bin is None else tof_bin)
+-        key = (segment, tof_mode)
+-        cached = self._reduced.get(key)
+-        if cached is not None:
+-            return cached
+-        # accumulate bin by bin so only one extra array is alive at a time
+-        acc = None
++    def _reduce(self, segment: int, tof_mode: TofMode) -> npt.NDArray[np.float32]:
++        """Sum/Mean/Max over the TOF bins of one segment. The bins are streamed: one is read at a time and not
++        cached (bins already in the cache are used), so only the result and one bin are alive at once."""
++        acc: npt.NDArray[np.float32] | None = None
+         for k in self.info.tof_bins:
+-            part = self._raw_segment(segment, k)
++            part = self._read(segment, k)
+             if acc is None:
+-                acc = part.astype(np.float32 if tof_mode is TofMode.MAX else np.float64, copy=True)
++                acc = np.array(part, dtype=np.float32, copy=True)    # never modify a cached bin
+             elif tof_mode is TofMode.MAX:
+                 np.maximum(acc, part, out=acc)
+             else:
+-                acc += part
++                np.add(acc, part, out=acc)
++            del part
+         assert acc is not None
+         if tof_mode is TofMode.MEAN:
+-            acc /= self.info.num_tof_bins
+-        result = acc.astype(np.float32)
+-        self._reduced.put(key, result)
+-        return result
++            acc /= np.float32(self.info.num_tof_bins)
++        return acc
++
++    def segment_array(self, segment: int, tof_mode: TofMode = TofMode.BIN, tof_bin: int | None = None) -> npt.NDArray[np.float32]:
++        """One segment, shape (views, axial, tangential), after TOF selection or reduction."""
++        if tof_mode is TofMode.BIN:
++            return self._raw_segment(segment, self.info.min_tof if tof_bin is None else tof_bin)
++        key = (segment, tof_mode)
++        cached = self._reduced.get(key)
++        if cached is None:
++            cached = self._reduce(segment, tof_mode)
++            self._reduced.put(key, cached)
++        return cached
+ 
+     # ---- slices -----------------------------------------------------------------
+     def slice(self, sel: Selection) -> SliceImage:
+@@ -101,15 +131,18 @@ class ProjDataset:
+         """(min, max) of the finite values of the whole data set as displayed in ``sel.tof_mode``:
+         for single TOF bins over all segments *and all TOF bins* (so the colour scale stays put while
+         stepping or playing through bins); for Sum/Mean/Max over all reduced segments.
+-        Reads everything once and caches the result; (0, 1) if there are no finite values."""
++        Reads everything once, without putting it in the segment caches (so the data on screen stays cached),
++        and caches the result; (0, 1) if there are no finite values."""
+         key = sel.tof_mode
+         if key not in self._global:
+             lo, hi = np.inf, -np.inf
+             for s in self.info.segments:
+-                parts = ([self.segment_array(s, TofMode.BIN, k) for k in self.info.tof_bins]
+-                         if sel.tof_mode is TofMode.BIN else [self.segment_array(s, sel.tof_mode)])
+-                for part in parts:
+-                    r = finite_range(part)
++                if sel.tof_mode is TofMode.BIN:
++                    ranges = [finite_range(self._read(s, k)) for k in self.info.tof_bins]
++                else:
++                    reduced = self._reduced.get((s, sel.tof_mode))
++                    ranges = [finite_range(reduced if reduced is not None else self._reduce(s, sel.tof_mode))]
++                for r in ranges:
+                     if r is not None:
+                         lo, hi = min(lo, r[0]), max(hi, r[1])
+             self._global[key] = (lo, hi) if lo <= hi else (0.0, 1.0)
+diff --git a/tests/model/test_dataset.py b/tests/model/test_dataset.py
+index 4bbeeda..0d17cdc 100644
+--- a/tests/model/test_dataset.py
++++ b/tests/model/test_dataset.py
+@@ -98,8 +98,12 @@ def test_caching_avoids_rereads(demo):
+     ds.segment_array(0, TofMode.SUM)
+     assert src.reads == demo.info.num_tof_bins
+     ds.segment_array(0, TofMode.SUM)               # reduced cache
+-    ds.segment_array(0, TofMode.BIN, 1)            # raw cache (a full segment's bins are retained)
+     assert src.reads == demo.info.num_tof_bins
++    for k in demo.info.tof_bins:                   # the bins summed were streamed, not kept: one read each ...
++        ds.segment_array(0, TofMode.BIN, k)
++    ds.segment_array(0, TofMode.MAX)               # ... and once cached, a reduction uses them
++    ds.segment_array(0, TofMode.BIN, 1)
++    assert src.reads == 2 * demo.info.num_tof_bins
+ 
+ 
+ def test_playback_over_all_bins_fits_in_cache(demo):
+diff --git a/tests/model/test_memory_budget.py b/tests/model/test_memory_budget.py
+new file mode 100644
+index 0000000..d80cada
+--- /dev/null
++++ b/tests/model/test_memory_budget.py
+@@ -0,0 +1,176 @@
++# SPDX-License-Identifier: Apache-2.0
++"""The dataset's caches stay within one byte budget on large TOF data, and still give the same answers."""
++import tracemalloc
++
++import numpy as np
++import pytest
++
++from pet_projection_data_visualization.model import ProjDataInfo, ProjDataset, Selection, SliceMode, TofMode
++from pet_projection_data_visualization.model.dataset import DEFAULT_CACHE_BYTES
++
++MIB = 1 << 20
++
++
++class LargeTofSource:
++    """31 TOF bins, segments -3..3, made on request (a fresh array per read, like STIR); counts the reads.
++    One (segment 0, TOF bin) is about 1 MiB, all bins of segment 0 about 31 MiB, the data set about 170 MiB."""
++
++    def __init__(self, with_sinograms: bool = False):
++        axial = {s: (0, 40 - 4 * abs(s) - 1) for s in range(-3, 4)}
++        self.info = ProjDataInfo("large fake", -3, 3, 0, 63, -50, 50, axial, min_tof=-15, max_tof=15)
++        self.reads = 0
++        if with_sinograms:
++            self.get_sinogram = self._sinogram
++
++    def get_segment(self, segment, tof_bin):
++        self.reads += 1
++        shape = self.info.expected_shape(segment)
++        rng = np.random.default_rng(1000 * (segment + 10) + tof_bin + 100)
++        arr = rng.random(shape, dtype=np.float32)
++        arr *= 10
++        return arr
++
++    def _sinogram(self, segment, axial, tof_bin):
++        return self.get_segment(segment, tof_bin)[:, axial, :].copy()
++
++
++def bin_bytes(src, segment=0):
++    return int(np.prod(src.info.expected_shape(segment))) * 4
++
++
++def walk(ds):
++    """What a user does: open, step segments and axial positions, play the TOF bins, switch the TOF mode,
++    step segments in Sum, hover, lock to the global range. Yields after each action."""
++    info = ds.info
++    sel = Selection.initial(info)
++    ds.slice(sel)
++    yield
++    for s in info.segments:
++        sel = sel.with_value(info, "segment", s)
++        ds.slice(sel)
++        yield
++    sel = sel.with_value(info, "segment", 0)
++    for k in info.tof_bins:
++        sel = sel.with_value(info, "tof", k)
++        ds.slice(sel)
++        yield
++    for mode in (TofMode.SUM, TofMode.MEAN, TofMode.MAX, TofMode.BIN):
++        sel = sel.with_tof_mode(mode)
++        ds.slice(sel.with_slice_mode(SliceMode.VIEWGRAM))
++        yield
++    sel = sel.with_tof_mode(TofMode.SUM)
++    for s in info.segments:
++        sel = sel.with_value(info, "segment", s)
++        ds.slice(sel)
++        yield
++    ds.tof_profile(1, 3, 5, 7)
++    yield
++    ds.global_range(sel.with_tof_mode(TofMode.BIN))
++    ds.global_range(sel.with_tof_mode(TofMode.SUM))
++    yield
++
++
++@pytest.mark.parametrize("with_sinograms", [False, True])
++def test_cached_bytes_never_exceed_the_budget(with_sinograms):
++    src = LargeTofSource(with_sinograms)
++    budget = 8 * bin_bytes(src)                 # a quarter of one segment's TOF bins
++    ds = ProjDataset(src, cache_bytes=budget)
++    for _ in walk(ds):
++        assert ds.cache_nbytes <= budget
++        assert ds._raw.nbytes + ds._reduced.nbytes + ds._sinograms.nbytes == ds.cache_nbytes
++    assert ds.budget.peak <= budget
++
++
++def test_traced_memory_stays_within_the_budget_plus_a_few_arrays():
++    """All memory the model allocates (numpy reports its buffers to tracemalloc), not only what the caches
++    count: at most the budget plus the transients of a reduction (the result, the bin being added and the
++    source's own temporaries)."""
++    src = LargeTofSource()
++    budget = 8 * bin_bytes(src)
++    tracemalloc.start()
++    try:
++        base = tracemalloc.get_traced_memory()[0]
++        ds = ProjDataset(src, cache_bytes=budget)
++        for _ in walk(ds):
++            pass
++        peak = tracemalloc.get_traced_memory()[1] - base
++    finally:
++        tracemalloc.stop()
++    assert peak <= budget + 4 * bin_bytes(src), (peak / MIB, budget / MIB)
++
++
++def test_results_are_the_same_with_and_without_a_budget():
++    small = ProjDataset(LargeTofSource(), cache_bytes=3 * bin_bytes(LargeTofSource()))
++    unbounded = ProjDataset(LargeTofSource(), cache_bytes=None)
++    info = small.info
++    for s in info.segments:
++        for mode in TofMode:
++            for k in (info.min_tof, 0, info.max_tof):
++                np.testing.assert_array_equal(small.segment_array(s, mode, k), unbounded.segment_array(s, mode, k))
++    np.testing.assert_array_equal(small.tof_profile(2, 10, 3, -4), unbounded.tof_profile(2, 10, 3, -4))
++    for mode in TofMode:
++        sel = Selection.initial(info).with_tof_mode(mode)
++        assert small.global_range(sel) == unbounded.global_range(sel)
++
++
++def test_sum_streams_the_bins_and_keeps_only_the_result():
++    src = LargeTofSource()
++    ds = ProjDataset(src, cache_bytes=None)           # even without a limit, the bins are not held twice
++    total = ds.segment_array(0, TofMode.SUM)
++    assert len(ds._raw) == 0 and ds._raw.nbytes == 0
++    assert ds.cache_nbytes == total.nbytes == bin_bytes(src)
++    expected = sum(src.get_segment(0, k).astype(np.float64) for k in src.info.tof_bins)
++    np.testing.assert_allclose(total, expected, rtol=1e-6)
++    np.testing.assert_allclose(ds.segment_array(0, TofMode.MEAN), expected / src.info.num_tof_bins, rtol=1e-6)
++
++
++def test_stepping_back_to_cached_slices_does_not_read_again():
++    src = LargeTofSource()
++    ds = ProjDataset(src)                                  # default budget: all bins of a segment fit
++    info = ds.info
++    sel = Selection.initial(info).with_value(info, "segment", 0)
++    for k in info.tof_bins:
++        ds.slice(sel.with_value(info, "tof", k))
++    ds.slice(sel.with_tof_mode(TofMode.SUM))
++    reads = src.reads
++    assert reads == info.num_tof_bins                      # the Sum used the cached bins
++    for k in reversed(info.tof_bins):
++        for a in range(*info.axial_range(0)):
++            ds.slice(sel.with_value(info, "tof", k).with_value(info, "axial", a))
++    ds.slice(sel.with_tof_mode(TofMode.SUM))
++    assert src.reads == reads
++
++
++def test_global_range_does_not_evict_the_data_on_screen():
++    src = LargeTofSource()
++    ds = ProjDataset(src, cache_bytes=4 * bin_bytes(src))
++    sel = Selection.initial(ds.info).with_value(ds.info, "segment", 1)
++    ds.slice(sel)
++    ds.slice(sel.with_tof_mode(TofMode.SUM))
++    reads = src.reads
++    ds.global_range(sel)
++    ds.global_range(sel.with_tof_mode(TofMode.MAX))
++    assert src.reads > reads
++    reads = src.reads
++    ds.slice(sel)
++    ds.slice(sel.with_tof_mode(TofMode.SUM))
++    assert src.reads == reads
++
++
++def test_a_zero_budget_keeps_only_the_newest_array():
++    src = LargeTofSource()
++    ds = ProjDataset(src, cache_bytes=0)
++    sel = Selection.initial(ds.info)
++    ds.slice(sel)
++    reads = src.reads
++    ds.slice(sel.with_value(ds.info, "axial", 3))           # same segment: still served from the cache
++    assert src.reads == reads and len(ds.budget) == 1
++    ds.slice(sel.with_tof_mode(TofMode.SUM))
++    assert len(ds.budget) == 1 and ds.cache_nbytes == bin_bytes(src, sel.segment)
++
++
++def test_the_default_budget_is_one_gib_for_all_caches_together():
++    ds = ProjDataset(LargeTofSource())
++    assert DEFAULT_CACHE_BYTES == 1 << 30
++    assert ds.budget.max_bytes == DEFAULT_CACHE_BYTES
++    assert ds._raw.budget is ds._reduced.budget is ds._sinograms.budget is ds.budget
+-- 
+2.38.1.windows.1
+
+
+From d001a0f2b98bd93264f79afd0a054715783d3afe Mon Sep 17 00:00:00 2001
+From: agent <agent@example.invalid>
+Date: Fri, 25 Dec 2026 12:16:39 -0800
+Subject: [PATCH 3/5] Add a script that measures memory use on large fake TOF
+ data
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ scripts/measure_memory.py            | 182 +++++++++++++++++++++++++++
+ tests/tooling/test_measure_memory.py |  30 +++++
+ 2 files changed, 212 insertions(+)
+ create mode 100644 scripts/measure_memory.py
+ create mode 100644 tests/tooling/test_measure_memory.py
+
+diff --git a/scripts/measure_memory.py b/scripts/measure_memory.py
+new file mode 100644
+index 0000000..6a7106e
+--- /dev/null
++++ b/scripts/measure_memory.py
+@@ -0,0 +1,182 @@
++# SPDX-License-Identifier: Apache-2.0
++"""Measure the memory the model uses on large TOF data, without STIR.
++
++    python scripts/measure_memory.py [--views 224] [--tangential 357] [--rings 36] [--segments 11]
++                                     [--tof-bins 33] [--cache-size MIB] [--skip-global]
++
++A fake source of realistic size (defaults: 224 views, 357 tangential positions, 71 sinograms in
++segment 0, 11 segments, 33 TOF bins: about 6.3 GB of float32) makes every (segment, TOF bin) array on
++request, as STIR does, so nothing but the viewer's own caches stays in memory. Each phase is what the
++viewer does for a user action:
++
++* open: build the ``ProjDataset`` and read the first slice;
++* step segments: show every segment in turn (single TOF bin), then step the axial slider;
++* TOF playback: every TOF bin of segment 0, twice;
++* Sum/Mean/Max: switch the TOF mode on segment 0, then back to a single bin;
++* step segments (Sum): every segment in Sum mode;
++* global range: *Lock to global range* for single bins and for Sum.
++
++For each phase it prints the peak and the final traced memory (``tracemalloc``: numpy reports its array
++buffers to it, so this is the data the viewer holds, per phase), the bytes held in the dataset's caches,
++the process's peak resident set size so far (the OS figure; it never goes down, so it is cumulative), the
++wall time, and the time of one more read of the slice just shown (a cached slice should take well under a
++millisecond).
++"""
++from __future__ import annotations
++
++import argparse
++import sys
++import time
++import tracemalloc
++from collections.abc import Callable
++
++import numpy as np
++import numpy.typing as npt
++
++from pet_projection_data_visualization.model import ProjDataInfo, ProjDataset, Selection, TofMode
++
++MIB = 1 << 20
++
++
++class FakeLargeTofSource:
++    """A ``ProjDataSource`` that makes a fresh, fully written (so resident) float32 array on every read."""
++
++    def __init__(self, views: int, tangential: int, rings: int, segments: int, tof_bins: int) -> None:
++        half, n0 = segments // 2, 2 * rings - 1
++        axial = {s: (0, max(n0 - 6 * abs(s), 1) - 1) for s in range(-half, half + 1)}
++        self.info = ProjDataInfo(name="fake large TOF", min_segment=-half, max_segment=half, min_view=0,
++                                 max_view=views - 1, min_tangential=-(tangential // 2),
++                                 max_tangential=tangential - 1 - tangential // 2, axial_ranges=axial,
++                                 min_tof=-(tof_bins // 2), max_tof=tof_bins - 1 - tof_bins // 2)
++        self.reads = 0
++
++    def get_segment(self, segment: int, tof_bin: int) -> npt.NDArray[np.float32]:
++        self.reads += 1
++        return np.full(self.info.expected_shape(segment), 1.0 + abs(segment) + 0.01 * tof_bin, dtype=np.float32)
++
++    def total_bytes(self) -> int:
++        i = self.info
++        return sum(int(np.prod(i.expected_shape(s))) for s in i.segments) * i.num_tof_bins * 4
++
++
++def _rss_peak_mib() -> float:
++    """Peak resident set size of this process so far, in MiB (nan if the platform gives no figure)."""
++    if sys.platform == "win32":
++        import ctypes
++        from ctypes import wintypes
++
++        class Counters(ctypes.Structure):
++            _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD),
++                        ("PeakWorkingSetSize", ctypes.c_size_t), ("WorkingSetSize", ctypes.c_size_t),
++                        ("QuotaPeakPagedPoolUsage", ctypes.c_size_t), ("QuotaPagedPoolUsage", ctypes.c_size_t),
++                        ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t), ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
++                        ("PagefileUsage", ctypes.c_size_t), ("PeakPagefileUsage", ctypes.c_size_t)]
++
++        c = Counters()
++        c.cb = ctypes.sizeof(c)
++        psapi = ctypes.WinDLL("psapi")
++        kernel32 = ctypes.WinDLL("kernel32")
++        kernel32.GetCurrentProcess.restype = wintypes.HANDLE
++        psapi.GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD]
++        psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
++        if not psapi.GetProcessMemoryInfo(kernel32.GetCurrentProcess(), ctypes.byref(c), c.cb):
++            return float("nan")
++        return int(c.PeakWorkingSetSize) / MIB
++    else:
++        import resource
++        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
++        return peak / MIB if sys.platform == "darwin" else peak / 1024     # bytes on macOS, KiB on Linux
++
++
++def main(argv: list[str] | None = None) -> int:
++    p = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
++    p.add_argument("--views", type=int, default=224)
++    p.add_argument("--tangential", type=int, default=357)
++    p.add_argument("--rings", type=int, default=36)
++    p.add_argument("--segments", type=int, default=11)
++    p.add_argument("--tof-bins", type=int, default=33)
++    p.add_argument("--cache-size", type=int, default=None, metavar="MIB",
++                   help="cache budget in MiB (default: the dataset's default)")
++    p.add_argument("--skip-global", action="store_true", help="leave out the global range (reads all data)")
++    args = p.parse_args(argv)
++
++    src = FakeLargeTofSource(args.views, args.tangential, args.rings, args.segments, args.tof_bins)
++    info = src.info
++    seg0 = int(np.prod(info.expected_shape(0))) * 4
++    print(f"data: {info.num_segments} segments, {info.num_views} views, {info.num_tangential} tangential, "
++          f"{info.num_tof_bins} TOF bins, "
++          f"segment 0 = {seg0 / MIB:.1f} MiB per TOF bin, {seg0 * info.num_tof_bins / MIB:.0f} MiB for all bins; "
++          f"whole data set {src.total_bytes() / MIB:.0f} MiB")
++    print(f"python {sys.version.split()[0]}, numpy {np.__version__}, {sys.platform}")
++
++    tracemalloc.start()
++    holder: list[ProjDataset] = []
++    sel_box: list[Selection] = []
++
++    def show(sel: Selection) -> None:
++        sel_box[:] = [sel]
++        holder[0].slice(sel)
++
++    def open_() -> None:
++        ds = (ProjDataset(src) if args.cache_size is None
++              else ProjDataset(src, cache_bytes=args.cache_size * MIB))
++        holder.append(ds)
++        show(Selection.initial(info))
++
++    def step_segments() -> None:
++        sel = sel_box[0]
++        for s in info.segments:
++            sel = sel.with_value(info, "segment", s)
++            show(sel)
++        for a in range(*info.axial_range(sel.segment)):
++            sel = sel.with_value(info, "axial", a)
++            show(sel)
++
++    def playback() -> None:
++        sel = sel_box[0].with_value(info, "segment", 0)
++        for _ in range(2):
++            for k in info.tof_bins:
++                sel = sel.with_value(info, "tof", k)
++                show(sel)
++
++    def switch_modes() -> None:
++        sel = sel_box[0]
++        for mode in (TofMode.SUM, TofMode.MEAN, TofMode.MAX, TofMode.BIN):
++            sel = sel.with_tof_mode(mode)
++            show(sel)
++
++    def step_sum() -> None:
++        sel = sel_box[0].with_tof_mode(TofMode.SUM)
++        for s in info.segments:
++            sel = sel.with_value(info, "segment", s)
++            show(sel)
++
++    def global_range() -> None:
++        sel = sel_box[0]
++        holder[0].global_range(sel.with_tof_mode(TofMode.BIN))
++        holder[0].global_range(sel.with_tof_mode(TofMode.SUM))
++
++    phases: list[tuple[str, Callable[[], None]]] = [
++        ("open", open_), ("step segments", step_segments), ("TOF playback", playback),
++        ("Sum/Mean/Max", switch_modes), ("step segments (Sum)", step_sum)]
++    if not args.skip_global:
++        phases.append(("global range", global_range))
++
++    print(f"{'phase':<22}{'peak MiB':>10}{'after MiB':>11}{'cached MiB':>12}{'RSS peak MiB':>14}"
++          f"{'reads':>7}{'time s':>8}{'again ms':>10}")
++    for name, fn in phases:
++        tracemalloc.reset_peak()
++        reads, t0 = src.reads, time.perf_counter()
++        fn()
++        dt = time.perf_counter() - t0
++        t1 = time.perf_counter()
++        holder[0].slice(sel_box[0])                   # the slice on screen, once more
++        again = (time.perf_counter() - t1) * 1000
++        current, peak = tracemalloc.get_traced_memory()
++        print(f"{name:<22}{peak / MIB:>10.0f}{current / MIB:>11.0f}{holder[0].cache_nbytes / MIB:>12.0f}"
++              f"{_rss_peak_mib():>14.0f}{src.reads - reads:>7}{dt:>8.2f}{again:>10.3f}")
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/tests/tooling/test_measure_memory.py b/tests/tooling/test_measure_memory.py
+new file mode 100644
+index 0000000..4edbee2
+--- /dev/null
++++ b/tests/tooling/test_measure_memory.py
+@@ -0,0 +1,30 @@
++# SPDX-License-Identifier: Apache-2.0
++"""scripts/measure_memory.py runs on a small fake and reports every phase."""
++import importlib.util
++import pathlib
++
++ROOT = pathlib.Path(__file__).resolve().parents[2]
++
++
++def _load():
++    spec = importlib.util.spec_from_file_location("measure_memory", ROOT / "scripts" / "measure_memory.py")
++    mod = importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(mod)
++    return mod
++
++
++def test_fake_source_has_the_requested_size():
++    src = _load().FakeLargeTofSource(views=10, tangential=7, rings=4, segments=3, tof_bins=5)
++    i = src.info
++    assert (i.num_views, i.num_tangential, i.num_segments, i.num_tof_bins) == (10, 7, 3, 5)
++    assert i.expected_shape(0) == (10, 7, 7) and src.get_segment(1, i.min_tof).shape == (10, 1, 7)
++    assert src.total_bytes() == (7 + 1 + 1) * 10 * 7 * 5 * 4
++
++
++def test_runs_every_phase(capsys):
++    mm = _load()
++    assert mm.main(["--views", "8", "--tangential", "9", "--rings", "4", "--segments", "3",
++                    "--tof-bins", "5", "--cache-size", "1"]) == 0
++    out = capsys.readouterr().out
++    for phase in ("open", "step segments", "TOF playback", "Sum/Mean/Max", "step segments (Sum)", "global range"):
++        assert f"\n{phase} " in out
+-- 
+2.38.1.windows.1
+
+
+From 6184fea6edd9f1d01863804bcae49f9ad8325eda Mon Sep 17 00:00:00 2001
+From: agent <agent@example.invalid>
+Date: Fri, 25 Dec 2026 12:18:23 -0800
+Subject: [PATCH 4/5] Make the cache budget configurable: --cache-size MIB
+
+ViewerViewModel, build and launch take cache_bytes and pass it to every
+dataset they load. The default stays 1024 MiB.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/pet_projection_data_visualization/app.py  | 12 ++++++----
+ src/pet_projection_data_visualization/cli.py  | 21 ++++++++++++++++--
+ .../viewmodel/viewer_viewmodel.py             |  8 +++++--
+ tests/test_cli.py                             | 22 +++++++++++++++++++
+ tests/viewmodel/test_viewer_viewmodel.py      | 13 +++++++++++
+ 5 files changed, 68 insertions(+), 8 deletions(-)
+
+diff --git a/src/pet_projection_data_visualization/app.py b/src/pet_projection_data_visualization/app.py
+index 98af2c1..51c774a 100644
+--- a/src/pet_projection_data_visualization/app.py
++++ b/src/pet_projection_data_visualization/app.py
+@@ -9,6 +9,7 @@ from typing import cast
+ from PySide6 import QtCore, QtGui, QtWidgets
+ 
+ from ._refcount_guard import protect_singletons
++from .model.dataset import DEFAULT_CACHE_BYTES
+ from .sources import make_demo_source
+ from .sources.loader import make_source
+ from .view._compat import override
+@@ -18,10 +19,12 @@ from .view.window import ViewerWindow
+ from .viewmodel import ViewerViewModel
+ 
+ 
+-def build(stir_path: str | None = None, theme: str = DEFAULT_PALETTE.name) -> tuple[ViewerViewModel, ViewerWindow]:
++def build(stir_path: str | None = None, theme: str = DEFAULT_PALETTE.name,
++          cache_bytes: int | None = DEFAULT_CACHE_BYTES) -> tuple[ViewerViewModel, ViewerWindow]:
+     """Create the view model (with the real loader and demo data) and its window."""
+     protect_singletons()   # also here for callers that build their own window (idempotent)
+-    vm = ViewerViewModel(source_factory=lambda obj: make_source(obj, stir_path), demo_factory=make_demo_source)
++    vm = ViewerViewModel(source_factory=lambda obj: make_source(obj, stir_path), demo_factory=make_demo_source,
++                         cache_bytes=cache_bytes)
+     return vm, ViewerWindow(vm, PALETTES[theme])
+ 
+ 
+@@ -78,8 +81,9 @@ def install_file_open_handler(app: QtWidgets.QApplication, vm: ViewerViewModel,
+ 
+ 
+ def launch(projdata: object = None, stir_path: str | None = None, demo: bool = False,
+-           theme: str = DEFAULT_PALETTE.name) -> int:
++           theme: str = DEFAULT_PALETTE.name, cache_bytes: int | None = DEFAULT_CACHE_BYTES) -> int:
+     """Open the viewer. ``projdata`` may be a path, a ``stir.ProjData`` or a ``ProjDataSource``.
++    ``cache_bytes`` bounds the memory used to cache the loaded data (``None``: unlimited).
+ 
+     Blocks until the window is closed; returns the Qt exit code. A load failure is shown in the window.
+     """
+@@ -89,7 +93,7 @@ def launch(projdata: object = None, stir_path: str | None = None, demo: bool = F
+     if theme not in PALETTES:
+         raise ValueError(f"unknown theme {theme!r}; choose from {sorted(PALETTES)}")
+     apply_theme(app, PALETTES[theme])
+-    vm, window = build(stir_path, theme)
++    vm, window = build(stir_path, theme, cache_bytes)
+     if sys.platform == "darwin":   # only macOS sends QFileOpenEvent
+         install_file_open_handler(app, vm, window)
+     if demo:
+diff --git a/src/pet_projection_data_visualization/cli.py b/src/pet_projection_data_visualization/cli.py
+index 840d36f..502d41d 100644
+--- a/src/pet_projection_data_visualization/cli.py
++++ b/src/pet_projection_data_visualization/cli.py
+@@ -1,6 +1,6 @@
+ # SPDX-License-Identifier: Apache-2.0
+ # Copyright 2026 Robert Twyman Skelly. Originally developed in STIR (https://github.com/UCL/STIR).
+-"""Command line entry point: ``pet-projection-data-visualization [file] [--demo] [--stir-path DIR]``."""
++"""Command line entry point: ``pet-projection-data-visualization [file] [--demo] [--stir-path DIR] [--cache-size MIB]``."""
+ from __future__ import annotations
+ 
+ import argparse
+@@ -8,6 +8,19 @@ import sys
+ 
+ from . import __version__
+ 
++DEFAULT_CACHE_MIB = 1024     # the same as model.dataset.DEFAULT_CACHE_BYTES; not imported, so --help stays light
++
++
++def cache_size(text: str) -> int:
++    """``--cache-size`` value: a whole number of MiB, 0 or more."""
++    try:
++        mib = int(text)
++    except ValueError:
++        raise argparse.ArgumentTypeError(f"not a whole number of MiB: {text!r}") from None
++    if mib < 0:
++        raise argparse.ArgumentTypeError("must be 0 or more")
++    return mib
++
+ 
+ def build_parser() -> argparse.ArgumentParser:
+     p = argparse.ArgumentParser(
+@@ -22,13 +35,17 @@ def build_parser() -> argparse.ArgumentParser:
+                         "(default: $STIR_PYTHON_PATH, else whatever 'import stir' finds)")
+     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+     p.add_argument("--theme", choices=("dark", "light"), default="dark", help="colour scheme (default: dark)")
++    p.add_argument("--cache-size", type=cache_size, default=DEFAULT_CACHE_MIB, metavar="MIB",
++                   help="memory for caching the data read, in MiB; the least recently used data is dropped first "
++                        f"(default: {DEFAULT_CACHE_MIB}; 0 keeps only the segment on screen)")
+     return p
+ 
+ 
+ def main(argv: list[str] | None = None) -> int:
+     args = build_parser().parse_args(argv)
+     from .app import launch  # imported here so --help works without Qt
+-    return launch(args.filename or args.path, stir_path=args.stir_path, demo=args.demo, theme=args.theme)
++    return launch(args.filename or args.path, stir_path=args.stir_path, demo=args.demo, theme=args.theme,
++                  cache_bytes=args.cache_size << 20)
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/src/pet_projection_data_visualization/viewmodel/viewer_viewmodel.py b/src/pet_projection_data_visualization/viewmodel/viewer_viewmodel.py
+index e96a250..d97f128 100644
+--- a/src/pet_projection_data_visualization/viewmodel/viewer_viewmodel.py
++++ b/src/pet_projection_data_visualization/viewmodel/viewer_viewmodel.py
+@@ -18,6 +18,7 @@ import numpy.typing as npt
+ 
+ from ..model import (ProjDataset, ProjDataSource, Selection, SliceImage, SliceMode, SliceStats, TofMode,
+                      finite_range)
++from ..model.dataset import DEFAULT_CACHE_BYTES
+ from ..model.selection import DIMENSIONS
+ from . import formatting
+ from .observable import Observed, ObservableObject
+@@ -149,10 +150,13 @@ class ViewerViewModel(ObservableObject):
+     metrics: Observed[tuple[tuple[str, str], ...]] = Observed(())   # (label, value) for the current slice
+     context: Observed[tuple[str, ...]] = Observed(())   # chips describing the current selection
+ 
+-    def __init__(self, source_factory: SourceFactory, demo_factory: Callable[[], ProjDataSource] | None = None) -> None:
++    def __init__(self, source_factory: SourceFactory, demo_factory: Callable[[], ProjDataSource] | None = None,
++                 cache_bytes: int | None = DEFAULT_CACHE_BYTES) -> None:
++        """``cache_bytes``: memory budget for the caches of each loaded data set (``None``: unlimited)."""
+         super().__init__()
+         self._factory = source_factory
+         self._demo_factory = demo_factory
++        self._cache_bytes = cache_bytes
+         self._dataset: ProjDataset | None = None
+         self._selection: Selection | None = None
+         self._slice: SliceImage | None = None
+@@ -178,7 +182,7 @@ class ViewerViewModel(ObservableObject):
+         """Load a path, ``stir.ProjData`` or ``ProjDataSource`` through the injected factory.
+         On failure the previous data stays, ``error`` is set and False is returned."""
+         try:
+-            dataset = ProjDataset(self._factory(obj))
++            dataset = ProjDataset(self._factory(obj), cache_bytes=self._cache_bytes)
+             selection = Selection.initial(dataset.info)
+             rendered = self._render(dataset, selection, None)   # first slice must be readable
+         except Exception as exc:  # noqa: BLE001 - any loader failure is reported, not raised
+diff --git a/tests/test_cli.py b/tests/test_cli.py
+index 660015d..ed3fdcb 100644
+--- a/tests/test_cli.py
++++ b/tests/test_cli.py
+@@ -40,3 +40,25 @@ def test_version_option_prints_the_package_version(capsys):
+     # PEP 440, as produced by hatch-vcs from a vX.Y.Z tag (plus .devN+g<hash> between tags)
+     assert re.fullmatch(r"\d+\.\d+\.\d+((a|b|rc)\d+)?(\.dev\d+)?(\+[0-9A-Za-z.]+)?|\d+\.\d+(\.dev\d+)?(\+[0-9A-Za-z.]+)?",
+                         __version__), __version__
++
++
++def test_cache_size_option_in_mib():
++    from pet_projection_data_visualization.cli import DEFAULT_CACHE_MIB
++    from pet_projection_data_visualization.model.dataset import DEFAULT_CACHE_BYTES
++    p = build_parser()
++    assert p.parse_args([]).cache_size == DEFAULT_CACHE_MIB and DEFAULT_CACHE_MIB << 20 == DEFAULT_CACHE_BYTES
++    assert p.parse_args(["--cache-size", "4096"]).cache_size == 4096
++    assert p.parse_args(["--cache-size", "0"]).cache_size == 0
++    for bad in ("-1", "1.5", "lots"):
++        with pytest.raises(SystemExit):
++            p.parse_args(["--cache-size", bad])
++
++
++def test_main_passes_the_cache_size_in_bytes(monkeypatch):
++    from pet_projection_data_visualization import app, cli
++    calls = []
++    monkeypatch.setattr(app, "launch", lambda *a, **k: calls.append((a, k)) or 0)
++    assert cli.main(["--demo", "--cache-size", "256"]) == 0
++    assert calls[-1][1]["cache_bytes"] == 256 << 20
++    assert cli.main(["--demo"]) == 0
++    assert calls[-1][1]["cache_bytes"] == 1 << 30
+diff --git a/tests/viewmodel/test_viewer_viewmodel.py b/tests/viewmodel/test_viewer_viewmodel.py
+index c717e85..12743b2 100644
+--- a/tests/viewmodel/test_viewer_viewmodel.py
++++ b/tests/viewmodel/test_viewer_viewmodel.py
+@@ -450,3 +450,16 @@ def test_tof_range_is_none_for_non_tof_data():
+     vm, _ = make_vm()
+     assert vm.load(non_tof_source())
+     assert vm.tof_range is None
++
++
++def test_cache_budget_is_passed_to_every_loaded_dataset():
++    from pet_projection_data_visualization.model.dataset import DEFAULT_CACHE_BYTES
++    assert make_vm()[0].dataset.budget.max_bytes == DEFAULT_CACHE_BYTES
++    src = CountingSource(small_demo())
++    vm = ViewerViewModel(source_factory=lambda obj: obj, cache_bytes=0)
++    assert vm.load(src)
++    assert vm.dataset.budget.max_bytes == 0
++    vm.set_tof_mode(TofMode.SUM)                  # each new array replaces the last one in the cache
++    assert len(vm.dataset.budget) == 1
++    assert vm.load(small_demo()) and vm.dataset.budget.max_bytes == 0
++    assert ViewerViewModel(source_factory=lambda obj: obj, cache_bytes=None).load(src)
+-- 
+2.38.1.windows.1
+
+
+From 5652514c5aa789d32cac2204fbaf20c8a1b91c01 Mon Sep 17 00:00:00 2001
+From: agent <agent@example.invalid>
+Date: Fri, 25 Dec 2026 12:18:27 -0800
+Subject: [PATCH 5/5] Document the cache budget and the memory measurements
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ CHANGELOG.md |  9 +++++++++
+ README.md    | 12 +++++++++---
+ docs/PLAN.md |  7 ++++---
+ 3 files changed, 22 insertions(+), 6 deletions(-)
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index e2a00e9..1c58ead 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -44,6 +44,10 @@ under Unreleased below is the work since the viewer was split out of STIR's `exa
+   `python -m pet_projection_data_visualization`, with `--version`, `--demo`, `--theme`,
+   `--stir-path` and the old tool's `-f FILE`.
+ - **Python API.** `launch(path | stir.ProjData | source)`, with `launch_GUI` kept as an alias.
++- **Cache budget.** `--cache-size MIB` (and `cache_bytes=` in `launch` and `ViewerViewModel`) sets the memory
++  for caching the data read; the default is 1024 MiB. Single TOF bins, Sum/Mean/Max results and the sinograms
++  read for the TOF profile share this one budget, and the least recently used data is dropped first.
++  `scripts/measure_memory.py` measures peak memory on fake TOF data of any size.
+ - **Versioning.** The version comes from the git tag through hatch-vcs: `v1.2.3` builds as `1.2.3`,
+   and commits after a tag build as `1.2.4.devN+g<hash>`.
+ - **Continuous integration** on GitHub Actions, modelled on STIR's own CI and run only on standard
+@@ -91,6 +95,11 @@ These came out of two independent code reviews, before the split from STIR:
+ 
+ ### Changed
+ 
++- Less memory on large TOF data. Sum, Mean and Max read the TOF bins one at a time and keep only the result,
++  so a segment is no longer held twice, and *Lock to global range* no longer pushes the data on screen out of
++  the cache or holds every TOF bin of a segment at once. On a fake 33-bin data set the peak fell from 1.5 GiB
++  to 0.9 GiB (224 views x 357 tangential positions, 11 segments) and from 8.8 GiB to 1.3 GiB
++  (400 x 520, 159 sinograms in segment 0).
+ - Refreshed visual design: new light and dark palettes with one accent colour, flat cards with
+   subtle borders, a clear type scale and more generous spacing; the plots share the card colour.
+   Header chips are no longer clipped (a long data set title is shortened with "…" instead), and the
+diff --git a/README.md b/README.md
+index 3fbb5b2..e84505e 100644
+--- a/README.md
++++ b/README.md
+@@ -91,6 +91,7 @@ pet-projection-data-visualization data.npz                          # numpy arra
+ pet-projection-data-visualization --demo                            # synthetic TOF demo
+ pet-projection-data-visualization                                   # empty window: load from the GUI
+ pet-projection-data-visualization my_sinogram.hs --theme light      # light colour scheme
++pet-projection-data-visualization my_sinogram.hs --cache-size 4096  # cache up to 4 GiB of data (default 1024 MiB)
+ ```
+ 
+ If `stir` is a source build that is not on the Python path, tell the viewer where it is installed:
+@@ -267,9 +268,14 @@ the recipe is accepted). The old tool is still part of STIR as `stir.projdata_vi
+ * Everything runs on the UI thread. Collapsing TOF bins reads every bin of one segment, and *Lock to global range*
+   reads the whole data set once (every segment and, for single bins, every TOF bin); on large TOF data this
+   takes a while (a wait cursor is shown). Not measured on real data yet.
+-* Memory: segments are cached up to about 1 GiB (plus up to 1 GiB of Sum/Mean/Max results); beyond that the least
+-  recently used ones are dropped and read again when needed. Hovering reads single sinograms (one per TOF bin),
+-  not whole segments.
++* Memory: everything read (single TOF bins, Sum/Mean/Max results, sinograms for the TOF profile) shares one cache of
++  1 GiB by default (`--cache-size MIB`, or `cache_bytes=` in `launch`); beyond that the least recently used data is
++  dropped and read again when needed. Sum/Mean/Max read the TOF bins one at a time and keep only the result, and
++  *Lock to global range* reads the data set without pushing the data on screen out of the cache. Playing through the
++  TOF bins without re-reading needs all bins of the segment in the cache: about 0.7 GiB for 33 bins of a
++  224 views x 357 tangential x 71 sinograms segment, but over 4 GiB for a 400 x 520 x 159 one, where playback
++  re-reads every bin unless `--cache-size` is raised. Hovering reads single sinograms (one per TOF bin), not
++  whole segments. `python scripts/measure_memory.py` measures memory use on a fake data set of any size.
+ * Tested in CI with PySide6 >= 6.6 and pyqtgraph >= 0.13.7 on Linux, macOS and Windows (Python 3.11 to 3.15), and against real STIR from conda-forge (Python 3.11 to 3.14).
+ * PySide6 6.12.0 on Linux gives back references to `None`, `True` and `False` that it never took (about 64 per
+   repaint of the colour bar, measured on Python 3.11; 6.8.3 to 6.11.3, and 6.12.0 on macOS and Windows, are fine).
+diff --git a/docs/PLAN.md b/docs/PLAN.md
+index 8127bfb..b210b73 100644
+--- a/docs/PLAN.md
++++ b/docs/PLAN.md
+@@ -148,8 +148,9 @@ Qt. Data sets that differ are still shown side by side but cannot be linked, and
+   a link toggle and a close button.
+ * Compare helpers once panes are linked: difference and ratio panes computed in the model from two compatible
+   `ProjDataset`s (new pure functions, tested with numpy only).
+-* Memory: one shared cache budget across data sets, evicting the least recently used data first; today each
+-  dataset caches independently.
++* Memory: one shared cache budget across data sets, evicting the least recently used data first. Within a data
++  set this exists (`CacheBudget`, shared by its raw, reduced and sinogram caches); today each data set has its own,
++  so a workspace would pass one `CacheBudget` to all of them.
+ 
+ **Tests to add:** `same_geometry_as` (equal, differing in each dimension, TOF only); workspace linking
+ (applies to compatible only, no feedback loops, one notification per command, closing the active pane);
+@@ -202,7 +203,7 @@ and gateway-contract tests), and the key fixes were mutation-checked (re-introdu
+ 8. **Keys.** Window shortcuts pass the key to a focused slider/spin box/text field (disabling themselves while
+    re-sending it); elsewhere (buttons, the image) they still work, and Space never re-clicks a focused button.
+ 9. **Hover cost / memory.** Profiles read one sinogram per TOF bin (`get_sinogram`, optional on sources), reusing
+-   cached segments; segment caches have a 1 GiB byte budget.
++   cached segments; all of a data set's caches share one byte budget (1 GiB by default, `--cache-size`).
+ 10. **Path box** shows `source_path` (a real path or empty), never a data set label; typed paths lose surrounding
+     quotes and expand `~`; a missing file is reported as missing, before STIR is imported.
+ 11. **STIR lookup.** A bad `$STIR_PYTHON_PATH` warns and falls back to `import stir`; a bad `--stir-path` is still an
+-- 
+2.38.1.windows.1
+

@@ -1,0 +1,845 @@
+From 669a84bf8082e651a50b56ff9e1ea8f69b4228ca Mon Sep 17 00:00:00 2001
+From: agent <agent@example.invalid>
+Date: Fri, 25 Dec 2026 12:04:46 -0800
+Subject: [PATCH 1/2] Show a one-bin TOF file as TOF, with its mash factor
+
+ProjDataInfo and ProjDataLayout carry tof_mash_factor, and is_tof follows
+STIR's is_tof_data() (mash factor > 0). The SWIG gateway reads it from
+get_proj_data_info().get_tof_mash_factor(), falling back on the bin count
+when STIR does not offer it. The information panel shows the mash factor.
+Play needs more than one bin.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ CHANGELOG.md                                  |  3 ++
+ docs/PLAN.md                                  |  5 ++-
+ .../model/info.py                             | 16 ++++++--
+ .../sources/array_source.py                   |  4 +-
+ .../stir_interface/gateway.py                 |  3 +-
+ .../stir_interface/source.py                  |  2 +-
+ .../stir_interface/swig_gateway.py            | 16 ++++++--
+ .../viewmodel/formatting.py                   |  4 +-
+ .../viewmodel/viewer_viewmodel.py             |  2 +-
+ tests/fakes.py                                |  9 ++++-
+ tests/model/test_dataset.py                   | 31 ++++++++++++++-
+ tests/sources/test_array_and_demo.py          |  7 ++++
+ .../test_stir_source_adapter.py               | 18 ++++++++-
+ tests/stir_interface/test_swig_gateway.py     | 38 ++++++++++++++++++-
+ tests/viewmodel/test_formatting.py            | 18 +++++++--
+ tests/viewmodel/test_viewer_viewmodel.py      | 15 +++++++-
+ tests/viewmodel/test_viewmodel_random_walk.py |  2 +-
+ 17 files changed, 168 insertions(+), 25 deletions(-)
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index e2a00e9..ef55bdf 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -88,6 +88,9 @@ These came out of two independent code reviews, before the split from STIR:
+   included). The mouse wheel and dragging zoom and pan only the counts axis, which cannot be panned
+   below 0 when all counts are ≥ 0. A double-click or the "A" button fits the counts again. The
+   plot's right-click menu is gone.
++- A TOF file with a single TOF bin was shown as non-TOF. TOF now follows STIR's `is_tof_data()` (TOF
++  mash factor above 0), and the information panel shows the mash factor, e.g. `TOF bins: 1 (0 .. 0),
++  mash factor 2`. Non-TOF data is unchanged. Play stays off when there is only one bin.
+ 
+ ### Changed
+ 
+diff --git a/docs/PLAN.md b/docs/PLAN.md
+index 8127bfb..d0479a9 100644
+--- a/docs/PLAN.md
++++ b/docs/PLAN.md
+@@ -166,8 +166,9 @@ stubbed and real-Qt tests for the pane and layout.
+   `ProjData` forwards these range getters (via `DataWithProjDataInfo`), so the adapter's calls exist. The old tool
+   already had a single-TOF-bin slider; what the rewrite adds is collapsing, playback and the per-LOR profile.
+ * STIR's `is_tof_data()` is "mash factor > 0", so a TOF file with a single bin counts as TOF in STIR but as non-TOF
+-  here (`num_tof_bins > 1`). Harmless for display, but the information panel would say "non-TOF". Fix: carry
+-  `tof_mash_factor` in `ProjDataLayout` and show it. Non-TOF data is always one bin numbered 0.
++  here (`num_tof_bins > 1`). Harmless for display, but the information panel would say "non-TOF". Fixed:
++  `ProjDataLayout` and `ProjDataInfo` carry `tof_mash_factor`, `is_tof` is "mash factor > 0", and the information
++  panel shows it. Non-TOF data is always one bin numbered 0.
+ * TOF bin numbers are not symmetric for an even count (e.g. -2..1). Everything here uses `min_tof..max_tof`, never `+-n/2`.
+ * `ProjData.to_array()/as_array()` return the whole 4D data (TOF, sinograms, views, tangential). It is simple but loads
+   everything, so the viewer keeps reading one segment per TOF bin and caching.
+diff --git a/src/pet_projection_data_visualization/model/info.py b/src/pet_projection_data_visualization/model/info.py
+index a6f2478..2d047d1 100644
+--- a/src/pet_projection_data_visualization/model/info.py
++++ b/src/pet_projection_data_visualization/model/info.py
+@@ -18,8 +18,9 @@ class ProjDataInfo:
+     """Index ranges (inclusive) and descriptive metadata of a projection data set.
+ 
+     Axial ranges depend on the segment, all other ranges do not.
+-    TOF bin numbers are whatever the source uses (STIR may use negative values);
+-    non-TOF data has a single bin, ``min_tof == max_tof``.
++    TOF bin numbers are whatever the source uses (STIR may use negative values).
++    ``tof_mash_factor`` follows STIR: 0 means non-TOF, anything above 0 means TOF, even with a single bin.
++    Non-TOF data has a single bin numbered 0.
+     """
+ 
+     name: str
+@@ -32,9 +33,17 @@ class ProjDataInfo:
+     axial_ranges: dict[int, tuple[int, int]]
+     min_tof: int = 0
+     max_tof: int = 0
++    tof_mash_factor: int = 0
+     # free-form (label, value) pairs shown in the info panel, e.g. scanner name
+     extra: dict[str, str] = field(default_factory=dict)
+ 
++    def __post_init__(self) -> None:
++        if self.tof_mash_factor < 0:
++            raise ValueError(f"TOF mash factor must be 0 (non-TOF) or more, got {self.tof_mash_factor}")
++        if self.tof_mash_factor == 0 and (self.min_tof, self.max_tof) != (0, 0):
++            raise ValueError(f"non-TOF data (mash factor 0) must have a single TOF bin numbered 0, "
++                             f"got {self.min_tof} .. {self.max_tof}")
++
+     @property
+     def segments(self) -> range:
+         return range(self.min_segment, self.max_segment + 1)
+@@ -61,7 +70,8 @@ class ProjDataInfo:
+ 
+     @property
+     def is_tof(self) -> bool:
+-        return self.num_tof_bins > 1
++        """TOF as STIR means it (``is_tof_data()``): a mash factor above 0, whatever the number of bins."""
++        return self.tof_mash_factor > 0
+ 
+     def axial_range(self, segment: int) -> tuple[int, int]:
+         return self.axial_ranges[segment]
+diff --git a/src/pet_projection_data_visualization/sources/array_source.py b/src/pet_projection_data_visualization/sources/array_source.py
+index b677aed..3d146f1 100644
+--- a/src/pet_projection_data_visualization/sources/array_source.py
++++ b/src/pet_projection_data_visualization/sources/array_source.py
+@@ -63,7 +63,9 @@ class ArraySource:
+             # STIR convention: tangential positions are centred on zero
+             min_tangential=-(n_tang // 2), max_tangential=-(n_tang // 2) + n_tang - 1,
+             axial_ranges={s: (0, self._data[s].shape[2] - 1) for s in keys},
+-            min_tof=0, max_tof=n_tof - 1,
++            # arrays carry no mash factor: a TOF axis of more than one bin is taken as unmashed TOF,
++            # a single bin as non-TOF
++            min_tof=0, max_tof=n_tof - 1, tof_mash_factor=1 if n_tof > 1 else 0,
+             extra=dict(extra or {}),
+         )
+         if keys != list(range(keys[0], keys[-1] + 1)):
+diff --git a/src/pet_projection_data_visualization/stir_interface/gateway.py b/src/pet_projection_data_visualization/stir_interface/gateway.py
+index f3535f2..2def2a7 100644
+--- a/src/pet_projection_data_visualization/stir_interface/gateway.py
++++ b/src/pet_projection_data_visualization/stir_interface/gateway.py
+@@ -20,7 +20,7 @@ class StirNotFoundError(ImportError):
+ 
+ @dataclass(frozen=True)
+ class ProjDataLayout:
+-    """Index ranges (inclusive) as reported by STIR."""
++    """Index ranges (inclusive) as reported by STIR, and the TOF mash factor (0: non-TOF)."""
+ 
+     min_segment: int
+     max_segment: int
+@@ -31,6 +31,7 @@ class ProjDataLayout:
+     min_tof: int
+     max_tof: int
+     axial_ranges: dict[int, tuple[int, int]]
++    tof_mash_factor: int = 0
+ 
+ 
+ @runtime_checkable
+diff --git a/src/pet_projection_data_visualization/stir_interface/source.py b/src/pet_projection_data_visualization/stir_interface/source.py
+index 4c095d0..d81f13c 100644
+--- a/src/pet_projection_data_visualization/stir_interface/source.py
++++ b/src/pet_projection_data_visualization/stir_interface/source.py
+@@ -21,7 +21,7 @@ class StirProjDataSource:
+             min_view=lay.min_view, max_view=lay.max_view,
+             min_tangential=lay.min_tangential, max_tangential=lay.max_tangential,
+             axial_ranges=dict(lay.axial_ranges),
+-            min_tof=lay.min_tof, max_tof=lay.max_tof,
++            min_tof=lay.min_tof, max_tof=lay.max_tof, tof_mash_factor=lay.tof_mash_factor,
+             extra=dict(handle.metadata()),
+         )
+ 
+diff --git a/src/pet_projection_data_visualization/stir_interface/swig_gateway.py b/src/pet_projection_data_visualization/stir_interface/swig_gateway.py
+index e20acce..e9b2a1c 100644
+--- a/src/pet_projection_data_visualization/stir_interface/swig_gateway.py
++++ b/src/pet_projection_data_visualization/stir_interface/swig_gateway.py
+@@ -116,15 +116,26 @@ class SwigProjData:
+     def _read_layout(self) -> ProjDataLayout:
+         pd = self._pd
+         lo, hi = pd.get_min_segment_num(), pd.get_max_segment_num()
++        min_tof, max_tof = pd.get_min_tof_pos_num(), pd.get_max_tof_pos_num()
+         return ProjDataLayout(
+             min_segment=lo, max_segment=hi,
+             min_view=pd.get_min_view_num(), max_view=pd.get_max_view_num(),
+             min_tangential=pd.get_min_tangential_pos_num(), max_tangential=pd.get_max_tangential_pos_num(),
+-            min_tof=pd.get_min_tof_pos_num(), max_tof=pd.get_max_tof_pos_num(),
++            min_tof=min_tof, max_tof=max_tof,
+             axial_ranges={s: (pd.get_min_axial_pos_num(s), pd.get_max_axial_pos_num(s))
+                           for s in range(lo, hi + 1)},
++            tof_mash_factor=self._read_tof_mash_factor(max_tof - min_tof + 1),
+         )
+ 
++    def _read_tof_mash_factor(self, num_tof_bins: int) -> int:
++        """``ProjDataInfo::get_tof_mash_factor()`` (0: non-TOF). Where STIR does not offer it, more than one
++        TOF bin is taken as TOF with mash factor 1 and a single bin as non-TOF."""
++        pd = self._pd
++        mash = _try(lambda: int(pd.get_proj_data_info().get_tof_mash_factor()))
++        if mash is None or mash < 0:
++            return 1 if num_tof_bins > 1 else 0
++        return mash
++
+     def layout(self) -> ProjDataLayout:
+         return self._layout
+ 
+@@ -140,9 +151,6 @@ class SwigProjData:
+                 value = _try(lambda g=getter: getattr(scanner, g)())
+                 if value not in (None, "", 0, 0.0):
+                     extra[label] = str(value)
+-        mash = _try(lambda: info.get_tof_mash_factor()) if info is not None else None
+-        if mash is not None:
+-            extra["TOF mashing factor"] = str(mash)
+         return extra
+ 
+     def _segment_by_view(self, segment: int, tof_bin: int) -> StirObject:
+diff --git a/src/pet_projection_data_visualization/viewmodel/formatting.py b/src/pet_projection_data_visualization/viewmodel/formatting.py
+index 022dcca..4bee1b6 100644
+--- a/src/pet_projection_data_visualization/viewmodel/formatting.py
++++ b/src/pet_projection_data_visualization/viewmodel/formatting.py
+@@ -16,7 +16,9 @@ def describe_dataset(info: ProjDataInfo) -> str:
+         f"Views:       {info.num_views}  ({info.min_view} .. {info.max_view})",
+         f"Tangential:  {info.num_tangential}  ({info.min_tangential} .. {info.max_tangential})",
+         "Axial:       " + ", ".join(f"seg {s}: {info.num_axial(s)}" for s in info.segments),
+-        f"TOF bins:    {info.num_tof_bins}" + (f"  ({info.min_tof} .. {info.max_tof})" if info.is_tof else "  (non-TOF)"),
++        f"TOF bins:    {info.num_tof_bins}" + (
++            f"  ({info.min_tof} .. {info.max_tof}), mash factor {info.tof_mash_factor}" if info.is_tof
++            else "  (non-TOF)"),
+         f"Total bins:  {info.total_bins:,}  (~{info.total_bins * 4 / 1e6:.1f} MB as float32)",
+     ]
+     return "\n".join(lines)
+diff --git a/src/pet_projection_data_visualization/viewmodel/viewer_viewmodel.py b/src/pet_projection_data_visualization/viewmodel/viewer_viewmodel.py
+index e96a250..9589096 100644
+--- a/src/pet_projection_data_visualization/viewmodel/viewer_viewmodel.py
++++ b/src/pet_projection_data_visualization/viewmodel/viewer_viewmodel.py
+@@ -451,7 +451,7 @@ class ViewerViewModel(ObservableObject):
+         info = dataset.info
+         self.slice_mode = sel.slice_mode
+         self.tof_mode = sel.tof_mode
+-        self.can_play = info.is_tof and sel.tof_mode is TofMode.BIN
++        self.can_play = info.is_tof and info.num_tof_bins > 1 and sel.tof_mode is TofMode.BIN
+         if not self.can_play:
+             self.playing = False
+         self.tof_marker = sel.tof if self.can_play else None
+diff --git a/tests/fakes.py b/tests/fakes.py
+index 6804d98..a90990c 100644
+--- a/tests/fakes.py
++++ b/tests/fakes.py
+@@ -32,6 +32,13 @@ def shifted_tof_source(min_tof: int, **kw) -> ArraySource:
+     return src
+ 
+ 
++def one_bin_tof_source(mash: int = 2, seed: int = 1) -> ArraySource:
++    """TOF data mashed down to a single bin: TOF in STIR's sense (mash factor > 0) with one bin numbered 0."""
++    src = non_tof_source(seed)
++    src.info = dataclasses.replace(src.info, tof_mash_factor=mash, name="one-bin tof")
++    return src
++
++
+ class CountingSource:
+     """Wraps a source and counts ``get_segment`` calls; can be told to fail."""
+ 
+@@ -63,7 +70,7 @@ class SinogramCountingSource(CountingSource):
+ def layout_of(info: ProjDataInfo) -> ProjDataLayout:
+     return ProjDataLayout(info.min_segment, info.max_segment, info.min_view, info.max_view,
+                           info.min_tangential, info.max_tangential, info.min_tof, info.max_tof,
+-                          dict(info.axial_ranges))
++                          dict(info.axial_ranges), info.tof_mash_factor)
+ 
+ 
+ class FakeHandle:
+diff --git a/tests/model/test_dataset.py b/tests/model/test_dataset.py
+index 4bbeeda..935c833 100644
+--- a/tests/model/test_dataset.py
++++ b/tests/model/test_dataset.py
+@@ -4,7 +4,7 @@ import dataclasses
+ import numpy as np
+ import pytest
+ 
+-from fakes import CountingSource, non_tof_source, small_demo
++from fakes import CountingSource, non_tof_source, one_bin_tof_source, small_demo
+ from pet_projection_data_visualization.model import ProjDataset, Selection, SliceMode, TofMode
+ 
+ 
+@@ -176,3 +176,32 @@ def test_stats_of_slice(ds):
+     s = ds.stats(img)
+     assert s.minimum == pytest.approx(img.data.min()) and s.maximum == pytest.approx(img.data.max())
+     assert 0 < s.nonzero_fraction <= 1
++
++
++# ---- TOF in STIR's sense: mash factor > 0 ----------------------------------------------------
++def test_tof_is_the_mash_factor_not_the_bin_count():
++    from pet_projection_data_visualization.model import ProjDataInfo
++    base = dict(name="x", min_segment=0, max_segment=0, min_view=0, max_view=1, min_tangential=0,
++                max_tangential=1, axial_ranges={0: (0, 0)})
++    one_bin = ProjDataInfo(**base, tof_mash_factor=1)
++    assert one_bin.is_tof and one_bin.num_tof_bins == 1
++    non_tof = ProjDataInfo(**base)
++    assert not non_tof.is_tof and non_tof.tof_bins == range(0, 1) and non_tof.tof_mash_factor == 0
++
++
++@pytest.mark.parametrize("kw", [dict(tof_mash_factor=-1), dict(max_tof=2), dict(min_tof=1, max_tof=1)])
++def test_inconsistent_tof_description_is_rejected(kw):
++    from pet_projection_data_visualization.model import ProjDataInfo
++    with pytest.raises(ValueError):
++        ProjDataInfo("x", 0, 0, 0, 1, 0, 1, {0: (0, 0)}, **kw)
++
++
++def test_one_bin_tof_set_slices_and_reduces_like_its_only_bin():
++    src = one_bin_tof_source()
++    ds = ProjDataset(src)
++    s = Selection.initial(ds.info)
++    assert ds.info.is_tof and s.tof == 0 and s.step_tof(ds.info).tof == 0
++    one = ds.slice(s)
++    assert one.title.endswith("TOF bin 0")
++    for mode in (TofMode.SUM, TofMode.MEAN, TofMode.MAX):
++        np.testing.assert_allclose(ds.slice(s.with_tof_mode(mode)).data, one.data, rtol=1e-6)
+diff --git a/tests/sources/test_array_and_demo.py b/tests/sources/test_array_and_demo.py
+index 2948aa5..1757cf9 100644
+--- a/tests/sources/test_array_and_demo.py
++++ b/tests/sources/test_array_and_demo.py
+@@ -49,6 +49,13 @@ def test_array_source_accepts_3d_and_4d():
+     assert ArraySource({0: a4}).info.num_tof_bins == 2
+ 
+ 
++def test_array_source_tof_follows_the_tof_axis():
++    """Arrays carry no mash factor: more than one TOF bin is unmashed TOF, a single bin is non-TOF."""
++    single, two = ArraySource({0: np.zeros((1, 6, 3, 5))}).info, ArraySource({0: np.zeros((2, 6, 3, 5))}).info
++    assert not single.is_tof and single.tof_mash_factor == 0
++    assert two.is_tof and two.tof_mash_factor == 1
++
++
+ @pytest.mark.parametrize("segments", [
+     {},
+     {0: np.zeros((4, 4))},                                           # 2D
+diff --git a/tests/stir_interface/test_stir_source_adapter.py b/tests/stir_interface/test_stir_source_adapter.py
+index 5ce61ec..da486dd 100644
+--- a/tests/stir_interface/test_stir_source_adapter.py
++++ b/tests/stir_interface/test_stir_source_adapter.py
+@@ -3,7 +3,7 @@
+ import numpy as np
+ import pytest
+ 
+-from fakes import FakeGateway, FakeHandle, small_demo
++from fakes import FakeGateway, FakeHandle, non_tof_source, small_demo
+ from pet_projection_data_visualization.model import ProjDataset, Selection, TofMode
+ from pet_projection_data_visualization.stir_interface import StirProjDataSource, open_stir_source
+ 
+@@ -14,7 +14,7 @@ def test_info_maps_layout_and_metadata():
+     i, j = src.info, base.info
+     assert i.name == "a.hs" and i.extra == {"scanner": "X"}
+     for field in ("min_segment", "max_segment", "min_view", "max_view", "min_tangential", "max_tangential",
+-                  "min_tof", "max_tof", "axial_ranges"):
++                  "min_tof", "max_tof", "tof_mash_factor", "axial_ranges"):
+         assert getattr(i, field) == getattr(j, field)
+ 
+ 
+@@ -56,3 +56,17 @@ def test_adapter_feeds_the_model_end_to_end():
+     ds = ProjDataset(src)
+     img = ds.slice(Selection.initial(ds.info).with_tof_mode(TofMode.SUM))
+     assert img.shape == (12, 15) and img.data.sum() > 0
++
++
++def test_one_bin_tof_layout_becomes_tof_info():
++    """STIR's is_tof_data() is "mash factor > 0": one TOF bin with a mash factor is still TOF."""
++    import dataclasses
++    base = non_tof_source()
++    base.info = dataclasses.replace(base.info, tof_mash_factor=4)
++    info = StirProjDataSource(FakeHandle(base)).info
++    assert info.is_tof and info.num_tof_bins == 1 and info.tof_mash_factor == 4
++
++
++def test_non_tof_layout_stays_non_tof():
++    info = StirProjDataSource(FakeHandle(non_tof_source())).info
++    assert not info.is_tof and info.tof_bins == range(0, 1) and info.tof_mash_factor == 0
+diff --git a/tests/stir_interface/test_swig_gateway.py b/tests/stir_interface/test_swig_gateway.py
+index 4079da5..2ac7108 100644
+--- a/tests/stir_interface/test_swig_gateway.py
++++ b/tests/stir_interface/test_swig_gateway.py
+@@ -101,8 +101,9 @@ def test_metadata_is_collected_when_available():
+ 
+     pd.get_proj_data_info = lambda: PDI()
+     gw, _ = gateway(pd)
+-    assert gw.wrap(pd).metadata() == {"scanner": "FakeScanner", "timing resolution (ps)": "250",
+-                                      "TOF mashing factor": "2"}
++    h = gw.wrap(pd)
++    assert h.metadata() == {"scanner": "FakeScanner", "timing resolution (ps)": "250"}
++    assert h.layout().tof_mash_factor == 2               # in the layout, not repeated in the metadata
+ 
+ 
+ def test_zero_timing_resolution_is_not_reported():
+@@ -141,3 +142,36 @@ def test_explicit_path_is_searched_first_and_env_var_is_honoured(tmp_path, monke
+     monkeypatch.setenv(ENV_VAR, str(tmp_path))
+     assert import_stir().MARK == "from tmp"
+     monkeypatch.delitem(sys.modules, "stir", raising=False)
++
++
++# ---- TOF mash factor ---------------------------------------------------------------------
++class OneTofBin(FakeProjData):
++    """A TOF file with a single (fully mashed) TOF bin numbered 0."""
++
++    get_min_tof_pos_num = lambda self: 0           # noqa: E731
++    get_max_tof_pos_num = lambda self: 0           # noqa: E731
++
++
++def with_mash(pd, mash):
++    pd.get_proj_data_info = lambda: type("PDI", (), {"get_tof_mash_factor": lambda self: mash})()
++    return pd
++
++
++def test_layout_carries_the_tof_mash_factor_of_a_one_bin_tof_file():
++    pd = with_mash(OneTofBin(), 3)
++    gw, _ = gateway(pd)
++    lay = gw.wrap(pd).layout()
++    assert (lay.min_tof, lay.max_tof, lay.tof_mash_factor) == (0, 0, 3)
++
++
++def test_non_tof_file_has_mash_factor_zero():
++    pd = with_mash(OneTofBin(), 0)
++    gw, _ = gateway(pd)
++    assert gw.wrap(pd).layout().tof_mash_factor == 0
++
++
++@pytest.mark.parametrize("pd, expected", [(FakeProjData(), 1), (OneTofBin(), 0)])
++def test_missing_mash_factor_method_falls_back_on_the_bin_count(pd, expected):
++    pd.get_proj_data_info = lambda: (_ for _ in ()).throw(AttributeError("no such method"))
++    gw, _ = gateway(pd)
++    assert gw.wrap(pd).layout().tof_mash_factor == expected
+diff --git a/tests/viewmodel/test_formatting.py b/tests/viewmodel/test_formatting.py
+index a5e7f10..4ca10bf 100644
+--- a/tests/viewmodel/test_formatting.py
++++ b/tests/viewmodel/test_formatting.py
+@@ -1,22 +1,34 @@
+ # SPDX-License-Identifier: Apache-2.0
+ import numpy as np
+ 
+-from fakes import non_tof_source, small_demo
++from fakes import non_tof_source, one_bin_tof_source, small_demo
+ from pet_projection_data_visualization.model import ProjDataset, Selection, compute_stats
+ from pet_projection_data_visualization.viewmodel import formatting
+ 
+ 
+ def test_describe_dataset_tof():
+     text = formatting.describe_dataset(small_demo().info)
+-    for expected in ("Source:", "Segments:    3  (-1 .. 1)", "Views:       12", "TOF bins:    5  (0 .. 4)",
++    for expected in ("Source:", "Segments:    3  (-1 .. 1)", "Views:       12", "TOF bins:    5  (0 .. 4), mash factor 1",
+                      "seg -1: 4", "seg 0: 8", "Total bins:"):
+         assert expected in text
+ 
+ 
++def test_describe_dataset_shows_the_mash_factor_of_a_one_bin_tof_set():
++    text = formatting.describe_dataset(one_bin_tof_source(mash=3).info)
++    assert "TOF bins:    1  (0 .. 0), mash factor 3" in text and "non-TOF" not in text
++
++
++def test_one_bin_tof_set_gets_a_tof_chip():
++    info = one_bin_tof_source().info
++    assert formatting.context_chips(info, Selection.initial(info))[-1] == "TOF bin 0"
++    assert not any("TOF" in c for c in formatting.context_chips(non_tof_source().info,
++                                                                  Selection.initial(non_tof_source().info)))
++
++
+ def test_describe_dataset_non_tof_and_extra_fields():
+     info = non_tof_source().info
+     text = formatting.describe_dataset(info)
+-    assert "(non-TOF)" in text
++    assert "TOF bins:    1  (non-TOF)" in text and "mash" not in text
+     assert "format" not in text                                  # ArraySource without extra
+     from pet_projection_data_visualization.model import ProjDataInfo
+     with_extra = ProjDataInfo("n", 0, 0, 0, 1, 0, 1, {0: (0, 0)}, extra={"scanner": "Biograph"})
+diff --git a/tests/viewmodel/test_viewer_viewmodel.py b/tests/viewmodel/test_viewer_viewmodel.py
+index c717e85..2cf0bd1 100644
+--- a/tests/viewmodel/test_viewer_viewmodel.py
++++ b/tests/viewmodel/test_viewer_viewmodel.py
+@@ -2,7 +2,7 @@
+ import numpy as np
+ import pytest
+ 
+-from fakes import CountingSource, non_tof_source, shifted_tof_source, small_demo
++from fakes import CountingSource, non_tof_source, one_bin_tof_source, shifted_tof_source, small_demo
+ from pet_projection_data_visualization.model import SliceMode, TofMode
+ from pet_projection_data_visualization.viewmodel import COLORMAPS, LevelMode, ViewerViewModel
+ from pet_projection_data_visualization.viewmodel.viewer_viewmodel import MAX_FPS, MIN_FPS
+@@ -89,6 +89,19 @@ def test_loading_non_tof_data_disables_tof_controls():
+     assert not vm.playing
+ 
+ 
++def test_one_bin_tof_data_is_tof_but_cannot_play():
++    src = one_bin_tof_source(mash=2)
++    vm, _ = make_vm(src)
++    assert vm.tof_available and vm.tof_range == (0, 0)
++    assert not vm.can_play and vm.tof_marker is None and not vm.dimension("tof").enabled
++    vm.set_playing(True)
++    vm.tick()
++    assert not vm.playing
++    assert "TOF bins:    1  (0 .. 0), mash factor 2" in vm.info_text
++    vm.set_tof_mode(TofMode.SUM)
++    assert vm.image is not None and vm.error is None
++
++
+ # ---- dimensions ------------------------------------------------------------------------------------
+ @pytest.mark.parametrize("mode,enabled", [
+     (SliceMode.SINOGRAM, {"segment", "axial", "tof"}),
+diff --git a/tests/viewmodel/test_viewmodel_random_walk.py b/tests/viewmodel/test_viewmodel_random_walk.py
+index c08a7dc..b66a275 100644
+--- a/tests/viewmodel/test_viewmodel_random_walk.py
++++ b/tests/viewmodel/test_viewmodel_random_walk.py
+@@ -46,7 +46,7 @@ def check_invariants(vm):
+         assert d.lo <= d.value <= d.hi and d.value == sel.get(d.name)
+         assert not d.enabled or d.hi > d.lo
+     assert sum(1 for d in vm.dimensions if d.enabled and d.name not in ("segment", "tof")) <= 1
+-    assert vm.can_play == (info.is_tof and sel.tof_mode is TofMode.BIN)
++    assert vm.can_play == (info.is_tof and info.num_tof_bins > 1 and sel.tof_mode is TofMode.BIN)
+     assert not vm.playing or vm.can_play
+     assert (vm.tof_marker is not None) == vm.can_play
+     assert 1 <= vm.fps <= 30
+-- 
+2.38.1.windows.1
+
+
+From 1172669ae8547ed7394fe71c692260d800f78b71 Mon Sep 17 00:00:00 2001
+From: agent <agent@example.invalid>
+Date: Fri, 25 Dec 2026 12:07:16 -0800
+Subject: [PATCH 2/2] Give the log switch a handle: a shared ToggleSwitch
+ component
+
+A stylesheet cannot draw a handle inside a check box indicator, so the
+log(1 + x) switch was a pill with no knob. ToggleSwitch (a QCheckBox)
+paints the track and a round handle from palette tokens chosen by
+theme.switch_colours, and follows theme changes. Tests check the handle
+position and colour, the view-model binding, and 3:1 non-text contrast
+of handle on track and track on card in both palettes.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ CHANGELOG.md                                  |  4 +
+ .../view/components.py                        | 81 ++++++++++++++++++-
+ .../view/theme.py                             | 42 ++++++++--
+ .../view/window.py                            |  3 +-
+ tests/view/test_components_real_qt.py         | 50 ++++++++++++
+ tests/view/test_theme.py                      | 28 +++++++
+ tests/view/test_window_real_qt.py             | 13 +++
+ 7 files changed, 213 insertions(+), 8 deletions(-)
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index ef55bdf..dd9e8c2 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -91,6 +91,10 @@ These came out of two independent code reviews, before the split from STIR:
+ - A TOF file with a single TOF bin was shown as non-TOF. TOF now follows STIR's `is_tof_data()` (TOF
+   mash factor above 0), and the information panel shows the mash factor, e.g. `TOF bins: 1 (0 .. 0),
+   mash factor 2`. Non-TOF data is unchanged. Play stays off when there is only one bin.
++- The "log(1 + x) display" switch was a coloured pill with no handle. It is now a shared toggle switch
++  component with a round handle that sits left when off and right when on, drawn from the palette in
++  both themes, with hover, focus and disabled states. Its handle and track meet the 3:1 non-text contrast
++  ratio, and a test checks this in both themes.
+ 
+ ### Changed
+ 
+diff --git a/src/pet_projection_data_visualization/view/components.py b/src/pet_projection_data_visualization/view/components.py
+index e4cfa26..41bacf5 100644
+--- a/src/pet_projection_data_visualization/view/components.py
++++ b/src/pet_projection_data_visualization/view/components.py
+@@ -17,7 +17,8 @@ from PySide6 import QtCore, QtGui, QtWidgets
+ from ..viewmodel.formatting import format_number, parse_number
+ from ..viewmodel.options import ChoiceOptions
+ from ._compat import override
+-from .theme import CHIP_HEIGHT, GAP, PAD
++from .theme import (CHIP_HEIGHT, GAP, PAD, SWITCH_HEIGHT, SWITCH_INSET, SWITCH_SPACING, SWITCH_WIDTH, Palette,
++                    SwitchColours, switch_colours)
+ 
+ T = TypeVar("T", bound=Hashable)
+ 
+@@ -178,6 +179,84 @@ class ElidedLabel(QtWidgets.QLabel):
+         self.setToolTip(self.text() if self.is_elided() else "")
+ 
+ 
++class ToggleSwitch(QtWidgets.QCheckBox):
++    """An on/off switch: a pill-shaped track with a round handle, left when off and right when on.
++
++    A stylesheet can colour a check box indicator but cannot draw a handle inside it, so the switch paints
++    itself from the palette tokens chosen by ``theme.switch_colours``; ``set_palette`` repaints it after a
++    theme change. It is still a ``QCheckBox``: ``toggled``, ``setChecked``, keyboard and accessibility work
++    as usual, and the label is clickable too."""
++
++    def __init__(self, text: str, palette: Palette, parent: QtWidgets.QWidget | None = None) -> None:
++        super().__init__(text, parent)
++        self.setObjectName("ToggleSwitch")
++        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_Hover, True)
++        self.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
++        self.palette_tokens = palette
++
++    def set_palette(self, palette: Palette) -> None:
++        self.palette_tokens = palette
++        self.update()
++
++    def colours(self) -> SwitchColours:
++        """The palette tokens for the current state."""
++        return switch_colours(self.isChecked(), self.isEnabled(), self.underMouse())
++
++    def track_rect(self) -> QtCore.QRectF:
++        top = (self.height() - SWITCH_HEIGHT) / 2
++        return QtCore.QRectF(1, top, SWITCH_WIDTH, SWITCH_HEIGHT)
++
++    def handle_rect(self) -> QtCore.QRectF:
++        track = self.track_rect()
++        size = SWITCH_HEIGHT - 2 * SWITCH_INSET
++        left = track.right() - SWITCH_INSET - size if self.isChecked() else track.left() + SWITCH_INSET
++        return QtCore.QRectF(left, track.top() + SWITCH_INSET, size, size)
++
++    def _label_left(self) -> int:
++        return 1 + SWITCH_WIDTH + SWITCH_SPACING
++
++    @override
++    def sizeHint(self) -> QtCore.QSize:  # noqa: N802 - Qt override
++        fm = self.fontMetrics()
++        # 1 px either side of the track for the focus ring
++        return QtCore.QSize(self._label_left() + fm.horizontalAdvance(self.text()) + 2,
++                            max(SWITCH_HEIGHT + 2, fm.height()))
++
++    @override
++    def minimumSizeHint(self) -> QtCore.QSize:  # noqa: N802 - Qt override
++        return self.sizeHint()
++
++    @override
++    def hitButton(self, pos: QtCore.QPoint) -> bool:  # noqa: N802 - Qt override
++        return self.rect().contains(pos)
++
++    @override
++    def paintEvent(self, event: QtGui.QPaintEvent) -> None:  # noqa: N802 - Qt override
++        p, c = self.palette_tokens, self.colours()
++
++        def colour(token: str) -> QtGui.QColor:
++            return QtGui.QColor(str(getattr(p, token)))
++
++        painter = QtGui.QPainter(self)
++        try:
++            painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
++            track = self.track_rect().adjusted(0.5, 0.5, -0.5, -0.5)     # a crisp 1 px outline
++            focused = self.hasFocus() and self.isEnabled()
++            painter.setPen(QtGui.QPen(colour("accent" if focused else c.outline), 2 if focused else 1))
++            painter.setBrush(colour(c.track))
++            painter.drawRoundedRect(track, track.height() / 2, track.height() / 2)
++            painter.setPen(QtCore.Qt.PenStyle.NoPen)
++            painter.setBrush(colour(c.handle))
++            painter.drawEllipse(self.handle_rect())
++            painter.setPen(colour(c.label))
++            painter.setFont(self.font())
++            text_rect = self.rect().adjusted(self._label_left(), 0, 0, 0)
++            painter.drawText(text_rect, int(QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignVCenter),
++                             self.text())
++        finally:
++            painter.end()
++
++
+ class Chip(QtWidgets.QFrame):
+     """A pill with one line of text. It never shrinks below its text: the padding is in the layout margins
+     (not in the label's stylesheet, which Qt leaves out of the label's size hint), and the height is at
+diff --git a/src/pet_projection_data_visualization/view/theme.py b/src/pet_projection_data_visualization/view/theme.py
+index 8c80e43..b9afb72 100644
+--- a/src/pet_projection_data_visualization/view/theme.py
++++ b/src/pet_projection_data_visualization/view/theme.py
+@@ -74,6 +74,40 @@ TEXT_PAIRS = (("text", "canvas"), ("text", "surface"), ("text", "raised"), ("tex
+               ("on_accent", "accent_hover"), ("text", "accent_subtle"), ("on_danger", "danger"),
+               ("accent", "surface"), ("danger", "surface"), ("plot_axis", "surface"))
+ 
++# toggle switch geometry (px): a pill-shaped track with a round handle inset by SWITCH_INSET
++SWITCH_WIDTH = 36
++SWITCH_HEIGHT = 20
++SWITCH_INSET = 3
++SWITCH_SPACING = 10    # between the track and the label
++
++
++@dataclass(frozen=True)
++class SwitchColours:
++    """Palette tokens (names, not colours) for one state of the toggle switch."""
++
++    track: str
++    outline: str       # the track's 1 px outline
++    handle: str
++    label: str
++
++
++def switch_colours(checked: bool, enabled: bool = True, hovered: bool = False) -> SwitchColours:
++    """Which palette tokens paint the toggle switch. Off is an outlined track with a muted handle on the
++    left, on is an accent track with an ``on_accent`` handle on the right (the palettes keep the
++    handle visible against the track and the track against the card, see the tests)."""
++    if not enabled:
++        return (SwitchColours("border", "border", "surface", "text_muted") if checked
++                else SwitchColours("surface", "border", "border", "text_muted"))
++    if checked:
++        return SwitchColours("accent_hover" if hovered else "accent", "accent_hover" if hovered else "accent",
++                             "on_accent", "text")
++    return SwitchColours("raised", "text" if hovered else "text_muted", "text" if hovered else "text_muted", "text")
++
++
++# every enabled (checked, hovered) state of the switch; tests check them for non-text contrast (WCAG 1.4.11)
++SWITCH_STATES = tuple((checked, hovered) for checked in (False, True) for hovered in (False, True))
++NON_TEXT_CONTRAST = 3.0
++
+ 
+ def _srgb_to_linear(c: float) -> float:
+     return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+@@ -128,7 +162,7 @@ QLabel#Muted {{ color: {p.text_muted}; }}
+ QLabel#Title {{ font-size: {FONT_SIZE_TITLE}px; font-weight: 600; }}
+ QLabel#PixelReadout {{ color: {p.text_muted}; font-family: {MONO_FAMILY}; }}
+ QPlainTextEdit#Mono {{ font-family: {MONO_FAMILY}; font-size: {FONT_SIZE - 1}px; }}
+-QLabel:disabled, QCheckBox:disabled, QMenu::item:disabled {{ color: {p.text_muted}; }}
++QLabel:disabled, QMenu::item:disabled {{ color: {p.text_muted}; }}
+ 
+ QFrame#Chip {{ background: {p.accent_subtle}; border: 1px solid {p.border_subtle}; border-radius: {CHIP_HEIGHT // 2}px; }}
+ QFrame#Chip QLabel {{ background: transparent; color: {p.text}; font-size: {FONT_SIZE_SMALL + 1}px; padding: 0; }}
+@@ -179,11 +213,7 @@ QSlider::handle:horizontal:hover {{ background: {p.accent_subtle}; }}
+ QSlider::sub-page:horizontal:disabled {{ background: {p.border}; }}
+ QSlider::handle:horizontal:disabled {{ background: {p.surface}; border-color: {p.border}; }}
+ 
+-QCheckBox {{ spacing: 10px; background: transparent; }}
+-QCheckBox::indicator {{ width: 32px; height: 18px; border-radius: 10px; background: {p.border}; border: 1px solid {p.border}; }}
+-QCheckBox::indicator:hover {{ border-color: {p.text_muted}; }}
+-QCheckBox::indicator:checked {{ background: {p.accent}; border-color: {p.accent}; }}
+-QCheckBox::indicator:disabled {{ background: {p.surface}; border-color: {p.border_subtle}; }}
++QCheckBox#ToggleSwitch {{ background: transparent; }}
+ QScrollArea {{ background: transparent; border: none; }}
+ QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
+ QScrollBar::handle:vertical {{ background: {p.border}; border-radius: 3px; min-height: 28px; }}
+diff --git a/src/pet_projection_data_visualization/view/window.py b/src/pet_projection_data_visualization/view/window.py
+index 6f4bfba..fbaebbd 100644
+--- a/src/pet_projection_data_visualization/view/window.py
++++ b/src/pet_projection_data_visualization/view/window.py
+@@ -203,7 +203,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
+             edit.valueEdited.connect(self._level_bound_slot(key))
+             self.level_edits[key] = edit
+             display.body.addWidget(ui.LabeledRow(label, edit))
+-        self.log_switch = QtWidgets.QCheckBox("log(1 + x) display")
++        self.log_switch = ui.ToggleSwitch("log(1 + x) display", self.palette_tokens)
+         self.log_switch.toggled.connect(self._slot(lambda: self.vm.set_log_display))
+         display.body.addWidget(self.log_switch)
+         col.addWidget(display)
+@@ -323,6 +323,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
+         self.palette_tokens = palette
+         # the window exists, so the GUI application does too
+         apply_theme(cast(QtWidgets.QApplication, QtWidgets.QApplication.instance()), palette)
++        self.log_switch.set_palette(palette)
+         self._restyle_plots()
+ 
+     def _restyle_plots(self) -> None:
+diff --git a/tests/view/test_components_real_qt.py b/tests/view/test_components_real_qt.py
+index 13da539..cb6285b 100644
+--- a/tests/view/test_components_real_qt.py
++++ b/tests/view/test_components_real_qt.py
+@@ -247,3 +247,53 @@ def test_side_panel_widens_past_its_maximum_rather_than_cut_off_wider_content(ap
+         app.processEvents()
+     assert panel.width() == 500
+     holder.close()
++
++
++# ---- toggle switch -----------------------------------------------------------------------
++def _pixel(widget, point):
++    image = widget.grab().toImage()
++    ratio = image.devicePixelRatio()
++    return image.pixelColor(int(point.x() * ratio), int(point.y() * ratio)).name()
++
++
++@pytest.mark.parametrize("palette", [DARK, LIGHT], ids=lambda p: p.name)
++def test_toggle_switch_draws_a_handle_that_follows_the_state(app, palette):
++    sw = ui.ToggleSwitch("log display", palette)
++    sw.resize(sw.sizeHint())
++    track = sw.track_rect()
++    off = sw.handle_rect()
++    assert track.contains(off) and off.center().x() < track.center().x()
++    assert _pixel(sw, off.center()) == palette.text_muted            # the handle is painted, in palette colour
++    sw.setChecked(True)
++    on = sw.handle_rect()
++    assert track.contains(on) and on.center().x() > track.center().x()
++    assert _pixel(sw, on.center()) == palette.on_accent
++    assert _pixel(sw, QtCore.QPointF(off.center())) == palette.accent  # the track shows where the handle was
++
++
++def test_toggle_switch_follows_a_palette_change(app):
++    sw = ui.ToggleSwitch("x", DARK)
++    sw.resize(sw.sizeHint())
++    sw.setChecked(True)
++    sw.set_palette(LIGHT)
++    assert sw.palette_tokens is LIGHT and _pixel(sw, sw.handle_rect().center()) == LIGHT.on_accent
++
++
++def test_toggle_switch_is_a_check_box(app):
++    sw = ui.ToggleSwitch("log display", DARK)
++    sw.resize(sw.sizeHint())
++    seen = []
++    sw.toggled.connect(seen.append)
++    sw.click()
++    assert sw.isChecked() and seen == [True]
++    ui.silently(sw, lambda: sw.setChecked(False))
++    assert not sw.isChecked() and seen == [True]                       # programmatic updates stay silent
++    assert sw.hitButton(QtCore.QPoint(sw.width() - 2, sw.height() // 2))  # the label is clickable too
++    assert sw.sizeHint().width() > 36 + sw.fontMetrics().horizontalAdvance("log display")
++
++
++def test_disabled_toggle_switch_uses_muted_colours(app):
++    sw = ui.ToggleSwitch("x", DARK)
++    sw.resize(sw.sizeHint())
++    sw.setEnabled(False)
++    assert _pixel(sw, sw.handle_rect().center()) == DARK.border
+diff --git a/tests/view/test_theme.py b/tests/view/test_theme.py
+index 21c5e7c..234b8e2 100644
+--- a/tests/view/test_theme.py
++++ b/tests/view/test_theme.py
+@@ -111,3 +111,31 @@ def test_chip_radius_matches_the_chip_height():
+     css = build_stylesheet(DARK)
+     chip_rule = next(line for line in css.splitlines() if line.startswith("QFrame#Chip {"))
+     assert f"border-radius: {theme.CHIP_HEIGHT // 2}px" in chip_rule
++
++
++# ---- toggle switch -----------------------------------------------------------------------
++@pytest.mark.parametrize("palette", PALETTES.values(), ids=lambda p: p.name)
++@pytest.mark.parametrize("checked,hovered", theme.SWITCH_STATES)
++def test_switch_handle_and_track_meet_non_text_contrast(palette, checked, hovered):
++    """WCAG 1.4.11: the handle must stand out from the track, and the track from the card it sits on."""
++    c = theme.switch_colours(checked, enabled=True, hovered=hovered)
++    handle_on_track = contrast_ratio(getattr(palette, c.handle), getattr(palette, c.track))
++    outline_on_card = contrast_ratio(getattr(palette, c.outline), palette.surface)
++    assert handle_on_track >= theme.NON_TEXT_CONTRAST, f"{palette.name}: handle {handle_on_track:.2f}:1"
++    assert outline_on_card >= theme.NON_TEXT_CONTRAST, f"{palette.name}: track {outline_on_card:.2f}:1"
++    assert contrast_ratio(getattr(palette, c.label), palette.surface) >= 4.5
++
++
++@pytest.mark.parametrize("enabled", [True, False])
++def test_switch_colours_are_palette_tokens_and_differ_on_and_off(enabled):
++    tokens = set(theme.palette_colours(DARK))
++    off, on = theme.switch_colours(False, enabled), theme.switch_colours(True, enabled)
++    for c in (off, on, theme.switch_colours(False, enabled, hovered=True)):
++        assert {c.track, c.outline, c.handle, c.label} <= tokens
++    assert off.track != on.track and off.handle != on.handle
++
++
++def test_switch_disabled_looks_disabled():
++    for checked in (False, True):
++        c = theme.switch_colours(checked, enabled=False)
++        assert c.label == "text_muted" and "accent" not in (c.track, c.outline, c.handle)
+diff --git a/tests/view/test_window_real_qt.py b/tests/view/test_window_real_qt.py
+index 9bd551b..f4e535b 100644
+--- a/tests/view/test_window_real_qt.py
++++ b/tests/view/test_window_real_qt.py
+@@ -465,3 +465,16 @@ def test_row_0_is_drawn_at_the_top_and_column_0_at_the_left(shown, app, mode, ro
+     assert top_right[0] > top_left[0] and top_right[1] == pytest.approx(top_left[1])        # last column is right
+     assert axes_of(0, 0) == pytest.approx((cols[1], rows[1]))
+     assert axes_of(n_rows - 1, n_cols - 1) == pytest.approx((cols[2], rows[2]))
++
++
++def test_log_switch_is_a_toggle_switch_in_sync_with_the_view_model(win):
++    from pet_projection_data_visualization.view import components as ui
++    from pet_projection_data_visualization.view.theme import LIGHT
++    sw = win.log_switch
++    assert isinstance(sw, ui.ToggleSwitch)
++    sw.click()
++    assert win.vm.log_display and sw.isChecked()
++    win.vm.set_log_display(False)
++    assert not sw.isChecked() and sw.handle_rect().center().x() < sw.track_rect().center().x()
++    win.set_palette(LIGHT)
++    assert sw.palette_tokens is LIGHT
+-- 
+2.38.1.windows.1
+
