@@ -1,6 +1,6 @@
 # Build the wheel and source archive, check they install and run in a clean environment,
 # on Ubuntu, macOS and Windows (standard GitHub-hosted runners, free for public repositories).
-# release.yml calls it with the version to release, and publishes the packages it uploads.
+# release.yml calls it with the version to release, and attaches the packages to the GitHub Release.
 name: build
 
 on:

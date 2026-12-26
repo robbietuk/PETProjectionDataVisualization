@@ -9,8 +9,8 @@ package:
   version: ${{ version }}
 
 source:
-  url: https://pypi.org/packages/source/${{ name[0] }}/${{ name }}/${{ name }}-${{ version }}.tar.gz
-  # Placeholder: replace with the sha256 of the sdist once the first release is on PyPI
+  url: https://github.com/robbietuk/PETProjectionDataVisualization/releases/download/v${{ version }}/${{ name }}-${{ version }}.tar.gz
+  # Placeholder: replace with the sha256 of the sdist of the first release
   # (see recipe/README.md, "Fill in the sha256").
   sha256: 0000000000000000000000000000000000000000000000000000000000000000
 

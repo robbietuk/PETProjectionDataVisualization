@@ -50,13 +50,11 @@ def test_every_job_that_runs_steps_has_a_time_limit(name):
 
 
 @needs_workflows
-def test_nothing_is_published_before_every_check_passed():
+def test_a_release_waits_for_every_check():
     text = _read("release.yml")
-    assert "  publish-testpypi:\n    needs: [build, tests, real-stir, app]\n" in text
-    assert "  publish-pypi:\n    needs: publish-testpypi\n" in text
-    assert "  github-release:\n    needs: [plan, publish-pypi]\n" in text       # the tag comes last
+    assert "  github-release:\n    needs: [plan, build, tests, real-stir, app]\n" in text
     for name in CI:
-        assert "id-token: write" not in _read(name) and "contents: write" not in _read(name), name
+        assert "contents: write" not in _read(name), name
 
 
 # A stand-in for `curl`: fails the first $FAKE_FAILURES calls (as a crash would), then writes the URL it was given.

@@ -52,9 +52,10 @@ first release, everything under Unreleased below is the work since the viewer wa
   - a real-STIR job with conda-forge `stir` 6.4.0 and STIR's own test data
   - building the wheel and sdist and installing each into a clean environment on all three
     operating systems
-  - releases by merging one pull request that is kept up to date automatically: publishing to TestPyPI and
-    then PyPI with trusted publishing, plus a GitHub Release with the desktop apps, whose notes come from
-    this file
+  - releases by merging one pull request that is kept up to date automatically: a GitHub Release with the
+    installers, whose notes come from this file
+- **Installers.** One file each for Windows, macOS (Apple silicon and Intel) and Linux, with Python, Qt and
+  STIR included. They need no administrator rights and can be uninstalled.
 - **Tests.** About 500 tests across the model, sources, STIR interface, view model and view, using
   stubbed and real Qt. They include architecture rules that keep the model and view model free of
   Qt and STIR, and checks that every source file carries the SPDX licence line.
@@ -101,7 +102,7 @@ These came out of two independent code reviews, before the split from STIR:
   *Locked* (`LevelMode.ADAPTIVE` / `LevelMode.LOCKED`). The global range is now the
   *Lock to global range* action, and editing a level locks it. Toggling the log display no longer
   drops edited levels: locked levels stay locked and are mapped through the same `log(1 + x)`.
-- The project was renamed from `stir-projdata-viewer`. The PyPI name is
+- The project was renamed from `stir-projdata-viewer`. The distribution name is
   `PETProjectionDataVisualization`, the import package is `pet_projection_data_visualization` and
   the command is `pet-projection-data-visualization`.
 

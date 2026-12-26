@@ -2,7 +2,7 @@
 
 This file lists, in order, the work that turns the viewer copied out of STIR
 (`examples/python/projdata_viewer` on `robbietuk/STIR`, branch `projdata_viewer/pyside6_rewrite`)
-into a standalone project published on PyPI and conda-forge.
+into a standalone project released on GitHub and conda-forge.
 Each step is one branch and one pull request. CI must pass before a step is merged.
 The overall release plan is the doc *PET Projection Data Visualization: extraction and release plan*.
 
@@ -45,7 +45,7 @@ to the branch below it. #5 is merged after the first release (step 10). #6 is do
 
 ## Decisions needed
 
-- **Names (decided).** Repository and PyPI name `PETProjectionDataVisualization`, import package
+- **Names (decided).** Repository and distribution name `PETProjectionDataVisualization`, import package
   `pet_projection_data_visualization`, command `pet-projection-data-visualization`, conda-forge package
   `petprojectiondatavisualization`.
 - **Copyright line.** The headers, `LICENSE` and `NOTICE` on `port/rename` say
@@ -99,10 +99,10 @@ Done when: CI is green and `grep -r "Part of STIR"` finds nothing. Done; the cop
 - Versioning with hatch-vcs: the git tag (`vYEAR.MONTH.N`; semantic versions were planned at first) is the only source of truth, and no
   file holds a version number. `--version` and `__version__` read the generated `_version.py`.
 - `CHANGELOG.md` (Keep a Changelog, everything so far under Unreleased) and `CONTRIBUTING.md` (setup,
-  pull-request rules, how to pick MAJOR/MINOR/PATCH, release steps). README links to both.
+  pull-request rules, version numbers, release steps). README links to both.
 - On a release, `release.yml` checks that the version is valid, that every wheel and sdist carries it
-  and that CHANGELOG.md has its section; then publishes to TestPyPI and PyPI and creates a GitHub Release
-  with those notes.
+  and that CHANGELOG.md has its section; then creates a GitHub Release
+  with those notes and the installers.
 
 Done when: CI is green. Done.
 
@@ -151,23 +151,21 @@ Done when: CI is green, including `stir.yml`, which checks that `--check-stir` f
 
 ### 10. First release
 
-1. On test.pypi.org and pypi.org, add a trusted publisher for this repository: workflow `release.yml`,
-   environments `testpypi` and `pypi`. Create both environments in the repository settings, with a
-   required reviewer on `pypi`.
-2. Merge the pull request **Release YEAR.MONTH.N** that `release.yml` keeps open. It tests, builds, publishes,
-   tags and creates the GitHub Release (CONTRIBUTING.md, "Releasing").
-3. Check `pip install PETProjectionDataVisualization` in a clean venv on each OS and run `--demo`.
+1. In the repository settings, allow GitHub Actions to create pull requests (CONTRIBUTING.md, "Releasing").
+2. Merge the pull request **Release YEAR.MONTH.N** that `release.yml` keeps open. It tests, builds the installers,
+   tags and creates the GitHub Release. PyPI was planned at first and dropped in favour of installers.
+3. Download and run the installer on each OS.
 
 ### 11. conda-forge recipe (`recipe/conda-forge`, #5)
 
-- `recipe/recipe.yaml` (noarch: python), with the PyPI sdist as the source and its sha256 filled in
+- `recipe/recipe.yaml` (noarch: python), with the sdist of the GitHub Release as the source and its sha256 filled in
   after step 10. Host requirements need `hatch-vcs` as well as `hatchling` (step 5); the sdist carries its
   version in PKG-INFO, so no git metadata is needed. Run requirements `python >=3.11`, `numpy`, `pyside6`,
   `pyqtgraph >=0.13.7` and `stir`. Tests: import and `--help`; add `--check-stir` once step 9 adds it
   (it does not exist yet).
 - Build it locally with `rattler-build` to check, then open a pull request on
   `conda-forge/staged-recipes` from your fork. After it is merged, the feedstock bot opens a pull request
-  for each new PyPI release.
+  for each new release.
 
 ### 12. STIR side
 

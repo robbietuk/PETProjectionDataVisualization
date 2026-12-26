@@ -1,6 +1,6 @@
 # Build the frozen viewer with STIR inside on macOS, Windows and Linux (free GitHub-hosted runners),
-# smoke-run it headless, and upload it: a zipped .app (macOS), a zipped one-folder .exe build
-# (Windows) and a tar.gz one-folder build (Linux). See packaging/README.md.
+# smoke-run it headless, make the installer (Windows .exe, macOS .pkg, Linux .run), install it, start the
+# installed app, uninstall it, and upload the installer. See packaging/README.md.
 name: app
 
 on:
@@ -22,7 +22,7 @@ on:
       - 'scripts/ci_smoke.py'
       - 'pyproject.toml'
       - '.github/workflows/app.yml'
-  # release.yml calls this and attaches the apps to the GitHub Release
+  # release.yml calls this and attaches the installers to the GitHub Release
   workflow_call:
     inputs:
       version:
@@ -51,7 +51,8 @@ jobs:
     timeout-minutes: 30
     strategy:
       matrix:
-        os: [ubuntu-24.04, windows-latest, macos-latest]
+        # macos-latest is Apple silicon. Intel Macs need their own build; a pull request skips it.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04", "windows-latest", "macos-latest"]' || '["ubuntu-24.04", "windows-latest", "macos-latest", "macos-15-intel"]') }}
       fail-fast: false
     name: app-${{ matrix.os }}
     env:
@@ -67,6 +68,7 @@ jobs:
       uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3.2.1
       with:
         environment-file: packaging/environment-app.yml
+        create-args: ${{ runner.os == 'Windows' && 'nsis' || '' }}   # makes the Windows installer
         cache-environment: true
         cache-downloads: true
 
@@ -86,29 +88,30 @@ jobs:
         python -m pip install --no-deps -e .
         python -c "import pet_projection_data_visualization as p; print('::notice title=App version::' + p.__version__)"
 
-    - name: Build, self-test and archive the app
+    - name: Build the app and its installer, and test both
       env:
         QT_QPA_PLATFORM: offscreen
-      run: python packaging/build_app.py --archive --sample build/sample/smalllong.hs 2>&1 | tee build/build.log
+      run: python packaging/build_app.py --installer --sample build/sample/smalllong.hs 2>&1 | tee build/build.log
 
     - name: Report the build failure as annotations
       if: failure()
       run: python scripts/ci_annotate.py build/build.log
 
-    - name: Upload the app
+    - name: Upload the installer
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: PETProjectionDataVisualization-${{ runner.os }}
+        name: PETProjectionDataVisualization-${{ runner.os }}-${{ runner.arch }}
         path: |
-          dist/*.zip
-          dist/*.tar.gz
+          dist/*-setup.exe
+          dist/*.pkg
+          dist/*.run
         if-no-files-found: error
 
     - name: Upload self-test output
       if: always()
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: selftest-${{ runner.os }}
+        name: selftest-${{ runner.os }}-${{ runner.arch }}
         path: |
           build/selftest_*
           build/build.log

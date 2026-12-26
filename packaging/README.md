@@ -3,11 +3,13 @@
 PyInstaller builds a standalone viewer with Python, Qt and **STIR included**. Interfile `.hs`
 projection data opens without any STIR install.
 
-| OS      | result in `dist/`                                         | archive (`--archive`)                         |
+| OS      | app in `dist/`                                            | installer (`--installer`)                     |
 |---------|-----------------------------------------------------------|-----------------------------------------------|
-| macOS   | `PETProjectionDataVisualization.app` (ad-hoc signed)      | `PETProjectionDataVisualization-macos-arm64.zip` |
-| Windows | `PETProjectionDataVisualization/PETProjectionDataVisualization.exe` (one folder) | `...-windows-amd64.zip` |
-| Linux   | `PETProjectionDataVisualization/PETProjectionDataVisualization` (one folder) | `...-linux-x86_64.tar.gz` |
+| macOS   | `PETProjectionDataVisualization.app` (ad-hoc signed)      | `...-macos-arm64.pkg`, `...-macos-x86_64.pkg` |
+| Windows | `PETProjectionDataVisualization/PETProjectionDataVisualization.exe` (one folder) | `...-windows-x86_64-setup.exe` |
+| Linux   | `PETProjectionDataVisualization/PETProjectionDataVisualization` (one folder) | `...-linux-x86_64.run` |
+
+`--archive` packs the app as a `.zip` (macOS, Windows) or `.tar.gz` (Linux) without an installer.
 
 ## Layout
 
@@ -19,7 +21,8 @@ projection data opens without any STIR install.
 - `entry.py`: the frozen entry point. If `STIR_CONFIG_DIR` is unset, it points it at the bundled
   config tables, then calls `pet_projection_data_visualization.cli:main`.
 - `build_app.py`: freezes the viewer, ad-hoc signs it on macOS, self-tests it, and with
-  `--archive` packs it.
+  `--installer` or `--archive` packs it.
+- `make_installer.py`, `windows/installer.nsi`, `linux/install.sh`: the installers.
 - `macos/`: `info_plist.py` (bundle id `io.github.robbietuk.petprojectiondatavisualization` and the
   `.hs`/`.npy`/`.npz` document types) and `build_app.sh` (local build without conda).
 - `make_env.py`: creates the environment with py-rattler (used by `macos/build_app.sh`).
@@ -29,7 +32,7 @@ projection data opens without any STIR install.
 On any OS, in an environment made from `environment-app.yml`:
 
 ```bash
-python packaging/build_app.py --archive --sample path/to/smalllong.hs
+python packaging/build_app.py --installer --sample path/to/smalllong.hs
 ```
 
 On a Mac with nothing installed but [uv](https://docs.astral.sh/uv/) and the Xcode command line tools:
@@ -46,12 +49,27 @@ and also on `--sample` (or `$STIR_TEST_PROJDATA`) when given. It fails unless `s
 from inside the bundle. To run it by hand:
 `PETPDV_SELF_TEST=1 QT_QPA_PLATFORM=offscreen <executable> --demo --out shot.png`.
 
-CI (`.github/workflows/app.yml`) does the same on `ubuntu-24.04`, `windows-latest` and
-`macos-latest`, using `setup-micromamba`. It uploads the archives as artifacts.
+CI (`.github/workflows/app.yml`) does this on Linux, Windows and macOS (Apple silicon, and Intel except on pull
+requests), using `setup-micromamba`, and uploads the installers as artifacts.
+
+## Installers
+
+None of them needs an administrator, and each replaces an older version of the app.
+
+- **Windows** (NSIS, conda-forge `nsis`): installs for the current user in `%LOCALAPPDATA%\Programs`, with a Start
+  menu entry; uninstall from *Settings > Apps*. Silent: `...-setup.exe /S`.
+- **macOS** (`pkgbuild`, `productbuild`): installs in `/Applications` for everyone, or in `~/Applications` for the
+  current user. Uninstall by dragging the app to the Bin.
+- **Linux** (a shell script with the app attached): `sh ...-linux-x86_64.run` installs in `~/.local`, with a menu entry
+  and the command `pet-projection-data-visualization`. `--prefix DIR` installs elsewhere and `--uninstall` removes it.
+
+`--installer` also tests the installer: it installs it, runs the self-test on the installed app, and uninstalls it.
+It stops if the app is already installed there.
 
 ## First launch
 
-The builds are unsigned: no Developer ID and no notarisation.
+The builds are unsigned: no Developer ID and no notarisation. The installers trigger the same warnings: Windows
+*More info > Run anyway*, macOS **Open Anyway** in *System Settings > Privacy & Security*. For the app itself:
 
 - **macOS:** right-click (or Control-click) the app, choose **Open**, then **Open** again. On
   macOS 15 and later, try to open it once, then click **Open Anyway** in *System Settings >

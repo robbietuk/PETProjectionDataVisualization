@@ -1,14 +1,17 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Freeze the viewer with STIR included, self-test the result and optionally archive it.
+"""Freeze the viewer with STIR included, self-test the result and optionally pack it.
 
 Run with the python of an environment made from packaging/environment-app.yml:
 
-    python packaging/build_app.py [--sample FILE.hs] [--archive]
+    python packaging/build_app.py [--sample FILE.hs] [--installer] [--archive]
 
 Results, in dist/:
     macOS    PETProjectionDataVisualization.app   (ad-hoc signed)     archive: .zip (ditto)
     Windows  PETProjectionDataVisualization/      (one folder, .exe)  archive: .zip
     Linux    PETProjectionDataVisualization/      (one folder)        archive: .tar.gz
+
+``--installer`` also makes the one-file installer for this system (see make_installer.py), installs it, runs the
+self-test on the installed app and uninstalls it.
 
 The self-test runs the frozen executable headless (QT_QPA_PLATFORM=offscreen) on the demo data, and on
 ``--sample`` (or $STIR_TEST_PROJDATA) when given. It fails unless STIR's extension module and every
@@ -23,6 +26,8 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+import make_installer
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -135,6 +140,13 @@ def archive(bundle: Path, dist: Path) -> Path:
     return Path(shutil.make_archive(str(stem), fmt, root_dir=bundle.parent, base_dir=bundle.name))
 
 
+def app_version() -> str:
+    """The version written into the package, or by hatch-vcs when it was installed."""
+    code = "import pet_projection_data_visualization as p; print(p.__version__)"
+    return subprocess.run([sys.executable, "-c", code], check=True, capture_output=True, text=True,
+                          env=dict(os.environ, PYTHONPATH=str(ROOT / "src"))).stdout.strip()
+
+
 def size_of(path: Path) -> str:
     total = sum(f.stat().st_size for f in path.rglob("*") if f.is_file() and not f.is_symlink())
     return f"{total / 1e6:.0f} MB"
@@ -145,6 +157,7 @@ def main() -> None:
     p.add_argument("--sample", default=os.environ.get("STIR_TEST_PROJDATA") or None,
                    help="projection data (.hs) to open in the self-test (default: $STIR_TEST_PROJDATA)")
     p.add_argument("--archive", action="store_true", help="also write the zip/tar.gz next to the build")
+    p.add_argument("--installer", action="store_true", help="also make the installer, and test installing it")
     p.add_argument("--dist", type=Path, default=ROOT / "dist")
     p.add_argument("--work", type=Path, default=ROOT / "build" / "pyinstaller")
     args = p.parse_args()
@@ -162,6 +175,11 @@ def main() -> None:
     if args.archive:
         out = archive(bundle, args.dist)
         print(f"== archive {out} ({out.stat().st_size / 1e6:.0f} MB)", flush=True)
+    if args.installer:
+        out = make_installer.build(bundle, app_version(), args.dist)
+        with make_installer.installed(out) as app:
+            self_test(app, ["--demo"], "installed", out_dir)
+        print(f"== installer {out} ({out.stat().st_size / 1e6:.0f} MB)", flush=True)
 
 
 if __name__ == "__main__":
