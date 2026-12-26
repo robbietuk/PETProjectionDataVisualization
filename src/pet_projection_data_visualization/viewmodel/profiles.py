@@ -164,9 +164,9 @@ def tof_profile(dataset: ProjDataset, sel: Selection, lor: Lor) -> TofProfile:
         how = sel.tof_mode.name.capitalize()
         fixed = ("segment", sel.slice_mode.fixed_dimension)
         if all(lor[axis] == sel.get(axis) for axis in fixed):
-            context = f"TOF bins at this LOR (the image shows their {how}: {reference:.6g})"
+            context = f"TOF bins at this LOR (the image shows their {how}: {formatting.format_count(reference)})"
         else:  # frozen, and the image has moved on to another slice
-            context = f"TOF bins at the frozen LOR, which is on another slice (their {how}: {reference:.6g})"
+            context = f"TOF bins at the frozen LOR, which is on another slice (their {how}: {formatting.format_count(reference)})"
     return TofProfile(tuple(dataset.info.tof_bins), tuple(float(v) for v in values), title, context, reference)
 
 
