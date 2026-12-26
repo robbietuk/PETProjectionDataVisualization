@@ -78,6 +78,15 @@ def test_only_a_job_without_the_agent_records_the_fix_rounds():
         assert call not in fix and call in record, call
 
 
+@needs_workflows
+def test_the_review_starts_after_every_workflow_that_runs_on_pull_requests():
+    """A workflow missing from the list could end last, and then nothing would start the review."""
+    texts = [path.read_text(encoding="utf-8") for path in WORKFLOWS.glob("*.yml")]
+    names = {re.findall(r"^name: (.+)$", t, re.MULTILINE)[0] for t in texts if "\n  pull_request:" in t}
+    listed = re.findall(r"^    workflows: \[(.+)\]$", _read("agent-pr.yml"), re.MULTILINE)
+    assert set(listed[0].split(", ")) == {name for name in names if not name.startswith(("agent", "claude"))}
+
+
 # A stand-in for `curl`: fails the first $FAKE_FAILURES calls (as a crash would), then writes the URL it was given.
 FAKE_CURL = """#!/usr/bin/env bash
 echo x >> "$FAKE_LOG"
