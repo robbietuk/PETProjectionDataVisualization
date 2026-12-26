@@ -5,19 +5,31 @@
 ```sh
 git clone git@github.com:robbietuk/PETProjectionDataVisualization.git
 cd PETProjectionDataVisualization
-python -m venv .venv && . .venv/bin/activate      # Python 3.11 or newer
-pip install -e ".[test]" pre-commit
+uv sync                                             # .venv with the viewer, the test tools and pre-commit
+. .venv/bin/activate                                # Windows: .venv\Scripts\activate
 pre-commit install                                  # runs the checks below on every git commit
 QT_QPA_PLATFORM=offscreen pytest                    # the same tests CI runs
 QT_QPA_PLATFORM=offscreen pytest -n auto --dist loadfile --max-worker-restart=0      # in parallel, as CI does
 ```
 
+[uv](https://docs.astral.sh/uv/getting-started/installation/) installs the versions in `uv.lock`, the same as the
+**tests** workflow, and downloads Python if there is none. `uv sync --python 3.11` tries another version. Without uv,
+use pip and Python 3.11 or newer; it takes the newest versions instead. Do the same on macOS 13 or older, where the
+PySide6 in `uv.lock` does not install:
+
+```sh
+python -m venv .venv && . .venv/bin/activate
+pip install -e ".[test]" pre-commit
+```
+
+To add or change a dependency, edit `pyproject.toml`, run `uv lock` and commit both files. CI fails if they don't match.
+
 Pull requests and pushes to `main` test every supported Python once, on Linux or Windows, and run one Mac test, in
 the **real STIR** workflow. Every Python on every system is tested before a release, and on demand with **Actions** ›
 **tests** or **real STIR** › **Run workflow**.
 
-The real-STIR tests run only where `import stir` works. Use a conda environment with conda-forge
-`stir` and point the tests at a file with `STIR_TEST_PROJDATA=/path/to/file.hs`.
+The real-STIR tests run only where `import stir` works. STIR is not on PyPI, so uv can't install it: use a conda
+environment with conda-forge `stir` and point the tests at a file with `STIR_TEST_PROJDATA=/path/to/file.hs`.
 
 Once a week (and on demand) the `STIR master` workflow builds UCL/STIR `master` from source with the
 Python bindings, cached with ccache, and runs the same tests against it. This catches STIR API
@@ -100,7 +112,12 @@ Dependabot (`.github/dependabot.yml`) looks for new releases every week, and pro
 If an update brings new findings, fix them on its pull request. These stay by hand:
 
 - the numpy that Pyrefly checks against, which stays at 2.4 while Python 3.11 is supported
-- the minimum versions in `pyproject.toml`. There is no lock file, so CI already installs the newest allowed releases.
+- the minimum versions in `pyproject.toml`
+
+The packages in `uv.lock` have their own weekly pull request, from
+[uv-lock.yml](.github/workflows/uv-lock.yml): every package at its newest allowed release that is at least a week old,
+tested with every Python on every system. Dependabot can't do this one: `uv.lock` holds two versions of numpy and
+PySide6, an older one for Python 3.11, and Dependabot asks for one. `uv lock --upgrade` does the same by hand.
 
 ## Type checking
 
