@@ -12,6 +12,7 @@ see ``import_stir``:
 
 from __future__ import annotations
 
+import functools
 import importlib
 import os
 import sys
@@ -193,7 +194,7 @@ class SwigProjData:
         self.name = name
         self._layout = self._read_layout()
         self._layout_checked = False
-        self._arrays = ArrayReader()  # frees what as_array() returns; STIR itself never does
+        self._arrays = ArrayReader()  # frees what as_array() returns, where STIR itself does not
 
     def _read_layout(self) -> ProjDataLayout:
         pd = self._pd
@@ -256,8 +257,9 @@ class SwigProjData:
         seg = self._segment_by_view(segment, tof_bin)
         lay = self._layout
         a_lo, a_hi = lay.axial_ranges[segment]
-        # one sinogram is a cheap stand-in for the segment in the reader's trial at the first read
-        arr = self._arrays.read(seg.as_array, trial=lambda: seg.get_sinogram(a_lo).as_array())
+        # read at most once: a cheap stand-in for the segment in the reader's trial, and for the axis check
+        first_sinogram = functools.cache(lambda: seg.get_sinogram(a_lo))
+        arr = self._arrays.read(seg.as_array, trial=lambda: first_sinogram().as_array())
         expected = (lay.max_view - lay.min_view + 1, a_hi - a_lo + 1, lay.max_tangential - lay.min_tangential + 1)
         if arr.shape != expected:
             raise RuntimeError(
@@ -265,14 +267,14 @@ class SwigProjData:
                 "(views, axial, tangential). The STIR array layout may have changed."
             )
         if not self._layout_checked:
-            self._check_axis_order(seg, arr, a_lo)
+            self._check_axis_order(first_sinogram, arr)
         return arr
 
-    def _check_axis_order(self, seg: StirObject, arr: npt.NDArray[np.float32], first_axial: int) -> None:
+    def _check_axis_order(self, first_sinogram: Callable[[], StirObject], arr: npt.NDArray[np.float32]) -> None:
         """Compare against STIR's own sinogram accessor once, to catch axis-order surprises
         that the shape check cannot see (e.g. when views == axial positions)."""
         try:
-            ref = self._arrays.read(seg.get_sinogram(first_axial).as_array)
+            ref = self._arrays.read(first_sinogram().as_array)
         except Exception as exc:  # noqa: BLE001 - the data may still be right, so it is shown, with a warning
             warnings.warn(f"could not check the axis order of the STIR data: {exc}", RuntimeWarning, stacklevel=3)
             self._layout_checked = True  # warn once
