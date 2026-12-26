@@ -307,7 +307,8 @@ class ProjectionPaneViewModel(ObservableObject):
     def set_value(self, dim: str, value: int) -> None:
         if (current := self._current()) is not None:
             dataset, sel = current
-            self._show(sel.with_value(dataset.info, dim, value))
+            if self._show(sel.with_value(dataset.info, dim, value)) and dim == "axial":
+                self._play_axial = None           # the user's choice replaces the one kept while the segments play
 
     @_command
     def step(self, dim: str, delta: int) -> None:
