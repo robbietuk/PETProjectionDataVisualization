@@ -1,0 +1,12 @@
+# Weekly pull request that moves the GitHub Actions pinned in .github/workflows/ to their latest release.
+version: 2
+updates:
+- package-ecosystem: github-actions
+  directory: /
+  schedule:
+    interval: weekly
+  cooldown:
+    default-days: 7        # let others find a bad release first
+  groups:
+    github-actions:
+      patterns: ["*"]

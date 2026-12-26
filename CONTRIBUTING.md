@@ -85,6 +85,10 @@ All changes go to `main` through pull requests. Nothing is pushed to `main` dire
 3. The pull request description says what changed and why, how it was tested, and anything that
    was not tested.
 4. CI must be green: pre-commit, the tests on all three operating systems, real STIR, and the build.
+   A pull request runs each Python version once, spread over the operating systems; `main` and releases run
+   every combination. For all of them before merging (a Windows-only fix, say), run the workflow by hand on your
+   branch: Actions › **tests** or **real STIR** › **Run workflow**. Changes under `src/` also build the desktop
+   apps only after merging; run **app** by hand to try them first. A new push cancels the runs of the old commit.
 
 ## Agents
 
