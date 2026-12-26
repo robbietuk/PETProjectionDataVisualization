@@ -6,6 +6,7 @@ The view binds to the observable properties below and calls the command methods.
 talks to the model (``ProjDataset``/``Selection``) and receives its data source through an
 injected ``source_factory``, so it never imports Qt, pyqtgraph or STIR.
 """
+
 from __future__ import annotations
 
 import functools
@@ -57,6 +58,7 @@ _R = TypeVar("_R")
 @dataclass(frozen=True)
 class DimensionState:
     """What one slider/spin-box pair should show."""
+
     name: str
     label: str
     lo: int
@@ -69,6 +71,7 @@ class DimensionState:
 class DisplayImage:
     """A ready-to-draw image: values (log-transformed if requested) and its rectangle in axis
     coordinates, where integer positions are pixel centres."""
+
     data: npt.NDArray[np.float32]
     x0: float
     y0: float
@@ -101,6 +104,7 @@ class _LevelLock:
     Shown in the same scale they are returned exactly, so toggling the log display back and forth never
     drifts them; shown in the other scale they are mapped through the same transform as the pixel values
     (``x -> log(1 + max(x, 0))``, or its inverse ``expm1``), so they mark the same data values."""
+
     lo: float
     hi: float
     log: bool
@@ -128,10 +132,12 @@ def _min_span(value: float) -> float:
 
 def _command(fn: Callable[Concatenate[ViewerViewModel, _P], _R]) -> Callable[Concatenate[ViewerViewModel, _P], _R]:
     """Run a view-model method as one transaction: subscribers are notified once at the end."""
+
     @functools.wraps(fn)
     def wrapper(self: ViewerViewModel, *args: _P.args, **kwargs: _P.kwargs) -> _R:
         with self.transaction():
             return fn(self, *args, **kwargs)
+
     return wrapper
 
 
@@ -139,35 +145,39 @@ class ViewerViewModel(ObservableObject):
     # ---- observable state (read-only for the view) --------------------------------
     loaded: Observed[bool] = Observed(False)
     window_title: Observed[str] = Observed("STIR projection data viewer")
-    source_label: Observed[str] = Observed("")       # name of the loaded data set (file name for files)
-    source_path: Observed[str] = Observed("")        # path of the loaded file, "" for in-memory or demo data
+    source_label: Observed[str] = Observed("")  # name of the loaded data set (file name for files)
+    source_path: Observed[str] = Observed("")  # path of the loaded file, "" for in-memory or demo data
     status: Observed[str] = Observed(DEFAULT_STATUS)
-    error: Observed[str | None] = Observed(None)     # last error message; re-notified on every failure
+    error: Observed[str | None] = Observed(None)  # last error message; re-notified on every failure
     dimensions: Observed[tuple[DimensionState, ...]] = Observed(())
     slice_mode: Observed[SliceMode] = Observed(SliceMode.SINOGRAM)
     tof_mode: Observed[TofMode] = Observed(TofMode.BIN)
     tof_available: Observed[bool] = Observed(False)
-    tof_range: Observed[tuple[int, int] | None] = Observed(None)   # (first, last) TOF bin; None for non-TOF data
+    tof_range: Observed[tuple[int, int] | None] = Observed(None)  # (first, last) TOF bin; None for non-TOF data
     can_play: Observed[bool] = Observed(False)
     playing: Observed[bool] = Observed(False)
     fps: Observed[int] = Observed(4)
-    tof_marker: Observed[int | None] = Observed(None)   # TOF bin to mark in the profile plot, or None
+    tof_marker: Observed[int | None] = Observed(None)  # TOF bin to mark in the profile plot, or None
     colormap: Observed[str] = Observed(COLORMAPS[0])
     level_mode: Observed[LevelMode] = Observed(LevelMode.ADAPTIVE)  # LOCKED: ``levels`` stay constant while navigating
     log_display: Observed[bool] = Observed(False)
     image: Observed[DisplayImage | None] = Observed(None)
-    levels: Observed[tuple[float, float] | None] = Observed(None)   # (lo, hi)
+    levels: Observed[tuple[float, float] | None] = Observed(None)  # (lo, hi)
     info_text: Observed[str] = Observed("")
     pixel_text: Observed[str] = Observed("")
     tof_profile: Observed[TofProfile | None] = Observed(None)
-    metrics: Observed[tuple[tuple[str, str], ...]] = Observed(())   # (label, value) for the current slice
-    context: Observed[tuple[str, ...]] = Observed(())   # chips describing the current selection
+    metrics: Observed[tuple[tuple[str, str], ...]] = Observed(())  # (label, value) for the current slice
+    context: Observed[tuple[str, ...]] = Observed(())  # chips describing the current selection
     # a STIR file that could not be opened because ``stir`` is missing: the view opens the setup window
     stir_setup_file: Observed[str | None] = Observed(None)
 
-    def __init__(self, source_factory: SourceFactory, demo_factory: Callable[[], ProjDataSource] | None = None,
-                 stir_setup: StirSetupService | None = None,
-                 cache_bytes: int | None = DEFAULT_CACHE_BYTES) -> None:
+    def __init__(
+        self,
+        source_factory: SourceFactory,
+        demo_factory: Callable[[], ProjDataSource] | None = None,
+        stir_setup: StirSetupService | None = None,
+        cache_bytes: int | None = DEFAULT_CACHE_BYTES,
+    ) -> None:
         """``cache_bytes`` is the memory budget of each loaded data set's caches (None: unlimited)."""
         super().__init__()
         if cache_bytes is not None and cache_bytes < 0:
@@ -181,9 +191,9 @@ class ViewerViewModel(ObservableObject):
         self._dataset: ProjDataset | None = None
         self._selection: Selection | None = None
         self._slice: SliceImage | None = None
-        self._lock: _LevelLock | None = None      # set exactly when level_mode is LOCKED
+        self._lock: _LevelLock | None = None  # set exactly when level_mode is LOCKED
         self._last_pixel: tuple[int, int] | None = None
-        self._cursor: tuple[float, float] | None = None     # last hover position in axis coordinates
+        self._cursor: tuple[float, float] | None = None  # last hover position in axis coordinates
 
     # ---- read access for tests and views --------------------------------------------
     @property
@@ -205,18 +215,24 @@ class ViewerViewModel(ObservableObject):
         try:
             dataset = ProjDataset(self._factory(obj), cache_bytes=self._cache_bytes)
             selection = Selection.initial(dataset.info)
-            rendered = self._render(dataset, selection, None)   # first slice must be readable
+            rendered = self._render(dataset, selection, None)  # first slice must be readable
         except Exception as exc:  # noqa: BLE001 - any loader failure is reported, not raised
-            ask_for_stir = (isinstance(exc, StirNotFoundError) and isinstance(obj, (str, os.PathLike))
-                            and self._stir_service is not None)
+            ask_for_stir = (
+                isinstance(exc, StirNotFoundError)
+                and isinstance(obj, (str, os.PathLike))
+                and self._stir_service is not None
+            )
             # lock and levels stay as they were. The setup window says why STIR did not load
-            self._report_error(f"Couldn't open {Path(obj).name} because STIR isn't set up yet. Open "
-                               "the file again to choose where STIR is installed."
-                               if ask_for_stir else f"Could not load projection data: {exc}")
+            self._report_error(
+                f"Couldn't open {Path(obj).name} because STIR isn't set up yet. Open "
+                "the file again to choose where STIR is installed."
+                if ask_for_stir
+                else f"Could not load projection data: {exc}"
+            )
             if ask_for_stir:
                 self._stir_problem = _why_stir_failed(exc)
                 self.stir_setup_file = os.fspath(obj)
-                self._mark_changed("stir_setup_file")      # ask again after every such failure
+                self._mark_changed("stir_setup_file")  # ask again after every such failure
             return False
         # A new data set starts adaptive: limits locked on another data set (other units, other scale)
         # would show it saturated or black without saying why.
@@ -273,7 +289,7 @@ class ViewerViewModel(ObservableObject):
         if setup is None or setup.saved_path is None:
             return False
         todo = setup.apply()
-        if todo is not None:                 # opening the file now would only ask for the setup again
+        if todo is not None:  # opening the file now would only ask for the setup again
             self._report_error(todo)
             return False
         return self.load(setup.file)
@@ -381,11 +397,11 @@ class ViewerViewModel(ObservableObject):
             lo, hi = dataset.global_range(sel)
         except Exception as exc:  # noqa: BLE001 - keep the current levels, tell the user why
             self._report_error(f"Could not compute the global range: {exc}")
-            self._mark_changed("level_mode", "levels")       # snap the widgets back
+            self._mark_changed("level_mode", "levels")  # snap the widgets back
             return
         if hi <= lo:
             hi = lo + _min_span(lo)
-        self._lock_at(_LevelLock(float(lo), float(hi), False))   # data units; mapped if log display is on
+        self._lock_at(_LevelLock(float(lo), float(hi), False))  # data units; mapped if log display is on
 
     @_command
     def set_log_display(self, enabled: bool) -> None:
@@ -467,7 +483,7 @@ class ViewerViewModel(ObservableObject):
 
     def _report_error(self, message: str) -> None:
         self.error = message
-        self._mark_changed("error")      # notify even if the text repeats
+        self._mark_changed("error")  # notify even if the text repeats
         self.status = message
 
     def _lock_at(self, lock: _LevelLock) -> None:
@@ -495,7 +511,7 @@ class ViewerViewModel(ObservableObject):
             dataset, _ = self._loaded()
             rendered = self._render(dataset, selection, self._lock)
         except Exception as exc:  # noqa: BLE001 - keep the previous picture, tell the user why
-            self.playing = False         # never keep playing into a stream of identical errors
+            self.playing = False  # never keep playing into a stream of identical errors
             self._report_error(f"Could not read the slice: {exc}")
             self._mark_changed("dimensions", "slice_mode", "tof_mode", "level_mode", "log_display")  # snap back
             return False
@@ -516,14 +532,22 @@ class ViewerViewModel(ObservableObject):
         image = rendered.image
         self._slice = image
         rows, cols = image.shape
-        self.image = DisplayImage(rendered.display, image.col_origin - 0.5, image.row_origin - 0.5,
-                                  float(cols), float(rows), image.row_axis, image.col_axis, image.title)
+        self.image = DisplayImage(
+            rendered.display,
+            image.col_origin - 0.5,
+            image.row_origin - 0.5,
+            float(cols),
+            float(rows),
+            image.row_axis,
+            image.col_axis,
+            image.title,
+        )
         self.levels = rendered.levels
         self.metrics = formatting.format_metrics(rendered.stats)
         self.context = formatting.context_chips(info, sel) + (
-            (formatting.format_level_lock(*rendered.levels, self.log_display),) if self._lock is not None else ())
-        self.info_text = (formatting.describe_dataset(info) + "\n\n"
-                          + formatting.describe_slice(image, rendered.stats))
+            (formatting.format_level_lock(*rendered.levels, self.log_display),) if self._lock is not None else ()
+        )
+        self.info_text = formatting.describe_dataset(info) + "\n\n" + formatting.describe_slice(image, rendered.stats)
         # the LOR under a resting cursor changes with the selection: recompute readout and profile
         self._last_pixel = None
         if self._cursor is not None:
@@ -567,6 +591,9 @@ class ViewerViewModel(ObservableObject):
             self._report_error(f"TOF profile unavailable: {exc}")
             return
         self.tof_profile = TofProfile(
-            tuple(dataset.info.tof_bins), tuple(float(v) for v in prof),
-            formatting.format_profile_title(sel.segment, lor["view"], lor["axial"], lor["tangential"],
-                                            float(prof.sum())))
+            tuple(dataset.info.tof_bins),
+            tuple(float(v) for v in prof),
+            formatting.format_profile_title(
+                sel.segment, lor["view"], lor["axial"], lor["tangential"], float(prof.sum())
+            ),
+        )

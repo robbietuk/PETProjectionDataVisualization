@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Small functions that keep the tests short and typed. No Qt, no STIR."""
+
 from __future__ import annotations
 
 import importlib.util
@@ -16,7 +17,7 @@ SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 
 def need(value: T | None) -> T:
     """``value``, or a failed test when it is None: for view-model state that is only set once data is loaded."""
-    __tracebackhide__ = True      # pytest points at the test, not at this line
+    __tracebackhide__ = True  # pytest points at the test, not at this line
     assert value is not None, "expected a value, got None"
     return value
 

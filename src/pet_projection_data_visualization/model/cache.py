@@ -18,8 +18,8 @@ def _nbytes(value: object) -> int:
 @dataclass(slots=True)
 class _Entry(Generic[V]):
     value: V
-    tick: int       # last use, on the budget's clock
-    spare: bool     # kept only because there was room: dropped before anything else
+    tick: int  # last use, on the budget's clock
+    spare: bool  # kept only because there was room: dropped before anything else
 
 
 class _Evictable(Protocol):
@@ -67,8 +67,12 @@ class ByteBudget:
         """Drop entries until the rest fits, but not ``key`` of ``newest`` (the entry just added)."""
         if self.max_bytes is None or self.nbytes <= self.max_bytes:
             return
-        victims = [((not spare, tick), c, k) for c in self._caches for k, spare, tick, _ in c.entries()
-                   if k != c.pinned and not (c is newest and k == key)]
+        victims = [
+            ((not spare, tick), c, k)
+            for c in self._caches
+            for k, spare, tick, _ in c.entries()
+            if k != c.pinned and not (c is newest and k == key)
+        ]
         for _, cache, k in sorted(victims, key=lambda v: v[0]):
             cache.drop(k)
             if self.nbytes <= self.max_bytes:
@@ -85,8 +89,11 @@ class ByteBudget:
             return True
         if cache is None:
             return False
-        victims = [(not spare, tick, k, nbytes) for k, spare, tick, nbytes in cache.entries()
-                   if k != cache.pinned and (before is None or tick < before)]
+        victims = [
+            (not spare, tick, k, nbytes)
+            for k, spare, tick, nbytes in cache.entries()
+            if k != cache.pinned and (before is None or tick < before)
+        ]
         if sum(v[3] for v in victims) < excess:
             return False
         for _, _, k, nbytes in sorted(victims, key=lambda v: v[:2]):
@@ -106,14 +113,15 @@ class LRUCache(Generic[V]):
     key is ``pinned``.
     """
 
-    def __init__(self, maxsize: int | None = None, max_bytes: int | None = None,
-                 budget: ByteBudget | None = None) -> None:
+    def __init__(
+        self, maxsize: int | None = None, max_bytes: int | None = None, budget: ByteBudget | None = None
+    ) -> None:
         if maxsize is not None and maxsize < 1:
             raise ValueError("maxsize must be >= 1")
         if max_bytes is not None and budget is not None:
             raise ValueError("give max_bytes or a shared budget, not both")
         self.maxsize = maxsize
-        self.pinned: Hashable | None = None     # the key of an entry that is in use, never dropped
+        self.pinned: Hashable | None = None  # the key of an entry that is in use, never dropped
         self.budget = budget if budget is not None else ByteBudget(max_bytes)
         self._d: dict[Hashable, _Entry[V]] = {}
         self._bytes = 0

@@ -48,12 +48,13 @@ Only these two files in `.vscode/` are tracked; others, such as `settings.json`,
 ## Linting
 
 [pre-commit](https://pre-commit.com) runs every check on the code, on `git commit` and in CI: whitespace, YAML
-and TOML, [Ruff](https://docs.astral.sh/ruff/) (lint), Pyrefly (types) and guardlint (this project's own rules). The last two
+and TOML, [Ruff](https://docs.astral.sh/ruff/) (lint and format), Pyrefly (types) and guardlint (this project's own rules). The last two
 have their own sections below.
 
 ```sh
 pre-commit run --all-files                          # everything CI's pre-commit job runs
-pre-commit run ruff-check --all-files               # only Ruff
+pre-commit run ruff-check --all-files               # only Ruff's rules
+pre-commit run ruff-format --all-files              # only the formatter
 ```
 
 Ruff's rule groups are named in `pyproject.toml` under `[tool.ruff.lint]`, so a change in Ruff's defaults does
@@ -61,6 +62,15 @@ not affect them; an update can still add or drop rules inside a group. The hook 
 fix a finding it edits the file and the commit stops, so look at the change, `git add` it and commit again.
 Say why after a `# noqa: RULE` unless the rule makes it obvious; the hook deletes the ones that are no longer
 needed, with their reasons.
+
+Ruff also formats the Python code, with its default style and the line length in `pyproject.toml`, and stops the
+commit in the same way when it changes a file. A comma after the last item keeps a list or call on several lines.
+The commits that only reformatted the code are in `.git-blame-ignore-revs`. GitHub's blame view skips them by
+itself; on the command line, name the file:
+
+```sh
+git blame --ignore-revs-file .git-blame-ignore-revs <file>
+```
 
 ## Type checking
 

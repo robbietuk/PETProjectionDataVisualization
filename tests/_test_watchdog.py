@@ -6,6 +6,7 @@ A stuck test otherwise runs until the CI job's timeout, and GitHub keeps no log 
 nobody can see where it hung (the real-STIR Windows jobs did this). This uses only the standard library
 (``faulthandler``), so it adds no dependency.
 """
+
 from __future__ import annotations
 
 import faulthandler

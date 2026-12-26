@@ -5,6 +5,7 @@
 The package root imports nothing heavy: the model and sources are Qt-free and
 ``stir``-free; ``view`` (PySide6 + pyqtgraph) and ``stir_interface.swig_gateway`` are imported on demand.
 """
+
 try:  # written by hatch-vcs from the git tag at build/install time
     from ._version import __version__
 # guardlint: ignore[exceptions/no-silent-fallback] the installed version is looked up instead

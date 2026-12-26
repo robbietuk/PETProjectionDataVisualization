@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Info.plist contents of the macOS bundle (imported by the PyInstaller spec)."""
+
 from __future__ import annotations
 
 NAME = "PETProjectionDataVisualization"
@@ -11,13 +12,22 @@ NPZ = f"{BUNDLE_ID}.numpy-npz"
 
 
 def _doc_type(name: str, uti: str, exts: list[str], rank: str) -> dict[str, object]:
-    return {"CFBundleTypeName": name, "CFBundleTypeRole": "Viewer", "LSHandlerRank": rank,
-            "LSItemContentTypes": [uti], "CFBundleTypeExtensions": exts}
+    return {
+        "CFBundleTypeName": name,
+        "CFBundleTypeRole": "Viewer",
+        "LSHandlerRank": rank,
+        "LSItemContentTypes": [uti],
+        "CFBundleTypeExtensions": exts,
+    }
 
 
 def _imported_uti(uti: str, description: str, exts: list[str], conforms: list[str]) -> dict[str, object]:
-    return {"UTTypeIdentifier": uti, "UTTypeDescription": description, "UTTypeConformsTo": conforms,
-            "UTTypeTagSpecification": {"public.filename-extension": exts}}
+    return {
+        "UTTypeIdentifier": uti,
+        "UTTypeDescription": description,
+        "UTTypeConformsTo": conforms,
+        "UTTypeTagSpecification": {"public.filename-extension": exts},
+    }
 
 
 def info_plist(version: str) -> dict[str, object]:

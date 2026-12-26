@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Regression tests for the second independent code review (findings numbered as in that review)."""
+
 import re
 import sys
 import warnings
@@ -47,17 +48,21 @@ def test_1_load_whose_first_slice_fails_keeps_the_previous_data_set_entirely():
     assert vm.load(b) is False
     assert "Could not load" in need(vm.error)
     assert vm.dataset is ds and vm.window_title == title and vm.image is image and vm.info_text == info
-    vm.hover_at(0, 3)                                   # hover still refers to A, consistently
+    vm.hover_at(0, 3)  # hover still refers to A, consistently
     assert vm.pixel_text and "view 3" in vm.pixel_text
 
 
 # ---- 2: a failed slice read must not move the selection ----------------------------------------
-@pytest.mark.parametrize("change", [
-    lambda vm: vm.set_value("segment", 1),
-    lambda vm: vm.set_slice_mode(SliceMode.VIEWGRAM),
-    lambda vm: vm.set_tof_mode(TofMode.SUM),
-    lambda vm: (vm.set_playing(True), vm.tick()),
-], ids=["set_value", "set_slice_mode", "set_tof_mode", "tick"])
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda vm: vm.set_value("segment", 1),
+        lambda vm: vm.set_slice_mode(SliceMode.VIEWGRAM),
+        lambda vm: vm.set_tof_mode(TofMode.SUM),
+        lambda vm: (vm.set_playing(True), vm.tick()),
+    ],
+    ids=["set_value", "set_slice_mode", "set_tof_mode", "tick"],
+)
 def test_2_failed_read_keeps_selection_controls_and_picture_consistent(change):
     fail = {"on": False}
     src = FailOn(small_demo(), lambda s, t: fail["on"])
@@ -67,14 +72,14 @@ def test_2_failed_read_keeps_selection_controls_and_picture_consistent(change):
     seen = []
     vm.subscribe(lambda names: seen.append(set(names)))
     fail["on"] = True
-    need(vm.dataset)._raw.clear()                             # every change below must really read
+    need(vm.dataset)._raw.clear()  # every change below must really read
     need(vm.dataset)._reduced.clear()
     change(vm)
     assert vm.error and "Could not read" in vm.error
     assert vm.selection == before_sel and vm.image is before_img and vm.dimensions == before_dims
     assert vm.slice_mode is before_sel.slice_mode and vm.tof_mode is before_sel.tof_mode
     assert not vm.playing
-    assert any("dimensions" in n for n in seen)          # the view is told to put its widgets back
+    assert any("dimensions" in n for n in seen)  # the view is told to put its widgets back
 
 
 def test_2_failed_global_level_mode_is_not_left_selected():
@@ -82,7 +87,7 @@ def test_2_failed_global_level_mode_is_not_left_selected():
     src = FailOn(small_demo(), lambda s, t: fail["on"] and s != 0)
     vm = vm_with(src)
     fail["on"] = True
-    vm.lock_global_range()                  # needs every segment: fails
+    vm.lock_global_range()  # needs every segment: fails
     assert vm.level_mode is LevelMode.ADAPTIVE and vm.error
 
 
@@ -98,10 +103,13 @@ def test_4_global_levels_do_not_change_during_playback_and_cover_every_bin():
         levels.add(vm.levels)
     assert len(levels) == 1
     lo, hi = need(levels.pop())
-    everything = np.stack([demo.get_segment(s, k).ravel().max() for s in demo.info.segments for k in demo.info.tof_bins])
+    everything = np.stack(
+        [demo.get_segment(s, k).ravel().max() for s in demo.info.segments for k in demo.info.tof_bins]
+    )
     assert hi == pytest.approx(float(everything.max()))
-    assert lo == pytest.approx(min(float(demo.get_segment(s, k).min()) for s in demo.info.segments
-                                   for k in demo.info.tof_bins))
+    assert lo == pytest.approx(
+        min(float(demo.get_segment(s, k).min()) for s in demo.info.segments for k in demo.info.tof_bins)
+    )
 
 
 # ---- 5: level rejection is announced so widgets snap back -----------------------------------------
@@ -117,7 +125,7 @@ def test_5_rejected_level_bounds_renotify_levels_and_keep_them():
 
 
 def test_5_tiny_valued_data_gets_a_usable_level_range():
-    data = np.full((4, 3, 5), 3e-9, dtype=np.float32)    # constant tiny values: hi == lo
+    data = np.full((4, 3, 5), 3e-9, dtype=np.float32)  # constant tiny values: hi == lo
     vm = vm_with(ArraySource({0: data}))
     lo, hi = need(vm.levels)
     assert lo == pytest.approx(3e-9) and hi > lo and hi - lo < 1e-9
@@ -134,7 +142,7 @@ def _stir_as_array(demo: ArraySource):
     order = standard_segment_sequence(demo.info.num_segments)
     tof = []
     for k in demo.info.tof_bins:
-        parts = [demo.get_segment(s, k).transpose(1, 0, 2) for s in order]     # (axial, view, tang)
+        parts = [demo.get_segment(s, k).transpose(1, 0, 2) for s in order]  # (axial, view, tang)
         tof.append(np.concatenate(parts, axis=0))
     return np.stack(tof), order, [demo.info.num_axial(s) for s in order]
 
@@ -194,7 +202,7 @@ def test_9_tof_profile_reads_one_sinogram_per_bin_not_whole_segments():
     assert src.reads == 0 and src.sinogram_reads == demo.info.num_tof_bins
     expected = [demo.get_segment(1, k)[2, 3, 0 - demo.info.min_tangential] for k in demo.info.tof_bins]
     np.testing.assert_allclose(prof, expected)
-    ds.tof_profile(1, 5, 3, 1)                          # same sinograms: cached
+    ds.tof_profile(1, 5, 3, 1)  # same sinograms: cached
     assert src.sinogram_reads == demo.info.num_tof_bins
 
 
@@ -231,12 +239,12 @@ def test_9_dataset_cache_budget_limits_memory_and_still_gives_right_answers():
 # ---- 10: path box / typed paths --------------------------------------------------------------------
 def test_10_clean_path_strips_quotes_and_expands_home(monkeypatch, tmp_path):
     home = str(tmp_path / "me")
-    monkeypatch.setenv("HOME", home)                 # POSIX
-    monkeypatch.setenv("USERPROFILE", home)          # Windows
+    monkeypatch.setenv("HOME", home)  # POSIX
+    monkeypatch.setenv("USERPROFILE", home)  # Windows
     assert clean_path('  "C:\\\\data\\\\x.hs"  ') == "C:\\\\data\\\\x.hs"
     expanded = clean_path("'~/a b.hs'")
     assert Path(expanded) == Path("~/a b.hs").expanduser() and expanded.startswith(home) and expanded.endswith("a b.hs")
-    assert clean_path("~no-such-user-here/x.hs") == "~no-such-user-here/x.hs"      # kept, not an error
+    assert clean_path("~no-such-user-here/x.hs") == "~no-such-user-here/x.hs"  # kept, not an error
     assert clean_path("   ") == ""
 
 
@@ -244,6 +252,7 @@ def test_10_source_path_is_only_set_for_files(tmp_path):
     f = tmp_path / "a.npy"
     np.save(f, np.zeros((4, 3, 5), dtype=np.float32))
     from pet_projection_data_visualization.sources.loader import make_source
+
     vm = ViewerViewModel(make_source, demo_factory=small_demo)
     vm.load_demo()
     assert vm.source_path == "" and "demo" in vm.source_label
@@ -276,4 +285,4 @@ def test_11_explicit_path_with_stir_already_imported_elsewhere_warns(monkeypatch
     fake.__file__ = str(tmp_path / "stir" / "__init__.py")
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        assert import_stir(str(tmp_path)) is fake       # same place: no warning
+        assert import_stir(str(tmp_path)) is fake  # same place: no warning

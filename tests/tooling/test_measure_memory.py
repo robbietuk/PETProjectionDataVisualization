@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """scripts/measure_memory.py, on data small enough for the test suite."""
+
 import numpy as np
 
 from helpers import load_script
@@ -32,6 +33,23 @@ def test_run_reports_every_step_and_no_rereads_of_a_cached_slice():
 
 
 def test_main_parses_the_options(capsys):
-    assert mm.main(["--tof-bins", "3", "--views", "4", "--tangential", "5", "--rings", "3",
-                    "--max-segment", "1", "--cache-size", "-1"]) == 0
+    assert (
+        mm.main(
+            [
+                "--tof-bins",
+                "3",
+                "--views",
+                "4",
+                "--tangential",
+                "5",
+                "--rings",
+                "3",
+                "--max-segment",
+                "1",
+                "--cache-size",
+                "-1",
+            ]
+        )
+        == 0
+    )
     assert "cache budget: unlimited" in capsys.readouterr().out

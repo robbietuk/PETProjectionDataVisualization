@@ -98,6 +98,9 @@ line-length = 120
 src = ["src", "tests", "tests/*"]  # first-party imports, also the test helpers (fakes.py)
 # the Python version to write for comes from requires-python above
 
+[tool.ruff.format]
+exclude = ["*.md"]  # the examples in README.md are laid out by hand
+
 [tool.ruff.lint]
 # Named here so that Ruff's defaults, which change between releases (0.17 leaves out E402, for one), do not
 # matter. An update can still add or drop rules inside a group such as B or UP.

@@ -10,6 +10,7 @@ The scanner comes from STIR's own list (the first TOF-capable one of ``DEFAULT_S
 Every (segment, TOF bin) is filled with its own constant, ``fill_value``, so a test can tell whether
 a reader mixed up TOF bins or segments.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -75,15 +76,22 @@ def _exam_info(stir: ModuleType) -> StirObject:
         return stir.ExamInfo()
 
 
-def make_tof_projdata(stir: ModuleType, path: str, scanner_names: tuple[str, ...] = DEFAULT_SCANNERS,
-                      tof_bins: int = 5, view_mash: int = 8, num_tangential: int = 101,
-                      max_ring_difference: int = 1) -> StirObject:
+def make_tof_projdata(
+    stir: ModuleType,
+    path: str,
+    scanner_names: tuple[str, ...] = DEFAULT_SCANNERS,
+    tof_bins: int = 5,
+    view_mash: int = 8,
+    num_tangential: int = 101,
+    max_ring_difference: int = 1,
+) -> StirObject:
     """Build the TOF ProjData in memory, fill it and write it to ``path`` (``.hs``). Returns the ProjData."""
     scanner = find_tof_scanner(stir, scanner_names)
     mash = tof_mash_factor(max_timing_poss(scanner), tof_bins)
     num_views = max(1, int(scanner.get_num_detectors_per_ring()) // 2 // view_mash)
-    info = stir.ProjDataInfo.construct_proj_data_info(scanner, 1, max_ring_difference, num_views,
-                                                      num_tangential, False, mash)
+    info = stir.ProjDataInfo.construct_proj_data_info(
+        scanner, 1, max_ring_difference, num_views, num_tangential, False, mash
+    )
     pd = stir.ProjDataInMemory(_exam_info(stir), info)
     for segment in range(int(pd.get_min_segment_num()), int(pd.get_max_segment_num()) + 1):
         for tof_bin in range(int(pd.get_min_tof_pos_num()), int(pd.get_max_tof_pos_num()) + 1):
@@ -106,12 +114,14 @@ def main(argv: list[str] | None = None) -> int:
         p.error("--tof-bins must be at least 2")
     Path(args.path).parent.mkdir(parents=True, exist_ok=True)
 
-    stir = importlib.import_module("stir")      # only needed here, so --help works without STIR
+    stir = importlib.import_module("stir")  # only needed here, so --help works without STIR
 
     names = tuple(args.scanner) if args.scanner else DEFAULT_SCANNERS
     pd = make_tof_projdata(stir, args.path, names, args.tof_bins)
-    print(f"wrote {args.path}: segments {pd.get_min_segment_num()}..{pd.get_max_segment_num()}, "
-          f"TOF bins {pd.get_min_tof_pos_num()}..{pd.get_max_tof_pos_num()}")
+    print(
+        f"wrote {args.path}: segments {pd.get_min_segment_num()}..{pd.get_max_segment_num()}, "
+        f"TOF bins {pd.get_min_tof_pos_num()}..{pd.get_max_tof_pos_num()}"
+    )
     return 0
 
 

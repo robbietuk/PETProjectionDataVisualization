@@ -34,6 +34,7 @@ def test_round_trip_between_index_value_and_label():
     def check(opts: ChoiceOptions[T]):
         for i, v in enumerate(opts.values):
             assert opts.index_of(v) == i and opts.value_at(i) is v and opts.label_of(v) == opts.labels[i]
+
     check(SLICE_MODE_OPTIONS)
     check(TOF_MODE_OPTIONS)
     check(LEVEL_MODE_OPTIONS)
@@ -72,6 +73,7 @@ class Tiny(ObservableObject):
 def test_observed_names_in_definition_order_and_inherited():
     class Sub(Tiny):
         d = Observed(0)
+
     assert observed_names(Tiny) == ("a", "b", "c") and observed_names(Sub()) == ("a", "b", "c", "d")
 
 
