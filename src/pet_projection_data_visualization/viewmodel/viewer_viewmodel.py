@@ -152,7 +152,7 @@ class ViewerViewModel(ObservableObject):
             if isinstance(exc, HeaderMismatchError):
                 detail = "The data is compressed." if isinstance(exc, CompressedDataError) else ""
                 self._show_load_message("Error loading data", path, detail)
-                why = (detail or "The log says why.") if self._log_path else f"{detail} {exc}".strip()
+                why = (detail or "The log says why.") if self._log_path else str(exc)
                 self._report_error(f"Could not load {Path(path).name}. {why}")
                 return False
             ask_for_stir = (

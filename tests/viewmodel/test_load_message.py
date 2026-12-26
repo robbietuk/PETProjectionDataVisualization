@@ -68,8 +68,8 @@ def test_compressed_data_is_named_on_screen_and_explained_in_the_log(caplog: pyt
     assert not vm.load("scan.hs") and not vm.loaded
     path = str(Path("scan.hs").absolute())
     assert vm.load_message == LoadMessage("Error loading data", path, log_path, "The data is compressed.")
-    assert need(vm.error).startswith("Could not load scan.hs. The data is compressed.")
-    assert ("scanner's software" in need(vm.error)) == (not log_path)  # without a log it has to be on screen
+    why = "The data is compressed." if log_path else "uncompress it with the scanner's software"
+    assert vm.error == f"Could not load scan.hs. {why}"  # without a log the explanation has to be on screen
     assert "scanner's software" in caplog.text
 
 

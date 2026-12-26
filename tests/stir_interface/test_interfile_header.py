@@ -100,7 +100,7 @@ def test_the_first_data_set_ends_where_the_second_starts(tmp_path: Path, bins: i
 def test_a_compressed_file_is_refused_before_stir_opens_it(tmp_path: Path, value: str):
     gateway = FakeGateway()
     size = 4 * gateway.source.info.total_bins  # nothing else is wrong
-    with pytest.raises(CompressedDataError, match=r"data file scan\.s is compressed"):
+    with pytest.raises(CompressedDataError, match=r"scan\.hs says that its data file is compressed"):
         open_stir_source(write(tmp_path, size=size, **{"%compression": value}), gateway=gateway)
     assert gateway.opened == []
 

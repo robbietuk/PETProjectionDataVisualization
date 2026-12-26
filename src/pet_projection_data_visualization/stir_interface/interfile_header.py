@@ -135,9 +135,9 @@ class InterfileHeader:
         and then reads the compressed bytes as if they were the values."""
         if _standard(self.values.get(_COMPRESSION, "")) == "on":
             raise CompressedDataError(
-                f"the header {_shown(self.path.name)} says that the data file {_shown(self._data_path.name)} is "
-                "compressed, which STIR cannot read. Uncompress it first with the scanner's software. If it is "
-                f"uncompressed already, change '{_COMPRESSION}' to 'off' in the header"
+                f"the header {_shown(self.path.name)} says that its data file is compressed, which STIR "
+                "cannot read. Uncompress it first with the scanner's software. If it is uncompressed "
+                f"already, change '{_COMPRESSION}' to 'off' in the header"
             )
 
     def why_not_opened(self) -> str | None:
