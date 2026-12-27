@@ -282,7 +282,7 @@ _VALUES, _FUNCTIONS = _of_package(_CLASSES)
 
 # what these are called with, they hold: Observed(Mode.A), ChoiceOptions.from_enum(Mode), tuple(x), field(default=Mode.A)
 _KEEPS = re.compile(
-    r"([\w.]*\.)?(Observed|ChoiceOptions(\.\w+)?|field|partial|replace|copy|deepcopy"
+    r"([\w.]*\.)?(Observed|ChoiceOptions(\.\w+)?|field|partial|replace|copy|deepcopy|cast"
     r"|list|tuple|dict|set|frozenset|sorted|reversed|iter|next|min|max|filter|zip|enumerate)(\[.*\])?"
 )
 
@@ -314,10 +314,8 @@ class _ModelObjects(LocalValues):
                     self._variables[function, node.arg] = _Type(node.annotation, types)
                 elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
                     self._variables[function, node.target.id] = _Type(node.annotation, types)
-        self._tables = dict[str, ast.Dict | ast.DictComp]()  # names = {Mode.A: "a"}, by the last part of the name
-        for node in ast.walk(file.tree):
-            if isinstance(node, ast.Assign) and isinstance(node.value, (ast.Dict, ast.DictComp)):
-                self._tables.update({_last(target): node.value for target in node.targets})
+        self._tables = dict[tuple[ast.AST | None, str], ast.Dict | ast.DictComp]()  # names = {Mode.A: "a"}
+        self._looking_at = set[ast.AST]()
         super().__init__(file)
         before = -1
         while len(self._inferred) > before:  # self._shown = data, for later uses of self._shown
@@ -327,6 +325,20 @@ class _ModelObjects(LocalValues):
                     given = [one for target in node.targets for one in self.given(target, node.value)]
                     self._inferred.update((owner, one.attr) for one in given if isinstance(one, ast.Attribute))
             self.follow()
+
+    def follow(self) -> None:
+        if not self._tables:
+            for node in ast.walk(self._file.tree):
+                if isinstance(node, ast.Assign) and isinstance(node.value, (ast.Dict, ast.DictComp)):
+                    for target in node.targets:
+                        if isinstance(target, ast.Name):
+                            in_class = next(self._file.parents(node)) is self._class_of.get(node)
+                            self._tables[self._class_of.get(node) if in_class else self._scope[node], target.id] = (
+                                node.value
+                            )
+                        elif isinstance(target, ast.Attribute) and ast.unparse(target.value) == "self":
+                            self._tables[self._class_of.get(node), target.attr] = node.value
+        super().follow()
 
     def given(self, target: ast.expr, value: ast.expr) -> list[ast.expr]:
         """The targets in ``target = value`` that get an object of the model."""
@@ -345,12 +357,8 @@ class _ModelObjects(LocalValues):
             case ast.Name(id=name):
                 if self._is_of_a_lambda(node):
                     return None
-                scope = self._scope[node]
-                while scope is not None:
-                    if (scope, name) in self._variables:
-                        return self._variables[scope, name]
-                    scope = self._outer.get(scope)
-                return self._values.get(name)
+                known = (self._variables.get((scope, name)) for scope in self.scopes_of(node))
+                return next((kind for kind in known if kind is not None), self._values.get(name))
             case ast.Attribute(value=ast.Name(id="self" | "cls"), attr=name):
                 owner = self._class_of.get(node)
                 return self._own[owner][0].get(name) if owner is not None else None
@@ -372,12 +380,35 @@ class _ModelObjects(LocalValues):
                 return kind.called(node.func.attr)
         return None
 
+    def _table(self, node: ast.expr) -> ast.Dict | ast.DictComp | None:
+        """The table that ``node`` is, or that this function, one around it or this class gives that name."""
+        match node:
+            case ast.Dict() | ast.DictComp():
+                return node
+            case ast.Name(id=name):
+                for scope in self.scopes_of(node):
+                    if (scope, name) in self._tables:
+                        return self._tables[scope, name]
+                    if isinstance(scope, _Function) and any(
+                        isinstance(a, ast.arg) and a.arg == name for a in ast.walk(scope.args)
+                    ):
+                        return None
+                return None
+            case ast.Attribute(value=ast.Name(id="self" | "cls"), attr=name):
+                return self._tables.get((self._class_of.get(node), name))
+            case _:
+                return None
+
     def _in_table(self, node: ast.expr) -> bool | None:
         """Whether the values of a table in this file are objects of the model. None if ``node`` is not a table."""
-        table = node if isinstance(node, (ast.Dict, ast.DictComp)) else self._tables.get(_last(node))
-        if isinstance(table, ast.Dict):
-            return any(map(self.has, table.values))
-        return None if table is None else self.has(table.value)
+        table = self._table(node)
+        if table is None or table in self._looking_at:  # made from itself: a = {"x": a["x"]}
+            return None if table is None else False
+        self._looking_at.add(table)
+        try:
+            return any(map(self.has, table.values if isinstance(table, ast.Dict) else [table.value]))
+        finally:
+            self._looking_at.remove(table)
 
     def starts_with(self, argument: ast.arg) -> bool:
         return bool(self._types.in_type(argument.annotation))
@@ -521,6 +552,13 @@ class _ModelObjects(LocalValues):
             "    def show(self):\n        for name, value in self._cache.items():\n            self.last = value"
         ),
         f"from {PKG}.model import SliceMode\nMODES = sorted(SliceMode)",
+        (f"from {PKG}.model import SliceMode\nMODES = (SliceMode.SINOGRAM, SliceMode.VIEWGRAM)"),
+        f"from {PKG}.model import SliceMode\nDEFAULT_MODE = SliceMode.SINOGRAM",
+        (
+            "class V:\n    def show(self, one):\n"
+            "        self.last = cast('Selection', self._sel)\n    def keep(self, sel: 'Selection'):\n        self._sel = sel\n"
+            f"from {PKG}.model import Selection"
+        ),
     ],
     good=[
         (
@@ -576,6 +614,19 @@ class _ModelObjects(LocalValues):
             f"from {PKG}.model import ProjDataset\nclass V:\n    _data: ProjDataset | None\n    def show(self):\n"
             "        self.name = self._data and self._data.info.name\n        self._state.data = self._data"
         ),
+        (
+            "class V:\n    def g(self, limits):\n        self.limits = {'lo': limits['lo'], 'hi': limits['hi']}\n"
+            "a = {'x': a.get('x')}\nb = {'x': c['x']}\nc = {**c, 'x': b['x']}\nd = {k: d[k] for k in 'ab'}"
+        ),
+        (
+            "def first(rows):\n    top = rows['a']\n    return top\n"
+            "def make(value):\n    rows = {'a': value}\n    return first(rows)"
+        ),
+        (
+            f"from {PKG}.model import Selection\nclass V:\n    def a(self, sel: Selection):\n"
+            "        rows = {1: sel}\n        print(rows)\n"
+            "    def b(self, rows):\n        self.first = rows[0]\n        self.name = rows.get('name')"
+        ),
     ],
 )
 def no_model_through_viewmodel(file: File) -> Iterator[tuple[ast.stmt, str]]:
@@ -601,7 +652,7 @@ def no_model_through_viewmodel(file: File) -> Iterator[tuple[ast.stmt, str]]:
             if not isinstance(node, (ast.Assign, ast.AnnAssign)) or node.value is None:
                 continue
             is_call = isinstance(node.value, ast.Call)
-            if not owner and not is_call:
+            if not owner and (types.of_class(node.value) or isinstance(node.value, (ast.Subscript, ast.BinOp))):
                 continue  # an alias
             for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
                 given = objects.given(target, node.value)
