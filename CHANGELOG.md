@@ -228,6 +228,9 @@ These came out of two independent code reviews, before the split from STIR:
   *Save and open* used to do nothing (#251).
 - Data compressed by a Siemens scanner is refused with a message that says so, and no longer shows as noise. STIR
   cannot uncompress it. The log says what to do.
+- TOF data with more than 2,147,483,647 values in a TOF bin, such as from a Quadra at full resolution, is refused with a
+  message that says so. STIR 6.5 and older, and development versions of 6.6, read every TOF bin but the first from
+  the wrong place in such a file (UCL/STIR issue 1838).
 
 ### Changed
 

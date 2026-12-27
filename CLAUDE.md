@@ -28,12 +28,13 @@ Put the logic in `model/` or `viewmodel/` and test it there; keep `view/` thin.
 Run all of these from the repository root. CI runs the same checks.
 
 ```sh
-pip install -e ".[test]" pre-commit          # once
+uv sync && . .venv/bin/activate              # once; without uv: pip install -e ".[test]" pre-commit
 pre-commit run --all-files                   # ruff, Pyrefly, guardlint, whitespace, YAML/TOML
 QT_QPA_PLATFORM=offscreen python -m pytest -q
 ```
 
 - Add tests with every behaviour change, in the `tests/` folder that mirrors the layer.
+- After a change to the dependencies in `pyproject.toml`, run `uv lock` and commit `uv.lock` too.
 - Every new Python file starts with `# SPDX-License-Identifier: Apache-2.0`.
 - Type hints everywhere in the package. Pyrefly checks it in strict mode, and the tests with its default checks
   (CONTRIBUTING.md, "Type checking"); do not add `# pyrefly: ignore` without a reason in
