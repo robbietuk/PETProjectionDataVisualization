@@ -127,16 +127,18 @@ if sys.platform == "win32":  # these need a Windows console and message box
         # a windowed program in between, because pytest itself may run in a terminal
         app = _windowed_app("--theme", "neon")
         between = [app[0], "-c", "import subprocess, sys; sys.exit(subprocess.call(sys.argv[1:]))"]
+        text = ctypes.create_unicode_buffer(4000)
         with subprocess.Popen([*between, *app], env=_environment()) as process:
-            box, deadline = None, time.monotonic() + 30
-            while not box and process.poll() is None and time.monotonic() < deadline:
-                time.sleep(0.1)
-                box = user32.FindWindowW(None, "PETProjectionDataVisualization")
-            if not box:
-                process.kill()
-                pytest.fail(f"no message box; exit status {process.wait()}")
-            text = ctypes.create_unicode_buffer(4000)
-            user32.SendMessageW(user32.GetDlgItem(box, 0xFFFF), 0x000D, len(text), text)  # WM_GETTEXT of its label
-            user32.PostMessageW(box, 0x0010, None, None)  # WM_CLOSE
-            assert process.wait(timeout=30) == 2
+            try:
+                box, deadline = None, time.monotonic() + 30
+                while not box and process.poll() is None and time.monotonic() < deadline:
+                    time.sleep(0.1)
+                    box = user32.FindWindowW("#32770", "PETProjectionDataVisualization")  # the class of message boxes
+                assert box, f"no message box; exit status {process.poll()}"
+                user32.SendMessageW(user32.GetDlgItem(box, 0xFFFF), 0x000D, len(text), text)  # WM_GETTEXT of its label
+                user32.PostMessageW(box, 0x0010, None, None)  # WM_CLOSE
+                assert process.wait(timeout=30) == 2
+            finally:  # an app left behind would keep this test waiting
+                if process.poll() is None:
+                    subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], check=False)
         assert "invalid choice: 'neon'" in text.value
