@@ -163,8 +163,9 @@ fixture returns, so it checks nothing that is done with a parameter that has no 
 
 [guardlint](https://github.com/robbietuk/guardlint) checks what Ruff and Pyrefly can't, such as an `except` that
 hides an error, or a suppression with no reason. It runs as a pre-commit hook with its default rules and this project's
-own, which are in `lint/`: `rules.py`, `mvvm_rules.py` for the boundary between model, view model and view, and
-`view_data_rules.py`, which keeps calculations and number formats out of the view. The settings are in `guardlint.toml`.
+own, which are in `lint/`: `rules.py`; `mvvm_rules.py` for the boundary between model, view model and view;
+`viewmodel_rules.py`, which keeps objects of the model from the view; and `view_data_rules.py`, which keeps calculations
+and number formats out of the view. The settings are in `guardlint.toml`.
 
 ```sh
 pre-commit run guardlint --all-files                # the check, and each rule on its own examples

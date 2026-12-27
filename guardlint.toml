@@ -1,10 +1,10 @@
 # guardlint: its default rules, and this project's own in lint/. Run by pre-commit (see CONTRIBUTING.md, "guardlint").
 # guardlint-baseline.json records the findings from before guardlint was added, so only new ones fail.
 [python-plugins]
-paths = ["lint/rules.py", "lint/mvvm_rules.py", "lint/view_data_rules.py"]
+paths = ["lint/rules.py", "lint/mvvm_rules.py", "lint/view_data_rules.py", "lint/viewmodel_rules.py"]
 
-# The MVVM boundary: which layer each rule of lint/mvvm_rules.py and lint/view_data_rules.py is for. guardlint stops with
-# an error if one of these folders is renamed, so a rule cannot silently stop checking.
+# The MVVM boundary: which layer each rule of the other three files in lint/ is for. guardlint stops with an error if one
+# of these folders is renamed, so a rule cannot silently stop checking.
 
 # ---- who may import whom
 [rules."python/no-upward-import"]
