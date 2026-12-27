@@ -14,6 +14,8 @@ executable has no stdout.
 
 from __future__ import annotations
 
+import contextlib
+import io
 import os
 import sys
 from pathlib import Path
@@ -119,12 +121,51 @@ def _loaded_native_libraries() -> list[str]:
     return []
 
 
+def _show_text(text: str) -> None:
+    """Show ``text`` in the terminal that started this windowed Windows app, or in a message box without one."""
+    if sys.platform == "win32":  # elsewhere the app has a stdout, unless whoever started it closed it
+        import ctypes
+
+        if ctypes.WinDLL("kernel32").AttachConsole(ctypes.c_uint32(-1)):  # -1: the console of the parent process
+            try:
+                # the terminal does not wait for a windowed app, so its next prompt is already on the line
+                with Path("CONOUT$").open("w", encoding="utf-8") as terminal:
+                    terminal.write(f"\n{text}")
+            except OSError:
+                pass  # the message box below shows it
+            else:
+                return
+        information_in_front = 0x40 | 0x10000  # MB_ICONINFORMATION | MB_SETFOREGROUND
+        ctypes.WinDLL("user32").MessageBoxW(None, text, "PETProjectionDataVisualization", information_in_front)
+
+
+def _give_missing_streams() -> None:
+    """A windowed Windows app has no stdout and stderr, unless they are redirected. Show what the command line
+    alone prints (``--help``, ``--version``, a wrong option), and give later stray writes somewhere to go.
+
+    The terminal is not kept for those: Ctrl-C in it, or closing it, would then end the viewer."""
+    if sys.stdout is not None and sys.stderr is not None:
+        return
+    from pet_projection_data_visualization.cli import build_parser
+
+    printed = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(sys.stdout or printed), contextlib.redirect_stderr(sys.stderr or printed):
+            build_parser().parse_args()
+    except SystemExit:
+        if printed.getvalue():
+            _show_text(printed.getvalue())
+        raise
+    nowhere = Path(os.devnull).open("w", encoding="utf-8")  # noqa: SIM115 - open until exit
+    sys.stdout = sys.stdout or nowhere
+    sys.stderr = sys.stderr or nowhere
+
+
 def main() -> int:
     _setup_bundle()
     if os.environ.get("PETPDV_SELF_TEST") == "1":
         return _self_test(sys.argv[1:])
-    if sys.stdout is None:  # windowed Windows executable: give stray writes somewhere to go
-        sys.stdout = sys.stderr = Path(os.devnull).open("w", encoding="utf-8")  # noqa: SIM115 - open until exit
+    _give_missing_streams()
     from pet_projection_data_visualization.cli import main as cli_main
 
     return cli_main()

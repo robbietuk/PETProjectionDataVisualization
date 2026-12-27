@@ -172,6 +172,8 @@ These came out of two independent code reviews, before the split from STIR:
   As when a program is killed, the window's settings are not saved; close the window to keep them.
 - A TOF profile that could not be read is read again at the next mouse movement, also on the same pixel. It used to
   stay empty until the mouse moved to another pixel (#173).
+- The Windows app shows the text of `--help`, `--version` and a wrong option, in the terminal that started it or
+  else in a message box. It used to show nothing (#195).
 - Two tests assumed POSIX paths and failed on Windows.
 - A PySide6 crash during interpreter shutdown no longer fails the Linux/Python 3.11 test run.
 - Python 3.11 with PySide6 6.12.0 on Linux aborted after a few seconds of playback ("deallocating None",
