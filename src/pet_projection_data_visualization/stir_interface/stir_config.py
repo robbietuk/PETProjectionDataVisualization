@@ -28,6 +28,7 @@ import posixpath
 import re
 import subprocess
 import sys
+import uuid
 import warnings
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -193,9 +194,13 @@ def save_path(stir_path: str, file: Path | None = None, needs_library_path: bool
     # write to the file that a link points to; replacing the link would cut it off from, say, a dotfiles folder
     target = Path(os.path.realpath(file))
     target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.with_name(target.name + ".tmp")
-    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    tmp.replace(target)  # atomic: a crash never leaves half a file
+    # a name of its own: another viewer may be saving at the same moment
+    tmp = target.with_name(f"{target.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        tmp.replace(target)  # atomic: a crash never leaves half a file
+    finally:
+        tmp.unlink(missing_ok=True)  # still there only if the save failed
     return file
 
 
