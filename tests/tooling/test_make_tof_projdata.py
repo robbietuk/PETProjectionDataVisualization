@@ -30,7 +30,8 @@ class FakeSegment:
         self.value = value
 
 
-def make_fake_stir(scanners):
+def make_fake_stir(scanners, version="6.5"):
+    """``version`` decides which TOF mashing factors are refused, as in the real STIR of that version."""
     calls = {}
 
     class Scanner:
@@ -42,9 +43,11 @@ def make_fake_stir(scanners):
         @staticmethod
         def construct_proj_data_info(scanner, span, max_delta, views, tang, arc, mash):
             calls["info"] = (scanner.name, span, max_delta, views, tang, arc, mash)
-            if scanner.tof_bins % mash:  # as STIR's ProjDataInfo::set_tof_mash_factor
-                raise RuntimeError(f"TOF mashing factor ({mash}) should divide {scanner.tof_bins}")
             n = scanner.tof_bins // mash
+            if version == "6.5" and scanner.tof_bins % mash:
+                raise RuntimeError(f"TOF mashing factor ({mash}) should divide {scanner.tof_bins}")
+            if version == "6.4" and n % 2 == 0:
+                raise RuntimeError("Number of TOF bins should be an odd number")
             return types.SimpleNamespace(max_delta=max_delta, tof=(-(n // 2), -(n // 2) + n - 1))
 
     class ProjDataInMemory:
@@ -94,6 +97,7 @@ def test_fill_values_are_unique_per_segment_and_tof_bin():
     assert len(values) == 7 * 11 and min(values) > 0
 
 
+@pytest.mark.parametrize("version", ["6.4", "6.5"])
 @pytest.mark.parametrize(
     ("max_bins", "wanted", "bins"),
     [
@@ -104,22 +108,24 @@ def test_fill_values_are_unique_per_segment_and_tof_bin():
         (55, 6, 5),
         (55, 8, 5),  # as near to 11: the smaller file
         (55, 9, 11),
-        (55, 32, 11),
         (55, 34, 55),
         (55, 99, 55),
-        (13, 5, 13),  # a prime number of bins cannot be mashed
-        (20, 4, 4),
-        (4, 10, 4),
+        (13, 5, 13),  # a prime number of bins cannot be divided
+        (264, 5, {"6.4": 3, "6.5": 4}),  # Vision 600
+        (512, 5, {"6.4": 5, "6.5": 4}),  # UPENN_5rings: no odd divisor, so STIR 6.4 gets a factor that does not divide
     ],
 )
-def test_tof_mash_factor_leaves_the_nearest_number_of_bins_that_stir_allows(max_bins, wanted, bins):
-    mash = mk.tof_mash_factor(max_bins, wanted)
-    assert (max_bins // mash, max_bins % mash) == (bins, 0)
+def test_the_file_has_the_nearest_number_of_tof_bins_that_stir_accepts(tmp_path, version, max_bins, wanted, bins):
+    stir, _ = make_fake_stir({"X": FakeScanner("X", max_bins)}, version)
+    pd = mk.make_tof_projdata(stir, str(tmp_path / "tof.hs"), ("X",), tof_bins=wanted)
+    expected = bins[version] if isinstance(bins, dict) else bins
+    assert len({k for _, k in pd.segments}) == expected
 
 
-def test_tof_mash_factor_rejects_a_non_tof_scanner():
-    with pytest.raises(ValueError, match="no TOF bins"):
-        mk.tof_mash_factor(1, 5)
+def test_the_error_of_stir_is_raised_when_it_accepts_no_factor(tmp_path):
+    stir, _ = make_fake_stir({"X": FakeScanner("X", 2)}, "6.4")
+    with pytest.raises(RuntimeError, match="odd number"):
+        mk.make_tof_projdata(stir, str(tmp_path / "tof.hs"), ("X",))
 
 
 def test_first_tof_capable_scanner_is_used_and_unknown_names_are_skipped():
@@ -137,15 +143,6 @@ def test_make_tof_projdata_fills_every_segment_and_tof_bin_and_writes(tmp_path):
     assert calls["info"] == ("Discovery 690", 1, 1, 576 // 2 // 8, 101, False, 11)
     assert set(pd.segments) == {(s, k) for s in (-1, 0, 1) for k in range(-2, 3)}
     assert all(v == mk.fill_value(s, k) for (s, k), v in pd.segments.items())
-
-
-@pytest.mark.parametrize("wanted", [2, 4, 6])
-def test_even_numbers_of_tof_bins_give_a_file(tmp_path, wanted):
-    stir, calls = make_fake_stir({"Discovery 690": FakeScanner("Discovery 690", 55)})
-    out = str(tmp_path / "tof.hs")
-    pd = mk.make_tof_projdata(stir, out, tof_bins=wanted)
-    assert calls["written"] == out
-    assert {k for _, k in pd.segments} == set(range(-2, 3))
 
 
 def test_command_line_checks_its_arguments(tmp_path):
