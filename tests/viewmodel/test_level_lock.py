@@ -25,7 +25,7 @@ def make_vm(source=None):
 
 def drop_caches(vm: ViewerViewModel):
     """Forget every cached read so the next slice has to come from the (failing) source."""
-    for cache in (need(vm.pane._dataset)._raw, need(vm.pane._dataset)._reduced, need(vm.pane._dataset)._sinograms):
+    for cache in (need(vm.pane._dataset)._raw, need(vm.pane._dataset)._reduced, need(vm.pane._dataset)._planes):
         cache.clear()
 
 

@@ -245,3 +245,20 @@ def test_bins_that_do_not_exist_never_reach_stir(segment, axial, tof, monkeypatc
     if axial == 0:
         with pytest.raises(IndexError):
             handle.read_segment(segment, tof)
+        with pytest.raises(IndexError):
+            handle.read_viewgram(segment, 0, tof)
+
+
+@pytest.mark.parametrize("view", [-1, 4])
+def test_views_that_do_not_exist_never_reach_stir(view, monkeypatch):
+    gw, pd = gateway()
+    monkeypatch.setattr(pd, "get_viewgram", lambda *_args: pytest.fail("STIR was asked for a view that does not exist"))
+    with pytest.raises(IndexError, match=f"view {view} is outside 0..3"):
+        gw.wrap(pd).read_viewgram(0, view, 0)
+
+
+def test_a_viewgram_of_an_unexpected_shape_is_refused(monkeypatch):
+    gw, pd = gateway()
+    monkeypatch.setattr(pd, "get_viewgram", lambda *_args: pd.get_sinogram(0, 0))
+    with pytest.raises(RuntimeError, match=r"unexpected viewgram shape \(4, 5\) for segment 1, view 2"):
+        gw.wrap(pd).read_viewgram(1, 2, 0)
