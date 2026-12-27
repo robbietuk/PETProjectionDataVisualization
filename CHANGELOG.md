@@ -144,6 +144,8 @@ These came out of two independent code reviews, before the split from STIR:
   is read only once.
 - A level typed with thousands separators, such as `1,000`, is read as 1000 instead of 1. A decimal comma still
   works, `1,5` is 1.5 and `0,125` is 0.125, except before exactly three digits: type `2.125`, because `2,125` is 2125.
+- An `.npz` file that has the same segment twice, such as `segment_1` and `segment_01` or a repeated number in
+  `segment_numbers`, is refused with a message that names the segment. One of the two used to be dropped (#168).
 - Two tests assumed POSIX paths and failed on Windows.
 - A PySide6 crash during interpreter shutdown no longer fails the Linux/Python 3.11 test run.
 - Python 3.11 with PySide6 6.12.0 on Linux aborted after a few seconds of playback ("deallocating None",

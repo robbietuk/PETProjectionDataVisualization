@@ -88,3 +88,29 @@ def test_npz_with_bad_key_and_unknown_suffix(tmp_path):
         ArraySource.from_file(tmp_path / "c.npz")
     with pytest.raises(ValueError, match="unsupported"):
         ArraySource.from_file(tmp_path / "d.txt")
+
+
+def test_npz_with_two_entries_for_one_segment_is_refused(tmp_path):
+    """``segment_1`` and ``segment_01`` are different names for one segment; neither may win silently."""
+    arr = np.zeros((4, 3, 5))
+    np.savez(tmp_path / "twice.npz", segment_0=arr, segment_1=arr, segment_01=arr + 1)
+    with pytest.raises(ValueError, match=r"twice\.npz has segment 1 more than once \('segment_1' and 'segment_01'\)"):
+        ArraySource.from_file(tmp_path / "twice.npz")
+
+
+@pytest.mark.parametrize(
+    ("segment_numbers", "message"),
+    [
+        ([0, 1, 1], r"segment 1 is given more than once in the segment numbers \[0, 1, 1\]"),  # a lost minus sign
+        ([0, 0, 0], r"segment 0 is given more than once in the segment numbers \[0, 0, 0\]"),
+    ],
+)
+def test_as_array_npz_with_a_repeated_segment_number_is_refused(tmp_path, segment_numbers, message):
+    np.savez(
+        tmp_path / "export.npz",
+        as_array=np.zeros((1, 7, 4, 5)),
+        axial_counts=[3, 2, 2],
+        segment_numbers=segment_numbers,
+    )
+    with pytest.raises(ValueError, match=message):
+        ArraySource.from_file(tmp_path / "export.npz")
