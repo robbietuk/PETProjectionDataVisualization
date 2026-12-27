@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 import numpy as np
+import pytest
 
 from fakes import non_tof_source, small_demo
 from pet_projection_data_visualization.model import ProjDataset, Selection, compute_stats
@@ -64,3 +65,37 @@ def test_level_lock_chip_is_short_and_hides_negligible_limits():
     assert format_level_lock(6.9e-32, 52.04) == "Levels locked 0 – 52.04"
     assert format_level_lock(1e-9, 2.5e-8) == "Levels locked 1e-09 – 2.5e-08"
     assert format_level_lock(-2.0, 5.0, True).endswith("(log)")
+
+
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [
+        ("1,000", 1000.0),
+        ("-12,500", -12500.0),
+        ("+1,234,567", 1234567.0),
+        (" 1,000.5 ", 1000.5),
+    ],
+)
+def test_commas_between_groups_of_three_digits_are_thousands_separators(text: str, value: float):
+    assert formatting.parse_number(text) == value
+
+
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [
+        ("1,5", 1.5),
+        ("1,0000", 1.0),
+        ("0,125", 0.125),  # no thousands group starts with 0
+        ("-0,125", -0.125),
+        (",125", 0.125),
+        ("1234,567", 1234.567),  # four digits before the comma: not a group
+        ("1,234e-5", 1.234e-5),
+    ],
+)
+def test_any_other_single_comma_is_a_decimal_comma(text: str, value: float):
+    assert formatting.parse_number(text) == value
+
+
+@pytest.mark.parametrize("text", ["1,000,00", "1,00,000", "1.000,5", "0,000,000", "1,000,", "1,2,3"])
+def test_numbers_with_misplaced_commas_are_refused(text: str):
+    assert formatting.parse_number(text) is None

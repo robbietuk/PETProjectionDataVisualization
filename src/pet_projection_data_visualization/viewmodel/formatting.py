@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 from pathlib import Path
 
 from ..model import HeaderReport, ProjDataInfo, Selection, SliceImage, SliceMode, SliceStats, TofMode
@@ -208,10 +209,18 @@ def format_number(value: float) -> str:
     return f"{float(value):.6g}"
 
 
+# 1,000 or -1,234,567.8. A group of thousands never starts with 0, so 0,125 is not one.
+_WITH_THOUSANDS_SEPARATORS = re.compile(r"[+-]?[1-9]\d{0,2}(,\d{3})+(\.\d*)?")
+
+
 def parse_number(text: str) -> float | None:
-    """The finite float in ``text`` (``1e-8``, ``-3``, `` 2.5 ``), or None if it is not one."""
+    """The finite float in ``text`` (``1e-8``, ``-3``, `` 2.5 ``), or None if it is not one.
+
+    Commas that separate groups of three digits are thousands separators (``1,000`` is 1000). Any other single
+    comma is a decimal comma (``1,5`` and ``0,125``), also in scientific notation (``1,234e-5``)."""
     try:
-        value = float(text.strip().replace(",", "."))
+        text = text.strip()
+        value = float(text.replace(",", "" if _WITH_THOUSANDS_SEPARATORS.fullmatch(text) else "."))
     # guardlint: ignore[exceptions/no-silent-fallback] None says that it is not a number, and the caller handles that
     except (ValueError, AttributeError):
         return None
