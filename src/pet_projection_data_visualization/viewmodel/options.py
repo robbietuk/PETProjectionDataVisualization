@@ -107,5 +107,6 @@ KEYBOARD_SHORTCUTS: Final = (
     ("Page Up / Page Down", "Next or previous segment"),
     ("L", "Lock or unlock the colour levels"),
     ("F", "Freeze the profiles at the cursor, or release them (like a click on the image)"),
+    ("Arrows, + / -, Home", "Rotate, zoom or reset the scanner view, once it is clicked"),
     ("Esc", "Close the open flyout; otherwise release frozen profiles; otherwise close the profile pop-out"),
 )

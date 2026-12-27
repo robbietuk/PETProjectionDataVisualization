@@ -12,6 +12,7 @@ from ..model import (
     ARRAY_FILE_TYPES,
     FILE_TYPES,
     INTERFILE,
+    GeometryNote,
     HeaderReport,
     ProjDataInfo,
     Selection,
@@ -46,6 +47,18 @@ def describe_dataset(info: ProjDataInfo) -> str:
     elif info.header is not None and info.header.size_difference is None:
         lines.append("Data file:   size not checked against the header")
     return "\n".join(lines)
+
+
+_GEOMETRY_NOTES = {
+    GeometryNote.MISSING: "No scanner geometry in this data",
+    GeometryNote.UNREADABLE: "The scanner geometry in this data could not be read",
+    GeometryNote.NOT_CYLINDRICAL: "The 3D view supports cylindrical scanners only",
+}
+
+
+def describe_geometry_note(note: GeometryNote) -> str:
+    """Shown in place of the 3D scanner view."""
+    return _GEOMETRY_NOTES[note]
 
 
 def describe_size_difference(header: HeaderReport | None) -> str:

@@ -17,7 +17,7 @@ from fakes import small_demo
 from helpers import as_is
 from pet_projection_data_visualization.stir_interface.stir_config import StirSetupActions
 from pet_projection_data_visualization.view.theme import DARK, LIGHT
-from pet_projection_data_visualization.view.window import KEY_STATE, ViewerWindow, saved_theme
+from pet_projection_data_visualization.view.window import KEY_PLOT_COLUMN, KEY_STATE, ViewerWindow, saved_theme
 from pet_projection_data_visualization.viewmodel import LineMode, ViewerViewModel
 
 
@@ -132,7 +132,7 @@ def test_launch_uses_the_saved_theme_unless_one_is_given(app: QtWidgets.QApplica
 
 def test_a_session_without_data_keeps_the_saved_plot_heights(app: QtWidgets.QApplication, ini):
     """Review finding: closing before anything was loaded saved the splitter of plots that were never shown."""
-    key = "window/plot_column"
+    key = KEY_PLOT_COLUMN
     win = _window(ini)
     win.pane.plot_splitter.setSizes([400, 250])
     _dispose(win)
@@ -142,6 +142,29 @@ def test_a_session_without_data_keeps_the_saved_plot_heights(app: QtWidgets.QApp
     app.processEvents()
     _dispose(empty)
     assert saved is not None and QtCore.QSettings(ini, QtCore.QSettings.Format.IniFormat).value(key) == saved
+
+
+def test_the_scanner_view_choice_is_remembered(app, ini):
+    win = _window(ini)
+    assert win.scanner_view_switch.isChecked()
+    win.scanner_view_switch.setChecked(False)
+    _dispose(win)
+    again = _window(ini)
+    assert not again.scanner_view_switch.isChecked() and again.pane.scanner_dock.isHidden()
+    _dispose(again)
+
+
+def test_plot_heights_saved_before_the_scanner_view_are_ignored(app, ini):
+    """The splitter then had two plots; its state would squash or hide the third card."""
+    settings = QtCore.QSettings(ini, QtCore.QSettings.Format.IniFormat)
+    old = QtWidgets.QSplitter(QtCore.Qt.Orientation.Vertical)
+    for _ in range(2):
+        old.addWidget(QtWidgets.QLabel("x"))
+    settings.setValue("window/plot_column", old.saveState())
+    settings.sync()
+    win = _window(ini)
+    assert win.pane.scanner_view.isVisible() and win.pane.scanner_view.height() >= 200
+    _dispose(win)
 
 
 def test_settings_are_saved_before_the_stir_setup_may_restart_the_viewer(app: QtWidgets.QApplication, ini, monkeypatch):

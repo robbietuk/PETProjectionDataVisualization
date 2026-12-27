@@ -110,6 +110,14 @@ first release, everything under Unreleased below is the work since the viewer wa
   an INI file in the user's configuration folder (e.g.
   `~/.config/PETProjectionDataVisualization/viewer.ini` on Linux) and saved when the window closes.
   *Settings* can also hide the line profile; with no plot shown, the image takes the room.
+- **3D scanner view (#54).** A card at the top of the plot column shows the scanner in 3D, with the lines
+  of response of the current sinogram, viewgram or tangential slice, the detectors they end on, and the
+  line under the cursor (or the frozen one). A viewgram is drawn with its image. Drag, the wheel and
+  double-click, or the arrow keys, `+` / `-` and Home, rotate, zoom and reset it; it never changes the
+  slice. It needs STIR data from a cylindrical scanner; other data shows a note, and the demo has an invented scanner.
+  *Settings* hides it, and the choice is remembered. The saved heights of the plots start afresh once.
+  Buttons turn it *Along axis*, to the *Side*, or to *Face view* (along the lines of the current view), and while
+  a single TOF bin is shown, the part of the line it covers is drawn thicker.
 - **STIR setup window.** Opening a `.hs` file when `stir` cannot be imported opens a window that
   says what is missing. It has a path box with Browse, a short how-to for conda and source builds,
   a **Test** button that tries the import and reports a Python-version mismatch, and **Save and open**. Saving
