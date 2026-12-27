@@ -155,7 +155,7 @@ def describe_slice(title: str, image: SliceImage, stats: SliceStats) -> str:
         f"non-zero:    {100 * stats.nonzero_fraction:.1f} %",
     ]
     if stats.nonfinite:
-        lines.append(f"not finite:  {stats.nonfinite} of {rows * cols}  (NaN or infinite, left out of the statistics)")
+        lines.append(f"not finite:  {stats.nonfinite} of {rows * cols}  (left out)")
     return "\n".join(lines)
 
 

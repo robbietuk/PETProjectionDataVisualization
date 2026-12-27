@@ -5,7 +5,7 @@ import numpy as np
 
 from pet_projection_data_visualization.model import ProjDataset
 from pet_projection_data_visualization.sources import ArraySource
-from pet_projection_data_visualization.viewmodel import ProjectionPaneViewModel
+from pet_projection_data_visualization.viewmodel import LevelMode, ProjectionPaneViewModel
 
 
 def _pane(*axial: list[list[float]]) -> ProjectionPaneViewModel:
@@ -23,7 +23,7 @@ GOOD = [[0.0, 1.0], [1.0, 1.0], [1.0, 1.0]]
 def test_a_slice_says_how_many_values_are_not_finite():
     pane = _pane(BAD)
     assert "4 not finite" in pane.context
-    assert "not finite:  4 of 6  (NaN or infinite, left out of the statistics)" in pane.info_text.splitlines()
+    assert "not finite:  4 of 6  (left out)" in pane.info_text.splitlines()
 
 
 def test_a_slice_without_a_finite_value_says_so_too():
@@ -48,6 +48,11 @@ def test_the_count_follows_the_slice():
 
 
 def test_the_count_is_shown_beside_the_other_chips():
-    pane = _pane(BAD)
+    pane = _pane(BAD, GOOD)
+    pane.set_value("axial", 1)
+    pane.set_level_mode(LevelMode.LOCKED)
+    pane.set_value("axial", 0)
+    assert pane.context[-2].startswith("Levels locked") and pane.context[-1] == "4 not finite"
+    pane.set_level_mode(LevelMode.ADAPTIVE)
     pane.set_log_display(True)
-    assert "log(1 + x)" in pane.context and "4 not finite" in pane.context
+    assert pane.context[-2:] == ("log(1 + x)", "4 not finite")
