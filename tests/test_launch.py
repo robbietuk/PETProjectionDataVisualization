@@ -144,6 +144,43 @@ def test_a_plain_python_script_opens_reads_closes_and_reopens_a_file(tmp_path: P
     assert done.returncode == 0 and "freed 4" in done.stdout, done.stderr
 
 
+THREAD_SCRIPT = """
+import os, threading
+from PySide6 import QtCore, QtWidgets
+from pet_projection_data_visualization.app import launch
+
+errors = []
+
+
+def run():
+    try:
+        launch(demo=True)
+    except RuntimeError as error:
+        errors.append(str(error))
+
+
+thread = threading.Thread(target=run)
+thread.start()
+thread.join()
+assert len(errors) == 1 and "main thread" in errors[0], errors
+assert QtWidgets.QApplication.instance() is None, "the refused launch left a QApplication in its thread"
+
+app = QtWidgets.QApplication([])
+QtCore.QTimer.singleShot(50, app.closeAllWindows)
+assert launch(demo=True) == 0
+print("launched from the main thread", flush=True)
+os._exit(0)  # PySide6 can crash while Python shuts down (see conftest.py), which is not what is tested
+"""
+
+
+def test_launch_from_another_thread_is_refused_and_python_goes_on(tmp_path: Path):
+    """It used to end Python with a segmentation fault (#127), hence the process of its own."""
+    script = tmp_path / "script.py"
+    script.write_text(THREAD_SCRIPT, encoding="utf-8")
+    done = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, timeout=120, check=False)
+    assert done.returncode == 0 and "launched from the main thread" in done.stdout, done.stderr
+
+
 def test_launch_frees_everything_after_playback(opened):
     """The play timer must not go on reading slices for a window that is gone."""
     ticks = []

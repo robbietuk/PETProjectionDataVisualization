@@ -4,7 +4,7 @@
 
 from .bindings import BindingRegistry, observed_names
 from .camera import ALONG_AXIS, SIDE, Camera, facing_view
-from .formatting import EMPTY_PAGE_HINT, FILE_DIALOG_FILTER, PATH_PLACEHOLDER
+from .formatting import EMPTY_PAGE_HINT, FILE_DIALOG_FILTER, PATH_PLACEHOLDER, level_caption
 from .observable import ObservableObject, Observed
 from .options import (
     COLORMAP_OPTIONS,
@@ -82,6 +82,7 @@ __all__ = [
     "build_boxes",
     "build_scene",
     "facing_view",
+    "level_caption",
     "next_play_value",
     "observed_names",
     "play_blocker",

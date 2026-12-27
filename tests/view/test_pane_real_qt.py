@@ -605,7 +605,7 @@ def test_the_scanner_view_shows_the_viewgram_in_the_images_colours(win):
 
 @pytest.mark.parametrize("change", ["hsv", "cyclic"])
 def test_colours_that_are_no_colour_map_reach_the_scanner_view_and_do_not_stop_the_slices(win, app, change):
-    """The colour bar's own menu offers HSV, of which pyqtgraph makes no ``ColorMap``."""
+    """The viewer hides the colour bar's own menu, which offers these. pyqtgraph makes no ``ColorMap`` of HSV."""
     vm, view, gradient = win.vm.pane, win.pane.scanner_view, win.pane.hist.gradient
     vm.set_slice_mode(ImageType.VIEWGRAM)
     before = need(view._image)
