@@ -33,7 +33,9 @@ requirements:
   run:
     - python >=${{ python_min }}
     - numpy >=1.24.3
-    - pyside6 >=6.6
+    # pyproject.toml excludes 6.12 only for Python 3.11, where 6.12.0 crashes the viewer on Linux. A noarch
+    # package has one list for every Python, so it is excluded for all; without it, pip check fails on 3.11.
+    - pyside6 >=6.6,!=6.12.*
     - pyqtgraph >=0.13.7
     # STIR's SWIG python bindings; not on PyPI, so absent from pyproject.toml.
     - stir
