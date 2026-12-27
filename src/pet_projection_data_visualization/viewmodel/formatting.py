@@ -9,7 +9,26 @@ import os
 import re
 from pathlib import Path
 
-from ..model import HeaderReport, ProjDataInfo, Selection, SliceImage, SliceMode, SliceStats, TofMode
+from ..model import (
+    ARRAY_FILE_TYPES,
+    FILE_TYPES,
+    INTERFILE,
+    HeaderReport,
+    ProjDataInfo,
+    Selection,
+    SliceImage,
+    SliceMode,
+    SliceStats,
+    TofMode,
+)
+
+# what the view says about opening a file
+FILE_DIALOG_FILTER = f"Projection data ({' '.join(f'*{t.suffix}' for t in FILE_TYPES)});;All files (*)"
+PATH_PLACEHOLDER = f"path to {' / '.join(t.suffix for t in FILE_TYPES)}"
+EMPTY_PAGE_HINT = (
+    f"Open an Interfile header ({INTERFILE.suffix}), a {'/'.join(t.suffix for t in ARRAY_FILE_TYPES)} array, "
+    "or try the synthetic TOF demo."
+)
 
 
 def describe_dataset(info: ProjDataInfo) -> str:
@@ -67,7 +86,7 @@ def describe_header_check(header: HeaderReport | None, misread: bool) -> str:
     return "\n".join(f"- {part}" for part in parts)
 
 
-_FORMAT_BY_SUFFIX = {".hs": "Interfile (read with STIR)", ".npy": "numpy .npy", ".npz": "numpy .npz"}
+_FORMAT_BY_SUFFIX = {t.suffix: t.description for t in FILE_TYPES}
 
 
 def describe_format(info: ProjDataInfo, path: str = "") -> str:

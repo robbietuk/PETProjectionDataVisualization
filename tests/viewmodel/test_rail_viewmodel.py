@@ -66,6 +66,7 @@ def test_a_failed_load_keeps_the_data_summary():
         ({"format": "numpy .npz"}, "/x/a.hs", "numpy .npz"),  # the source knows best
         ({}, "/x/a.HS", "Interfile (read with STIR)"),
         ({}, "/x/a.npy", "numpy .npy"),
+        ({}, "/x/a.npz", "numpy .npz"),
         ({}, "/x/a.v", "v file"),
         ({}, "/x/noext", "file"),
         ({}, "", "in-memory data"),
