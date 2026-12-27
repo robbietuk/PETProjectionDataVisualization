@@ -29,12 +29,15 @@ _KEPT = {
     "GCC-exception-3.1": "GCC-exception-3.1.txt",
     "blessing": "blessing.txt",
 }
-# Texts in packaging/licenses/ that a licence refers to, added to what the package ships. STIR's LICENSE.txt names
-# the PARAPET licence and LGPL-2.1; LGPL-3.0 is a set of additions to GPL-3.0 and asks for a copy of both.
+# Texts in packaging/licenses/ that a licence, or a package's own licence file, refers to: added to what the package
+# ships. The keys are SPDX identifiers or package names. STIR's LICENSE.txt (the PARAPET licence is only STIR's) names
+# three licences without their texts; LGPL-3.0 is a set of additions to GPL-3.0 and asks for a copy of both.
 _REFERS_TO = {
-    "LicenseRef-PARAPET-license": ("PARAPET-license.txt", "LGPL-2.1-only.txt"),
+    "LicenseRef-PARAPET-license": ("Apache-2.0.txt", "PARAPET-license.txt", "LGPL-2.1-only.txt"),
     "LGPL-3.0-only": ("GPL-3.0-only.txt",),
     "LGPL-3.0-or-later": ("GPL-3.0-only.txt",),
+    "graphite2": ("LGPL-2.1-only.txt",),
+    "pcre2": ("PCRE2-LICENCE.md",),
 }
 
 
@@ -87,12 +90,12 @@ def _relative(path: str, prefixes: list[str]) -> str | None:
     return None
 
 
-def _kept_texts(licence: str, ships_text: bool) -> list[str]:
+def _kept_texts(package: str, licence: str, ships_text: bool) -> list[str]:
     """The files of packaging/licenses/ to add for a package with this SPDX expression. None when it ships no text
     and they do not cover its whole licence."""
     names = [w for w in re.findall(r"[\w.+-]+", licence) if w not in {"AND", "OR", "WITH"}]
     if ships_text:
-        return [text for n in names for text in _REFERS_TO.get(n, ())]
+        return [text for n in (package, *names) for text in _REFERS_TO.get(n, ())]
     return [_KEPT[n] for n in names] if all(n in _KEPT for n in names) else []
 
 
@@ -131,7 +134,7 @@ def license_datas(
                 toc.append((dest, str(f), "DATA"))
                 files.append(dest)
         licence = rec.get("license") or about.get("license") or ""
-        for text in _kept_texts(licence, ships_text=bool(files)):
+        for text in _kept_texts(name, licence, ships_text=bool(files)):
             dest = f"licenses/{name}/{text}"
             if dest not in files:
                 toc.append((dest, str(ROOT / "packaging" / "licenses" / text), "DATA"))

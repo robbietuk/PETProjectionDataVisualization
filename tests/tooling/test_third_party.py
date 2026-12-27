@@ -54,6 +54,7 @@ def test_gcc_and_sqlite_packages_get_the_texts_they_do_not_ship(licences):
 def test_stir_gets_the_texts_its_licence_refers_to(licences):
     files = licences(stir=(STIR, ["LICENSE.txt"]))
     assert files["licenses/stir/LICENSE.txt"] == "stir's own"
+    assert "Apache License" in files["licenses/stir/Apache-2.0.txt"]
     assert "Parapet Project" in files["licenses/stir/PARAPET-license.txt"]
     assert "GNU LESSER GENERAL PUBLIC LICENSE" in files["licenses/stir/LGPL-2.1-only.txt"]
 
@@ -63,12 +64,17 @@ def test_the_gpl_comes_with_the_lgpl_3_that_adds_to_it(licences):
     assert "GNU GENERAL PUBLIC LICENSE" in files["licenses/pyside6/GPL-3.0-only.txt"]
 
 
+def test_pcre2_gets_the_licence_its_own_file_only_points_to(licences):
+    files = licences(pcre2=("BSD-3-Clause", ["COPYING"]))
+    assert "Philip Hazel" in files["licenses/pcre2/PCRE2-LICENCE.md"]
+
+
 def test_other_packages_get_only_their_own_texts(licences):
     files = licences(numpy=("BSD-3-Clause", ["LICENSE.txt"]))
     assert [f for f in files if f.startswith("licenses/numpy/")] == ["licenses/numpy/LICENSE.txt"]
 
 
-@pytest.mark.parametrize("licence", ["MIT", "LGPL-3.0-only", STIR, "", None])
+@pytest.mark.parametrize("licence", ["MIT", "blessing AND MIT", "LGPL-3.0-only", STIR, "", None])
 def test_a_package_without_a_licence_text_fails_the_build(licences, licence):
     """Also what a missing package cache looks like. The texts kept here for STIR and Qt only add to their own."""
     with pytest.raises(SystemExit, match="no licence text for: other 1"):
