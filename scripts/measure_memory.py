@@ -1,20 +1,25 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Measure the memory the viewer's data model uses on large, synthetic TOF data (no STIR, no Qt).
+"""Measure the memory the viewer's data model uses (no Qt), on a file or on large, synthetic TOF data.
 
+    python scripts/measure_memory.py scan.hs [--stir-path DIR] [--cache-size 1024]
     python scripts/measure_memory.py [--tof-bins 33] [--views 272] [--tangential 415] [--rings 71]
                                      [--max-segment 4] [--cache-size 1024]
 
-The data are generated on demand, one (segment, TOF bin) at a time, the way a STIR file is read, so only
-what ``ProjDataset`` keeps is ever in memory. The script walks through what a user does (open, play the TOF
-bins, step through segments, switch to Sum/Mean/Max, lock to the global range, go back to a slice seen
-before) and prints, after each step:
+Give a file to learn what the viewer needs for it. The synthetic data are for comparing versions of the data
+model without STIR: they are generated on demand, one (segment, TOF bin) at a time, as a single array. STIR
+makes copies of its own while it reads a segment, so a STIR file needs more than synthetic data of its size.
 
-* ``peak RSS``: the process's peak resident set size so far (``getrusage``; Linux and macOS only),
-* ``peak traced``: the peak of Python and numpy allocations during that step (``tracemalloc``),
+The script walks through what a user does (open, play the TOF bins, step through segments, switch to
+Sum/Mean/Max, lock to the global range, go back to a slice seen before) and prints, for each step:
+
+* ``peak RSS``: the peak resident set size, that is all memory of the process, STIR's included. On Linux it is the
+  peak during that step. Where it cannot be reset (macOS) it is the peak so far, and the heading says so.
+  Windows has none,
+* ``traced``: the peak of Python and numpy allocations during that step (``tracemalloc``). STIR's are not in it,
 * ``cached``: the bytes held by the dataset's caches afterwards,
 * the time the step took.
 
-Run it once per setting in a fresh process: the peak RSS never goes down.
+Run it once per setting in a fresh process: memory that was freed may stay with the process.
 """
 
 from __future__ import annotations
@@ -25,11 +30,13 @@ import time
 import tracemalloc
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
+from pathlib import Path
 
 import numpy as np
 import numpy.typing as npt
 
-from pet_projection_data_visualization.model import ProjDataInfo, ProjDataset, Selection, TofMode
+from pet_projection_data_visualization.model import ProjDataInfo, ProjDataset, ProjDataSource, Selection, TofMode
+from pet_projection_data_visualization.sources.loader import make_source
 
 MIB = 1 << 20
 
@@ -56,21 +63,35 @@ class SyntheticTofSource:
             min_tof=-(tof_bins // 2),
             max_tof=tof_bins - 1 - tof_bins // 2,
         )
-        self.reads = 0
 
     def value(self, segment: int, tof_bin: int) -> float:
         return float(1 + tof_bin - self.info.min_tof + abs(segment))
 
     def get_segment(self, segment: int, tof_bin: int) -> npt.NDArray[np.float32]:
-        self.reads += 1
         return np.full(self.info.expected_shape(segment), self.value(segment, tof_bin), dtype=np.float32)
 
     def get_sinogram(self, segment: int, axial: int, tof_bin: int) -> npt.NDArray[np.float32]:
         return np.full((self.info.num_views, self.info.num_tangential), self.value(segment, tof_bin), dtype=np.float32)
 
 
+def reset_peak_rss() -> bool:
+    """Start a new peak resident set size at the present size. False where that is not possible: it is Linux only,
+    and some containers do not allow it."""
+    try:
+        Path("/proc/self/clear_refs").write_text("5", encoding="ascii")
+    # guardlint: ignore[exceptions/no-silent-fallback] False is documented, and the report says "so far"
+    except OSError:
+        return False
+    return True
+
+
 def peak_rss_mib() -> float | None:
-    """Peak resident set size of this process so far, in MiB (None where ``resource`` is missing)."""
+    """Peak resident set size of this process in MiB, since ``reset_peak_rss`` if that worked, else since the
+    process started (None where there is no such number, on Windows)."""
+    if sys.platform == "linux":  # getrusage does not notice a reset
+        for line in Path("/proc/self/status").read_text(encoding="utf-8").splitlines():
+            if line.startswith("VmHWM:"):
+                return int(line.split()[1]) / 1024
     try:
         import resource
     # guardlint: ignore[exceptions/no-silent-fallback] None is documented, and the report shows no number
@@ -84,8 +105,20 @@ def cached_mib(ds: ProjDataset) -> float:
     return ds.cached_bytes / MIB
 
 
+class CountedSource:
+    """The segments of ``source``, and how many were read."""
+
+    def __init__(self, source: ProjDataSource) -> None:
+        self.info, self.reads, self._source = source.info, 0, source
+
+    def get_segment(self, segment: int, tof_bin: int) -> npt.NDArray[np.float32]:
+        self.reads += 1
+        return self._source.get_segment(segment, tof_bin)
+
+
 @contextmanager
 def step(name: str, ds: ProjDataset, rows: list[dict[str, object]]) -> Generator[None, None, None]:
+    reset_peak_rss()
     tracemalloc.reset_peak()
     base = tracemalloc.get_traced_memory()[0]
     t0 = time.perf_counter()
@@ -102,19 +135,20 @@ def step(name: str, ds: ProjDataset, rows: list[dict[str, object]]) -> Generator
     )
 
 
-def run(
-    src: SyntheticTofSource, cache_bytes: int | None, report: Callable[[str], None] = print
-) -> list[dict[str, object]]:
+def run(src: ProjDataSource, cache_bytes: int | None, report: Callable[[str], None] = print) -> list[dict[str, object]]:
     """Walk through a typical session; returns one row per step (also printed through ``report``)."""
     info = src.info
-    seg_mib = info.num_views * info.num_axial(0) * info.num_tangential * 4 / MIB
+    largest = max(info.segments, key=info.num_axial)
+    seg_mib = info.num_views * info.num_axial(largest) * info.num_tangential * 4 / MIB
     report(
         f"data: {info.num_tof_bins} TOF bins, {info.num_views} views, {info.num_tangential} tangential, "
-        f"segments {info.min_segment}..{info.max_segment}; segment 0 is {seg_mib:.1f} MiB per TOF bin, "
+        f"segments {info.min_segment}..{info.max_segment}; segment {largest} is {seg_mib:.1f} MiB per TOF bin, "
         f"{seg_mib * info.num_tof_bins:.0f} MiB for all bins; total {info.total_bins * 4 / MIB:.0f} MiB"
     )
     report(f"cache budget: {'unlimited' if cache_bytes is None else f'{cache_bytes / MIB:.0f} MiB'}")
-    report(f"start: peak RSS {peak_rss_mib() or float('nan'):.0f} MiB")
+    per_step = reset_peak_rss()
+    start = peak_rss_mib()
+    report(f"start: RSS {'n/a' if start is None else f'{start:.0f} MiB'}")
     tracemalloc.start()
     rows: list[dict[str, object]] = []
     ds = ProjDataset(src, cache_bytes=cache_bytes)
@@ -137,25 +171,33 @@ def run(
         ds.global_range(sel)
     with step("global range, Sum", ds, rows):
         ds.global_range(Selection.initial(info).with_tof_mode(TofMode.SUM))
-    reads = src.reads
+    counted = CountedSource(src)
+    ds.source = counted
     with step("back to a cached slice (Sum, last segment)", ds, rows):
         ds.segment_array(info.max_segment, TofMode.SUM)
-    rows[-1]["rereads"] = src.reads - reads
+    rows[-1]["rereads"] = counted.reads
     tracemalloc.stop()
-    report(f"{'step':45} {'peak RSS':>9} {'traced':>9} {'cached':>9} {'time':>8}")
+    peak_heading = "peak RSS" if per_step else "peak RSS so far"
+    report(f"{'step':45} {peak_heading:>15} {'traced':>9} {'cached':>9} {'time':>8}")
     for r in rows:
         rss = r["peak_rss_mib"]
         report(
-            f"{r['step']!s:45} {'n/a' if rss is None else f'{rss:.0f} MiB':>9} "
+            f"{r['step']!s:45} {'n/a' if rss is None else f'{rss:.0f} MiB':>15} "
             f"{r['peak_traced_mib']:6.0f} MiB {r['cached_mib']:6.0f} MiB {r['seconds']:7.3f}s"
         )
+    peaks = [r["peak_rss_mib"] for r in rows if isinstance(r["peak_rss_mib"], float)]
+    if start is not None and peaks:
+        above = max(peaks) - start
+        report(f"highest peak: {above:.0f} MiB above the start, {above / seg_mib:.1f} times segment {largest}")
     report(f"re-reads when going back to the cached slice: {rows[-1]['rereads']}")
     return rows
 
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    p.add_argument("--tof-bins", type=int, default=33)
+    p.add_argument("file", nargs="?", help="a file the viewer opens (.hs, .npy, .npz); without it, synthetic data")
+    p.add_argument("--stir-path", metavar="DIR", help="folder with STIR's Python module, as for the viewer")
+    p.add_argument("--tof-bins", type=int, default=33, help="this and the next four: size of the synthetic data")
     p.add_argument("--views", type=int, default=272)
     p.add_argument("--tangential", type=int, default=415)
     p.add_argument("--rings", type=int, default=71, help="axial positions of segment 0")
@@ -172,7 +214,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     a = build_parser().parse_args(argv)
-    src = SyntheticTofSource(a.tof_bins, a.views, a.tangential, a.rings, a.max_segment)
+    src = (
+        make_source(a.file, a.stir_path)
+        if a.file
+        else SyntheticTofSource(a.tof_bins, a.views, a.tangential, a.rings, a.max_segment)
+    )
     run(src, None if a.cache_size < 0 else a.cache_size * MIB)
     return 0
 

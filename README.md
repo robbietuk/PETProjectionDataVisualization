@@ -445,7 +445,7 @@ accepted). The old tool is still part of STIR as `stir.projdata_visualisation` a
   sinograms or viewgrams under the cursor (one per TOF bin) are always kept, even if they are larger. Sum/Mean/Max and *Global
   range* keep what they read only while there is room. Mean is worked out from Sum, so the two share one result. Peak memory is roughly the cache plus four to six segments'
   worth of working arrays while whole segments are read (measured with STIR 6.5.0 on Linux, on a file with 27 TOF
-  bins; `python scripts/measure_memory.py` measures synthetic data). A single sinogram or viewgram usually needs less than
+  bins; `python scripts/measure_memory.py my_sinogram.hs` measures your file). A single sinogram or viewgram usually needs less than
   one segment, in every reduction. Hovering reads single sinograms or viewgrams, not whole segments.
 * Tested in CI with PySide6 >= 6.6 and pyqtgraph >= 0.13.7 on Linux, macOS and Windows (Python 3.11 to 3.15), and against real STIR from conda-forge (Python 3.11 to 3.14).
 * PySide6 6.12.0 on Linux gives back references to `None`, `True` and `False` that it never took (about 64 per
