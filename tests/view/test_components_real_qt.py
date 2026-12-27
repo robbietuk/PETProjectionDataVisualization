@@ -24,6 +24,20 @@ def app():
 
 
 @pytest.mark.parametrize(
+    ("text", "shown"),
+    [
+        ("STIR found in /opt/stir", "STIR found in /opt/stir"),
+        (r"in C:\Users\robert\miniforge3\stir now", r"in C:\|Users\|robert\|miniforge3\|stir now"),
+        ("/home/robert/miniforge3/stir/", "/|home/|robert/|miniforge3/|stir/"),
+        ("D:\\" + "x" * 25 + "\\stir", "D:\\|" + "|".join("x" * 25) + "|\\|stir"),
+        ("y" * 25, "|".join("y" * 25)),
+    ],
+)
+def test_long_paths_break_after_separators_and_long_names_anywhere(text: str, shown: str):
+    assert ui.breakable(text) == shown.replace("|", "\u200b")
+
+
+@pytest.mark.parametrize(
     "make",
     [lambda: ui.SegmentedControl(SLICE_MODE_OPTIONS), lambda: ui.ChoiceCombo(SLICE_MODE_OPTIONS)],
     ids=["segmented", "combo"],
