@@ -10,6 +10,7 @@ import subprocess
 import sys
 import types
 import warnings
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -35,6 +36,7 @@ from pet_projection_data_visualization.stir_interface.stir_config import (
     config_dir,
     config_file_path,
     current_python,
+    expand_home,
     extension_python_versions,
     find_stir_tables,
     load_saved_path,
@@ -849,6 +851,31 @@ def test_actions_test_save_and_apply_with_restart(tmp_path, monkeypatch):
     ((loc, args),) = restarts
     assert loc == locate_stir(str(inst))
     assert args == ["--stir-path", str(inst), "--theme", "light", "--", "-odd name.hs"]
+
+
+def test_actions_take_a_path_in_the_home_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    needs_library_path(monkeypatch)
+    monkeypatch.setenv("HOME", str(tmp_path))  # POSIX
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))  # Windows
+    inst = str(fake_install(tmp_path / "inst"))
+    restarts = list[Sequence[str]]()
+    actions = StirSetupActions(
+        restartable=True, config_file=tmp_path / "c.json", restart=lambda _loc, args: restarts.append(args) or True
+    )
+    typed = str(Path("~") / "inst")
+    assert actions.test(typed).ok
+    actions.save(typed)
+    assert load_saved_path(tmp_path / "c.json") == inst and saved_path_needs_library_path(tmp_path / "c.json")
+    assert actions.apply(typed, "a.hs") is None
+    assert actions.stir_path == inst and restarts == [["--stir-path", inst, "--", "a.hs"]]
+
+
+def test_expand_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("HOME", str(tmp_path))  # POSIX
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))  # Windows
+    assert Path(expand_home("~/a b.hs")) == tmp_path / "a b.hs"
+    assert expand_home("~no-such-user-here/x.hs") == "~no-such-user-here/x.hs"  # kept, not an error
+    assert expand_home("data/../x.hs") == "data/../x.hs"
 
 
 def test_a_restart_keeps_the_cache_size(tmp_path, monkeypatch):
