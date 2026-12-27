@@ -179,19 +179,24 @@ def _ctrl_c_closes(window: ViewerWindow) -> Generator[None, None, None]:
         return
     window_ref = weakref.ref(window)  # Qt may keep a timer's callback for longer
     del window
-    pressed = False
+    pressed = closing = False
 
     def on_ctrl_c(_signal: int, _frame: object) -> None:
         nonlocal pressed
+        if closing:  # an interrupt now would leave the window open, or this handler set
+            return
         if pressed:  # the window has not closed yet: get out of whatever keeps Python busy
             raise KeyboardInterrupt
         pressed = True  # no more here: this runs in the middle of any Python code, such as a paint event
 
     def close_if_pressed() -> None:
+        nonlocal closing
         open_window = window_ref()
         if pressed and open_window is not None and shiboken6.isValid(open_window):
+            closing = True
             timer.stop()
             open_window.close()
+            closing = False
 
     # Python runs a handler only between two steps of Python code, and Qt waits for events without running any
     timer = QtCore.QTimer()
@@ -201,6 +206,7 @@ def _ctrl_c_closes(window: ViewerWindow) -> Generator[None, None, None]:
     try:
         yield
     finally:
+        closing = True
         timer.stop()
         if signal.getsignal(signal.SIGINT) is on_ctrl_c:  # else the caller has set another one meanwhile
             signal.signal(signal.SIGINT, signal.default_int_handler)

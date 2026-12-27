@@ -478,6 +478,19 @@ def test_a_second_ctrl_c_interrupts_code_that_does_not_end(opened, pythons_ctrl_
     assert interrupted == [True]
 
 
+def test_a_second_ctrl_c_while_the_window_closes_does_not_keep_it_open(monkeypatch, pythons_ctrl_c, gave_up):
+    def close(self: ViewerWindow, close=ViewerWindow.close) -> bool:
+        signal.raise_signal(signal.SIGINT)
+        return close(self)
+
+    monkeypatch.setattr(ViewerWindow, "close", close)
+    QtCore.QTimer.singleShot(0, lambda: signal.raise_signal(signal.SIGINT))
+    with pytest.raises(KeyboardInterrupt):
+        app_module.launch(small_demo())
+    assert not gave_up
+    assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
+
+
 def _own_handler(_signal: int, _frame: object) -> None:
     """What a program may do at Ctrl-C."""
 
