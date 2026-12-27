@@ -1,23 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The file types that the viewer opens: the one list that the loader and every text about them use."""
+"""The file types that the viewer opens, each as the suffix of the file name in lower case: the one list that
+the loader and every text about them use. How a type is described to the user is in ``viewmodel/formatting.py``."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Final
 
-
-@dataclass(frozen=True)
-class FileType:
-    """A file type, recognised by the suffix of the file name (in lower case)."""
-
-    suffix: str
-    description: str
-
-
-INTERFILE: Final = FileType(".hs", "Interfile (read with STIR)")
-NUMPY_ARRAY: Final = FileType(".npy", "numpy .npy")
-NUMPY_ARCHIVE: Final = FileType(".npz", "numpy .npz")
+INTERFILE: Final = ".hs"  # read with STIR
+NUMPY_ARRAY: Final = ".npy"
+NUMPY_ARCHIVE: Final = ".npz"
 
 ARRAY_FILE_TYPES: Final = (NUMPY_ARRAY, NUMPY_ARCHIVE)  # read without STIR
 FILE_TYPES: Final = (INTERFILE, *ARRAY_FILE_TYPES)

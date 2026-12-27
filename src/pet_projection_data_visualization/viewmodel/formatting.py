@@ -22,11 +22,10 @@ from ..model import (
 )
 
 # what the view says about opening a file
-FILE_DIALOG_FILTER = f"Projection data ({' '.join(f'*{t.suffix}' for t in FILE_TYPES)});;All files (*)"
-PATH_PLACEHOLDER = f"path to {' / '.join(t.suffix for t in FILE_TYPES)}"
+FILE_DIALOG_FILTER = f"Projection data ({' '.join(f'*{suffix}' for suffix in FILE_TYPES)});;All files (*)"
+PATH_PLACEHOLDER = f"path to {' / '.join(FILE_TYPES)}"
 EMPTY_PAGE_HINT = (
-    f"Open an Interfile header ({INTERFILE.suffix}), a {'/'.join(t.suffix for t in ARRAY_FILE_TYPES)} array, "
-    "or try the synthetic TOF demo."
+    f"Open an Interfile header ({INTERFILE}), a {'/'.join(ARRAY_FILE_TYPES)} array, or try the synthetic TOF demo."
 )
 
 
@@ -85,7 +84,10 @@ def describe_header_check(header: HeaderReport | None, misread: bool) -> str:
     return "\n".join(f"- {part}" for part in parts)
 
 
-_FORMAT_BY_SUFFIX = {t.suffix: t.description for t in FILE_TYPES}
+_FORMAT_BY_SUFFIX = {
+    INTERFILE: "Interfile (read with STIR)",
+    **{suffix: f"numpy {suffix}" for suffix in ARRAY_FILE_TYPES},
+}
 
 
 def describe_format(info: ProjDataInfo, path: str = "") -> str:

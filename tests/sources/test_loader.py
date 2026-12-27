@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 import sys
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -8,6 +9,7 @@ from fakes import FakeProjData, small_demo
 from pet_projection_data_visualization.model import ARRAY_FILE_TYPES
 from pet_projection_data_visualization.sources.loader import make_source
 from pet_projection_data_visualization.stir_interface import StirNotFoundError
+from pet_projection_data_visualization.viewmodel.formatting import describe_format
 
 
 def test_npy_path(tmp_path):
@@ -15,17 +17,19 @@ def test_npy_path(tmp_path):
     assert make_source(str(tmp_path / "x.npy")).info.num_tangential == 5
 
 
-@pytest.mark.parametrize("file_type", ARRAY_FILE_TYPES, ids=lambda t: t.suffix)
-def test_every_array_file_type_opens_without_stir(monkeypatch, tmp_path, file_type):
+@pytest.mark.parametrize("suffix", ARRAY_FILE_TYPES)
+def test_every_array_file_type_opens_without_stir(monkeypatch, tmp_path, suffix):
     monkeypatch.setitem(sys.modules, "stir", None)
-    path = tmp_path / f"x{file_type.suffix}"
+    path = tmp_path / f"x{suffix}"
     segment = np.zeros((4, 3, 5), dtype=np.float32)
     with path.open("wb") as f:
-        if file_type.suffix == ".npz":
+        if suffix == ".npz":
             np.savez(f, segment_0=segment)
         else:
             np.save(f, segment)
-    assert make_source(path).info.extra["format"].startswith(file_type.description)
+    info = make_source(path).info
+    without = replace(info, extra={})  # then the view model describes the format by the file name, in the same words
+    assert describe_format(info, str(path)).startswith(describe_format(without, str(path)))
 
 
 def test_suffix_check_is_case_insensitive(tmp_path):

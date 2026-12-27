@@ -34,7 +34,7 @@ def test_help_names_every_file_type():
     from pet_projection_data_visualization.model import FILE_TYPES
 
     text = build_parser().format_help()
-    assert [t.suffix for t in FILE_TYPES if t.suffix not in text] == []
+    assert [suffix for suffix in FILE_TYPES if suffix not in text] == []
 
 
 def test_theme_option():

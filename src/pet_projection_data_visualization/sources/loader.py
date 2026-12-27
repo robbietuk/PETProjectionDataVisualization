@@ -12,8 +12,6 @@ from ..model.file_types import ARRAY_FILE_TYPES
 from ..model.info import ProjDataSource
 from .array_source import ArraySource
 
-_ARRAY_SUFFIXES = tuple(t.suffix for t in ARRAY_FILE_TYPES)
-
 
 def _is_source(obj: object) -> TypeGuard[ProjDataSource]:
     """Duck-typed on purpose (not ``isinstance(obj, ProjDataSource)``, which skips dynamic attributes)."""
@@ -29,7 +27,7 @@ def _is_stir_projdata(obj: object) -> bool:
 def make_source(obj: object, stir_path: str | None = None) -> ProjDataSource:
     """``obj`` may be a path (``.npy``/``.npz``, or a STIR file such as ``.hs``), an existing
     ``ProjDataSource``, or a ``stir.ProjData`` object."""
-    if isinstance(obj, (str, os.PathLike)) and Path(obj).suffix.lower() in _ARRAY_SUFFIXES:
+    if isinstance(obj, (str, os.PathLike)) and Path(obj).suffix.lower() in ARRAY_FILE_TYPES:
         return ArraySource.from_file(obj)
     if not isinstance(obj, (str, os.PathLike)) and _is_source(obj):
         return obj

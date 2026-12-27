@@ -749,6 +749,7 @@ def _in_error(file: File, node: ast.AST) -> bool:
         "def title(s):\n    return f'Sinogram  segment {s}'",
         "from enum import Enum\nclass Mode(Enum):\n    A = 'Single TOF bin'",
         "NO_GEOMETRY = 'No scanner geometry in this data'",
+        "HS = FileType('.hs', 'Interfile (read with STIR)')",
         "LABELS = {'segment': 'Segment'}",
         "def label():\n    return 'Axial position'",
     ],
@@ -784,5 +785,5 @@ def no_display_text_in_model(file: File) -> Iterator[tuple[ast.AST, str]]:
             )
             is_label = is_member or isinstance(parents[0], ast.Return)
             is_label = is_label or (isinstance(parents[0], ast.Dict) and node in parents[0].values)
-            if re.match(r"[A-Z][a-z]*\b" if is_label else r"[A-Z]\w* \w+ \w", node.value):
+            if re.match(r"[A-Z][a-z]*\b" if is_label else r"[A-Z]\w* \(?\w+ \w", node.value):
                 yield node, f"`{node.value}` is a label for the screen"
