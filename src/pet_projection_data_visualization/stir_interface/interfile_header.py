@@ -272,7 +272,8 @@ class InterfileHeader:
 
     @property
     def _data_sets(self) -> int:
-        """The number of data sets in the header (Siemens prompts and randoms, time frames, energy windows): STIR shows the first."""
+        """The number of data sets in the header (Siemens prompts and randoms, time frames, energy windows). STIR
+        shows the first."""
         counts = math.prod(max(1, _int(self.values.get(count)) or 1) for count in _COUNTS)
         with_offset = (int(found[1]) for key in self.values if (found := re.fullmatch(rf"{_OFFSET}\[(\d+)\]", key)))
         return max(counts, *with_offset, 1)
@@ -307,8 +308,8 @@ class InterfileHeader:
             raise SkippedOffsetError(
                 f"the header {_shown(self.path.name)} has a '{_OFFSET}' line ({self.skipped_offset:,}) that is not "
                 f"below '!{_TYPE_OF_DATA} := PET'. STIR skips it there and reads from the start of the data file. "
-                f"Move it below that line (add the line if there is none), written as '{_OFFSET}[1] := {self.skipped_offset}'. If the data starts at the "
-                "beginning of the file, remove it"
+                f"Move it below that line (add the line if there is none), written as '{_OFFSET}[1] := "
+                f"{self.skipped_offset}'. If the data starts at the beginning of the file, remove it"
             )
 
     def refuse_different_scaling_factors(self) -> None:
@@ -319,8 +320,8 @@ class InterfileHeader:
         if other is not None:  # by more than the rounding of the float32 values
             raise ScalingFactorsError(
                 f"the header {_shown(self.path.name)} gives different values in '{_SCALING_FACTORS}[1]', such as "
-                f"{first:.9g} and {other:.9g}. STIR would use {first:.9g} for all of the data. Multiply the data by its "
-                "factors first, and then remove the line from the header"
+                f"{first:.9g} and {other:.9g}. STIR would use {first:.9g} for all of the data. Multiply the data by "
+                "its factors first, and then remove the line from the header"
             )
 
     def refuse_missing_matrix_size(self) -> None:

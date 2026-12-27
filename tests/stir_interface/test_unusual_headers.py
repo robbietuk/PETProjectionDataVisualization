@@ -130,6 +130,13 @@ def test_the_data_sets_are_counted(tmp_path: Path, lines: tuple[str, ...], expec
     assert data_sets(write(tmp_path, *lines, extra=4)) == expected
 
 
+def test_the_second_data_set_may_start_right_after_the_first(tmp_path: Path):
+    """The usual file: the first data set has exactly the size that the header describes."""
+    size = 4 * FakeGateway().source.info.total_bins
+    offsets = "data offset in bytes[1] := 0", f"data offset in bytes[2] := {size}"
+    assert data_sets(write(tmp_path, "number of time frames := 2", PET, *offsets, extra=size)) == 2
+
+
 @pytest.mark.parametrize("extra", [0, -4])
 def test_a_file_with_the_data_of_one_set_has_one(tmp_path: Path, extra: int):
     """STIR writes the number of time frames of the scan also when it writes one of them."""
