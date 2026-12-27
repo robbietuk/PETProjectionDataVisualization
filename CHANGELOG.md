@@ -183,6 +183,9 @@ These came out of two independent code reviews, before the split from STIR:
   Python used to crash if there was memory for STIR's copy of the segment but not for the viewer's (#128).
 - `python -m pet_projection_data_visualization` no longer runs a `stir.py` that lies in the current folder, such as
   beside downloaded data. The `pet-projection-data-visualization` command never did (#182).
+- *File > Save image* says where it saved the picture, and shows an error when it could not, such as in a folder
+  that may not be written to. It used to say nothing in both cases. A name without a picture ending gets `.png` (#294).
+- *File > Save image* during playback saves the slice that was on screen when it was chosen, not a later one (#310).
 - A right-click on the colour bar no longer opens a second menu of colour maps. It changed the picture but not the
   *Colour map* list, and the name in the list was the one saved for the next session (#124).
 - The Linux app uses the system's font settings. It showed another font, often one with serifs, on every computer
