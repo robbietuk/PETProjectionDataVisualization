@@ -181,6 +181,53 @@ def test_launch_from_another_thread_is_refused_and_python_goes_on(tmp_path: Path
     assert done.returncode == 0 and "launched from the main thread" in done.stdout, done.stderr
 
 
+NO_DISPLAY_SCRIPT = """
+import os
+
+from PySide6 import QtCore, QtWidgets
+
+from pet_projection_data_visualization.app import launch
+
+try:
+    launch(demo=True)
+except RuntimeError as error:
+    assert "no display" in str(error), error
+else:
+    raise AssertionError("launch returned")
+assert QtWidgets.QApplication.instance() is None, "the refused launch left a QApplication"
+
+# a program that already has a QApplication found a platform without these variables
+app = QtWidgets.QApplication(["script", "-platform", "offscreen"])
+QtCore.QTimer.singleShot(50, app.closeAllWindows)
+assert launch(demo=True) == 0
+print("launched in the caller's application", flush=True)
+os._exit(0)  # as in THREAD_SCRIPT
+"""
+
+
+def _without_display() -> dict[str, str]:
+    names = ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM", "XDG_SESSION_TYPE")
+    return {name: value for name, value in os.environ.items() if name not in names}
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Windows and macOS always have a display")
+def test_launch_without_a_display_is_refused_and_python_goes_on(tmp_path: Path):
+    """Qt used to abort Python (#297), hence the process of its own."""
+    script = tmp_path / "script.py"
+    script.write_text(NO_DISPLAY_SCRIPT, encoding="utf-8")
+    done = subprocess.run(
+        [sys.executable, str(script)], capture_output=True, text=True, timeout=120, check=False, env=_without_display()
+    )
+    assert done.returncode == 0 and "launched in the caller's application" in done.stdout, done.stderr
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Windows and macOS always have a display")
+def test_the_command_line_says_that_there_is_no_display():
+    command = [sys.executable, "-m", "pet_projection_data_visualization", "--demo"]
+    done = subprocess.run(command, capture_output=True, text=True, timeout=120, check=False, env=_without_display())
+    assert done.returncode == 1 and "no display" in done.stderr and "Traceback" not in done.stderr, done.stderr
+
+
 def test_launch_frees_everything_after_playback(opened):
     """The play timer must not go on reading slices for a window that is gone."""
     ticks = []

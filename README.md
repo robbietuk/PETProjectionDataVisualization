@@ -221,6 +221,8 @@ Import and call `launch` in the main thread. Called from another one, such as a 
 prompt, it raises a `RuntimeError`, because Qt's windows only work in the main thread. To keep the prompt, start the
 viewer from a terminal.
 
+On Linux without a display, such as over SSH or in a notebook on a server, `launch` raises a `RuntimeError` too.
+
 In a program with Qt windows of its own, `launch` changes neither their look nor pyqtgraph's settings.
 
 **To make an in-memory object like one you already have, copy it** with `stir.ProjDataInMemory(proj_data)`. This copies the

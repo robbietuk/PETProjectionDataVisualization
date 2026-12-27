@@ -86,7 +86,7 @@ def test_main_passes_the_cache_size_in_bytes(monkeypatch):
     monkeypatch.setitem(
         sys.modules,
         "pet_projection_data_visualization.app",
-        types.SimpleNamespace(launch=lambda *a, **kw: calls.append((a, kw)) or 0),
+        types.SimpleNamespace(NoDisplayError=RuntimeError, launch=lambda *a, **kw: calls.append((a, kw)) or 0),
     )
     assert main(["--demo", "--cache-size", "3"]) == 0
     assert calls[0][1]["cache_bytes"] == 3 << 20
@@ -109,7 +109,9 @@ def test_the_filename_option_wins_over_the_positional_path(monkeypatch):
     from pet_projection_data_visualization.cli import main
 
     opened = []
-    fake_app = types.SimpleNamespace(launch=lambda path, **kwargs: opened.append(path) or 0)
+    fake_app = types.SimpleNamespace(
+        NoDisplayError=RuntimeError, launch=lambda path, **kwargs: opened.append(path) or 0
+    )
     monkeypatch.setitem(sys.modules, "pet_projection_data_visualization.app", fake_app)
     assert main(["positional.hs", "-f", "option.hs"]) == 0
     assert opened == ["option.hs"]

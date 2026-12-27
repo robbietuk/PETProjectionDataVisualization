@@ -187,6 +187,26 @@ def _show_viewer(
         del vm, window, handler  # Python may keep this frame, with the last unhandled error of the session
 
 
+class NoDisplayError(RuntimeError):
+    """There is no display to open a window on."""
+
+
+def require_display() -> None:
+    """Raise ``NoDisplayError`` on Linux when nothing in the environment names a display or a Qt platform: Qt would
+    abort the whole Python process, which no ``except`` catches. An empty variable counts as unset, as for Qt. A display
+    that is named but does not answer is not noticed."""
+    if sys.platform != "linux":
+        return
+    if any(os.environ.get(name) for name in ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM")):
+        return
+    if os.environ.get("XDG_SESSION_TYPE") == "wayland":  # Qt then tries the default Wayland socket
+        return
+    raise NoDisplayError(
+        "The viewer cannot open a window, because there is no display: DISPLAY and WAYLAND_DISPLAY are not set. "
+        "Start it on a computer with a desktop, or connect with 'ssh -X' to show the window on your own screen."
+    )
+
+
 def launch(
     projdata: object = None,
     stir_path: str | os.PathLike[str] | None = None,
@@ -206,7 +226,8 @@ def launch(
     freed, first.
     ``restart_on_save`` is for the command line, see ``build``.
 
-    Raises ``RuntimeError`` when called from a thread other than the main one, where Qt's windows can crash Python.
+    Raises ``RuntimeError`` when called from a thread other than the main one, where Qt's windows can crash Python,
+    and on Linux when there is no display, where Qt would end Python.
     """
     if threading.current_thread() is not threading.main_thread():
         raise RuntimeError(
@@ -214,6 +235,8 @@ def launch(
             "prompt while the viewer is open, start the viewer from a terminal instead."
         )
     protect_singletons()  # Python 3.11 + PySide6 6.12 would otherwise abort mid-session (see the module)
+    if QtWidgets.QApplication.instance() is None:
+        require_display()
     # an existing instance is the GUI application of the caller (e.g. an IPython Qt event loop)
     app = cast(QtWidgets.QApplication, QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv[:1]))
     settings = open_settings()
