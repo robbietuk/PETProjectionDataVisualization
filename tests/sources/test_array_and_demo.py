@@ -88,3 +88,68 @@ def test_npz_with_bad_key_and_unknown_suffix(tmp_path):
         ArraySource.from_file(tmp_path / "c.npz")
     with pytest.raises(ValueError, match="unsupported"):
         ArraySource.from_file(tmp_path / "d.txt")
+
+
+def _with_values(values, dtype):
+    arr = np.zeros((2, 4, 3, 5), dtype=dtype)
+    arr[1, 3, 2, : len(values)] = values
+    return arr
+
+
+@pytest.mark.parametrize(
+    ("values", "dtype"),
+    [
+        ([2**24 + 1], np.int32),
+        ([-(2**24) - 1], np.int64),
+        ([2**24 + 1], np.uint32),
+        ([2**24 + 1], ">i8"),
+        ([2**24 + 1], np.float64),
+        ([2**60 + 1], np.int64),  # float64 would round it to the same number as float32
+        ([2**63 - 1], np.int64),  # rounds to 2**63, which int64 does not hold
+        ([2**64 - 1], np.uint64),
+        ([np.nan, np.inf, 2**24 + 1], np.float64),
+    ],
+)
+def test_info_says_when_large_counts_are_rounded(values, dtype):
+    info = ArraySource({0: np.zeros((2, 4, 3, 5)), 1: _with_values(values, dtype)}).info
+    assert info.extra["rounded"] == "some counts above 16,777,216"
+
+
+@pytest.mark.parametrize(
+    ("values", "dtype"),
+    [
+        ([2**24, -(2**24), 2**24 + 2, 2**62], np.int64),
+        ([2**63], np.uint64),
+        ([2**24 + 2, 0.1, np.nan, np.inf, -np.inf], np.float64),  # 0.1 is not exact either, but is no count
+        ([2.0**24 - 0.5], np.float64),
+        ([2**24 + 1], np.float32),  # rounded before the viewer got it
+        ([255], np.uint8),
+    ],
+)
+def test_info_says_nothing_when_no_large_count_is_rounded(values, dtype):
+    assert "rounded" not in ArraySource({0: _with_values(values, dtype)}).info.extra
+
+
+def test_every_file_layout_says_when_counts_are_rounded(tmp_path):
+    arr = np.full((2, 4, 3, 5), 2**24 + 1)
+    np.save(tmp_path / "a.npy", arr)
+    np.savez(tmp_path / "b.npz", segment_0=arr)
+    np.savez(tmp_path / "c.npz", as_array=arr, axial_counts=[4])
+    for name in ("a.npy", "b.npz", "c.npz"):
+        extra = ArraySource.from_file(tmp_path / name).info.extra
+        assert "rounded" in extra, name
+        assert "format" in extra, name
+
+
+def test_a_rounded_segment_is_reported_when_the_next_one_is_exact():
+    segments = {0: np.full((4, 3, 5), 2**24 + 1), 1: np.zeros((4, 3, 5))}
+    assert "rounded" in ArraySource(segments).info.extra
+
+
+def test_lists_of_counts_are_checked_and_complex_ones_refused():
+    assert "rounded" in ArraySource({0: [[[2**24 + 1]]]}).info.extra
+    assert "rounded" in ArraySource.from_stir_as_array([[[2**24 + 1]]], [1]).info.extra
+    with pytest.raises(TypeError, match="complex"):
+        ArraySource({0: [[[1 + 2j]]]})
+    with pytest.raises(TypeError, match="complex"):
+        ArraySource.from_stir_as_array([[[1 + 2j]]], [1])
