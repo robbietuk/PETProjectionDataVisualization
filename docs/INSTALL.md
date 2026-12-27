@@ -32,6 +32,10 @@ The warnings appear because the installers are not signed. To remove the app: on
 macOS, drag it from Applications to the Bin; on Linux, run the installer again with `--uninstall`. Details are in
 [packaging/README.md](https://github.com/robbietuk/PETProjectionDataVisualization/blob/main/packaging/README.md#installers).
 
+Until the first release, the latest installers are the `PETProjectionDataVisualization-<system>` artifacts of
+the [app workflow](https://github.com/robbietuk/PETProjectionDataVisualization/actions/workflows/app.yml)
+(you need to be signed in to GitHub to download them).
+
 ### Conda package not published yet?
 
 The viewer is on its way to conda-forge. Until the package exists, the conda route uses the repository's

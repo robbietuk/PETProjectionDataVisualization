@@ -40,8 +40,7 @@ the profiles are frozen on one line of response:
 * **Explore TOF:** step or play through the bins, or show their Sum, Mean or Max.
 * **Read values:** hover for the value and the TOF profile of a line of response; click to freeze it.
 * **Plot profiles** along a row, a column or any line you draw, also one curve per TOF bin.
-* **See where the counts lie:** a 3D view of the scanner shows the lines of response of the slice and the one
-  under the cursor.
+* **See where a slice lies in the scanner:** a 3D view shows its lines of response, and the one under the cursor.
 * **Compare slices fairly:** lock the colour levels, or set them to the range of the whole data set.
 * **Work in light or dark,** full screen or in half of one.
 * **Open** STIR `.hs` files, numpy `.npy`/`.npz` arrays, or a `stir.ProjData` straight from
@@ -84,8 +83,8 @@ and common problems (such as macOS's built-in `/usr/bin/python3`, which is 3.9 a
   `pip install https://github.com/robbietuk/PETProjectionDataVisualization/archive/refs/heads/main.zip`. Numpy
   files and the demo work; `.hs` files need STIR from elsewhere.
 
-Then run `pet-projection-data-visualization --demo`. Until the conda-forge package is published, the guide shows
-how to install from GitHub. Developer set-up (editable install, pre-commit, tests) is in
+Then run `pet-projection-data-visualization --demo`. Until the first release and the conda-forge package are
+published, the guide shows where to get an installer and how to install from GitHub. Developer set-up (editable install, pre-commit, tests) is in
 [CONTRIBUTING.md](https://github.com/robbietuk/PETProjectionDataVisualization/blob/main/CONTRIBUTING.md).
 
 ## Versions and changes
@@ -167,9 +166,10 @@ If loading fails, the reason is shown in a banner at the top of the window and t
 stays on screen. The most common message, *Could not import the 'stir' module*, means the viewer cannot see
 STIR's Python bindings: use the conda environment, or `--stir-path` / `STIR_PYTHON_PATH` as above.
 
-A file that opens but may be shown wrongly, for example because its header does not match its data file, opens
-with a pop-up that says why; its *Open log* button shows the details. STIR's own warnings about a file are listed
-in the *Info* flyout, and the status bar says that there are some.
+A file that opens but may be shown wrongly, for example because its header does not match its data file, brings
+up a pop-up; its *Open log* button shows the details. STIR's own warnings about a file are listed
+in the *Info* flyout, and the status bar says that there are some (not in the installed Windows
+app, which cannot read them).
 
 #### The STIR setup window
 
