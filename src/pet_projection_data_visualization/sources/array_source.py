@@ -85,8 +85,8 @@ _ZIP_STARTS = (b"PK\x03\x04", b"PK\x05\x06")  # the second one is an archive wit
 
 
 def _refuse_other_file(path: Path, suffix: str) -> None:
-    """Raise if ``path`` does not hold what its name says. numpy calls most such files pickled data, and advises to load it
-    in an unsafe way."""
+    """Raise if ``path`` does not hold what its name says. numpy calls many such files pickled data, and advises to
+    load them in an unsafe way."""
     with path.open("rb") as file:
         start = file.read(len(np.lib.format.MAGIC_PREFIX))
     if suffix == NUMPY_ARRAY:
