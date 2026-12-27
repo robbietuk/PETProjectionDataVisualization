@@ -687,9 +687,9 @@ class ViewerWindow(QtWidgets.QMainWindow):
             if writer.write(picture):
                 self.vm.report_saved_image(file.path)
             else:
-                self.vm.report_error(f"Could not save the image to {file.name}: {writer.errorString()}")
+                self.vm.report_unsaved_image(f"Could not save the image to {file.name}: {writer.errorString()}")
         except Exception as exc:  # noqa: BLE001 - show it in the banner, don't crash the viewer
-            self.vm.report_error(f"Could not save the image: {exc}")
+            self.vm.report_unsaved_image(f"Could not save the image: {exc}")
 
     def _confirmed(self, question: str) -> bool:
         buttons = QtWidgets.QMessageBox.StandardButton

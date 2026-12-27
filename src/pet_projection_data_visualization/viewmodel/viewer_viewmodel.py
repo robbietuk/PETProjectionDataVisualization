@@ -144,6 +144,7 @@ class ViewerViewModel(ObservableObject):
         self._log_path = log_path
         self._expand_home = expand_home
         self._file_exists = file_exists
+        self._save_error: str | None = None  # what the last failed save of the image reported
         self._demo_factory = demo_factory
         self._stir_probe = stir_probe
         self._stir_service = stir_setup
@@ -321,7 +322,7 @@ class ViewerViewModel(ObservableObject):
 
     @_command
     def report_error(self, message: str) -> None:
-        """Let the view report a failure it caused itself (e.g. a failed image export) through the same
+        """Let the view report a failure it caused itself through the same
         channel as every other error, so the banner state lives in one place."""
         self._report_error(message)
 
@@ -329,7 +330,7 @@ class ViewerViewModel(ObservableObject):
         """The file to save the image in, for the name ``chosen`` in the save dialog. It gets ``.png`` unless it
         ends in one of ``endings``, the picture formats that can be written (``"png"``)."""
         path = Path(chosen)
-        if path.suffix[1:].lower() in endings:
+        if path.name.lower().endswith(tuple(f".{ending}" for ending in endings)):
             return PictureFile(str(path), path.name)
         path = path.with_name(f"{path.name}.png")
         # the dialog only asked about the name without the ending
@@ -337,9 +338,16 @@ class ViewerViewModel(ObservableObject):
         return PictureFile(str(path), path.name, f"{path.name} already exists. Replace it?" if exists else "")
 
     @_command
+    def report_unsaved_image(self, message: str) -> None:
+        """The view could not save the image."""
+        self._save_error = message
+        self._report_error(message)
+
+    @_command
     def report_saved_image(self, path: str) -> None:
-        """The view wrote the image to ``path``. An earlier error, such as a failed save, is over."""
-        self.error = None
+        """The view wrote the image to ``path``. The error of an earlier save is over; any other one stays."""
+        if self.error == self._save_error:
+            self.error = None
         self.status = f"Saved {path}"
 
     # ---- internals ---------------------------------------------------------------------

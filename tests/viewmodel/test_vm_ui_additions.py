@@ -52,26 +52,6 @@ def test_error_can_be_dismissed_and_reappears_on_next_failure():
     assert "bad" in need(vm.error)
     vm.clear_error()
     assert vm.error is None
-
-
-def test_a_picture_gets_an_ending_unless_it_has_one_that_can_be_written():
-    vm = ViewerViewModel(as_is, file_exists=lambda _path: True)
-    for chosen, name, asks in (
-        ("slice", "slice.png", True),
-        ("tof_0.5", "tof_0.5.png", True),
-        ("scan.hs", "scan.hs.png", True),
-        ("slice.PNG", "slice.PNG", False),  # the save dialog asked about this very name
-        ("slice.jpg", "slice.jpg", False),
-    ):
-        file = vm.picture_file(str(Path("pictures") / chosen), {"png", "jpg"})
-        assert (file.path, file.name, bool(file.question)) == (str(Path("pictures") / name), name, asks)
-
-
-def test_a_saved_image_is_announced_and_ends_an_earlier_error():
-    vm = make_vm(small_demo())
-    vm.report_error("Could not save the image")
-    vm.report_saved_image("/pictures/slice.png")
-    assert vm.status == "Saved /pictures/slice.png" and vm.error is None
     seen = []
     vm.subscribe(seen.append)
     vm.load("x")
@@ -112,3 +92,33 @@ def test_report_error_uses_the_same_channel_and_can_be_dismissed():
     assert vm.error == "export failed" and vm.status == "export failed" and any("error" in n for n in seen)
     vm.clear_error()
     assert vm.error is None
+
+
+def test_a_picture_gets_an_ending_unless_it_has_one_that_can_be_written():
+    vm = ViewerViewModel(as_is, file_exists=lambda _path: True)
+    for chosen, name, asks in (
+        ("slice", "slice.png", True),
+        ("tof_0.5", "tof_0.5.png", True),
+        ("scan.hs", "scan.hs.png", True),
+        ("slice.PNG", "slice.PNG", False),  # the save dialog asked about this very name
+        ("slice.jpg", "slice.jpg", False),
+        (".png", ".png", False),
+    ):
+        file = vm.picture_file(str(Path("pictures") / chosen), {"png", "jpg"})
+        assert (file.path, file.name, bool(file.question)) == (str(Path("pictures") / name), name, asks)
+
+
+def test_a_saved_image_is_announced_and_ends_the_error_of_an_earlier_save():
+    vm = make_vm(small_demo())
+    vm.report_unsaved_image("Could not save the image")
+    assert vm.error == "Could not save the image"
+    vm.report_saved_image("/pictures/slice.png")
+    assert vm.status == "Saved /pictures/slice.png" and vm.error is None
+
+
+def test_a_saved_image_keeps_an_error_about_something_else():
+    vm = make_vm(small_demo())
+    vm.report_unsaved_image("Could not save the image")
+    vm.report_error("Could not read the slice")
+    vm.report_saved_image("/pictures/slice.png")
+    assert vm.status == "Saved /pictures/slice.png" and vm.error == "Could not read the slice"
