@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
+from typing import Any
+
 import numpy as np
 import pytest
 
@@ -91,15 +93,17 @@ def test_npz_with_bad_key_and_unknown_suffix(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("keys", "message"),
+    ("again", "message"),
     [
-        (["segment_0", "segment_1", "segment_01"], r"segment 1 more than once \('segment_1' and 'segment_01'\)"),
-        (["segment_0", "segment_1", "segment_00"], r"segment 0 more than once \('segment_0' and 'segment_00'\)"),
+        ("segment_01", r"segment 1 more than once \('segment_1' and 'segment_01'\)"),
+        ("segment_00", r"segment 0 more than once \('segment_0' and 'segment_00'\)"),
     ],
 )
-def test_npz_with_two_entries_for_one_segment_is_refused(tmp_path, keys, message):
+def test_npz_with_two_entries_for_one_segment_is_refused(tmp_path, again, message):
     """Different names can mean the same segment; neither entry may win silently."""
-    np.savez(tmp_path / "twice.npz", **{key: np.zeros((4, 3, 5)) for key in keys})
+    arr = np.zeros((4, 3, 5))
+    entries: dict[str, Any] = {"segment_0": arr, "segment_1": arr, again: arr}
+    np.savez(tmp_path / "twice.npz", **entries)
     with pytest.raises(ValueError, match=r"twice\.npz has " + message):
         ArraySource.from_file(tmp_path / "twice.npz")
 
