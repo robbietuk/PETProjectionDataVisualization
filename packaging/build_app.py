@@ -128,6 +128,10 @@ def check_bundle_isolation(report: str, bundle: Path, tag: str) -> None:
     outside = [p for p in libs if not _system_library(p) and not Path(p).resolve().is_relative_to(inside)]
     if outside:
         raise SystemExit(f"self-test {tag}: libraries loaded from outside the bundle:\n  " + "\n  ".join(outside))
+    # A bundled fontconfig works here, where the build environment has its settings, but not at the user's
+    fontconfig = [p for p in libs if Path(p).name.startswith("libfontconfig") and not _system_library(p)]
+    if sys.platform.startswith("linux") and fontconfig:
+        raise SystemExit(f"self-test {tag}: fontconfig must come from the system, not from {fontconfig[0]}")
     print(f"== {tag}: stir._stir and all {len(libs)} loaded libraries are bundled or system ones", flush=True)
 
 

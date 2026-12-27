@@ -74,10 +74,14 @@ a = Analysis(
 # PyInstaller's conda support adds the shared libraries of the `python` package's conda dependencies
 # even when no bundled module uses them: drop GPL-3 readline/history and Tcl/Tk (only needed by the
 # excluded readline and tkinter modules; nothing else in the bundle links them).
-UNUSED_LIBS = ("libreadline", "libhistory", "libtcl", "libtk", "tcl8", "tk8")
-a.binaries = [e for e in a.binaries if not os.path.basename(e[0]).lower().startswith(UNUSED_LIBS)]
+LEFT_OUT = ("libreadline", "libhistory", "libtcl", "libtk", "tcl8", "tk8")
+if sys.platform.startswith("linux"):
+    # conda's fontconfig looks for its settings in the build environment, which users do not have, and then shows
+    # a wrong font: use the system's. libfreetype stays: Qt needs a newer one than older systems have.
+    LEFT_OUT += ("libfontconfig",)
+a.binaries = [e for e in a.binaries if not os.path.basename(e[0]).lower().startswith(LEFT_OUT)]
 a.datas = [e for e in a.datas  # their version symlinks (libreadline.8.dylib -> ...) are listed here
-           if not (e[2] == "SYMLINK" and os.path.basename(e[0]).lower().startswith(UNUSED_LIBS))]
+           if not (e[2] == "SYMLINK" and os.path.basename(e[0]).lower().startswith(LEFT_OUT))]
 
 # licence notices of every conda package that contributed a file to the bundle (see third_party.py)
 sys.path.insert(0, str(HERE))

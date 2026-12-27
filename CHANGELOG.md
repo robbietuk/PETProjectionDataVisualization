@@ -168,6 +168,8 @@ These came out of two independent code reviews, before the split from STIR:
   beside downloaded data. The `pet-projection-data-visualization` command never did (#182).
 - A right-click on the colour bar no longer opens a second menu of colour maps. It changed the picture but not the
   *Colour map* list, and the name in the list was the one saved for the next session (#124).
+- The Linux app uses the system's font settings. It showed another font, often one with serifs, on every computer
+  except the one that built it (#141).
 - The caches are no longer limited to a fixed number of segments, so data that fits in `--cache-size`
   is read only once.
 - Holding Page Up, Page Down, Left or Right on large data no longer keeps the viewer stepping for seconds after the
