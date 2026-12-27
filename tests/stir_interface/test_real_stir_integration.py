@@ -19,7 +19,7 @@ stir = pytest.importorskip("stir")
 
 from helpers import load_script, need  # noqa: E402 - only where stir is there
 from pet_projection_data_visualization.model import ProjDataset, Selection, SliceMode, TofMode  # noqa: E402
-from pet_projection_data_visualization.sources import ArraySource  # noqa: E402
+from pet_projection_data_visualization.sources import ArraySource  # noqa: E402 - only where stir is there
 from pet_projection_data_visualization.stir_interface import open_stir_source  # noqa: E402
 from pet_projection_data_visualization.stir_interface.swig_gateway import SwigStirGateway  # noqa: E402
 from pet_projection_data_visualization.viewmodel import ViewerViewModel  # noqa: E402
