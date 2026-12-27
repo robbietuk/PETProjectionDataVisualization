@@ -649,12 +649,15 @@ def _start_problem(libraries: str, check: StirCheck, config_file: Path | None) -
     return f"{text} STIR files may not open.\n{check.message}"
 
 
-def finish_restart(environ: Mapping[str, str] | None = None, config_file: Path | None = None) -> None:
+def finish_restart(
+    environ: Mapping[str, str] | None = None, config_file: Path | None = None, platform: str | None = None
+) -> None:
     """The viewer works with the library folders that a restart gave it, if any: remove the mark of that restart."""
+    env = os.environ if environ is None else environ
     file = _mark_path(config_file)
     mark = read_mark(file)
     # not the mark of another viewer that is just starting
-    if mark is not None and mark.pid == os.getpid() and has_restart_library_path(environ or os.environ):
+    if mark is not None and mark.pid == os.getpid() and has_restart_library_path(env, platform):
         remove_mark(file)
 
 

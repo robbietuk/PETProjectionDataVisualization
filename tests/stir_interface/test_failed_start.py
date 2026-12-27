@@ -79,9 +79,9 @@ def test_a_stir_that_works_without_the_folder_is_not_restarted_for_after_a_failu
 
 
 def test_the_mark_goes_when_the_restarted_viewer_works(failed_start):
-    finish_restart({}, failed_start.file)  # a viewer that was not restarted
+    finish_restart({}, failed_start.file, "linux")  # a viewer that was not restarted
     assert failed_start.mark.exists()
-    finish_restart(failed_start.env, failed_start.file)
+    finish_restart(failed_start.env, failed_start.file, "linux")
     assert not failed_start.mark.exists()
     assert len(failed_start.start()[1]) == 1
 
@@ -90,7 +90,7 @@ def test_a_viewer_that_is_still_starting_has_not_failed(failed_start, monkeypatc
     mark = dataclasses.replace(need(read_mark(failed_start.mark)), pid=os.getpid() + 1)
     monkeypatch.setattr(start_mark, "_is_running", lambda _pid: True)
     write_mark(failed_start.mark, mark)
-    finish_restart(failed_start.env, failed_start.file)  # not its mark
+    finish_restart(failed_start.env, failed_start.file, "linux")  # not its mark
     assert failed_start.mark.exists()
     assert len(failed_start.start()[1]) == 1
     # one that hangs, and a process number that is in use again
