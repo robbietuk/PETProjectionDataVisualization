@@ -40,6 +40,46 @@ def shifted_tof_source(min_tof: int, **kw) -> ArraySource:
     return src
 
 
+# Data as STIR can hold it in memory: no axis starts at 0, and each segment has its own axial numbers.
+SHIFTED = ProjDataInfo(
+    name="numbered from elsewhere",
+    min_segment=-1,
+    max_segment=1,
+    min_view=3,
+    max_view=6,
+    min_tangential=-1,
+    max_tangential=3,
+    axial_ranges={-1: (2, 4), 0: (5, 8), 1: (-4, -2)},
+    min_tof=-4,
+    max_tof=-2,
+)
+
+
+def shifted_value(segment: int, view: int, axial: int, tangential: int, tof: int) -> float:
+    """What the bin with these numbers holds in the data of ``SHIFTED``: no other bin holds the same."""
+    return float(100_000 * (segment + 2) + 10_000 * (tof + 5) + 1000 * view + 10 * (axial + 5) + tangential + 1)
+
+
+def shifted_segment(segment: int, tof: int) -> np.ndarray:
+    i = SHIFTED
+    first, last = i.axial_range(segment)
+    tangentials = range(i.min_tangential, i.max_tangential + 1)
+    return np.array(
+        [
+            [[shifted_value(segment, view, axial, t, tof) for t in tangentials] for axial in range(first, last + 1)]
+            for view in range(i.min_view, i.max_view + 1)
+        ],
+        dtype=np.float32,
+    )
+
+
+def shifted_source() -> ArraySource:
+    """The data of ``SHIFTED``, without STIR."""
+    src = ArraySource({s: np.stack([shifted_segment(s, k) for k in SHIFTED.tof_bins]) for s in SHIFTED.segments})
+    src.info = SHIFTED
+    return src
+
+
 class CountingSource:
     """Wraps a source and counts ``get_segment`` calls; can be told to fail."""
 
@@ -210,14 +250,16 @@ class FakeArray:
 
 
 class FakeSegment(FakeArray):
-    """``as_array`` returns ``a``; ``get_sinogram`` is served from ``truth`` (view, axial, tang)."""
+    """``as_array`` returns ``a``; ``get_sinogram`` is served from ``truth`` (view, axial, tang),
+    whose axial positions are numbered from ``first_axial``."""
 
-    def __init__(self, a, truth=None):
+    def __init__(self, a, truth=None, first_axial=0):
         super().__init__(a)
         self._truth = a if truth is None else truth
+        self._first_axial = first_axial
 
     def get_sinogram(self, axial):
-        return FakeArray(self._truth[:, axial, :])
+        return FakeArray(self._truth[:, axial - self._first_axial, :])
 
 
 class FakeScanner:
@@ -317,12 +359,24 @@ class FakeProjData:
         return -1
 
     get_max_segment_num = lambda self: 1  # noqa: E731
-    get_min_view_num = lambda self: 0  # noqa: E731
-    get_max_view_num = lambda self: 3  # noqa: E731
-    get_min_tangential_pos_num = lambda self: -2  # noqa: E731
-    get_max_tangential_pos_num = lambda self: 2  # noqa: E731
-    get_min_tof_pos_num = lambda self: -1  # noqa: E731
-    get_max_tof_pos_num = lambda self: 1  # noqa: E731
+
+    def get_min_view_num(self) -> int:
+        return 0
+
+    def get_max_view_num(self) -> int:
+        return 3
+
+    def get_min_tangential_pos_num(self) -> int:
+        return -2
+
+    def get_max_tangential_pos_num(self) -> int:
+        return 2
+
+    def get_min_tof_pos_num(self) -> int:
+        return -1
+
+    def get_max_tof_pos_num(self) -> int:
+        return 1
 
     def get_min_axial_pos_num(self, segment) -> int:
         return 0
@@ -334,13 +388,46 @@ class FakeProjData:
         """Both SWIG overloads: (segment, timing_pos) and (SegmentIndices)."""
         seg, tof = (seg_or_idx, tof) if isinstance(seg_or_idx, int) else (seg_or_idx.seg, seg_or_idx.tof)
         a = self.data[(seg, tof)]
-        return FakeSegment(a.transpose(1, 0, 2).copy() if self.transpose else a, truth=a)
+        shown = a.transpose(1, 0, 2).copy() if self.transpose else a
+        return FakeSegment(shown, truth=a, first_axial=self.get_min_axial_pos_num(seg))
 
     def get_sinogram(self, axial, segment, make_num_tangential_poss_odd=False, timing_pos=0):
         return FakeArray(self.data[(segment, timing_pos)][:, axial - self.get_min_axial_pos_num(segment), :])
 
     def get_viewgram(self, view, segment, make_num_tangential_poss_odd=False, timing_pos=0):
-        return FakeArray(self.data[(segment, timing_pos)][view])
+        return FakeArray(self.data[(segment, timing_pos)][view - self.get_min_view_num()])
+
+
+class ShiftedProjData(FakeProjData):
+    """The data of ``SHIFTED``, as STIR gives it."""
+
+    def __init__(self, scanner: FakeScanner | None = None):
+        super().__init__(scanner=scanner)
+        self.data = {(s, k): shifted_segment(s, k) for s in SHIFTED.segments for k in SHIFTED.tof_bins}
+
+    def get_min_view_num(self) -> int:
+        return SHIFTED.min_view
+
+    def get_max_view_num(self) -> int:
+        return SHIFTED.max_view
+
+    def get_min_tangential_pos_num(self) -> int:
+        return SHIFTED.min_tangential
+
+    def get_max_tangential_pos_num(self) -> int:
+        return SHIFTED.max_tangential
+
+    def get_min_tof_pos_num(self) -> int:
+        return SHIFTED.min_tof
+
+    def get_max_tof_pos_num(self) -> int:
+        return SHIFTED.max_tof
+
+    def get_min_axial_pos_num(self, segment) -> int:
+        return SHIFTED.axial_range(segment)[0]
+
+    def get_max_axial_pos_num(self, segment) -> int:
+        return SHIFTED.axial_range(segment)[1]
 
 
 class FakeProjDataIndicesOnly(FakeProjData):
