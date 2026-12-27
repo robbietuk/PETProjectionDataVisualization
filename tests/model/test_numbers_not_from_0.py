@@ -52,6 +52,18 @@ def test_the_tof_profile_of_every_lor_is_its_own(segment, wrap, mode, cached):
                 assert ds.tof_profile(segment, view, axial, t, mode).tolist() == want
 
 
+@pytest.mark.parametrize("cache_bytes", [None, 0])
+@pytest.mark.parametrize("wrap", [SinogramCountingSource, CountingSource], ids=["reads slices", "reads segments only"])
+@pytest.mark.parametrize("mode", list(SliceMode))
+@pytest.mark.parametrize("segment", SEGMENTS)
+def test_the_slices_of_all_tof_bins_are_those_of_each_bin(segment, mode, wrap, cache_bytes):
+    ds, sel = ProjDataset(wrap(shifted_source()), cache_bytes), in_segment(segment).with_slice_mode(mode)
+    slices = list(ds.tof_slices(sel, ds.slice(sel)))
+    assert len(slices) == SHIFTED.num_tof_bins
+    for k, image in zip(SHIFTED.tof_bins, slices, strict=True):
+        np.testing.assert_array_equal(image.data, ds.slice(sel.with_value(SHIFTED, "tof", k)).data)
+
+
 @pytest.mark.parametrize("segment", SEGMENTS)
 @pytest.mark.parametrize("dim", ["view", "axial", "tangential"])
 def test_the_tof_profile_of_an_lor_just_outside_is_refused(segment, dim):

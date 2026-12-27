@@ -61,6 +61,9 @@ def test_the_line_profile_is_the_row_or_column_under_the_cursor(
     profile = need(pane.line_profile)
     assert profile.y == tuple(values)
     assert profile.x == tuple(first + 0.5 + i for i in range(len(values)))
+    left, top, right, bottom = image.x0, image.y0, image.x0 + image.data.shape[1], image.y0 + image.data.shape[0]
+    across, down = (left, top + 1.5, right, top + 1.5), (left + 2.5, top, left + 2.5, bottom)
+    assert profile.path == (across if line is LineMode.ROW else down)
 
 
 def test_the_angle_is_that_of_the_view_on_screen_or_of_the_frozen_lor(pane: ProjectionPaneViewModel):

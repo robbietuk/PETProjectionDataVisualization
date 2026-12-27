@@ -40,7 +40,8 @@ def shifted_tof_source(min_tof: int, **kw) -> ArraySource:
     return src
 
 
-# Data as STIR can hold it in memory: no axis starts at 0, and each segment has its own axial numbers.
+# No axis starts at 0, and each segment has its own axial numbers. STIR's data in memory can have such axial and
+# tangential numbers; the views and TOF bins are shifted too, so that a wrong offset shows on every axis.
 SHIFTED = ProjDataInfo(
     name="numbered from elsewhere",
     min_segment=-1,
