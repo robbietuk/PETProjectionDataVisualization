@@ -438,7 +438,7 @@ def test_save_failure_goes_through_the_view_model_so_dismiss_works(window_module
 def test_theme_switch_applies_stylesheet_and_restyles_every_plot(window_module, monkeypatch):
     h = Harness(window_module, small_demo())
     calls = []
-    monkeypatch.setattr(window_module, "apply_theme", lambda app, pal: calls.append(("theme", pal.name)))
+    monkeypatch.setattr(window_module, "apply_theme", lambda window, pal: calls.append(("theme", pal.name)))
     pane_module = sys.modules["pet_projection_data_visualization.view.pane"]  # the pane draws the plots
     monkeypatch.setattr(pane_module, "style_plot", lambda plot, pal: calls.append(("plot", pal.name)))
     monkeypatch.setattr(pane_module, "style_histogram", lambda hist, pal: calls.append(("hist", pal.name)))

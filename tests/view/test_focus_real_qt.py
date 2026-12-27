@@ -97,8 +97,8 @@ def card(app: QtWidgets.QApplication, request: pytest.FixtureRequest) -> Iterato
     """An empty card, the surface most controls lie on, in a window of its own."""
     palette = request.param
     assert isinstance(palette, Palette)
-    apply_theme(app, palette)
     card = ui.Card()
+    apply_theme(card, palette)
     yield card
     card.close()
     card.deleteLater()

@@ -22,6 +22,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from ..viewmodel.formatting import format_number, parse_number
 from ..viewmodel.options import ChoiceOptions
 from ._compat import override
+from .styling import theme_colours
 from .theme import CHIP_HEIGHT, GAP, PAD, RADIUS_SMALL
 
 T = TypeVar("T", bound=Hashable)
@@ -79,7 +80,7 @@ def draw_focus_line(button: QtWidgets.QPushButton, inset: float = 2.5) -> None:
     painter = QtGui.QPainter(button)
     try:
         painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
-        painter.setPen(QtGui.QPen(button.palette().color(QtGui.QPalette.ColorRole.HighlightedText), 1))
+        painter.setPen(QtGui.QPen(theme_colours(button).color(QtGui.QPalette.ColorRole.HighlightedText), 1))
         radius = RADIUS_SMALL - inset  # follows the corners of the fill
         painter.drawRoundedRect(QtCore.QRectF(button.rect()).adjusted(inset, inset, -inset, -inset), radius, radius)
     finally:
@@ -206,10 +207,25 @@ class SegmentedControl(ChoiceControl[T]):
             b.setProperty("compact", "segment")
 
 
+class ComboBox(QtWidgets.QComboBox):
+    """A combo box whose list has the colours of the viewer's theme all round: its frame is a window of its own that no
+    stylesheet reaches, so it would show the colours of the application."""
+
+    def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
+        super().__init__(parent)
+        # Qt's own delegate draws the entries like a menu, with the ``QComboBox::item`` rules of the caller's stylesheet
+        self.setItemDelegate(QtWidgets.QStyledItemDelegate(self))
+
+    @override
+    def showPopup(self) -> None:
+        self.view().window().setPalette(theme_colours(self))
+        super().showPopup()
+
+
 class ChoiceCombo(ChoiceControl[T]):
     def __init__(self, options: ChoiceOptions[T], parent: QtWidgets.QWidget | None = None) -> None:
         super().__init__(options, parent)
-        self._combo = QtWidgets.QComboBox()
+        self._combo = ComboBox()
         self._combo.addItems(list(options.labels))
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -291,9 +307,40 @@ class SpinBox(QtWidgets.QSpinBox):
     box a border, and a stylesheet can only draw arrows from image files).
 
     It also places its own text: with a stylesheet, some Qt versions (6.11.3, 6.12.0) make the text of a box
-    without buttons 1 px wide, so the box looks empty."""
+    without buttons 1 px wide, so the box looks empty.
+
+    A typed number counts at Enter or when the focus leaves, not at every digit; buttons, arrow keys and the
+    wheel count at once."""
 
     _EDGE = 7  # the border and padding of a compact box in the stylesheet
+
+    def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setKeyboardTracking(False)
+        self.valueChanged.connect(self._typing_done)
+        self.editingFinished.connect(self._typing_done)
+
+    def _typing_done(self) -> None:
+        self.lineEdit().setModified(False)
+
+    def show_value(self, lo: int, hi: int, value: int) -> None:
+        """Set the range and the value, but leave a number that is being typed in the box."""
+        line = self.lineEdit()
+        typing = self.hasFocus() and line.isModified()
+        if typing and (lo, hi, value) == (self.minimum(), self.maximum(), self.value()):
+            return
+        text, cursor = line.text(), line.cursorPosition()
+        start, length = line.selectionStart(), line.selectionLength()
+        self.setRange(lo, hi)
+        self.setValue(value)
+        if typing:  # setValue replaced the text
+            line.setText(text)
+            line.setCursorPosition(cursor)
+            if length:
+                line.setSelection(start, length)
+            line.setModified(True)
+        elif self.hasFocus() and line.text() != text:
+            line.selectAll()  # the next key replaces the number, instead of adding to one that has just changed
 
     @override
     def event(self, event: QtCore.QEvent) -> bool:
@@ -663,6 +710,7 @@ class AxisRowControl(QtWidgets.QWidget):
         self._spin.setMinimumWidth(64)
         self._slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
         self._slider.setMinimumWidth(80)
+        self._slider.installEventFilter(self)
         self._play = CompactButton(PLAY_TEXT)
         self._play.setCheckable(True)
         self._play.setProperty("compact", "true")
@@ -696,6 +744,12 @@ class AxisRowControl(QtWidgets.QWidget):
         b.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
         return b
 
+    @override
+    def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
+        if watched is self._slider and event.type() == QtCore.QEvent.Type.Wheel:
+            self._spin.interpretText()  # the wheel does not move the focus: it goes on from a number just typed
+        return super().eventFilter(watched, event)
+
     @property
     def play_button(self) -> QtWidgets.QPushButton:
         return self._play
@@ -704,9 +758,9 @@ class AxisRowControl(QtWidgets.QWidget):
         self, label: str, lo: int, hi: int, value: int, enabled: bool, can_play: bool, play_tip: str, playing: bool
     ) -> None:
         def apply() -> None:
-            for w in (self._slider, self._spin):
-                w.setRange(lo, hi)
-                w.setValue(value)
+            self._slider.setRange(lo, hi)
+            self._slider.setValue(value)
+            self._spin.show_value(lo, hi, value)
 
         silently(self._slider, lambda: silently(self._spin, apply))
         self._label.setText(label)
@@ -846,26 +900,35 @@ class NumberEdit(QtWidgets.QLineEdit):
     A ``QDoubleSpinBox`` has a fixed number of decimals, so small values (normalisation factors,
     scatter estimates) would display as zero. ``valueEdited(float)`` fires when the user commits a
     valid number (Enter or focus-out); invalid text is put back to the last shown value.
-    ``set_value`` updates the text without firing ``valueEdited``.
+    ``set_value`` updates the text without firing ``valueEdited``; while the user types, the text stays, and
+    the new value is what invalid text is put back to.
     """
 
     valueEdited = QtCore.Signal(float)
 
     def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
         super().__init__(parent)
-        self._shown = ""
+        self._value_text = ""  # the last value set
         self.editingFinished.connect(self._commit)
 
     def set_value(self, value: float) -> None:
-        self._shown = format_number(value)
-        silently(self, lambda: self.setText(self._shown))
+        self._value_text = format_number(value)
+        if not (self.hasFocus() and self.isModified()):
+            self._show_value()
+
+    def _show_value(self) -> None:
+        self.setModified(False)
+        if self.text() == self._value_text:
+            return
+        silently(self, lambda: self.setText(self._value_text))
+        if self.hasFocus():
+            self.selectAll()  # the next key replaces the number, instead of adding to one that has just changed
 
     def _commit(self) -> None:
         text = self.text().strip()
-        if text == self._shown:
-            return  # focus-out without an edit
         value = parse_number(text)
-        if value is None:
-            silently(self, lambda: self.setText(self._shown))
+        if text == self._value_text or value is None:  # focus-out without an edit, or not a number
+            self._show_value()
             return
+        self.setModified(False)  # typing is done: the answer to valueEdited is shown
         self.valueEdited.emit(value)
