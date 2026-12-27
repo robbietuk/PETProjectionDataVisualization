@@ -42,14 +42,15 @@ _REFUSED_KINDS = {
 }
 
 
-def _to_float32(original: npt.NDArray[np.generic], seg: int) -> npt.NDArray[np.float32]:
-    """Convert to the type that the viewer shows, or raise if that would show something else than the data."""
+def _to_float32(original: npt.NDArray[np.generic], seg: int, copy: bool) -> npt.NDArray[np.float32]:
+    """Convert to the type that the viewer shows, or raise if that would show something else than the data.
+    ``copy``: return a new array even if ``original`` has that type already."""
     dtype = original.dtype
     if dtype.kind not in "biuf":
         what = _REFUSED_KINDS.get(dtype.kind, f"values of type {dtype.name}")
         raise TypeError(f"segment {seg}: holds {what}, but only true/false, whole and real numbers can be shown")
     with np.errstate(over="ignore"):  # checked below
-        converted = np.asarray(original, dtype=np.float32)
+        converted = original.astype(np.float32, copy=copy)
     if dtype.kind == "f" and not np.can_cast(dtype, np.float32):
         for index in np.ndindex(converted.shape[:2]):  # in small parts, to need little extra memory
             if np.any(np.isinf(converted[index]) & np.isfinite(original[index])):
@@ -91,6 +92,9 @@ class ArraySource:
     ``segments`` maps segment number -> array of shape ``(views, axial, tangential)``
     (non-TOF) or ``(tof, views, axial, tangential)``. All segments must agree on
     views, tangential positions and number of TOF bins.
+
+    The arrays are copied, so changing them later does not change the data shown. ``copy=False`` saves that
+    memory for arrays that are float32 already; they must then not be changed while they are shown.
     """
 
     def __init__(
@@ -99,6 +103,8 @@ class ArraySource:
         name: str = "array data",
         extra: dict[str, str] | None = None,
         geometry: ScannerGeometry | None = None,
+        *,
+        copy: bool = True,
     ) -> None:
         if not segments:
             raise ValueError("need at least one segment")
@@ -110,7 +116,7 @@ class ArraySource:
                 original = original[np.newaxis]
             if original.ndim != 4:
                 raise ValueError(f"segment {seg}: expected 3D or 4D array, got {original.ndim}D")
-            arr = _to_float32(original, seg)
+            arr = _to_float32(original, seg, copy)
             self._data[int(seg)] = arr
             rounded = rounded or _rounds_large_counts(original, arr)
 
@@ -165,6 +171,8 @@ class ArraySource:
         segment_numbers: npt.ArrayLike | None = None,
         name: str = "array data",
         extra: dict[str, str] | None = None,
+        *,
+        copy: bool = True,
     ) -> ArraySource:
         """Split the array returned by STIR's ``ProjData.as_array()`` into segments.
 
@@ -173,6 +181,7 @@ class ArraySource:
         ``standard_segment_sequence`` order (0, 1, -1, 2, -2, ...), each segment ``(axial, view, tang)``.
         ``axial_counts`` gives the number of axial positions of each segment in that same order;
         ``segment_numbers`` overrides the order (needed only for non-symmetric segment ranges).
+        ``copy`` is as for the class.
         """
         arr = np.asarray(data)  # __init__ checks the values and converts them to float32
         if arr.ndim == 3:
@@ -203,17 +212,18 @@ class ArraySource:
             # (tof, axial, view, tang) -> (tof, view, axial, tang)
             segments[seg] = arr[:, start : start + n].transpose(0, 2, 1, 3)
             start += n
-        return cls(segments, name=name, extra=extra)
+        return cls(segments, name=name, extra=extra, copy=copy)
 
     # ---- file loading -------------------------------------------------
     @classmethod
     def from_file(cls, path: str | os.PathLike[str]) -> ArraySource:
-        """Load ``.npy`` (one segment, 3D or 4D) or ``.npz`` (keys ``segment_<n>``)."""
+        """Load ``.npy`` (one segment, 3D or 4D) or ``.npz`` (keys ``segment_<n>``).
+        Nothing else uses the arrays read here, so they are not copied."""
         path = Path(path)
         suffix = path.suffix.lower()
         if suffix == NUMPY_ARRAY.suffix:
             extra = {"format": f"{NUMPY_ARRAY.description} (treated as segment 0)"}
-            return cls({0: np.load(path)}, name=path.name, extra=extra)
+            return cls({0: np.load(path)}, name=path.name, extra=extra, copy=False)
         if suffix == NUMPY_ARCHIVE.suffix:
             with np.load(path) as z:
                 if "as_array" in z.files:
@@ -231,6 +241,7 @@ class ArraySource:
                         z["segment_numbers"] if "segment_numbers" in z.files else None,
                         name=path.name,
                         extra={"format": f"{NUMPY_ARCHIVE.description} (STIR ProjData.as_array layout)"},
+                        copy=False,
                     )
                 segs: dict[int, npt.NDArray[np.generic]] = {}
                 key_of: dict[int, str] = {}
@@ -246,5 +257,5 @@ class ArraySource:
                         raise ValueError(f"{path.name} has segment {seg} more than once ({key_of[seg]!r} and {key!r})")
                     key_of[seg] = key
                     segs[seg] = z[key]
-            return cls(segs, name=path.name, extra={"format": NUMPY_ARCHIVE.description})
+            return cls(segs, name=path.name, extra={"format": NUMPY_ARCHIVE.description}, copy=False)
         raise ValueError(f"unsupported array file type: {path.suffix}")
