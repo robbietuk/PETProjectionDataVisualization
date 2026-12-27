@@ -99,6 +99,10 @@ class ProjDataInfo:
         return sum(self.num_views * self.num_axial(s) * self.num_tangential * self.num_tof_bins for s in self.segments)
 
 
+class TofTooLargeError(OSError):
+    """TOF data with more values in a TOF bin than the library that reads the file can count."""
+
+
 @runtime_checkable
 class ProjDataSource(Protocol):
     """What the viewer needs from a data provider."""

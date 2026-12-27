@@ -63,6 +63,11 @@ class StirProjDataHandle(Protocol):
 
 @runtime_checkable
 class StirGateway(Protocol):
+    @property
+    def stir_version(self) -> tuple[int, int] | None:
+        """Major and minor version of STIR, or None if it does not tell."""
+        ...
+
     def open(self, filename: str) -> StirProjDataHandle:
         """Read a projection data file. Raises ``OSError`` if STIR cannot read it."""
         ...
