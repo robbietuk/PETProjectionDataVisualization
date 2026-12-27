@@ -79,8 +79,8 @@ The builds are unsigned: no Developer ID and no notarisation. The installers tri
   `xattr -dr com.apple.quarantine PETProjectionDataVisualization.app`.
 - **Windows:** SmartScreen may warn. Choose *More info > Run anyway*.
 - **Linux:** run `PETProjectionDataVisualization/PETProjectionDataVisualization`. The build uses the
-  system's OpenGL libraries (and `libxcb`, which comes with them) and brings the other libraries Qt needs. The
-  installer names any that are missing.
+  system's OpenGL libraries (and `libxcb`, which comes with them) and brings most other libraries Qt needs. The
+  installer names any OpenGL library that is missing.
   On Debian/Ubuntu install: `sudo apt-get install libegl1 libgl1 libopengl0`
 
 ## Using it

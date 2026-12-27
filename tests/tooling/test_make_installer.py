@@ -136,25 +136,34 @@ def test_a_damaged_linux_installer_changes_nothing(tmp_path, make):
     assert not list((tmp_path / "p" / "opt").iterdir())
 
 
+BUNDLED = ["libxkbcommon.so.0", "libfontconfig.so.1", "libdbus-1.so.3", "libxcb-cursor.so.0"]
+OPENGL = ["libEGL.so.1", "libGL.so.1", "libOpenGL.so.0"]
+
+
 @linux_only
 @pytest.mark.parametrize(
     ("bundled", "system", "missing", "packages"),
     [
-        (["libxcb-cursor.so.0"], ["libEGL.so.1", "libGL.so.1", "libOpenGL.so.0"], "", ""),
-        (["libxcb-cursor.so.0"], ["libGL.so.1"], "libEGL.so.1 libOpenGL.so.0", "libegl1 libopengl0"),
-        ([], ["libEGL.so.1", "libGL.so.1", "libOpenGL.so.0"], "libxcb-cursor.so.0", "libxcb-cursor0"),
+        (BUNDLED, OPENGL, "", ""),
+        (BUNDLED, ["libGL.so.1"], "libEGL.so.1 libOpenGL.so.0", "libegl1 libopengl0"),
+        (BUNDLED[:-1], OPENGL, "libxcb-cursor.so.0", "libxcb-cursor0"),
+        (
+            [],
+            [],
+            " ".join(OPENGL + BUNDLED),
+            "libegl1 libgl1 libopengl0 libxkbcommon0 libfontconfig1 libdbus-1-3 libxcb-cursor0",
+        ),
     ],
 )
 def test_linux_installer_names_only_libraries_that_nothing_provides(tmp_path, make, bundled, system, missing, packages):
     """Issue #193: it asked for libraries that are inside the app."""
-    always_bundled = ["libxkbcommon.so.0", "libfontconfig.so.1", "libdbus-1.so.3"]
     tools = tmp_path / "tools"
     tools.mkdir()
     ldconfig = tools / "ldconfig"  # stands in for the libraries of the computer the test runs on
     listing = "\n".join(f"\t{lib} (libc6,x86-64) => /usr/lib/{lib}" for lib in system)
     ldconfig.write_text(f"#!/bin/sh\ncat <<'EOF'\n{listing}\nEOF\n", encoding="utf-8")
     ldconfig.chmod(0o755)
-    run = make("2026.12.0", [*always_bundled, *bundled])
+    run = make("2026.12.0", bundled)
     r = _sh(run, home=tmp_path, PATH=f"{tools}:{os.environ['PATH']}")
     assert r.returncode == 0, r.stderr
     if missing:
