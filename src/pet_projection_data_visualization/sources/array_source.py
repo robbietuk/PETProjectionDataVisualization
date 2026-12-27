@@ -72,7 +72,7 @@ class ArraySource:
         rounded = False
         for seg, values in segments.items():
             original = np.asarray(values)
-            arr = np.asarray(original, dtype=np.float32)
+            arr = np.asarray(values, dtype=np.float32)
             if arr.ndim == 3:
                 arr = arr[np.newaxis]
             if arr.ndim != 4:
@@ -136,6 +136,8 @@ class ArraySource:
         ``axial_counts`` gives the number of axial positions of each segment in that same order;
         ``segment_numbers`` overrides the order (needed only for non-symmetric segment ranges).
         """
+        if not isinstance(data, np.ndarray):
+            np.asarray(data, dtype=np.float32)  # raises for lists of values that are not real numbers
         arr = np.asarray(data)  # __init__ converts it to float32, and notes counts that this rounds
         if arr.ndim == 3:
             arr = arr[np.newaxis]

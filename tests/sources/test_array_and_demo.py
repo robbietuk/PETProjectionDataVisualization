@@ -139,3 +139,17 @@ def test_every_file_layout_says_when_counts_are_rounded(tmp_path):
         extra = ArraySource.from_file(tmp_path / name).info.extra
         assert "rounded" in extra, name
         assert "format" in extra, name
+
+
+def test_a_rounded_segment_is_reported_when_the_next_one_is_exact():
+    segments = {0: np.full((4, 3, 5), 2**24 + 1), 1: np.zeros((4, 3, 5))}
+    assert "rounded" in ArraySource(segments).info.extra
+
+
+def test_lists_of_counts_are_checked_and_complex_ones_refused():
+    assert "rounded" in ArraySource({0: [[[2**24 + 1]]]}).info.extra
+    assert "rounded" in ArraySource.from_stir_as_array([[[2**24 + 1]]], [1]).info.extra
+    with pytest.raises(TypeError, match="complex"):
+        ArraySource({0: [[[1 + 2j]]]})
+    with pytest.raises(TypeError, match="complex"):
+        ArraySource.from_stir_as_array([[[1 + 2j]]], [1])
