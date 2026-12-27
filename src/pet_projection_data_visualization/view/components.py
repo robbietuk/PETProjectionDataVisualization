@@ -862,7 +862,6 @@ class NumberEdit(QtWidgets.QLineEdit):
     def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
         super().__init__(parent)
         self._value_text = ""  # the last value set
-        self._text_before = ""  # the text before the user typed: the last value set that was shown
         self.editingFinished.connect(self._commit)
 
     def set_value(self, value: float) -> None:
@@ -872,7 +871,6 @@ class NumberEdit(QtWidgets.QLineEdit):
 
     def _show_value(self) -> None:
         self.setModified(False)
-        self._text_before = self._value_text
         if self.text() == self._value_text:
             return
         silently(self, lambda: self.setText(self._value_text))
@@ -882,7 +880,7 @@ class NumberEdit(QtWidgets.QLineEdit):
     def _commit(self) -> None:
         text = self.text().strip()
         value = parse_number(text)
-        if text == self._text_before or value is None:  # focus-out without an edit, or not a number
+        if text == self._value_text or value is None:  # focus-out without an edit, or not a number
             self._show_value()
             return
         self.setModified(False)  # typing is done: the answer to valueEdited is shown

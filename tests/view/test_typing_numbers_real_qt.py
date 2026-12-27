@@ -191,6 +191,18 @@ def test_a_step_between_selecting_and_typing_an_axis_number(win: ViewerWindow, f
     assert _selected(win, "axial") == 5
 
 
+def test_typing_the_level_shown_locks_it_when_the_levels_move_on_meanwhile(win: ViewerWindow):
+    """Common with counts: the maximum goes from 3 to 4 while the user types 3."""
+    pane, high = win.vm.pane, win.level_edits["high"]
+    _play(win, "tof")
+    number = high.text()
+    _start_typing(high, number)
+    pane.tick()
+    assert high.text() == number
+    _enter(win, high)
+    assert pane.level_mode is LevelMode.LOCKED and need(pane.levels)[1] == float(number)
+
+
 def test_retyping_the_level_of_now_changes_nothing(win: ViewerWindow):
     high = win.level_edits["high"]
     _start_typing(high, high.text())
