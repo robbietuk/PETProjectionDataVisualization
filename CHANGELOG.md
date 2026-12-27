@@ -188,6 +188,9 @@ These came out of two independent code reviews, before the split from STIR:
   disappeared (#293).
 - A number typed into the box of an axis, or into *Speed*, counts at Enter or when the focus leaves the box. Typing 12
   used to load slice 1 and then slice 12 (#299).
+- *File > Save image* says where it saved the picture, and shows an error when it could not, such as in a folder
+  that may not be written to. It used to say nothing in both cases. A name without a picture ending gets `.png` (#294).
+- *File > Save image* during playback saves the slice that was on screen when it was chosen, not a later one (#310).
 - A right-click on the colour bar no longer opens a second menu of colour maps. It changed the picture but not the
   *Colour map* list, and the name in the list was the one saved for the next session (#124).
 - The Linux app uses the system's font settings. It showed another font, often one with serifs, on every computer
