@@ -78,6 +78,8 @@ def test_a_header_with_far_too_many_bins_is_not_read_bin_by_bin(method, monkeypa
         raise RuntimeError("one is enough")
 
     monkeypatch.setattr(FakeProjData, method, lambda self: 2**31 - 2)
+    for tof_limit in ("get_min_tof_pos_num", "get_max_tof_pos_num"):  # TOF data of this size is refused
+        monkeypatch.setattr(FakeProjData, tof_limit, lambda self: 0)
     monkeypatch.setattr(FakeProjDataInfo, "get_s", ask)
     monkeypatch.setattr(FakeProjDataInfo, "get_phi", ask)
     info = source(FakeProjData(scanner=FakeScanner())).info
