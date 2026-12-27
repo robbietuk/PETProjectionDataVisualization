@@ -107,7 +107,10 @@ The builds are unsigned: no Developer ID and no notarisation. The installers tri
 
 - `licenses/THIRD_PARTY.txt` in the bundle (`Contents/Resources/licenses/` on macOS, `_internal/licenses/`
   elsewhere) lists every conda-forge package that contributed a file: version, SPDX licence, home
-  page and the exact package URL. Each package's own licence files sit next to it. Sources are
+  page and the exact package URL. Each package's own licence files sit next to it, and so do the viewer's
+  `LICENSE` and `NOTICE`. Texts that a package leaves out (GCC's libraries, SQLite, the PARAPET licence and
+  LGPL-2.1 for STIR, GPL-3 for Qt) come from `packaging/licenses/`. The build fails when a package has no licence
+  text: add it there and to `third_party.py`. Sources are
   on conda-forge and the upstream home pages. They include Qt/PySide6 (LGPL-3), STIR (Apache-2.0 and the
   PARAPET licence), ROOT (LGPL-2.1), OpenBLAS and libgfortran.
 - GPL-3 readline/history and Tcl/Tk are deliberately left out (`readline` and `tkinter` are excluded).
