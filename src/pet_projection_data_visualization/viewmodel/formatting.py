@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import math
 import re
+import textwrap
 from pathlib import Path
 
 from ..model import (
@@ -29,6 +30,8 @@ PATH_PLACEHOLDER = f"path to {' / '.join(FILE_TYPES)}"
 EMPTY_PAGE_HINT = (
     f"Open an Interfile header ({INTERFILE}), a {'/'.join(ARRAY_FILE_TYPES)} array, or try the synthetic TOF demo."
 )
+_MAX_WARNINGS = 5  # more would push the slice information far down
+_WARNING_WIDTH = 33  # characters that fit in the Info flyout, which does not wrap its lines
 
 
 def describe_dataset(info: ProjDataInfo) -> str:
@@ -55,6 +58,13 @@ def describe_dataset(info: ProjDataInfo) -> str:
         lines.append(f"STIR:        {stir}")
     if info.stir is not None:
         lines += [f"             not used: {' '.join(why.split())}" for why in info.stir.not_used]
+    if info.warnings:
+        lines += ["", "STIR's warnings:"]
+    for warning in info.warnings[:_MAX_WARNINGS]:
+        text = warning.removeprefix("Interfile warning: ")
+        lines += textwrap.wrap(text, _WARNING_WIDTH, initial_indent="- ", subsequent_indent="  ")
+    if len(info.warnings) > _MAX_WARNINGS:
+        lines.append(f"- and {len(info.warnings) - _MAX_WARNINGS} more, in the log")
     return "\n".join(lines)
 
 

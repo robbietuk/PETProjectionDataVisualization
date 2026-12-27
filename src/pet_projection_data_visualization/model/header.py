@@ -25,6 +25,14 @@ class CompressedDataError(HeaderMismatchError):
     """The data file is compressed, so its bytes are not the values that the header describes."""
 
 
+class UnreadableDataFileError(HeaderMismatchError):
+    """The data file that the header names is missing or cannot be read. ``short`` says so in one line."""
+
+    def __init__(self, message: str, short: str) -> None:
+        super().__init__(message)
+        self.short = short
+
+
 class PathTooLongError(OSError):
     """The path of the data file is longer than the library that reads it can handle."""
 

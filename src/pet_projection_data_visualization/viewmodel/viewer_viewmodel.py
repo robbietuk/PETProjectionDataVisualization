@@ -15,7 +15,7 @@ import functools
 import json
 import logging
 import os
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Concatenate, ParamSpec, TypeVar, cast
@@ -29,6 +29,7 @@ from ..model import (
     StirInUse,
     StirNotFoundError,
     TofTooLargeError,
+    UnreadableDataFileError,
 )
 from ..model.dataset import DEFAULT_CACHE_BYTES
 from . import formatting
@@ -69,6 +70,20 @@ class LoadMessage:
     path: str
     log_path: str  # "" when there is no log file
     detail: str = ""  # one line at most
+
+
+@dataclass(frozen=True)
+class PictureFile:
+    """The file to save the image in."""
+
+    path: str
+    name: str
+    format: str  # one of the endings that ``picture_file`` was given
+    question: str = ""  # to ask before writing it: a file would be replaced
+
+
+def _cannot_write(_path: str, _data: bytes) -> None:
+    raise OSError("no way to write files in this configuration")
 
 
 def _why_stir_failed(exc: Exception) -> str | None:
@@ -119,12 +134,16 @@ class ViewerViewModel(ObservableObject):
         cache_bytes: int | None = DEFAULT_CACHE_BYTES,
         log_path: str = "",
         expand_home: Callable[[str], str] = str,
+        file_exists: Callable[[str], bool] = lambda _path: False,
+        write_file: Callable[[str, bytes], None] = _cannot_write,
     ) -> None:
         """``stir_probe`` reports whether STIR can be used and where it is (see ``refresh_stir_status``);
         ``stir_setup`` is what the STIR setup window works with (None: no such window). ``cache_bytes`` is
         the memory budget of each loaded data set's caches (None: unlimited). ``log_path`` is the file that
         this package's log messages go to, for pointing the user to it ("": there is none).
-        ``expand_home`` replaces a ``~`` at the start of a typed path (the default keeps it)."""
+        ``expand_home`` replaces a ``~`` at the start of a typed path (the default keeps it).
+        ``file_exists`` tells whether saving the image would replace a file (see ``picture_file``),
+        and ``write_file`` writes the image, or raises ``OSError`` with the reason (the default always does)."""
         super().__init__()
         if cache_bytes is not None and cache_bytes < 0:
             raise ValueError("cache_bytes must be >= 0")
@@ -132,6 +151,9 @@ class ViewerViewModel(ObservableObject):
         self._cache_bytes = cache_bytes
         self._log_path = log_path
         self._expand_home = expand_home
+        self._file_exists = file_exists
+        self._write_file = write_file
+        self._save_error: str | None = None  # what the last failed save of the image reported
         self._demo_factory = demo_factory
         self._stir_probe = stir_probe
         self._stir_service = stir_setup
@@ -189,6 +211,8 @@ class ViewerViewModel(ObservableObject):
             _log.error("Could not load %s: %s", shown, exc)
             self.refresh_stir_status()  # another STIR than expected may have been loaded for it
             detail = next((reason for kind, reason in _REFUSALS if isinstance(exc, kind)), None)
+            if isinstance(exc, UnreadableDataFileError):
+                detail = exc.short
             if detail is not None:
                 self._show_load_message("Error loading data", shown, detail)
                 why = (detail or "The log says why.") if self._log_path else str(exc)
@@ -227,6 +251,12 @@ class ViewerViewModel(ObservableObject):
         wrong_values = formatting.describe_wrong_values(dataset.info.header)
         if wrong_values:
             self.status += "  (values are wrong)"
+        if warned := dataset.info.warnings:
+            count = "a warning" if len(warned) == 1 else f"{len(warned)} warnings"
+            self.status += f"  (STIR gave {count}, listed under Info)"
+            _log.warning(
+                "STIR's warnings about %s:\n%s", path or dataset.info.name, "\n".join(f"- {w}" for w in warned)
+            )
         other_stir = self._note_stir(dataset.info.stir)
         misread = self.pane.looks_misread()
         _log.info("Loaded %s", path or dataset.info.name)
@@ -315,8 +345,36 @@ class ViewerViewModel(ObservableObject):
     @_command
     def report_error(self, message: str) -> None:
         """Let the view report a failure it caused itself (e.g. a failed image export) through the same
-        channel as every other error, so the banner state lives in one place."""
+        channel as every other error, so the banner state lives in one place. The next image that is saved ends it."""
+        self._save_error = message
         self._report_error(message)
+
+    def picture_file(self, chosen: str, endings: Collection[str]) -> PictureFile:
+        """The file to save the image in, for the name ``chosen`` in the save dialog. It gets ``.png`` unless it
+        ends in one of ``endings``, the picture formats that can be written (``"png"``)."""
+        path = Path(chosen)
+        ending = path.name.rpartition(".")[2].lower()
+        if ending in endings and "." in path.name:
+            return PictureFile(str(path), path.name, ending)
+        path = path.with_name(f"{path.name}.png")
+        # the dialog only asked about the name without the ending
+        exists = self._file_exists(str(path))
+        return PictureFile(str(path), path.name, "png", f"{path.name} already exists. Replace it?" if exists else "")
+
+    @_command
+    def save_picture(self, file: PictureFile, data: bytes) -> bool:
+        """Write ``data``, the encoded image, to ``file`` and say whether that worked. A save that works ends the
+        error of an earlier one; any other error stays on screen. Returns whether it worked."""
+        try:
+            self._write_file(file.path, data)
+        except OSError as exc:
+            self.report_error(f"Could not save the image to {file.name}: {exc}")
+            return False
+        if self.error == self._save_error:
+            self.error = None
+        self.status = f"Saved {file.path}"
+        self._mark_changed("status")  # say so again for the same file
+        return True
 
     # ---- internals ---------------------------------------------------------------------
     def _note_stir(self, stir: StirInUse | None) -> str:
