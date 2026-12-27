@@ -202,7 +202,8 @@ and gateway-contract tests), and the key fixes were mutation-checked (re-introdu
    subclass) and falls back to `SegmentIndices`; the contract test runs against a fake with only the latter.
 8. **Keys.** Window shortcuts pass the key to a focused slider/spin box/text field (disabling themselves while
    re-sending it); elsewhere (buttons, the image) they still work, and Space never re-clicks a focused button.
-9. **Hover cost / memory.** Profiles read one sinogram per TOF bin (`get_sinogram`, optional on sources), reusing
+9. **Hover cost / memory.** Profiles read one sinogram per TOF bin, or one viewgram in a viewgram or tangential slice
+   (`get_sinogram` and `get_viewgram`, optional on sources), reusing
    cached segments; segment caches have a 1 GiB byte budget.
 10. **Path box** shows `source_path` (a real path or empty), never a data set label; typed paths lose surrounding
     quotes and expand `~`; a missing file is reported as missing, before STIR is imported.

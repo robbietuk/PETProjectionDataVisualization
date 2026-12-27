@@ -119,6 +119,7 @@ class ProjDataSource(Protocol):
 
         Sources may also offer ``get_sinogram(segment, axial, tof_bin)`` returning one sinogram
         ``(views, tangential)``. It is optional (looked up with ``getattr``); when present the per-LOR TOF
-        profile reads one sinogram per TOF bin instead of whole segments.
+        profile reads one sinogram per TOF bin instead of whole segments. ``get_viewgram(segment, view, tof_bin)``,
+        returning ``(axial, tangential)``, is optional in the same way, for the profile in the other two images.
         """
         ...

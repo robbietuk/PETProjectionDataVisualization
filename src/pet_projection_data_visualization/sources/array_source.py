@@ -164,6 +164,9 @@ class ArraySource:
         a_lo, _ = self.info.axial_range(segment)
         return self._data[segment][tof_bin - self.info.min_tof, :, axial - a_lo, :]
 
+    def get_viewgram(self, segment: int, view: int, tof_bin: int) -> npt.NDArray[np.float32]:
+        return self._data[segment][tof_bin - self.info.min_tof, view - self.info.min_view, ...]
+
     # ---- STIR's own numpy export --------------------------------------------
     @classmethod
     def from_stir_as_array(

@@ -404,7 +404,7 @@ def test_hover_builds_tof_profile_once_per_pixel(monkeypatch):
     assert len(calls) == 1 and vm.pane.tof_profile is p1
     vm.pane.hover_at(1, 3)
     assert len(calls) == 2
-    assert calls[0] == (0, 3, need(vm.pane._selection).axial, 0)  # segment, view, axial, tangential
+    assert calls[0][:4] == (0, 3, need(vm.pane._selection).axial, 0)  # segment, view, axial, tangential
 
 
 def test_hover_profile_uses_the_correct_lor_in_each_slice_mode():
@@ -466,7 +466,7 @@ def test_profile_failure_is_reported_not_raised():
     vm.pane.hover_at(-3, 5)
     assert vm.pane.tof_profile is not None
     need(vm.pane._dataset)._raw.clear()
-    need(vm.pane._dataset)._sinograms.clear()
+    need(vm.pane._dataset)._planes.clear()
     src.fail = True
     vm.pane.hover_at(0, 0)
     assert "TOF profile unavailable" in need(vm.error)

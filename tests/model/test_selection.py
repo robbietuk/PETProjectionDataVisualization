@@ -3,7 +3,7 @@ import dataclasses
 
 import pytest
 
-from fakes import non_tof_source, small_demo
+from fakes import non_tof_source, shifted_tof_source, small_demo
 from pet_projection_data_visualization.model import DIMENSIONS, ProjDataInfo, Selection, SliceMode, TofMode
 
 
@@ -73,6 +73,19 @@ def test_step_tof_wraps_both_directions(info: ProjDataInfo):
     assert s.step_tof(info, -1).tof == info.max_tof - 1
     assert Selection.initial(info).with_value(info, "tof", info.min_tof).step_tof(info, -1).tof == info.max_tof
     assert s.step_tof(info, info.num_tof_bins).tof == s.tof  # full cycle is the identity
+
+
+@pytest.mark.parametrize(("lo", "hi"), [(-2, 2), (-2, 1)], ids=["odd", "even"])
+def test_step_tof_with_negative_bins(lo, hi):
+    """STIR numbers TOF bins around zero."""
+    info = shifted_tof_source(lo, tof_bins=hi - lo + 1).info
+    assert (info.min_tof, info.max_tof) == (lo, hi)
+    start = Selection.initial(info)
+    bins = list(range(lo, hi + 1))
+    at = [start.with_value(info, "tof", b) for b in bins]
+    assert [s.step_tof(info, 1).tof for s in at] == [*bins[1:], lo]
+    assert [s.step_tof(info, -1).tof for s in at] == [hi, *bins[:-1]]
+    assert [s.step_tof(info, len(bins)).tof for s in at] == bins
 
 
 def test_step_tof_on_non_tof_data_is_identity():
