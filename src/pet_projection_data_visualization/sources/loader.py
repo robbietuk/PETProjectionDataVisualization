@@ -8,8 +8,6 @@ import os
 from pathlib import Path
 from typing import TypeGuard
 
-import numpy as np
-
 from ..model.info import ProjDataSource
 from .array_source import ArraySource
 
@@ -26,18 +24,16 @@ def _is_stir_projdata(obj: object) -> bool:
 
 
 def make_source(obj: object, stir_path: str | None = None) -> ProjDataSource:
-    """``obj`` may be a path (``.npy``/``.npz``, or a STIR file such as ``.hs``), a numpy array
-    (shown as segment 0, like a ``.npy`` file), an existing ``ProjDataSource``, or a ``stir.ProjData`` object."""
+    """``obj`` may be a path (``.npy``/``.npz``, or a STIR file such as ``.hs``), an existing
+    ``ProjDataSource``, or a ``stir.ProjData`` object."""
     if isinstance(obj, (str, os.PathLike)) and Path(obj).suffix.lower() in (".npy", ".npz"):
         return ArraySource.from_file(obj)
     if not isinstance(obj, (str, os.PathLike)) and _is_source(obj):
         return obj
-    if isinstance(obj, np.ndarray):
-        return ArraySource({0: obj}, name="numpy array", extra={"format": "numpy array (treated as segment 0)"})
     if not isinstance(obj, (str, os.PathLike)) and not _is_stir_projdata(obj):
         raise TypeError(
-            f"cannot show an object of type '{type(obj).__name__}'. Pass a file path, a numpy array (one segment), "
-            "a stir.ProjData, or an ArraySource for several segments"
+            f"cannot show an object of type '{type(obj).__name__}'. Pass a file path, a stir.ProjData, or numpy arrays "
+            "as pet_projection_data_visualization.sources.ArraySource({segment number: array})"
         )
     if isinstance(obj, (str, os.PathLike)) and not Path(obj).exists():
         # checked here so a typo is reported as such, not as a missing STIR installation

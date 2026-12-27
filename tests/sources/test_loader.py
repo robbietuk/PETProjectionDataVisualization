@@ -40,20 +40,13 @@ def test_missing_file_is_reported_as_missing_not_as_missing_stir(monkeypatch, tm
         make_source(tmp_path / "typo.hs")
 
 
-def test_a_numpy_array_opens_as_segment_0_without_stir(monkeypatch):
-    monkeypatch.setitem(sys.modules, "stir", None)
-    arr = np.arange(60, dtype=np.float32).reshape(4, 3, 5)
-    source = make_source(arr)
-    assert list(source.info.segments) == [0]
-    np.testing.assert_array_equal(source.get_segment(0, 0), arr)
-
-
 @pytest.mark.parametrize(
-    ("obj", "kind"), [(5, "int"), (object(), "object"), ({0: np.zeros((4, 3, 5))}, "dict"), ([1.0], "list")]
+    ("obj", "kind"),
+    [(5, "int"), (object(), "object"), (np.zeros((4, 3, 5)), "ndarray"), ({0: np.zeros((4, 3, 5))}, "dict")],
 )
 def test_an_unsupported_object_is_refused_with_what_is_accepted(monkeypatch, obj, kind):
     monkeypatch.setitem(sys.modules, "stir", None)  # the answer must not be to install STIR
-    with pytest.raises(TypeError, match=rf"type '{kind}'.*file path.*numpy array.*stir\.ProjData.*ArraySource"):
+    with pytest.raises(TypeError, match=rf"type '{kind}'.*file path.*stir\.ProjData.*ArraySource"):
         make_source(obj)
 
 
@@ -75,6 +68,7 @@ def test_a_stir_object_goes_to_the_stir_interface(monkeypatch):
 def test_a_wrapper_that_forwards_to_a_stir_object_goes_to_the_stir_interface(monkeypatch):
     class Wrapper:
         def __getattr__(self, name):
+            # guardlint: ignore[attributes/no-dynamic-access] forwarding any name is what is tested
             return getattr(FakeProjData(), name)
 
     monkeypatch.setitem(sys.modules, "stir", None)

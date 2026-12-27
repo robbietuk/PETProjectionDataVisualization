@@ -218,9 +218,9 @@ def launch(
     restart_on_save: bool = False,
     cache_bytes: int | None = DEFAULT_CACHE_BYTES,
 ) -> int:
-    """Open the viewer. ``projdata`` may be a path, a numpy array (one segment, see the README), a
-    ``stir.ProjData`` or a ``ProjDataSource``. ``theme`` None uses the theme of the last session (dark the first
-    time). ``cache_bytes`` bounds the memory used to cache segments (None: unlimited).
+    """Open the viewer. ``projdata`` may be a path, a ``stir.ProjData`` or a ``ProjDataSource``. ``theme``
+    None uses the theme of the last session (dark the first time). ``cache_bytes`` bounds the memory used
+    to cache segments (None: unlimited).
 
     Blocks until the window is closed, also when the caller's Qt event loop is already running; returns the Qt
     exit code. The window, its cache and the open file are then freed. A load failure is shown in the window.
