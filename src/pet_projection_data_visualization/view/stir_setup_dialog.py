@@ -68,14 +68,14 @@ class StirSetupDialog(QtWidgets.QDialog):
         self.save_button.setDefault(True)  # Enter saves, not Browse
         self.cancel_button = buttons.addButton(QtWidgets.QDialogButtonBox.StandardButton.Cancel)
         # clicked, not the box's accepted/rejected: Save closes the window only when it worked
-        self.test_button.clicked.connect(self._test)
+        self.test_button.clicked.connect(setup.test)
         self.save_button.clicked.connect(self._save)
         self.cancel_button.clicked.connect(self.reject)
         layout.addWidget(buttons)
 
         self.bindings = BindingRegistry(setup)
         self.bindings.bind("path", self._paint_path)
-        self.bindings.bind("result", self._paint_result)
+        self.bindings.bind(("testing", "result"), self._paint_result)
         self.bindings.bind("saved_path", lambda: self.save_button.setEnabled(setup.saved_path is None))
         self.bindings.start()
         self.finished.connect(self._on_finished)
@@ -102,16 +102,7 @@ class StirSetupDialog(QtWidgets.QDialog):
         if folder:
             self.setup.set_path(folder)
 
-    def _busy(self) -> None:
-        self.result_label.setText("Testing...")
-        self.result_label.repaint()  # the test runs a child Python: show that something happens
-
-    def _test(self) -> None:
-        self._busy()
-        self.setup.test()
-
     def _save(self) -> None:
-        self._busy()
         if self.setup.save():
             self.accept()
 
@@ -120,6 +111,10 @@ class StirSetupDialog(QtWidgets.QDialog):
             silently(self.path_edit, lambda: self.path_edit.setText(self.setup.path))
 
     def _paint_result(self) -> None:
+        if self.setup.testing:
+            self.result_label.setText("Testing...")
+            self.result_label.repaint()  # now: the test blocks the event loop
+            return
         result = self.setup.result
         if result is None:
             self.result_label.setText("")
