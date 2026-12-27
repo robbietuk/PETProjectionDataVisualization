@@ -9,6 +9,7 @@ The real work (testing an import, writing the config file, restarting) is inject
 from __future__ import annotations
 
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
@@ -63,9 +64,17 @@ HOW_TO: tuple[tuple[str, str], ...] = (
 )
 
 
+@dataclass(frozen=True)
+class StirSetupResult:
+    """What the window shows about the last Test or Save."""
+
+    ok: bool
+    message: str
+
+
 class StirSetupViewModel(ObservableObject):
     path: Observed[str] = Observed("")
-    result: Observed[StirCheck | None] = Observed(None)  # the last Test (or failed Save) result
+    result: Observed[StirSetupResult | None] = Observed(None)  # the last Test (or failed Save) result
     saved_path: Observed[str | None] = Observed(None)  # set by a successful Save
 
     def __init__(self, service: StirSetupService, file: str, problem: str | None = None) -> None:
@@ -77,7 +86,7 @@ class StirSetupViewModel(ObservableObject):
         self.how_to = HOW_TO
         self.path = service.initial_path()
         if problem is not None:
-            self.result = StirCheck(False, f"STIR didn't load. Details: {problem}")
+            self.result = StirSetupResult(False, f"STIR didn't load. Details: {problem}")
 
     def set_path(self, text: str) -> None:
         """The user typed or browsed; an old Test result no longer applies."""
@@ -85,13 +94,14 @@ class StirSetupViewModel(ObservableObject):
             self.path = text
             self.result = None
 
-    def test(self) -> StirCheck:
+    def test(self) -> StirSetupResult:
         path = clean_path(self.path)
         check = self._service.test(path)
+        result = StirSetupResult(check.ok, check.message)
         with self.transaction():
-            self.result = check
+            self.result = result
             self._mark_changed("result")  # re-announced even if unchanged: the view showed "Testing..." meanwhile
-        return check
+        return result
 
     def save(self) -> bool:
         """Test, then store the path if STIR imports from it. Returns True when saved (the window closes)."""
@@ -100,14 +110,14 @@ class StirSetupViewModel(ObservableObject):
             self._mark_changed("result")
             check = self._service.test(path)
             if not check.ok:
-                self.result = StirCheck(False, f"Not saved. {check.message}", check.version_mismatch)
+                self.result = StirSetupResult(False, f"Not saved. {check.message}")
                 return False
             try:
                 where = self._service.save(path)
             except OSError as exc:
-                self.result = StirCheck(False, f"STIR works, but your choice couldn't be saved: {exc}")
+                self.result = StirSetupResult(False, f"STIR works, but your choice couldn't be saved: {exc}")
                 return False
-            self.result = StirCheck(True, f"Saved in {where}.")
+            self.result = StirSetupResult(True, f"Saved in {where}.")
             self.saved_path = path
         return True
 

@@ -4,6 +4,8 @@ pane's display, profile and animation choices, and how a damaged or old settings
 
 import json
 
+import pytest
+
 from fakes import small_demo
 from helpers import as_is, need
 from pet_projection_data_visualization.viewmodel import LineMode, PlayMode, ProjectionPaneViewModel, ViewerViewModel
@@ -101,3 +103,18 @@ def test_a_profile_error_while_loading_stays_visible(monkeypatch):
     monkeypatch.setattr(ProjDataset, "tof_slices", unreadable)
     assert vm.load(small_demo())  # the image itself can be read
     assert need(vm.pane.line_profile).overlay == () and "bad TOF bin" in (vm.error or "")
+
+
+def test_settings_text_restores_what_it_was_made_from():
+    saved = _changed_viewer()
+    fresh = ViewerViewModel(as_is)
+    fresh.restore_settings_text(saved.settings_text())
+    assert fresh.settings() == saved.settings()
+
+
+@pytest.mark.parametrize("text", ["", "{not json", "[1, 2]", "null"])
+def test_damaged_settings_text_changes_nothing(text: str):
+    vm = _changed_viewer()
+    before = vm.settings()
+    vm.restore_settings_text(text)
+    assert vm.settings() == before

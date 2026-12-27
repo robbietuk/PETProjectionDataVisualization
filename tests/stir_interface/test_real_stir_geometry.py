@@ -16,8 +16,7 @@ stir = pytest.importorskip("stir")
 
 from helpers import need  # noqa: E402 - only with stir
 from pet_projection_data_visualization.model import (  # noqa: E402 - only with stir
-    CYLINDRICAL_ONLY,
-    UNREADABLE_GEOMETRY,
+    GeometryNote,
     ScannerGeometry,
 )
 from pet_projection_data_visualization.stir_interface import open_stir_source  # noqa: E402 - only with stir
@@ -168,7 +167,7 @@ def test_a_file_from_a_block_scanner_opens_with_the_cylindrical_only_note(tmp_pa
     (tmp_path / "blocks.hs").write_text(BLOCKS_HEADER, encoding="utf-8")
     np.zeros((48, 128, 10), "<f4").tofile(tmp_path / "blocks.s")
     source = open_stir_source(str(tmp_path / "blocks.hs"), gateway=SwigStirGateway(stir_module=stir))
-    assert source.info.geometry is None and source.info.geometry_note == CYLINDRICAL_ONLY
+    assert source.info.geometry is None and source.info.geometry_note == GeometryNote.NOT_CYLINDRICAL
     assert source.get_segment(0, 0).shape == (128, 48, 10)
     assert "Traceback" not in caplog.text
 
@@ -190,7 +189,7 @@ print("note:", handle.geometry())
 """
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
     assert done.returncode == 0, done.stderr[-2000:]
-    assert "note: No scanner geometry in this data" in done.stdout
+    assert "note: GeometryNote.MISSING" in done.stdout
 
 
 def test_compressed_data_with_one_axial_position_trimmed_opens_without_geometry():
@@ -209,7 +208,7 @@ for segment in (0, 1):
 """
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
     assert done.returncode == 0, done.stderr[-2000:]
-    note = f"None {UNREADABLE_GEOMETRY}"
+    note = f"None {GeometryNote.UNREADABLE}"
     assert f"{note} (63, 126, 21)" in done.stdout and f"{note} (63, 114, 21)" in done.stdout
 
 

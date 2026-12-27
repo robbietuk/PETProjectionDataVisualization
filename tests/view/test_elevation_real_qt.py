@@ -203,3 +203,23 @@ def test_the_window_stays_usable_on_a_small_laptop(window: ViewerWindow, app: Qt
     window.vm.load("demo")
     app.processEvents()
     assert window.minimumSizeHint().width() <= 1100 and window.minimumSizeHint().height() <= 640
+
+
+def test_a_deleted_window_gets_no_delayed_calls(app: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch):
+    """They ran on the deleted window during whatever came next: another test, or the caller's own Qt program."""
+    calls = []
+    window = ViewerWindow(ViewerViewModel(lambda _source: make_demo_source()))
+    monkeypatch.setattr(window.pane, "_on_image_resized", lambda: calls.append("late"))
+    window.resize(1320, 840)
+    window.show()
+    app.processEvents()
+    assert window.vm.load("demo")
+    window.resize(1420, 900)
+    window.grab()  # lays the plots out now, and with that asks for the delayed call
+    window._timer.stop()
+    window.close()
+    window.deleteLater()
+    QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+    calls.clear()
+    app.processEvents()
+    assert calls == []

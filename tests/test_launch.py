@@ -48,7 +48,7 @@ def opened(app: QtWidgets.QApplication, monkeypatch):
             open_vm, open_window = vm_ref(), window_ref()
             if open_vm is None or open_window is None:  # the test closed it earlier
                 return
-            refs.append((vm_ref, window_ref, weakref.ref(open_vm.pane.dataset)))
+            refs.append((vm_ref, window_ref, weakref.ref(open_vm.pane._dataset)))
             open_window.close()
 
         QtCore.QTimer.singleShot(50, close)
@@ -107,7 +107,7 @@ def read_and_close():
     (window,) = (w for w in app.topLevelWidgets() if isinstance(w, ViewerWindow))
     pane = window.vm.pane
     assert window.vm.loaded and pane.image.data.max() > 0, window.vm.error
-    opened.append([weakref.ref(o) for o in (window, window.vm, pane.dataset)])
+    opened.append([weakref.ref(o) for o in (window, window.vm, pane._dataset)])
     window.close()
 
 
@@ -162,7 +162,7 @@ def test_work_put_off_until_later_is_dropped_with_the_window(app: QtWidgets.QApp
     def close():
         window = _shown_window()
         QtWidgets.QApplication.sendEvent(window.pane.plot.vb, QtWidgets.QGraphicsSceneResizeEvent())
-        opened.append(tuple(weakref.ref(o) for o in (window.vm, window, window.vm.pane.dataset)))
+        opened.append(tuple(weakref.ref(o) for o in (window.vm, window, window.vm.pane._dataset)))
         window.close()
 
     QtCore.QTimer.singleShot(20, close)

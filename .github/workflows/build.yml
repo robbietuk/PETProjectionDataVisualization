@@ -66,10 +66,11 @@ jobs:
     timeout-minutes: 15
     strategy:
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
+        # Macs only for a release (which gives a version) or a manual run: see test.yml
+        os: ${{ fromJSON((github.event_name == 'workflow_dispatch' || inputs.version) && '["ubuntu-24.04", "macos-latest", "windows-latest"]' || '["ubuntu-24.04", "windows-latest"]') }}
         kind: [wheel, sdist]
-        # the sdist builds the same pure-Python wheel everywhere: on a pull request, check it on Linux only
-        exclude: ${{ fromJSON(github.event_name == 'pull_request' && '[{"os":"macos-latest","kind":"sdist"},{"os":"windows-latest","kind":"sdist"}]' || '[]') }}
+        # the sdist builds the same pure-Python wheel everywhere: check it on Linux only, except in those runs
+        exclude: ${{ fromJSON((github.event_name == 'workflow_dispatch' || inputs.version) && '[]' || '[{"os":"windows-latest","kind":"sdist"}]') }}
       fail-fast: false
     name: install-${{ matrix.kind }}-${{ matrix.os }}
     env:

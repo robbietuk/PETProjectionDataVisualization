@@ -57,12 +57,6 @@ def test_slice_origins_are_real_bin_numbers(ds: ProjDataset):
     assert tg.indices_at(2, 3) == {"view": 2, "axial": 3}
 
 
-def test_slice_titles_mention_tof_only_for_tof_data(ds: ProjDataset):
-    assert "TOF bin 2" in ds.slice(sel(ds)).title
-    assert "sum over" in ds.slice(sel(ds, tof_mode=TofMode.SUM)).title.lower()
-    assert "TOF" not in ProjDataset(non_tof_source()).slice(Selection.initial(non_tof_source().info)).title
-
-
 def test_invalid_selection_rejected(ds: ProjDataset):
     with pytest.raises(ValueError, match="outside"):
         ds.slice(dataclasses.replace(sel(ds), view=999))

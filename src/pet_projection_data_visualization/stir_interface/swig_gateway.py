@@ -29,7 +29,7 @@ from typing import Any, TypeAlias, TypeVar
 import numpy as np
 import numpy.typing as npt
 
-from ..model.geometry import CYLINDRICAL_ONLY, NO_GEOMETRY, UNREADABLE_GEOMETRY, ScannerGeometry
+from ..model.geometry import GeometryNote, ScannerGeometry
 from .gateway import ProjDataLayout, StirNotFoundError
 from .leaked_arrays import ArrayReader
 from .stir_config import (
@@ -308,14 +308,14 @@ class SwigProjData:
             extra["TOF mashing factor"] = str(mash)
         return extra
 
-    def geometry(self) -> ScannerGeometry | str:
+    def geometry(self) -> ScannerGeometry | GeometryNote:
         try:
             return self._read_geometry()
         except Exception:  # noqa: BLE001 - an extra: whatever goes wrong, the data can still be viewed
-            _log.warning("%s: %s", self.name, UNREADABLE_GEOMETRY, exc_info=True)
-            return UNREADABLE_GEOMETRY
+            _log.warning("%s: the scanner geometry could not be read", self.name, exc_info=True)
+            return GeometryNote.UNREADABLE
 
-    def _read_geometry(self) -> ScannerGeometry | str:
+    def _read_geometry(self) -> ScannerGeometry | GeometryNote:
         """Read the position of every bin. On a cylindrical scanner phi, s, m and h each depend only on the
         bin numbers they are read for here, which is not so for the other scanner types.
 
@@ -327,7 +327,7 @@ class SwigProjData:
         unknown scanner."""
         info = self._pd.get_proj_data_info()
         if type(info).__name__.startswith(("ProjDataInfoBlocksOnCylindrical", "ProjDataInfoGeneric")):
-            return CYLINDRICAL_ONLY  # STIR 6.5 has these types, but no ``get_scanner`` for them in Python
+            return GeometryNote.NOT_CYLINDRICAL  # STIR 6.5 has these types, but no ``get_scanner`` for them in Python
         scanner = info.get_scanner()
         try:
             kind = str(scanner.get_scanner_geometry())
@@ -335,22 +335,22 @@ class SwigProjData:
         except AttributeError:
             kind = "Cylindrical"
         if kind != "Cylindrical":
-            return CYLINDRICAL_ONLY
+            return GeometryNote.NOT_CYLINDRICAL
         radius, spacing = float(scanner.get_effective_ring_radius()), float(scanner.get_ring_spacing())
         rings, detectors = int(scanner.get_num_rings()), int(scanner.get_num_detectors_per_ring())
         if min(radius, spacing, rings, detectors) <= 0:
-            return NO_GEOMETRY
+            return GeometryNote.MISSING
 
         lay, new_bin = self._layout, self._stir.Bin
         # far more bins than detectors: a wrong header, and reading the position of each could take minutes
         if max(lay.max_view - lay.min_view, lay.max_tangential - lay.min_tangential) > 10 * detectors:
-            return UNREADABLE_GEOMETRY
+            return GeometryNote.UNREADABLE
         segments = range(lay.min_segment, lay.max_segment + 1)
         view, segment = lay.min_view, 0 if 0 in segments else lay.min_segment
         axial = lay.axial_ranges[segment][0]
         m = _axial_positions(info, new_bin, {seg: lay.axial_ranges[seg] for seg in segments}, spacing)
         if m is None:
-            return UNREADABLE_GEOMETRY
+            return GeometryNote.UNREADABLE
         tangentials = range(lay.min_tangential, lay.max_tangential + 1)
         centre = min(tangentials, key=abs)
         s = tuple(float(info.get_s(new_bin(segment, view, axial, t))) for t in tangentials)

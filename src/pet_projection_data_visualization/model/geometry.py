@@ -20,17 +20,21 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Final
+from enum import Enum
 
 import numpy as np
 import numpy.typing as npt
 
-NO_GEOMETRY: Final = "No scanner geometry in this data"
-UNREADABLE_GEOMETRY: Final = "The scanner geometry in this data could not be read"
-CYLINDRICAL_ONLY: Final = "The 3D view supports cylindrical scanners only"
-
 Points = npt.NDArray[np.float64]  # shape (n, 3): x, y, z in mm
 Floats = npt.NDArray[np.float64]
+
+
+class GeometryNote(Enum):
+    """Why a data set has no ``ScannerGeometry``."""
+
+    MISSING = "missing"  # the data does not say what its scanner looks like
+    UNREADABLE = "unreadable"  # it does, but the positions of its bins could not be worked out
+    NOT_CYLINDRICAL = "not cylindrical"  # a block or generic scanner, which ``ScannerGeometry`` cannot describe
 
 
 def _at(table: Sequence[float], first: int, number: int, axis: str) -> float:

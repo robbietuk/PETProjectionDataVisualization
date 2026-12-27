@@ -6,7 +6,7 @@ import pytest
 
 from fakes import FakeProjData, FakeProjDataInfo, FakeScanner, make_fake_stir
 from helpers import need
-from pet_projection_data_visualization.model import CYLINDRICAL_ONLY, NO_GEOMETRY, UNREADABLE_GEOMETRY, ScannerGeometry
+from pet_projection_data_visualization.model import GeometryNote, ScannerGeometry
 from pet_projection_data_visualization.stir_interface import open_stir_source
 from pet_projection_data_visualization.stir_interface.swig_gateway import SwigStirGateway
 
@@ -81,7 +81,7 @@ def test_a_header_with_far_too_many_bins_is_not_read_bin_by_bin(method, monkeypa
     monkeypatch.setattr(FakeProjDataInfo, "get_s", ask)
     monkeypatch.setattr(FakeProjDataInfo, "get_phi", ask)
     info = source(FakeProjData(scanner=FakeScanner())).info
-    assert info.geometry is None and info.geometry_note == UNREADABLE_GEOMETRY
+    assert info.geometry is None and info.geometry_note == GeometryNote.UNREADABLE
     assert not asked and not caplog.records  # refused before the first bin, not by a failure
 
 
@@ -98,14 +98,14 @@ def test_other_scanner_types_are_known_by_the_type_of_their_info(info_type, monk
     pd = FakeProjData(scanner=FakeScanner())
     monkeypatch.setattr(pd, "get_proj_data_info", info_type)
     info = source(pd).info
-    assert info.geometry is None and info.geometry_note == CYLINDRICAL_ONLY
+    assert info.geometry is None and info.geometry_note == GeometryNote.NOT_CYLINDRICAL
 
 
 def test_compressed_data_off_the_rings_opens_without_geometry(monkeypatch):
     """Two axial positions for each ring: segment 0 with 4 of them cannot be centred on the 4 rings."""
     monkeypatch.setattr(FakeProjDataInfo, "SAMPLING", 2.5)
     info = source(FakeProjData(scanner=FakeScanner())).info
-    assert info.geometry is None and info.geometry_note == UNREADABLE_GEOMETRY
+    assert info.geometry is None and info.geometry_note == GeometryNote.UNREADABLE
 
 
 def test_h_is_half_the_axial_distance_between_the_detectors():
@@ -122,15 +122,15 @@ def test_non_tof_data_has_no_tof_positions(monkeypatch):
 @pytest.mark.parametrize(
     ("scanner", "note"),
     [
-        (None, UNREADABLE_GEOMETRY),  # no get_proj_data_info at all
-        ({"detectors": 0}, NO_GEOMETRY),
-        ({"rings": 0}, NO_GEOMETRY),
-        ({"radius": 0.0}, NO_GEOMETRY),
-        ({"spacing": 0.0}, NO_GEOMETRY),
-        ({"radius": float("nan")}, UNREADABLE_GEOMETRY),
-        ({"radius": 2.0}, UNREADABLE_GEOMETRY),  # every tangential position is outside the ring
-        ({"kind": "BlocksOnCylindrical"}, CYLINDRICAL_ONLY),
-        ({"kind": "Generic"}, CYLINDRICAL_ONLY),
+        (None, GeometryNote.UNREADABLE),  # no get_proj_data_info at all
+        ({"detectors": 0}, GeometryNote.MISSING),
+        ({"rings": 0}, GeometryNote.MISSING),
+        ({"radius": 0.0}, GeometryNote.MISSING),
+        ({"spacing": 0.0}, GeometryNote.MISSING),
+        ({"radius": float("nan")}, GeometryNote.UNREADABLE),
+        ({"radius": 2.0}, GeometryNote.UNREADABLE),  # every tangential position is outside the ring
+        ({"kind": "BlocksOnCylindrical"}, GeometryNote.NOT_CYLINDRICAL),
+        ({"kind": "Generic"}, GeometryNote.NOT_CYLINDRICAL),
     ],
 )
 def test_a_file_without_usable_geometry_still_opens(scanner, note):
@@ -146,7 +146,7 @@ def test_a_failing_stir_call_only_costs_the_geometry_and_is_logged(method, monke
 
     monkeypatch.setattr(FakeProjDataInfo, method, fail)
     info = source(FakeProjData(scanner=FakeScanner())).info
-    assert info.geometry is None and info.geometry_note == UNREADABLE_GEOMETRY
+    assert info.geometry is None and info.geometry_note == GeometryNote.UNREADABLE
     assert "not in this version" in caplog.text
 
 

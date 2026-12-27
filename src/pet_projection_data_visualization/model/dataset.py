@@ -160,11 +160,9 @@ class ProjDataset:
         plane = self._plane(self.segment_array(sel.segment, sel.tof_mode, sel.tof), sel)
         i = self.info
         a_lo, _ = i.axial_range(sel.segment)
-        tof_txt = self._tof_title(sel)
         if sel.slice_mode is SliceMode.SINOGRAM:
             return SliceImage(
                 plane,
-                f"Sinogram  segment {sel.segment}, axial {sel.axial}{tof_txt}",
                 "view",
                 "tangential",
                 i.min_view,
@@ -173,7 +171,6 @@ class ProjDataset:
         if sel.slice_mode is SliceMode.VIEWGRAM:
             return SliceImage(
                 plane,
-                f"Viewgram  segment {sel.segment}, view {sel.view}{tof_txt}",
                 "axial",
                 "tangential",
                 a_lo,
@@ -181,7 +178,6 @@ class ProjDataset:
             )
         return SliceImage(
             plane,
-            f"Tangential slice  segment {sel.segment}, tangential {sel.tangential}{tof_txt}",
             "view",
             "axial",
             i.min_view,
@@ -227,13 +223,6 @@ class ProjDataset:
         )
         values += i.num_tof_bins * i.num_views * i.num_tangential
         return values * np.dtype(np.float32).itemsize <= self.cache_bytes
-
-    def _tof_title(self, sel: Selection) -> str:
-        if not self.info.is_tof:
-            return ""
-        if sel.tof_mode is TofMode.BIN:
-            return f", TOF bin {sel.tof}"
-        return f", {sel.tof_mode.value.lower()}"
 
     def stats(self, image: SliceImage) -> SliceStats:
         return compute_stats(image.data)

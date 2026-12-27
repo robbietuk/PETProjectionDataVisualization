@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from fakes import FakeGateway, FakeHandle, non_tof_source, small_demo
-from pet_projection_data_visualization.model import ProjDataset, Selection, TofMode
+from pet_projection_data_visualization.model import GeometryNote, ProjDataset, Selection, TofMode
 from pet_projection_data_visualization.stir_interface import StirProjDataSource, open_stir_source
 
 
@@ -75,6 +75,6 @@ def test_geometry_is_passed_on():
 
 def test_the_note_is_passed_on_when_there_is_no_geometry():
     h = FakeHandle(non_tof_source())
-    h.geometry = lambda: "some reason"
+    h.geometry = lambda: GeometryNote.UNREADABLE
     info = StirProjDataSource(h).info
-    assert info.geometry is None and info.geometry_note == "some reason"
+    assert info.geometry is None and info.geometry_note is GeometryNote.UNREADABLE
