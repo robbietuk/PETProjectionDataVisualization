@@ -47,9 +47,14 @@ def test_a_missing_size_is_refused(tmp_path: Path, axis: int):
     assert_refused(write(tmp_path, *lines(without), RINGS, *lines({axis: SIZES[axis]})), axis)  # too late for STIR
 
 
-@pytest.mark.parametrize("value", ["", "abc", "{}", "{ abc }", "{5", "99999999999"])
+@pytest.mark.parametrize("value", ["", "abc", "{}", "{ abc }", "{5", "{5,", "{5,6", "99999999999", "\u00a036"])
 def test_a_size_that_stir_cannot_read_is_missing(tmp_path: Path, value: str):
     assert_refused(write(tmp_path, *lines({**SIZES, 3: value}), RINGS), 3)
+
+
+def test_a_no_break_space_in_the_keyword_hides_the_line_from_stir(tmp_path: Path):
+    text = [line.replace("size [3]", "size\u00a0[3]") for line in lines(SIZES)]
+    assert_refused(write(tmp_path, *text, RINGS), 3)
 
 
 def test_all_missing_sizes_are_named(tmp_path: Path):
@@ -74,7 +79,9 @@ def test_complete_headers_open(tmp_path: Path):
         "!matrix size [03] := +36 views",
         "!matrix size [3] := {36}",
         "!matrix size \\\n[3] := 36",
+        "!matrix size [3] := {36, x}",
         "!matrix size [3] := 36\n!matrix size [3] :=",
+        "!matrix size [3] := 36\n!matrix size [3] := {99999999999",
     ],
 )
 def test_any_spelling_that_stir_reads_counts(tmp_path: Path, line: str):

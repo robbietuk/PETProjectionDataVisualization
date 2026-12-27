@@ -32,6 +32,7 @@ _COMPRESSION = "%compression"  # Siemens headers only
 _DIMENSIONS = "number of dimensions"
 _MATRIX_SIZE = "matrix size"
 _RING_DIFFERENCES = ("minimum ring difference per segment", "maximum ring difference per segment")
+_BLANKS = " \t\n\v\f\r"  # in C++; Python has more, such as the no-break space
 _COUNTS = ("number of time frames", "number of scan data types", "number of energy windows")  # of data sets
 _BYTE_ORDERS = ("littleendian", "bigendian")
 # what STIR uses when the line is missing (``MinimalInterfileHeader`` and ``InterfileHeader`` constructors)
@@ -41,7 +42,7 @@ _DEFAULT_BYTE_ORDER = "BIGENDIAN"
 
 def _standard(keyword: str) -> str:
     """As STIR's ``standardise_interfile_keyword``: case, ``!``, ``_`` and repeated blanks do not matter."""
-    return re.sub(r"[\s_!]+", " ", keyword).strip().lower()
+    return re.sub(r"[\s_!]+", " ", keyword, flags=re.ASCII).strip(_BLANKS).lower()
 
 
 def _text(data: bytes) -> str:
@@ -115,21 +116,29 @@ def _int(text: str | None) -> int | None:
     return int(match[0]) if match else None
 
 
-def _c_int(text: str) -> int | None:
-    """As ``_int``, but None for a number that does not fit in a C++ ``int``: STIR takes it for no number."""
-    number = _int(text)
-    return number if number is not None and -(2**31) <= number < 2**31 else None
+def _c_int(text: str) -> tuple[int | None, str]:
+    """The number at the start of ``text`` as a C++ stream reads it, and the rest. None if there is none, or if it
+    does not fit in an ``int``."""
+    match = re.match(r"\s*([+-]?)(\d*)", text, re.ASCII)
+    if match is None or not match[2]:
+        return None, text if match is None else text[match.end() :]
+    number = int(match[1] + match[2])
+    return number if -(2**31) <= number < 2**31 else None, text[match.end() :]
 
 
 def _has_size(value: str) -> bool | None:
     """Does STIR get a number from the value of a matrix size, such as ``5`` or ``{5, 6}``? None if it ignores the
     line, so that an earlier one still counts."""
     if not value.startswith("{"):
-        return None if _c_int(value) is None else True
-    inside = value[1:].lstrip()
-    if _c_int(inside) is None:
-        return False if inside else None
-    return True if re.match(r"[+-]?\d+\s*\S", inside) else None
+        return None if _c_int(value)[0] is None else True
+    found, rest = False, "," + value[1:]
+    while rest.startswith(","):
+        number, rest = _c_int(rest[1:])
+        rest = rest.lstrip(_BLANKS)
+        if number is None:
+            break
+        found = True
+    return found if rest else None  # a list that is cut off is no list, but any character ends it
 
 
 def _missing_matrix_sizes(lines: list[str]) -> tuple[int, ...]:
@@ -138,15 +147,15 @@ def _missing_matrix_sizes(lines: list[str]) -> tuple[int, ...]:
     dimensions = 2  # what STIR starts with
     known: set[int] = set()
     for line in lines[1:]:
-        keyword, value = _keyword(line), line.partition("=")[2].strip()
+        keyword, value = _keyword(line), line.partition("=")[2].partition("\0")[0].strip(_BLANKS)
         if keyword == "end of interfile":
             break
         if keyword == _DIMENSIONS:
-            number = _c_int(value)
+            number, _ = _c_int(value)
             dimensions = dimensions if number is None else number
             known = {axis for axis in known if axis <= dimensions}
         elif keyword == _MATRIX_SIZE:
-            axis, has_size = _int(line.partition("[")[2].strip()), _has_size(value)
+            axis, has_size = _c_int(line.partition("[")[2])[0], _has_size(value)
             if axis is not None and has_size is not None:
                 (known.add if has_size else known.discard)(axis)
         elif keyword in _RING_DIFFERENCES:
