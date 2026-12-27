@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""VIEWMODEL layer: which corner of the image the cursor readout sits in (Qt-free, no state).
+"""VIEW layer: which corner of the image the cursor readout sits in (Qt-free, no state).
 
 The readout floats over a corner of the image. When the cursor comes close to that corner, the
 readout moves to another corner so it never hides what the cursor points at. It stays where it is

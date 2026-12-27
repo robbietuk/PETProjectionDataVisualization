@@ -3,8 +3,8 @@
 """VIEWMODEL layer: one projection data pane, the self-contained display of one data set.
 
 A pane owns everything about the data set it shows: the selection (slice mode, indices, TOF mode),
-the display (colour map, log display, colour levels and their lock), the hover readout (and the corner
-it floats in), the profiles (the TOF profile and the Row | Column | Free line profile, see ``profiles``;
+the display (colour map, log display, colour levels and their lock), the hover readout, the profiles
+(the TOF profile and the Row | Column | Free line profile, see ``profiles``;
 a click freezes them at one LOR, ``release_freeze`` lets them follow the cursor again) and playback.
 
 The slice toolbar has one row (``axis_rows``) per axis not shown in the image: the segment, the fixed
@@ -44,7 +44,6 @@ from .profiles import (
     lor_at,
     tof_profile,
 )
-from .readout import DEFAULT_CORNER, Corner, near_for, readout_corner
 
 DIM_LABELS = {
     "segment": "Segment",
@@ -209,7 +208,6 @@ class ProjectionPaneViewModel(ObservableObject):
     show_tof_profile: Observed[bool] = Observed(True)  # the user's choice; shown only for TOF data
     pixel_text: Observed[str] = Observed("")
     readout: Observed[tuple[tuple[str, str], ...]] = Observed(())  # (label, value) of the bin under the cursor
-    readout_corner: Observed[Corner] = Observed(DEFAULT_CORNER)  # where the readout floats over the image
     tof_profile: Observed[TofProfile | None] = Observed(None)
     show_line_profile: Observed[bool] = Observed(True)
     line_mode: Observed[LineMode] = Observed(LineMode.ROW)  # the default reads along tangential (sinogram, viewgram)
@@ -234,7 +232,6 @@ class ProjectionPaneViewModel(ObservableObject):
         self._last_pixel: tuple[int, int] | None = None
         self._cursor: tuple[float, float] | None = None  # last hover position in axis coordinates
         self._frozen: Lor | None = None  # the LOR the profiles keep while frozen (a click)
-        self.readout_share = (0.0, 0.0)  # see set_readout_share
         self.data_number = 0  # counts the data sets shown: tells the view one from the next
         self._profile_lor: Lor | None = None  # the LOR the profiles on screen read
         self._tof_profile_failed = False  # the TOF profile of that LOR could not be read: the next hover tries again
@@ -339,7 +336,6 @@ class ProjectionPaneViewModel(ObservableObject):
         self.tof_profile = None
         self.pixel_text = ""
         self.readout = ()
-        self.readout_corner = DEFAULT_CORNER
         self._cursor = None
         self._frozen = None
         self._free_line_axes = None
@@ -608,23 +604,7 @@ class ProjectionPaneViewModel(ObservableObject):
         if self._slice is None or self._dataset is None:
             return
         self._cursor = (x, y)
-        self._place_readout()
         self._hover(x, y)
-
-    @_command
-    def set_readout_share(self, width: float, height: float) -> None:
-        """How much of the image the readout covers, as fractions of its width and height: the smaller
-        the image, the earlier the readout moves out of the cursor's way."""
-        self.readout_share = (width, height)
-        self._place_readout()
-
-    def _place_readout(self) -> None:
-        """Move the readout out of the cursor's way."""
-        if (im := self.image) is not None and self._cursor is not None:
-            x, y = self._cursor
-            self.readout_corner = readout_corner(
-                self.readout_corner, (x - im.x0) / im.width, (y - im.y0) / im.height, near_for(self.readout_share)
-            )
 
     @_command
     def hover_leave(self) -> None:
