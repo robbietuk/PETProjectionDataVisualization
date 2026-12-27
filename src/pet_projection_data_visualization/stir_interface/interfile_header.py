@@ -22,6 +22,7 @@ from ..model.header import CompressedDataError, HeaderGuess, HeaderMismatchError
 SIZE_TOLERANCE = 0.05  # a data file this much shorter than expected still opens, with a warning
 MAX_PATH_BYTES = 999  # STIR copies paths, with a zero at the end, into 1,000 bytes without a check
 _MAX_HEADER_BYTES = 4 << 20  # real headers are a few kB
+_MAX_VARIABLES = 1000  # in one line; more means a variable that contains itself
 
 _DATA_FILE = "name of data file"
 _NUMBER_FORMAT = "number format"
@@ -51,6 +52,18 @@ def _shown(name: object) -> str:
     return str(name).encode("utf-8", "replace").decode("utf-8")
 
 
+def _expand(line: str) -> str:
+    """Replaces ``${NAME}`` by the environment variable as STIR does: from the left, one at a time, until none is
+    left, also those that a replacement brings in."""
+    for _ in range(_MAX_VARIABLES):
+        match = re.search(r"\$\{([^}]*)\}", line)
+        if match is None:
+            return line
+        name = match[1].partition("\0")[0]  # where C ends the name
+        line = line[: match.start()] + os.environ.get(name, "") + line[match.end() :]
+    raise HeaderMismatchError("a header line has an environment variable (${...}) whose replacement never ends")
+
+
 def _lines(text: str) -> list[str]:
     """As STIR's ``read_line``: only a newline ends a line (``str.splitlines`` knows others), a backslash
     continues it, and ``${NAME}`` is an environment variable (empty when not set)."""
@@ -64,14 +77,12 @@ def _lines(text: str) -> list[str]:
         continued = ""
         lines.append(line)
     lines.append(continued)  # the file ends in a continued line
-    return [re.sub(r"\$\{([^}]*)\}", lambda match: os.environ.get(match[1], ""), line) for line in lines]
+    return [_expand(line) for line in lines]
 
 
-def _parse(lines: list[str]) -> dict[str, str] | None:
-    """The header's ``keyword := value`` lines, or None if it is not Interfile. The last line of a keyword
-    counts, and a line without a value does not."""
-    if _standard(lines[0].partition(":")[0]) != "interfile":
-        return None
+def _parse(lines: list[str]) -> dict[str, str]:
+    """The header's ``keyword := value`` lines. The last line of a keyword counts, and a line without a value
+    does not."""
     values: dict[str, str] = {}
     for line in lines[1:]:
         keyword, _, value = line.partition(":=")
@@ -110,9 +121,11 @@ class InterfileHeader:
         if not path.is_file():
             return None  # STIR reports it
         with path.open("rb") as file:
-            lines = _lines(_text(file.read(_MAX_HEADER_BYTES)))
-        values = _parse(lines)
-        return None if values is None else cls(path, values, filename, _data_file_names(lines))
+            text = _text(file.read(_MAX_HEADER_BYTES))
+        if _standard(text.partition("\n")[0].partition(":")[0]) != "interfile":
+            return None
+        lines = _lines(text)
+        return cls(path, _parse(lines), filename, _data_file_names(lines))
 
     @property
     def _data_path(self) -> Path:
@@ -149,7 +162,7 @@ class InterfileHeader:
         size = max(len(os.fsencode(path)) for path in paths)
         if size > MAX_PATH_BYTES:
             raise PathTooLongError(
-                f"the path of the data file of {_shown(self.path.name)} is {size:,} bytes long, and STIR can only read "
+                f"the path of {_shown(self.path.name)} or its data file is {size:,} bytes long, and STIR can only read "
                 f"up to {MAX_PATH_BYTES}. Move the files to a folder with a shorter path, or give the data file a "
                 f"shorter name, also in the '{_DATA_FILE}' line of the header"
             )
