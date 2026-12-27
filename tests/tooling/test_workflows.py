@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
+import textwrap
 
 import pytest
 
@@ -185,8 +186,107 @@ def test_the_readme_agent_runs_after_releases_only():
     assert "    workflows: [release]\n    types: [completed]\n    branches: [main]\n" in text
     assert "    if: needs.released.outputs.tag != ''\n" in text
     assert "contents: write" not in text
-    allowed = re.findall(r"^ +--allowedTools (.+)$", text, re.MULTILINE)
-    assert len(allowed) == 1 and "python" not in allowed[0] and "Edit(./**)" not in allowed[0]
+    assert _tool_rules(text, "allowedTools") == [
+        "Read(./**)",
+        "Edit(./README.md)",
+        "Edit(./docs/**/*.md)",
+        "Edit(./.agent-input/body.md)",
+        "Bash(${{ runner.temp }}/open-readme-pr)",  # without a wildcard: no arguments
+    ]
+    # Claude Code allows git commands that only read without a rule, and git's configuration can hold a token
+    assert "Bash(git:*)" in _tool_rules(text, "disallowedTools")
+    assert "\n          allowed_bots: claude\n" in text  # keeps the token out of that file
+    _assert_reads_only_the_checkout(text)
+
+
+@needs_workflows
+def test_the_review_agent_can_only_read_files():
+    """`git log --output=.git/config` writes a file, so a rule such as Bash(git log:*) is not read-only."""
+    review = _read("agent-pr.yml").split("\n  review:\n")[1].split("\n  fix:\n")[0]
+    assert '            --tools "Read,Glob,Grep"\n' in review
+    fork = "${{ env.SAME_REPO != 'true' && format(',Read(/{0}/pr-head/**)', runner.temp) || '' }}"
+    assert f'            --allowedTools "Read(./**){fork}"\n' in review
+    _assert_reads_only_the_checkout(review)
+    # what it reads instead of running git and gh
+    for name in ("diff.patch", "commits.txt"):
+        assert f"> .agent-input/{name}\n" in review and f"`.agent-input/{name}`" in review
+    # no title, detail or file name of a finding is posted as it is
+    assert "[redacted]" in review and not re.search(r"\$\{(?:f\.(?:title|detail|file)|r\.summary)\b", review)
+
+
+def _tool_rules(text: str, option: str) -> list[str]:
+    rules = re.findall(rf'^ +--{option} "(.+)"$', text, re.MULTILINE)
+    assert len(rules) == 1
+    return rules[0].split(",")
+
+
+def _assert_reads_only_the_checkout(text: str) -> None:
+    # the action's own default could be a mode that allows more than the list
+    assert re.findall(r"^ +--permission-mode (.+)$", text, re.MULTILINE) == ["dontAsk"]
+    assert {"Read(./.git/**)", "Read(//proc/**)", "Read(//sys/**)"} <= set(_tool_rules(text, "disallowedTools"))
+
+
+@needs_workflows
+@needs_bash
+@pytest.mark.parametrize("problem", ["", "nothing changed", "no description", "token"])
+def test_the_script_of_the_readme_agent_publishes_markdown_only(tmp_path, problem):
+    """Runs the script that the workflow writes, with a local repository as origin and a stand-in for gh."""
+    step = _read("agent-readme.yml").split("- name: Write the script that opens the pull request\n")[1]
+    step = textwrap.dedent(step.split("        run: |\n")[1].split("\n\n")[0])
+    origin, repo, gh = tmp_path / "origin.git", tmp_path / "the repo", tmp_path / "bin" / "gh"
+    gh.parent.mkdir()
+    gh.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$GH_LOG"\n', encoding="utf-8")
+    gh.chmod(0o755)
+    identity = {f"GIT_{who}_{what}": "t@example.com" for who in ("AUTHOR", "COMMITTER") for what in ("NAME", "EMAIL")}
+    env = {
+        **os.environ,
+        **identity,
+        "PATH": f"{gh.parent}{os.pathsep}{os.environ['PATH']}",
+        "GH_LOG": str(tmp_path / "gh.log"),
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_COUNT": "0",
+        "RUNNER_TEMP": str(tmp_path),
+        "GITHUB_WORKSPACE": str(repo),
+        "TITLE": "Bring it up to date with v1",
+        "BRANCH": "docs/readme-v1",
+    }
+
+    def run(*command, check=True):
+        r = subprocess.run(command, cwd=repo, env=env, check=check, capture_output=True, text=True)
+        return r.returncode, r.stdout
+
+    (repo / "docs" / "sub").mkdir(parents=True)
+    (repo / ".agent-input").mkdir()
+    (repo / ".gitignore").write_text(".agent-input/\n", encoding="utf-8")
+    for name in ("README.md", "docs/a.md", "docs/a.py"):
+        (repo / name).write_text("old\n", encoding="utf-8")
+    run("git", "init", "-q", "-b", "main")
+    run("git", "add", ".")
+    run("git", "commit", "-q", "--no-gpg-sign", "-m", "start")
+    run("git", "init", "-q", "--bare", str(origin))
+    run("git", "remote", "add", "origin", str(origin))
+    run("git", "push", "-q", "-u", "origin", "main")
+    run("bash", "-e", "-c", step)
+
+    if problem != "nothing changed":
+        for name in ("README.md", "docs/sub/new.md", "docs/a.py", "other.txt"):
+            (repo / name).write_text("new\n", encoding="utf-8")
+    if problem != "no description":
+        text = "text\n" * 100_000 if problem != "token" else f"ghs_{'1.a-_' * 9}\n" + "text\n" * 100_000
+        (repo / ".agent-input" / "body.md").write_text(text, encoding="utf-8")
+    code, _ = run(str(tmp_path / "open-readme-pr"), check=False)
+
+    branches = run("git", "ls-remote", "--heads", "origin")[1].split()[1::2]
+    if problem:
+        assert code == 1 and branches == ["refs/heads/main"] and not (tmp_path / "gh.log").exists()
+    else:
+        assert code == 0 and branches == ["refs/heads/docs/readme-v1", "refs/heads/main"]
+        changed = run("git", "diff", "--name-only", "origin/main", "origin/docs/readme-v1")[1].split()
+        assert changed == ["README.md", "docs/sub/new.md"]
+        opened = (tmp_path / "gh.log").read_text(encoding="utf-8").splitlines()
+        assert opened[:7] == ["pr", "create", "--base", "main", "--head", "docs/readme-v1", "--title"]
+        assert opened[7:] == ["Bring it up to date with v1", "--body-file", ".agent-input/body.md"]
 
 
 # A stand-in for `curl`: fails the first $FAKE_FAILURES calls (as a crash would), then writes the URL it was given.
