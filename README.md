@@ -210,8 +210,9 @@ launch(demo=True)                                # the synthetic demo
 launch("my_sinogram.hs", stir_path="/opt/stir/python", theme="light")
 ```
 
-Call `launch` from the main thread. From another one, such as a `threading.Thread` started to keep the prompt, it raises a
-`RuntimeError`, because Qt's windows only work in the main thread. To keep the prompt, start the viewer from a terminal.
+Import and call `launch` in the main thread. Called from another one, such as a `threading.Thread` started to keep the
+prompt, it raises a `RuntimeError`, because Qt's windows only work in the main thread. To keep the prompt, start the
+viewer from a terminal.
 
 **To make an in-memory object like one you already have, copy it** with `stir.ProjDataInMemory(proj_data)`. This copies the
 counts too, and `fill` replaces them. An object made with

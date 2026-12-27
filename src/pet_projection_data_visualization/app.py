@@ -187,7 +187,7 @@ def launch(
     freed, first.
     ``restart_on_save`` is for the command line, see ``build``.
 
-    Raises ``RuntimeError`` when called from a thread other than the main one, where Qt's windows would crash Python.
+    Raises ``RuntimeError`` when called from a thread other than the main one, where Qt's windows can crash Python.
     """
     if threading.current_thread() is not threading.main_thread():
         raise RuntimeError(
