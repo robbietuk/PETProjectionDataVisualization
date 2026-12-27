@@ -4,7 +4,7 @@
 no view-model code (enforced by tests/test_architecture.py)."""
 
 from .dataset import ProjDataset
-from .file_types import ARRAY_FILE_TYPES, FILE_TYPES, INTERFILE, NUMPY_ARCHIVE, NUMPY_ARRAY, FileType
+from .file_types import ARRAY_FILE_TYPES, FILE_TYPES, INTERFILE, NUMPY_ARCHIVE, NUMPY_ARRAY
 from .geometry import GeometryNote, ScannerGeometry
 from .header import CompressedDataError, HeaderGuess, HeaderMismatchError, HeaderReport, values_look_misread
 from .info import ProjDataInfo, ProjDataSource
@@ -21,7 +21,6 @@ __all__ = [
     "NUMPY_ARCHIVE",
     "NUMPY_ARRAY",
     "CompressedDataError",
-    "FileType",
     "GeometryNote",
     "HeaderGuess",
     "HeaderMismatchError",

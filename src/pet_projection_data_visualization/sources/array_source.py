@@ -213,10 +213,10 @@ class ArraySource:
         """Load ``.npy`` (one segment, 3D or 4D) or ``.npz`` (keys ``segment_<n>``)."""
         path = Path(path)
         suffix = path.suffix.lower()
-        if suffix == NUMPY_ARRAY.suffix:
-            extra = {"format": f"{NUMPY_ARRAY.description} (treated as segment 0)"}
+        if suffix == NUMPY_ARRAY:
+            extra = {"format": f"numpy {suffix} (treated as segment 0)"}
             return cls({0: np.load(path)}, name=path.name, extra=extra)
-        if suffix == NUMPY_ARCHIVE.suffix:
+        if suffix == NUMPY_ARCHIVE:
             with np.load(path) as z:
                 if "as_array" in z.files:
                     if "axial_counts" not in z.files:
@@ -232,7 +232,7 @@ class ArraySource:
                         z["axial_counts"],
                         z["segment_numbers"] if "segment_numbers" in z.files else None,
                         name=path.name,
-                        extra={"format": f"{NUMPY_ARCHIVE.description} (STIR ProjData.as_array layout)"},
+                        extra={"format": f"numpy {suffix} (STIR ProjData.as_array layout)"},
                     )
                 segs: dict[int, npt.NDArray[np.generic]] = {}
                 key_of: dict[int, str] = {}
@@ -248,5 +248,5 @@ class ArraySource:
                         raise ValueError(f"{path.name} has segment {seg} more than once ({key_of[seg]!r} and {key!r})")
                     key_of[seg] = key
                     segs[seg] = z[key]
-            return cls(segs, name=path.name, extra={"format": NUMPY_ARCHIVE.description})
+            return cls(segs, name=path.name, extra={"format": f"numpy {suffix}"})
         raise ValueError(f"unsupported array file type: {path.suffix}")
