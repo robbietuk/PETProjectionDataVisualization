@@ -2,6 +2,7 @@
 from dataclasses import replace
 
 import numpy as np
+import pytest
 
 from fakes import non_tof_source, small_demo
 from pet_projection_data_visualization.model import ProjDataset, Selection, SliceMode, TofMode, compute_stats
@@ -81,3 +82,37 @@ def test_slice_title_names_the_fixed_position_and_the_tof_state():
 def test_slice_title_leaves_tof_out_for_non_tof_data():
     info = non_tof_source().info
     assert "tof" not in formatting.slice_title(info, Selection.initial(info)).lower()
+
+
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [
+        ("1,000", 1000.0),
+        ("-12,500", -12500.0),
+        ("+1,234,567", 1234567.0),
+        (" 1,000.5 ", 1000.5),
+    ],
+)
+def test_commas_between_groups_of_three_digits_are_thousands_separators(text: str, value: float):
+    assert formatting.parse_number(text) == value
+
+
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [
+        ("1,5", 1.5),
+        ("1,0000", 1.0),
+        ("0,125", 0.125),  # no thousands group starts with 0
+        ("-0,125", -0.125),
+        (",125", 0.125),
+        ("1234,567", 1234.567),  # four digits before the comma: not a group
+        ("1,234e-5", 1.234e-5),
+    ],
+)
+def test_any_other_single_comma_is_a_decimal_comma(text: str, value: float):
+    assert formatting.parse_number(text) == value
+
+
+@pytest.mark.parametrize("text", ["1,000,00", "1,00,000", "1.000,5", "0,000,000", "1,000,", "1,2,3"])
+def test_numbers_with_misplaced_commas_are_refused(text: str):
+    assert formatting.parse_number(text) is None

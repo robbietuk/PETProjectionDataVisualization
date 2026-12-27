@@ -212,6 +212,8 @@ def test_typed_level_and_path_controls(win: ViewerWindow, tmp_path):
 
     _type_into(win.level_edits["high"], "123")
     assert win.vm.pane.level_mode is LevelMode.LOCKED and need(win.vm.pane.levels)[1] == 123.0
+    _type_into(win.level_edits["high"], "1,000")
+    assert need(win.vm.pane.levels)[1] == 1000.0 and win.level_edits["high"].text() == "1000"
     np.save(tmp_path / "a.npy", np.zeros((4, 3, 5), dtype=np.float32))
     win.vm._factory = __import__("pet_projection_data_visualization.sources.loader", fromlist=["x"]).make_source
     win.path_edit.setText(f'  "{tmp_path / "a.npy"}"  ')  # Windows "Copy as path" style
