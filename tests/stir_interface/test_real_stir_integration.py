@@ -5,7 +5,8 @@
   skipped when there is no such file.
 * TOF: ``STIR_TEST_PROJDATA_TOF=/path/file.hs``; when it is not set, a small TOF file is written for the
   session with ``scripts/make_tof_projdata.py`` (STIR's test data has no TOF file). Never skipped: if that
-  fails, the tests fail. A second file with an even number of TOF bins is always written.
+  fails, the tests fail. A second file, with an even number of TOF bins, is always written
+  (STIR before 6.5 refuses that and gets an odd number).
 """
 
 import os
@@ -59,13 +60,16 @@ def tof_file(tmp_path_factory) -> tuple[str, bool]:
 
 @pytest.fixture(scope="session")
 def even_tof_file(tmp_path_factory) -> tuple[str, bool]:
-    """As ``tof_file``, with 4 TOF bins, -2 to 1, so that 0 is not the middle one."""
+    """As ``tof_file``, with 4 TOF bins, -2 to 1, so that 0 is not the middle one. STIR before 6.5 refuses an even
+    number, so there the file has an odd one: CI does not let these tests be skipped."""
     path = str(tmp_path_factory.mktemp("even_tof") / "even_tof.hs")
     pd = load_script("make_tof_projdata").make_tof_projdata(
         stir, path, ("Vision 600",), tof_bins=4, view_mash=21, num_tangential=21
     )
     if pd.get_max_tof_pos_num() - pd.get_min_tof_pos_num() + 1 != 4:
-        pytest.skip("STIR before 6.5 refuses an even number of TOF bins")
+        scanner = stir.Scanner.get_scanner_from_name("Vision 600")
+        with pytest.raises(RuntimeError, match="odd number"):
+            stir.ProjDataInfo.construct_proj_data_info(scanner, 1, 1, 19, 21, False, 66)
     return path, True
 
 

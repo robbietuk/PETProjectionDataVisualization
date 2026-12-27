@@ -7,8 +7,8 @@ STIR's recon_test_pack has no TOF file, so the real-STIR tests make one:
 
 The scanner comes from STIR's own list (the first TOF-capable one of ``DEFAULT_SCANNERS`` unless
 ``--scanner`` is given). Views and tangential positions are reduced so the file stays around a megabyte.
-Every bin holds its own number, ``fill_values``, so a test can tell whether a reader mixed up TOF bins,
-segments, views, axial or tangential positions.
+Every bin holds its own number (up to 2**24 bins), ``fill_values``, so a test can tell whether a reader mixed up
+TOF bins, segments, views, axial or tangential positions.
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ def fill_values(pd: StirObject, segment: int, tof_bin: int) -> npt.NDArray[np.fl
     sinograms_before = num_tof * sum(axial[s] for s in segments if s < segment) + (tof_bin - min_tof) * axial[segment]
     shape = (views, axial[segment], tangential)
     first = 1 + sinograms_before * views * tangential
-    return np.arange(first, first + np.prod(shape), dtype=np.float32).reshape(shape)
+    return np.arange(first, first + np.prod(shape)).reshape(shape).astype(np.float32)
 
 
 def max_timing_poss(scanner: StirObject) -> int:

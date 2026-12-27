@@ -92,6 +92,7 @@ def test_main_passes_the_cache_size_in_bytes(monkeypatch):
     )
     assert main(["--demo", "--cache-size", "3"]) == 0
     assert calls[0][1]["cache_bytes"] == 3 << 20
+    assert calls[0][1]["demo"] is True
 
 
 def test_main_launches_with_restart_on_save(monkeypatch):
