@@ -105,7 +105,7 @@ def _block(text, header):
     return textwrap.dedent("\n".join(below))
 
 
-@pytest.mark.skipif(not WORKFLOW.is_file(), reason="the sdist does not ship .github/")
+@pytest.mark.skipif(not WORKFLOW.parent.is_dir(), reason="the sdist does not ship .github/")
 def test_workflow_triggers_permissions_and_build_options():
     text = WORKFLOW.read_text(encoding="utf-8")
     on = _block(text, "on:")
