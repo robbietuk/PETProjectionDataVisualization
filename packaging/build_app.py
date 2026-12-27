@@ -147,10 +147,15 @@ def without_build_environment(env: dict[str, str]) -> dict[str, str]:
     """``env`` as it would be for a user: without the paths in the build environment that activating it has set
     (PATH, ROOTSYS, XDG_DATA_DIRS, ...)."""
     prefix = os.path.normcase(sys.prefix)
+
+    def inside(path: str) -> bool:
+        path = os.path.normcase(path)
+        return path == prefix or path.startswith(prefix + os.sep)
+
     clean: dict[str, str] = {}
     for name, value in env.items():
         parts = value.split(os.pathsep)
-        kept = [p for p in parts if prefix not in os.path.normcase(p)]
+        kept = [p for p in parts if not inside(p)]
         if kept == parts:
             clean[name] = value
         elif kept:
@@ -170,6 +175,8 @@ def environment_hidden() -> Iterator[None]:
     if not (prefix / "conda-meta").is_dir():
         raise SystemExit(f"{prefix} is not a conda environment, so it is not moved away for the test")
     aside = prefix.with_name(f"{prefix.name}.hidden")
+    if aside.exists():
+        raise SystemExit(f"{aside} is left from a build that was killed: remove it, and then build again")
     print(f"== {prefix} is moved to {aside} during the next tests", flush=True)
     prefix.rename(aside)
     written: list[Path] = []
@@ -178,11 +185,13 @@ def environment_hidden() -> Iterator[None]:
     finally:
         if prefix.exists():  # made by the app since the move: conda's fontconfig keeps its cache there, for example
             written = sorted(p for p in prefix.rglob("*") if not p.is_dir())
+            print("== written to the build environment:", *written[:10], sep="\n  ", flush=True)
             shutil.rmtree(prefix)
         aside.rename(prefix)
     if written:
-        names = "\n  ".join(map(str, written[:10]))
-        raise SystemExit(f"the installed app wrote to the build environment ({len(written)} files):\n  {names}")
+        raise SystemExit(
+            f"the installed app wrote to the build environment: {len(written)} files, such as {written[0]}"
+        )
 
 
 def self_test(bundle: Path, args: list[str], tag: str, out_dir: Path, platform: str = "offscreen") -> None:
@@ -200,7 +209,8 @@ def self_test(bundle: Path, args: list[str], tag: str, out_dir: Path, platform: 
     finally:  # also after a timeout
         output = printed.read_text(encoding="utf-8", errors="replace")
         report = log.read_text(encoding="utf-8", errors="replace") if log.exists() else "(no report)"
-        print(output, report, sep="\n", flush=True)
+        encoding = sys.stdout.encoding or "utf-8"  # on Windows it may lack some of these characters
+        print(f"{output}\n{report}".encode(encoding, "replace").decode(encoding), flush=True)
     if proc.returncode != 0:
         raise SystemExit(f"self-test {tag} failed with exit status {proc.returncode}")
     complaints = [ln for ln in output.splitlines() if any(m in ln for m in MISSING_FILE_MESSAGES)]
@@ -249,7 +259,7 @@ def size_of(path: Path) -> str:
     return f"{total / 1e6:.0f} MB"
 
 
-def main() -> None:
+def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument(
         "--sample",
@@ -265,13 +275,18 @@ def main() -> None:
     )
     p.add_argument(
         "--hide-environment",
-        action="store_true",
-        default=os.environ.get("CI") == "true",
+        action=argparse.BooleanOptionalAction,
+        default=os.environ.get("GITHUB_ACTIONS") == "true",
         help="with --installer: move the build environment away while the installed app is tested, as the user does not "
-        "have it (macOS, Linux; always on GitHub Actions)",
+        "have it (macOS, Linux; the default on GitHub Actions)",
     )
     p.add_argument("--dist", type=Path, default=ROOT / "dist")
     p.add_argument("--work", type=Path, default=ROOT / "build" / "pyinstaller")
+    return p
+
+
+def main() -> None:
+    p = build_parser()
     args = p.parse_args()
     if args.x11 and not sys.platform.startswith("linux"):
         p.error("--x11 is for Linux")

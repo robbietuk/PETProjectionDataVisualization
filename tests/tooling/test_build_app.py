@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """packaging/build_app.py: the self-test of the frozen app, with a stand-in for the app."""
 
+import io
 import sys
 
 import pytest
@@ -78,24 +79,26 @@ def test_the_app_is_tested_without_the_variables_of_the_build_environment(build_
     monkeypatch.setattr(build_app.sys, "prefix", str(prefix))
     monkeypatch.setenv("ROOTSYS", str(prefix))
     monkeypatch.setenv("XDG_DATA_DIRS", f"{prefix}/share:/usr/share")
-    monkeypatch.setenv("KEPT", "/usr/share")
+    monkeypatch.setenv("KEPT", f"{prefix}2/share")  # another environment
     bundle = make_app(build_app, tmp_path / "bundle", 'echo "root=$ROOTSYS xdg=$XDG_DATA_DIRS kept=$KEPT"')
     build_app.self_test(bundle, ["--demo"], "tag", tmp_path)
     output = (tmp_path / "selftest_tag_output.txt").read_text(encoding="utf-8")
-    assert "root= xdg=/usr/share kept=/usr/share\n" in output
+    assert f"root= xdg=/usr/share kept={prefix}2/share\n" in output
 
 
 @linux_only
 def test_the_installed_app_opens_the_sample_without_the_build_environment(build_app, tmp_path, monkeypatch):
     prefix = make_environment(tmp_path / "env")
     monkeypatch.setattr(build_app.sys, "prefix", str(prefix))
-    app = make_app(build_app, tmp_path / "bundle", f'echo "opens $1"; [ ! -e "{prefix}" ] || exit 1')
+    app = make_app(
+        build_app, tmp_path / "bundle", f'echo "opens $1 on $QT_QPA_PLATFORM"; [ ! -e "{prefix}" ] || exit 1'
+    )
     build_app.check_installed(app, "scan.hs", tmp_path, x11=True, hide_environment=True)
     opened = {p.name: p.read_text(encoding="utf-8") for p in tmp_path.glob("selftest_*_output.txt")}
     assert opened == {
-        "selftest_installed_output.txt": "opens --demo\n",
-        "selftest_installed_stir_output.txt": "opens scan.hs\n",
-        "selftest_x11_output.txt": "opens --demo\n",
+        "selftest_installed_output.txt": "opens --demo on offscreen\n",
+        "selftest_installed_stir_output.txt": "opens scan.hs on offscreen\n",
+        "selftest_x11_output.txt": "opens --demo on xcb\n",
     }
     assert (prefix / "fonts.conf").exists()  # back in its place
 
@@ -130,3 +133,26 @@ def test_an_app_that_writes_to_the_build_environment_fails_and_the_environment_c
     with pytest.raises(SystemExit, match="wrote to the build environment"):
         build_app.check_installed(app, None, tmp_path, x11=False, hide_environment=True)
     assert sorted(p.name for p in prefix.iterdir()) == ["conda-meta", "fonts.conf"]
+
+
+@linux_only
+def test_output_that_the_terminal_cannot_show_does_not_hide_the_failure(build_app, tmp_path, monkeypatch):
+    bundle = make_app(build_app, tmp_path / "bundle", "printf 'caf\\351\\n'; exit 3")
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(io.BytesIO(), encoding="cp1252"))  # as on Windows
+    with pytest.raises(SystemExit, match="exit status 3"):
+        build_app.self_test(bundle, ["--demo"], "tag", tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("variable", "option", "hidden"),
+    [
+        ("GITHUB_ACTIONS", [], True),
+        ("GITHUB_ACTIONS", ["--no-hide-environment"], False),
+        ("CI", [], False),  # also set by other tools on a developer's computer
+        ("CI", ["--hide-environment"], True),
+    ],
+)
+def test_the_environment_is_hidden_on_github_or_when_asked(build_app, monkeypatch, variable, option, hidden):
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    monkeypatch.setenv(variable, "true")
+    assert build_app.build_parser().parse_args(option).hide_environment is hidden

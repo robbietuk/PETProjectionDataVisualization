@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Smoke run used by CI: open the real window, load data, step through every slice mode,
-save a screenshot, compare a few values of STIR's sample file, and exit non-zero on any failure. Headless unless QT_QPA_PLATFORM names another platform.
+"""Smoke run used by CI: open the real window, load data, step through every slice mode, save a screenshot,
+compare a few values of STIR's sample file, and exit non-zero on any failure. Headless unless QT_QPA_PLATFORM
+names another platform.
 
     python scripts/ci_smoke.py --demo [--out shot.png]
     python scripts/ci_smoke.py path/to/file.hs [--out shot.png]
