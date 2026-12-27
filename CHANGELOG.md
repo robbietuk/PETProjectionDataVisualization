@@ -192,8 +192,8 @@ These came out of two independent code reviews, before the split from STIR:
   segment and TOF bin (#105).
 - A STIR file that is written to while it is open, for example by running a script again, no longer gives a mix of old
   and new data in slices, Sum, Mean, Max, the global range and TOF profiles. The viewer keeps what it has read and says
-  that the file has changed; open it again to see the new data. A file that is still being written or copied can only
-  be opened when that is done (#104).
+  that the file has changed; open it again to see the new data. A file that is still being written or copied may
+  not open, or stops being readable, until that is done (#104).
 - The caches are no longer limited to a fixed number of segments, so data that fits in `--cache-size`
   is read only once.
 - Holding Page Up, Page Down, Left or Right on large data no longer keeps the viewer stepping for seconds after the

@@ -155,7 +155,7 @@ def test_a_relative_path_is_not_looked_for_in_another_folder(tmp_path: Path, mon
     handle = file.open()
     (tmp_path / "other").mkdir()
     monkeypatch.chdir(tmp_path / "other")
-    FakeFile((1, 1))  # one of the same name
+    FakeFile()  # one of the same name
     with pytest.raises(RuntimeError, match=r"changed since it was opened"):
         handle.read_segment(1, 1)
     assert len(file.opened) == 1
