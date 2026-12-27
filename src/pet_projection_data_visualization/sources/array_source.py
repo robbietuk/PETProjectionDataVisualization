@@ -12,6 +12,7 @@ from pathlib import Path
 import numpy as np
 import numpy.typing as npt
 
+from ..model.geometry import ScannerGeometry
 from ..model.info import ProjDataInfo
 
 
@@ -64,7 +65,11 @@ class ArraySource:
     """
 
     def __init__(
-        self, segments: Mapping[int, npt.ArrayLike], name: str = "array data", extra: dict[str, str] | None = None
+        self,
+        segments: Mapping[int, npt.ArrayLike],
+        name: str = "array data",
+        extra: dict[str, str] | None = None,
+        geometry: ScannerGeometry | None = None,
     ) -> None:
         if not segments:
             raise ValueError("need at least one segment")
@@ -106,6 +111,7 @@ class ArraySource:
             min_tof=0,
             max_tof=n_tof - 1,
             extra=extra,
+            geometry=geometry,
         )
         if keys != list(range(keys[0], keys[-1] + 1)):
             raise ValueError(f"segment numbers must be contiguous, got {keys}")

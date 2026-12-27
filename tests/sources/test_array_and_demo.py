@@ -1,8 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
+import dataclasses
+from typing import Any
+
 import numpy as np
 import pytest
 
-from fakes import small_demo
+from fakes import non_tof_source, shifted_tof_source, small_demo
+from helpers import need
+from pet_projection_data_visualization.model import GeometryNote
 from pet_projection_data_visualization.sources import ArraySource, make_demo_source
 
 
@@ -88,6 +93,80 @@ def test_npz_with_bad_key_and_unknown_suffix(tmp_path):
         ArraySource.from_file(tmp_path / "c.npz")
     with pytest.raises(ValueError, match="unsupported"):
         ArraySource.from_file(tmp_path / "d.txt")
+
+
+# ---- scanner geometry (#54) ---------------------------------------------------------------------------
+def test_numpy_data_has_no_geometry():
+    info = non_tof_source().info
+    assert info.geometry is None and info.geometry_note == GeometryNote.MISSING
+
+
+def test_demo_geometry_covers_every_bin():
+    info = make_demo_source().info
+    g = need(info.geometry)
+    assert g.invented
+    for seg in info.segments:
+        lo, hi = info.axial_range(seg)
+        for axial in range(lo, hi + 1):
+            for view in (info.min_view, info.max_view):
+                for tangential in (info.min_tangential, info.max_tangential):
+                    ends = need(g.lor_ends(seg, view, axial, tangential))
+                    np.testing.assert_allclose(np.hypot(ends[:, 0], ends[:, 1]), 410)
+                    assert np.abs(ends[:, 2]).max() <= g.axial_length / 2
+
+
+def test_demo_tof_positions_agree_with_the_phantom():
+    """The brightest TOF bin on a hot spot's LOR covers the spot."""
+    # the spot at (-12, 4) in tangential units of 8 mm: view 0 has phi = 0, so its LOR has s = -12 * 8 and u = 4 * 8
+    src = make_demo_source()
+    axial, tangential = 8, -12
+    profile = [src.get_segment(0, k)[0, axial, tangential - src.info.min_tangential] for k in src.info.tof_bins]
+    part = need(need(src.info.geometry).tof_part(0, 0, axial, tangential, int(np.argmax(profile))))
+    assert part[:, 1].min() <= 32 <= part[:, 1].max()
+
+
+def test_info_with_geometry_can_be_compared_and_replaced():
+    a, b = make_demo_source().info, make_demo_source().info
+    assert a == b and dataclasses.replace(a, name="x").geometry == a.geometry
+
+
+def test_a_very_wide_demo_still_fits_its_scanner():
+    g = need(make_demo_source(num_tangential=201).info.geometry)
+    assert max(map(abs, g.s)) == pytest.approx(300)
+
+
+def test_a_demo_with_one_tof_bin_has_no_tof_positions():
+    assert need(make_demo_source(tof_bins=1).info.geometry).k is None
+
+
+def test_shifted_tof_bins_keep_their_positions():
+    g = need(shifted_tof_source(-2).info.geometry)
+    expected = need(small_demo().info.geometry).tof_part(0, 0, 0, 0, 0)
+    np.testing.assert_allclose(need(g.tof_part(0, 0, 0, 0, -2)), need(expected))
+
+
+def test_geometry_fits_only_the_data_it_was_made_for():
+    info = make_demo_source().info
+    g = need(info.geometry)
+    assert info.geometry_fits()
+    changes: tuple[dict[str, Any], ...] = (
+        {"phi": g.phi[:3]},
+        {"min_view": 5},
+        {"min_tangential": 0},
+        {"s": g.s[1:]},
+        {"k": None},
+        {"min_tof": 2},
+        {"min_axial": dict.fromkeys(g.m, 1)},
+    )
+    for wrong in changes:
+        assert not dataclasses.replace(info, geometry=dataclasses.replace(g, **wrong)).geometry_fits(), wrong
+    assert not dataclasses.replace(info, geometry=None).geometry_fits()
+
+
+@pytest.mark.parametrize("size", [{}, {"axial_base": 4}, {"num_segments": 13}])
+def test_every_demo_lor_ends_inside_the_invented_scanner(size):
+    g = need(make_demo_source(**size).info.geometry)
+    assert max(abs(m) + abs(g.h[seg]) for seg, row in g.m.items() for m in row) < g.axial_length / 2
 
 
 def _with_values(values, dtype):
