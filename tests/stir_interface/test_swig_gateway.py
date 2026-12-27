@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from fakes import FakeProjData, FakeSegment, make_fake_stir
+from fakes import FakeGeProjData, FakeProjData, FakeSegment, make_fake_stir
 from pet_projection_data_visualization.stir_interface import StirNotFoundError
 from pet_projection_data_visualization.stir_interface.swig_gateway import ENV_VAR, SwigStirGateway, import_stir
 
@@ -262,3 +262,20 @@ def test_a_viewgram_of_an_unexpected_shape_is_refused(monkeypatch):
     monkeypatch.setattr(pd, "get_viewgram", lambda *_args: pd.get_sinogram(0, 0))
     with pytest.raises(RuntimeError, match=r"unexpected viewgram shape \(4, 5\) for segment 1, view 2"):
         gw.wrap(pd).read_viewgram(1, 2, 0)
+
+
+def test_a_sinogram_stir_cannot_read_on_its_own_is_taken_from_the_segment():
+    pd = FakeGeProjData()
+    handle = SwigStirGateway(stir_module=make_fake_stir(pd)).wrap(pd)
+    for (segment, tof_bin), data in pd.data.items():
+        for axial in range(data.shape[1]):
+            out = handle.read_sinogram(segment, axial, tof_bin)
+            np.testing.assert_array_equal(out, data[:, axial])
+            assert out.dtype == np.float32
+    assert pd.sinograms_asked == 1  # remembered for the file
+
+
+def test_a_sinogram_is_read_on_its_own_where_stir_can(monkeypatch: pytest.MonkeyPatch):
+    gw, pd = gateway()
+    monkeypatch.setattr(pd, "get_segment_by_view", lambda *_: pytest.fail("read a whole segment"))
+    np.testing.assert_array_equal(gw.wrap(pd).read_sinogram(1, 2, -1), pd.data[(1, -1)][:, 2])

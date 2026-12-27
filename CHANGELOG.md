@@ -136,6 +136,8 @@ first release, everything under Unreleased below is the work since the viewer wa
   missing STIR method or asking for STIR (#172).
 - The *Data set* panel says when counts above 16,777,216 (2^24) in a numpy file or array are rounded because the
   viewer shows 32-bit values; they used to be rounded without a word (#170).
+- GE raw data (RDF9) opens again, and its sinograms and TOF profiles can be read. STIR cannot read a single
+  sinogram of these files, so it is taken from the whole segment (#292).
 
 These came out of two independent code reviews, before the split from STIR:
 

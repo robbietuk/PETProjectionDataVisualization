@@ -357,6 +357,7 @@ class SwigProjData:
         self.warnings = warnings
         self._layout = self._read_layout(projdata)
         self._layout_checked = False
+        self._has_single_sinograms = True  # until STIR says otherwise, see _sinogram
         self._arrays = ArrayReader()  # frees what as_array() returns, where STIR itself does not
 
     @staticmethod
@@ -544,10 +545,22 @@ class SwigProjData:
         except TypeError:
             return self._pd.get_segment_by_view(self._stir.SegmentIndices(segment, tof_bin))
 
+    def _sinogram(self, segment: int, axial: int, tof_bin: int) -> StirObject:
+        """``ProjData.get_sinogram``, or that part of the segment for GE raw data (RDF9): STIR reads its segments,
+        but its ``get_sinogram`` only raises this error."""
+        if self._has_single_sinograms:
+            try:
+                return self._pd.get_sinogram(axial, segment, False, tof_bin)
+            except RuntimeError as exc:
+                if "get_sinogram not implemented" not in str(exc):
+                    raise
+            self._has_single_sinograms = False
+        return self._segment_by_view(segment, tof_bin).get_sinogram(axial)
+
     def read_sinogram(self, segment: int, axial: int, tof_bin: int) -> npt.NDArray[np.float32]:
-        """One sinogram (views, tangential), via ``ProjData.get_sinogram(ax_pos, segment, False, timing_pos)``."""
+        """One sinogram (views, tangential), see ``_sinogram``."""
         self._check_exists(segment, tof_bin, axial)
-        sino = self._read(lambda: self._pd.get_sinogram(axial, segment, False, tof_bin), segment, tof_bin, axial)
+        sino = self._read(lambda: self._sinogram(segment, axial, tof_bin), segment, tof_bin, axial)
         lay = self._layout
         expected = (lay.max_view - lay.min_view + 1, lay.max_tangential - lay.min_tangential + 1)
         arr = self._arrays.read(sino.as_array, shape=expected)

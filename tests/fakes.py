@@ -404,3 +404,15 @@ class FakeStreamProjData(FakeProjData):
     def get_viewgram(self, view, segment, make_num_tangential_poss_odd=False, timing_pos=0):
         self._seek(segment, timing_pos)
         return super().get_viewgram(view, segment, make_num_tangential_poss_odd, timing_pos)
+
+
+class FakeGeProjData(FakeProjData):
+    """Like STIR's class for GE raw data (RDF9), which has viewgrams and segments but no single sinograms."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.sinograms_asked = 0
+
+    def get_sinogram(self, axial, segment, make_num_tangential_poss_odd=False, timing_pos=0):
+        self.sinograms_asked += 1
+        raise RuntimeError("ProjDataGEHDF5::get_sinogram not implemented yet")
