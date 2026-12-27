@@ -186,8 +186,8 @@ again and stores it in `config.json` in your config folder:
 
 The saved path is used at every start. STIR is looked for in this order: `--stir-path`, `STIR_PYTHON_PATH`,
 the saved path, then whatever plain `import stir` finds. If the STIR in `STIR_PYTHON_PATH` or the saved path does
-not import, the viewer warns and tries the next one. The packaged app has its own STIR: it ignores the saved path
-and has no setup window.
+not import, the viewer tries the next one and says so in a pop-up. The *Data set* panel names the STIR that read
+the file. The packaged app has its own STIR: it ignores the saved path and has no setup window.
 
 After saving, the file opens. Some source builds also need `<prefix>/lib` on the library path
 (`LD_LIBRARY_PATH` on Linux, `DYLD_LIBRARY_PATH` on macOS), which is read only when a process starts. **Test** finds

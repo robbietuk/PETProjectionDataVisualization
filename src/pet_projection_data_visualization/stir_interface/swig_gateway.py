@@ -31,12 +31,14 @@ import numpy as np
 import numpy.typing as npt
 
 from ..model.geometry import GeometryNote, ScannerGeometry
+from ..model.stir_setup import StirInUse
 from .gateway import ProjDataLayout, StirNotFoundError
 from .leaked_arrays import ArrayReader, check_memory
 from .stir_config import (
     ENV_VAR,
     ResolvedStirPath,
     StirLocation,
+    chosen_stir_paths,
     has_stir,
     is_dir,
     is_frozen,
@@ -90,8 +92,8 @@ def _why_not_stir(module: ModuleType) -> str | None:
     return f"The Python module 'stir'{origin} is not the STIR library (it has no ProjData)"
 
 
-# where stir came from after a better candidate failed: later calls need not warn about that again
-_fallback_dir: str | None = None
+# the places that were tried before the STIR in use, and why each failed: later calls need not warn about them again
+_failed: dict[ResolvedStirPath, str] = {}
 
 
 def _import_from(location: StirLocation | None) -> ModuleType:
@@ -132,6 +134,11 @@ def _use_tables_of(module: ModuleType) -> None:
         set_stir_tables(locate_stir(where))
 
 
+def _same_folder(a: str, b: str) -> bool:
+    """Also when one of the two is a link to the other."""
+    return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+
+
 def import_stir(
     extra_path: str | None = None, environ: Mapping[str, str] | None = None, config_file: Path | None = None
 ) -> ModuleType:
@@ -147,10 +154,19 @@ def import_stir(
       name, this is a plain ``ImportError``: choosing a STIR folder, which the viewer offers after a
       ``StirNotFoundError``, would not help.
     """
-    global _fallback_dir
+    return _find_stir(extra_path, environ, config_file)[0]
+
+
+def _find_stir(
+    extra_path: str | None = None, environ: Mapping[str, str] | None = None, config_file: Path | None = None
+) -> tuple[ModuleType, tuple[str, ...]]:
+    """``import_stir``, and why each better place that the user chose is not used (see ``StirInUse.not_used``)."""
+    global _failed
     explicit = bool(extra_path and extra_path.strip())
     saved = None if explicit or is_frozen() else load_saved_path(config_file)
-    candidates = stir_candidates(extra_path, os.environ if environ is None else environ, saved)
+    env = os.environ if environ is None else environ
+    candidates = stir_candidates(extra_path, env, saved)
+    choices = chosen_stir_paths(extra_path, env, saved)
     if explicit and not is_dir(candidates[0].location.python_dir):
         raise StirNotFoundError(f"STIR python path does not exist: {candidates[0].location.python_dir}")
     loaded = sys.modules.get("stir")
@@ -159,17 +175,24 @@ def import_stir(
         if problem is not None:
             raise ImportError(f"{problem}. Restart Python and open the file without importing that module first.")
         where = _module_dir(loaded)
-        if candidates and where is not None and (explicit or where != _fallback_dir):
-            path = candidates[0].location.python_dir
-            if os.path.normcase(where) != os.path.normcase(path):
-                warnings.warn(
-                    f"'stir' is already imported from {where}; it cannot be replaced by the one in "
-                    f"{path} in this Python session, so the already imported one is used",
-                    RuntimeWarning,
-                    stacklevel=2,
-                )
+        not_used: list[str] = []
+        for choice, missing in choices:
+            path = choice.location.python_dir
+            if missing is None and (where is None or _same_folder(where, path)):
+                break
+            known = missing or (None if explicit else _failed.get(choice))
+            if known is not None:
+                not_used.append(known)
+                continue
+            why = (
+                f"'stir' is already imported from {where}; it cannot be replaced by the one in "
+                f"{path} in this Python session, so the already imported one is used"
+            )
+            warnings.warn(why, RuntimeWarning, stacklevel=3)
+            not_used.append(why)
+            break  # this one would have been used, so the others do not matter
         _use_tables_of(loaded)
-        return loaded
+        return loaded, tuple(not_used)
     attempts: list[ResolvedStirPath | None] = [*candidates]
     if not explicit:
         attempts.append(None)  # plain ``import stir``
@@ -182,11 +205,15 @@ def import_stir(
             continue
         for origin, exc in failures:
             warnings.warn(
-                f"could not import 'stir'{origin}, so another STIR is used: {exc}", RuntimeWarning, stacklevel=2
+                f"could not import 'stir'{origin}, so another STIR is used: {exc}", RuntimeWarning, stacklevel=3
             )
-        _fallback_dir = _module_dir(module) if failures else None
+        _failed = {
+            tried: f"could not import 'stir'{origin}: {exc}"
+            for tried, (origin, exc) in zip(candidates, failures, strict=False)
+        }
         _use_tables_of(module)
-        return module
+        before = choices if attempt is None else choices[: [choice for choice, _ in choices].index(attempt)]
+        return module, tuple(missing or _failed[choice] for choice, missing in before)
     origin, first = failures[0]  # the place the user asked for, not the last resort
     raise StirNotFoundError(
         f"Could not import the 'stir' module{origin}.\n"
@@ -491,7 +518,7 @@ class SwigStirGateway:
     """``StirGateway`` backed by the real ``stir`` module (or a stand-in passed as ``stir_module``)."""
 
     def __init__(self, stir_module: StirObject = None, stir_path: str | None = None) -> None:
-        self._stir = stir_module if stir_module is not None else import_stir(stir_path)
+        self._stir, self._not_used = (stir_module, ()) if stir_module is not None else _find_stir(stir_path)
 
     @property
     def stir_version(self) -> tuple[int, int] | None:
@@ -507,6 +534,10 @@ class SwigStirGateway:
             return None
         found = re.findall(r"STIR-(\d+)\.(\d+)", doc_dir)
         return (int(found[-1][0]), int(found[-1][1])) if found else None
+
+    @property
+    def stir_in_use(self) -> StirInUse:
+        return StirInUse(_module_dir(self._stir) or "", self.stir_version, self._not_used)
 
     def open(self, filename: str) -> SwigProjData:
         name = os.fspath(filename)

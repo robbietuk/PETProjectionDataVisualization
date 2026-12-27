@@ -59,6 +59,7 @@ def open_stir_source(
         gateway = SwigStirGateway(stir_path=stir_path)
     if not isinstance(obj, (str, os.PathLike)):
         source = StirProjDataSource(gateway.wrap(obj))
+        source.info = replace(source.info, stir=gateway.stir_in_use)
         refuse_too_large_tof(source.info, gateway.stir_version)
         return source
     filename = os.fspath(obj)
@@ -73,6 +74,7 @@ def open_stir_source(
         if why is None:
             raise
         raise HeaderMismatchError(why) from exc
+    source.info = replace(source.info, stir=gateway.stir_in_use)
     if header is not None:  # first: too large a size may also be a mistake in the header
         source.info = replace(source.info, header=header.check(source.info.total_bins))
     refuse_too_large_tof(source.info, gateway.stir_version)

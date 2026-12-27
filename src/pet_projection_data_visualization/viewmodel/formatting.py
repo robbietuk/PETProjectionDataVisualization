@@ -19,6 +19,7 @@ from ..model import (
     SliceImage,
     SliceMode,
     SliceStats,
+    StirInUse,
     TofMode,
 )
 
@@ -46,7 +47,17 @@ def describe_dataset(info: ProjDataInfo) -> str:
         lines.append(f"Data file:   {size}")
     elif info.header is not None and info.header.size_difference is None:
         lines.append("Data file:   size not checked against the header")
+    if info.stir is not None and (stir := describe_stir(info.stir)):
+        lines.append(f"STIR:        {stir}")
+    if info.stir is not None:
+        lines += [f"             not as chosen: {' '.join(why.split())}" for why in info.stir.not_used]
     return "\n".join(lines)
+
+
+def describe_stir(stir: StirInUse) -> str:
+    """Version and folder of the STIR that read the data, as far as they are known."""
+    version = "" if stir.version is None else ".".join(str(n) for n in stir.version)
+    return ", ".join(part for part in (version, f"from {stir.folder}" if stir.folder else "") if part)
 
 
 _GEOMETRY_NOTES = {
