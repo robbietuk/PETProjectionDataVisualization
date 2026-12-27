@@ -53,6 +53,10 @@ def _lor(pane: ProjectionPaneViewModel, row, col):
     return lor
 
 
+def _tof_counts(pane: ProjectionPaneViewModel, lor: dict[str, int]) -> tuple[float, ...]:
+    return tuple(need(pane._dataset).tof_profile(lor["segment"], lor["view"], lor["axial"], lor["tangential"]))
+
+
 # ---- line profile: Row and Column ------------------------------------------------------------------
 @pytest.mark.parametrize("slice_mode", MODES)
 @pytest.mark.parametrize("tof_mode", TOF_MODES)
@@ -279,12 +283,13 @@ def _pane_without_cache_room():
 
 @pytest.mark.parametrize("frozen", [False, True])
 @pytest.mark.parametrize("slice_mode", list(ImageType))
-def test_playing_the_tof_bins_reads_no_sinograms_for_the_profile(slice_mode, frozen):
+def test_playing_the_tof_bins_reads_nothing_for_the_profile(slice_mode, frozen):
     pane, source = _pane_without_cache_room()
     pane.set_slice_mode(slice_mode)
     (x, y), (row, col) = _centre(pane)
     (pane.click_at if frozen else pane.hover_at)(x, y)
-    lor, tof, sinograms = _lor(pane, row, col), pane.tof_profile, source.sinogram_reads
+    lor, tof = _lor(pane, row, col), pane.tof_profile
+    planes = source.sinogram_reads, source.viewgram_reads
     pane.toggle_play_axis("tof")
     for _ in range(source.info.num_tof_bins + 1):
         reads = source.reads
@@ -292,8 +297,23 @@ def test_playing_the_tof_bins_reads_no_sinograms_for_the_profile(slice_mode, fro
         assert source.reads == reads + 1  # the segment of the bin on screen
         assert pane.tof_profile == tof and pane.tof_marker == need(pane._selection).tof
         assert need(pane.line_profile).y  # still follows the image
-    assert pane.playing and source.sinogram_reads == sinograms
-    assert need(tof).y == tuple(need(pane._dataset).tof_profile(**lor))
+    assert pane.playing and (source.sinogram_reads, source.viewgram_reads) == planes
+    assert need(tof).y == _tof_counts(pane, lor)
+
+
+def test_moving_over_a_viewgram_reads_each_tof_bin_once():
+    pane, source = _pane_without_cache_room()
+    pane.set_slice_mode(ImageType.VIEWGRAM)
+    dataset, view = need(pane._dataset), need(pane._selection).view
+    reads, (first, last), bins = source.reads, source.info.axial_range(0), source.info.tof_bins
+    for axial in range(first, last + 1):
+        pane.hover_at(axial % 3, axial)
+        column = axial % 3 - source.info.min_tangential
+        want = tuple(source.inner.get_segment(0, k)[view, axial - first, column] for k in bins)
+        assert need(pane.tof_profile).y == want
+    assert last - first > 3 and dataset.info.is_tof
+    assert (source.reads - reads, source.sinogram_reads) == (0, 0)
+    assert source.viewgram_reads <= source.info.num_tof_bins  # the bin on screen is in memory
 
 
 def test_the_kept_tof_profile_is_replaced_when_what_it_shows_changes():
@@ -306,11 +326,11 @@ def test_the_kept_tof_profile_is_replaced_when_what_it_shows_changes():
     pane.set_tof_mode(TofDisplay.BIN)
     assert pane.tof_profile == first
     pane.step("axial", 1)
-    assert need(pane.tof_profile).y == tuple(need(pane._dataset).tof_profile(**_lor(pane, row, col)))
+    assert need(pane.tof_profile).y == _tof_counts(pane, _lor(pane, row, col))
     pane.show_dataset(ProjDataset(small_demo(seed=7), cache_bytes=0))
     assert pane.tof_profile is None
     pane.hover_at(x, y)
-    assert need(pane.tof_profile).y == tuple(need(pane._dataset).tof_profile(**_lor(pane, row, col))) != first.y
+    assert need(pane.tof_profile).y == _tof_counts(pane, _lor(pane, row, col)) != first.y
 
 
 def test_the_tof_profile_comes_back_when_it_is_shown_again():

@@ -154,6 +154,16 @@ def test_source_returning_a_sinogram_of_the_wrong_shape_is_rejected(demo: ArrayS
         ProjDataset(Part(demo)).tof_profile(0, view=3, axial=4, tangential=2)
 
 
+@pytest.mark.parametrize("part", [np.s_[:1], np.s_[:, :1]], ids=["one axial position", "one tangential position"])
+def test_source_returning_a_viewgram_of_the_wrong_shape_is_rejected(demo: ArraySource, part):
+    class Part(SinogramCountingSource):
+        def get_viewgram(self, segment, view, tof_bin):
+            return super().get_viewgram(segment, view, tof_bin)[part]  # numpy would repeat it to fill the viewgram
+
+    with pytest.raises(ValueError, match="source returned viewgram shape"):
+        ProjDataset(Part(demo)).tof_profile(0, view=3, axial=4, tangential=2, slice_mode=SliceMode.VIEWGRAM)
+
+
 @pytest.mark.parametrize("tof_mode", list(TofMode))
 def test_global_range_without_finite_values_is_0_to_1(tof_mode):
     ds = ProjDataset(ArraySource({0: np.full((3, 2, 3, 4), np.nan, dtype=np.float32)}))

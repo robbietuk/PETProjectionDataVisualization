@@ -60,6 +60,10 @@ class StirProjDataHandle(Protocol):
         """float32 array of shape (views, tangential): one sinogram, much cheaper than a segment."""
         ...
 
+    def read_viewgram(self, segment: int, view: int, tof_bin: int) -> npt.NDArray[np.float32]:
+        """float32 array of shape (axial, tangential): one viewgram, much cheaper than a segment."""
+        ...
+
 
 @runtime_checkable
 class StirGateway(Protocol):
