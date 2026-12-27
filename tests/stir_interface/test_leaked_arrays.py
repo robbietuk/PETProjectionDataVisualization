@@ -217,3 +217,57 @@ def test_the_gateway_frees_segments_and_sinograms(monkeypatch):
         np.testing.assert_array_equal(handle.read_segment(1, -1), pd.data[(1, -1)])
         np.testing.assert_array_equal(handle.read_sinogram(1, 2, -1), pd.data[(1, -1)][:, 2, :])
     assert freed and all(a() is None for a in freed)
+
+
+# more than any computer can address, so making such an array fails for real, on every system
+TOO_LARGE = (10**5, 10**5, 10**5)
+
+
+def test_too_little_memory_is_an_error_before_stir_is_asked():
+    """STIR writes through a null pointer when it cannot make the array, which ends Python."""
+
+    def crashes():
+        raise AssertionError("STIR was asked for an array that does not fit")
+
+    with pytest.raises(MemoryError):
+        ArrayReader().read(stirs(crashes), shape=TOO_LARGE)
+    with pytest.raises(MemoryError):
+        ArrayReader().read(stirs(crashes), trial=lambda: stirs(crashes), shape=TOO_LARGE)
+    with pytest.raises(MemoryError):
+        ArrayReader().read(crashes, shape=TOO_LARGE)  # may still be STIR's, called by another method
+
+
+def test_a_trial_with_the_array_itself_needs_memory_for_two(monkeypatch):
+    """The two arrays of the trial exist at the same time."""
+    asked = []
+
+    def check_memory(shape):
+        asked.append(shape)
+        if shape == (2, 2, 3):
+            raise MemoryError
+
+    monkeypatch.setattr(leaked_arrays, "check_memory", check_memory)
+    calls = []
+    with pytest.raises(MemoryError):
+        ArrayReader().read(stirs(lambda: calls.append(1)), shape=(2, 3))
+    assert asked == [(2, 3), (2, 2, 3)] and not calls
+
+
+def test_the_gateway_checks_the_memory_for_segments_and_sinograms(monkeypatch):
+    pd = FakeProjData()
+
+    class Crashes:
+        def as_array(self):
+            raise AssertionError("STIR was asked for an array that does not fit")
+
+        def get_sinogram(self, axial):
+            return self
+
+    monkeypatch.setattr(pd, "get_max_view_num", lambda: 10**15)
+    monkeypatch.setattr(pd, "get_segment_by_view", lambda segment, tof=0: Crashes())
+    monkeypatch.setattr(pd, "get_sinogram", lambda *args: Crashes())
+    handle = SwigStirGateway(stir_module=make_fake_stir(pd)).wrap(pd)
+    with pytest.raises(MemoryError):
+        handle.read_segment(0, 0)
+    with pytest.raises(MemoryError):
+        handle.read_sinogram(0, 0, 0)

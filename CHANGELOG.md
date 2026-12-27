@@ -164,6 +164,8 @@ These came out of two independent code reviews, before the split from STIR:
   `XDG_CONFIG_HOME`), it then runs without a log file and without saved settings (#183).
 - When another Python module called `stir` is already imported, opening a STIR file says that it is not the STIR
   library and which folder it came from. The message used to be "module 'stir' has no attribute 'ProjData'" (#187).
+- When there is not enough memory to read a segment from a STIR file, the viewer shows an error in almost all cases.
+  Python used to crash if there was memory for STIR's copy of the segment but not for the viewer's (#128).
 - `python -m pet_projection_data_visualization` no longer runs a `stir.py` that lies in the current folder, such as
   beside downloaded data. The `pet-projection-data-visualization` command never did (#182).
 - A right-click on the colour bar no longer opens a second menu of colour maps. It changed the picture but not the

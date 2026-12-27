@@ -436,9 +436,9 @@ class SwigProjData:
         """One sinogram (views, tangential), via ``ProjData.get_sinogram(ax_pos, segment, False, timing_pos)``."""
         self._check_exists(segment, tof_bin, axial)
         sino = self._pd.get_sinogram(axial, segment, False, tof_bin)
-        arr = self._arrays.read(sino.as_array)
         lay = self._layout
         expected = (lay.max_view - lay.min_view + 1, lay.max_tangential - lay.min_tangential + 1)
+        arr = self._arrays.read(sino.as_array, shape=expected)
         if arr.shape != expected:
             raise RuntimeError(
                 f"unexpected sinogram shape {arr.shape} for segment {segment}, axial {axial}, "
@@ -453,8 +453,8 @@ class SwigProjData:
         a_lo, a_hi = lay.axial_ranges[segment]
         # read at most once: a cheap stand-in for the segment in the reader's trial, and for the axis check
         first_sinogram = functools.cache(lambda: seg.get_sinogram(a_lo))
-        arr = self._arrays.read(seg.as_array, trial=lambda: first_sinogram().as_array)
         expected = (lay.max_view - lay.min_view + 1, a_hi - a_lo + 1, lay.max_tangential - lay.min_tangential + 1)
+        arr = self._arrays.read(seg.as_array, trial=lambda: first_sinogram().as_array, shape=expected)
         if arr.shape != expected:
             raise RuntimeError(
                 f"unexpected array shape {arr.shape} for segment {segment}, expected {expected} "
@@ -468,7 +468,7 @@ class SwigProjData:
         """Compare against STIR's own sinogram accessor once, to catch axis-order surprises
         that the shape check cannot see (e.g. when views == axial positions)."""
         try:
-            ref = self._arrays.read(first_sinogram().as_array)
+            ref = self._arrays.read(first_sinogram().as_array, shape=arr[:, 0, :].shape)
         except Exception as exc:  # noqa: BLE001 - the data may still be right, so it is shown, with a warning
             warnings.warn(f"could not check the axis order of the STIR data: {exc}", RuntimeWarning, stacklevel=3)
             self._layout_checked = True  # warn once
