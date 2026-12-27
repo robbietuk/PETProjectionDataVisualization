@@ -14,7 +14,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..viewmodel import BindingRegistry, StirSetupViewModel
 from ._compat import override
-from .components import silently
+from .components import PrimaryButton, silently
 
 
 class StirSetupDialog(QtWidgets.QDialog):
@@ -63,8 +63,8 @@ class StirSetupDialog(QtWidgets.QDialog):
 
         buttons = QtWidgets.QDialogButtonBox()
         self.test_button = buttons.addButton("Test", QtWidgets.QDialogButtonBox.ButtonRole.ActionRole)
-        self.save_button = buttons.addButton("Save and open", QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole)
-        self.save_button.setProperty("variant", "primary")
+        self.save_button = PrimaryButton("Save and open")
+        buttons.addButton(self.save_button, QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole)
         self.save_button.setDefault(True)  # Enter saves, not Browse
         self.cancel_button = buttons.addButton(QtWidgets.QDialogButtonBox.StandardButton.Cancel)
         # clicked, not the box's accepted/rejected: Save closes the window only when it worked

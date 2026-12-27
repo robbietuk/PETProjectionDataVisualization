@@ -14,7 +14,7 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from fakes import small_demo
-from helpers import as_is, need
+from helpers import as_is, need, without_garbage_collection
 from pet_projection_data_visualization import app as app_module
 from pet_projection_data_visualization.view.theme import DARK, LIGHT, PALETTES
 from pet_projection_data_visualization.view.window import ViewerWindow
@@ -34,13 +34,15 @@ def app():
 def callers_app(app: QtWidgets.QApplication):
     """The application of a program with a look of its own."""
     old = app.style().name(), app.palette(), app.styleSheet()
-    app.setStyle("Windows")
-    app.setPalette(QtGui.QPalette(QtGui.QColor("#aabbcc")))
-    app.setStyleSheet(CALLERS_SHEET)
+    with without_garbage_collection():
+        app.setStyle("Windows")
+        app.setPalette(QtGui.QPalette(QtGui.QColor("#aabbcc")))
+        app.setStyleSheet(CALLERS_SHEET)
     yield app
-    app.setStyleSheet(old[2])
-    app.setPalette(old[1])
-    app.setStyle(old[0])
+    with without_garbage_collection():
+        app.setStyleSheet(old[2])
+        app.setPalette(old[1])
+        app.setStyle(old[0])
 
 
 @pytest.fixture
@@ -110,18 +112,21 @@ def test_the_viewer_looks_the_same_in_a_program_with_another_look(app: QtWidgets
     alone = picture()
     old = app.palette(), app.style().name()
     try:
-        app.setStyle("Windows")
-        app.setPalette(QtGui.QPalette(QtGui.QColor("#ff0000")))
+        with without_garbage_collection():
+            app.setStyle("Windows")
+            app.setPalette(QtGui.QPalette(QtGui.QColor("#ff0000")))
         assert picture() == alone
     finally:
-        app.setStyle(old[1])
-        app.setPalette(old[0])
+        with without_garbage_collection():
+            app.setStyle(old[1])
+            app.setPalette(old[0])
 
 
 @pytest.mark.parametrize("theme", [DARK, LIGHT])
 def test_the_colour_map_list_has_no_colours_of_the_caller(app: QtWidgets.QApplication, open_viewer, theme):
     old = app.palette()
-    app.setPalette(QtGui.QPalette(QtGui.QColor("#ff0000")))
+    with without_garbage_collection():
+        app.setPalette(QtGui.QPalette(QtGui.QColor("#ff0000")))
     try:
         window = open_viewer(theme)
         window.rail.open("display")
@@ -131,7 +136,8 @@ def test_the_colour_map_list_has_no_colours_of_the_caller(app: QtWidgets.QApplic
         picture = combo.view().window().grab().toImage()
         combo.hidePopup()
     finally:
-        app.setPalette(old)
+        with without_garbage_collection():
+            app.setPalette(old)
     beside_the_list = QtGui.QColor(picture.pixelColor(picture.width() // 2, 2))
     assert beside_the_list.hsvSaturation() < 60  # not red
     assert abs(beside_the_list.lightness() - QtGui.QColor(theme.surface).lightness()) < 30
@@ -173,11 +179,13 @@ def test_a_stylesheet_of_the_caller_does_not_hide_the_viewers_texts(
         return shown | {"window": window.grab().toImage()}
 
     alone, old = pictures(), app.styleSheet()
-    app.setStyleSheet(sheet)
+    with without_garbage_collection():
+        app.setStyleSheet(sheet)
     try:
         among = pictures()
     finally:
-        app.setStyleSheet(old)
+        with without_garbage_collection():
+            app.setStyleSheet(old)
     assert [name for name in alone if among[name] != alone[name]] == []
 
 

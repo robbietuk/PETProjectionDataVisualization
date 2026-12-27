@@ -7,7 +7,16 @@ The real-STIR variant lives in test_real_stir_integration.py and reuses ``check_
 import numpy as np
 import pytest
 
-from fakes import FakeHandle, FakeProjData, FakeProjDataIndicesOnly, FakeScanner, make_fake_stir, small_demo
+from fakes import (
+    FakeHandle,
+    FakeProjData,
+    FakeProjDataIndicesOnly,
+    FakeScanner,
+    ShiftedProjData,
+    make_fake_stir,
+    shifted_source,
+    small_demo,
+)
 from helpers import need
 from pet_projection_data_visualization.model import GeometryNote, ScannerGeometry
 from pet_projection_data_visualization.stir_interface import ProjDataLayout, StirProjDataHandle
@@ -82,10 +91,33 @@ def _swig_over_fake_stir_indices_only():
     return SwigStirGateway(stir_module=make_fake_stir(pd)).wrap(pd)
 
 
+def _shifted_fake_handle():
+    return FakeHandle(shifted_source())
+
+
+def _swig_over_shifted_fake_stir():
+    pd = ShiftedProjData(scanner=FakeScanner())
+    return SwigStirGateway(stir_module=make_fake_stir(pd)).wrap(pd)
+
+
 @pytest.mark.parametrize(
     "make",
-    [_fake_handle, _swig_over_fake_stir, _swig_over_fake_stir_with_geometry, _swig_over_fake_stir_indices_only],
-    ids=["fake-handle", "swig-gateway-fake-stir", "swig-gateway-with-geometry", "swig-gateway-segment-indices-only"],
+    [
+        _fake_handle,
+        _shifted_fake_handle,
+        _swig_over_fake_stir,
+        _swig_over_shifted_fake_stir,
+        _swig_over_fake_stir_with_geometry,
+        _swig_over_fake_stir_indices_only,
+    ],
+    ids=[
+        "fake-handle",
+        "fake-handle-not-from-0",
+        "swig-gateway-fake-stir",
+        "swig-gateway-not-from-0",
+        "swig-gateway-with-geometry",
+        "swig-gateway-segment-indices-only",
+    ],
 )
 def test_handle_contract(make):
     check_handle_contract(make())

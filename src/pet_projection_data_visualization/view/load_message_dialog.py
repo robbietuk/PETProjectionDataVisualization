@@ -8,6 +8,7 @@ from __future__ import annotations
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..viewmodel import LoadMessage
+from .components import PrimaryButton
 
 
 class LoadMessageDialog(QtWidgets.QDialog):
@@ -37,8 +38,8 @@ class LoadMessageDialog(QtWidgets.QDialog):
         self.log_button.setVisible(bool(message.log_path))
         url = QtCore.QUrl.fromLocalFile(message.log_path)
         self.log_button.clicked.connect(lambda: QtGui.QDesktopServices.openUrl(url))
-        self.ok_button = buttons.addButton("OK", QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole)
-        self.ok_button.setProperty("variant", "primary")
+        self.ok_button = PrimaryButton("OK")
+        buttons.addButton(self.ok_button, QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole)
         self.ok_button.setDefault(True)
         self.ok_button.clicked.connect(self.accept)
         layout.addWidget(buttons)

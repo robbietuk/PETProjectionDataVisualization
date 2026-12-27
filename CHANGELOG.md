@@ -199,6 +199,8 @@ These came out of two independent code reviews, before the split from STIR:
 - *File > Save image* during playback saves the slice that was on screen when it was chosen, not a later one (#310).
 - A right-click on the colour bar no longer opens a second menu of colour maps. It changed the picture but not the
   *Colour map* list, and the name in the list was the one saved for the next session (#124).
+- The control reached with Tab shows that it has the keyboard focus also when it is a switch, a slider, an option such as
+  *Row | Column | Free*, the close button of an error message or, in the light theme, a filled button (#298).
 - The *Data* flyout shows the whole path of the STIR in use on Windows. A path without spaces was cut off at the
   right edge (#300).
 - The Linux app uses the system's font settings. It showed another font, often one with serifs, on every computer
@@ -272,6 +274,8 @@ These came out of two independent code reviews, before the split from STIR:
   projection data, noisy or not, it opens with a warning. A pop-up names the file, and its *Open log* button opens the
   new log file (`viewer.log` in the config folder), which explains what is wrong.
 - `launch()` from a thread other than the main one raises an error that says so. It could crash Python (#127).
+- Without a display on Linux, such as over SSH or in a notebook on a server, `launch()` raises a `RuntimeError` and
+  the command line prints a message. Qt used to end the whole Python session (#297).
 - `launch()` accepts a `pathlib.Path` as `stir_path`, not only a string (#185).
 - Closing the window stops playback. In a program that goes on after the close, the hidden window kept reading and
   drawing slices (#180).

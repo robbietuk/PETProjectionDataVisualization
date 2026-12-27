@@ -3,7 +3,10 @@
 
 from __future__ import annotations
 
+import gc
 import importlib.util
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from types import ModuleType
 from typing import TypeVar, cast
@@ -47,3 +50,18 @@ def fake_install(root: Path, body: str = "MARK = 'fake'\n") -> Path:
     fake_stir(root / "python", body)
     (root / "lib").mkdir()
     return root
+
+
+@contextmanager
+def without_garbage_collection() -> Iterator[None]:
+    """Put this around ``app.setStyle``, ``setPalette``, ``setStyleSheet`` and ``setFont``.
+
+    Qt then goes through a list of all widgets, those of closed windows that earlier tests left behind too, and calls
+    Python on the way. A garbage collection at that moment deletes such widgets, and Qt crashes on one of them."""
+    was_on = gc.isenabled()
+    gc.disable()
+    try:
+        yield
+    finally:
+        if was_on:
+            gc.enable()
