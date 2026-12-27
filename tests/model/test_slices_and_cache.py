@@ -78,9 +78,27 @@ def test_stats_ignore_non_finite_values_without_warnings():
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         s = compute_stats(d)
-    assert (s.minimum, s.maximum, s.mean, s.total) == (1.0, 3.0, 2.0, 4.0) and s.nonzero_fraction == 0.5
+    assert (s.minimum, s.maximum, s.mean, s.total) == (1.0, 3.0, 2.0, 4.0)
     allbad = compute_stats(np.full((2, 2), np.nan))
-    assert np.isnan(allbad.minimum) and allbad.total == 0.0
+    assert np.isnan(allbad.minimum) and allbad.total == 0.0 and allbad.nonzero_fraction == 0.0
+
+
+@pytest.mark.parametrize(
+    ("values", "count"),
+    [
+        ([0.0, 2.0], 0),
+        ([np.nan, 2.0], 1),
+        ([np.inf, -np.inf, 2.0], 2),
+        ([np.nan, np.inf, 0.0, 2.0], 2),
+        ([np.nan, np.inf, -np.inf], 3),
+    ],
+)
+def test_stats_count_the_values_that_are_not_finite(values, count):
+    assert compute_stats(np.array([values])).nonfinite == count
+
+
+def test_the_nonzero_fraction_is_of_the_finite_values_like_the_other_statistics():
+    assert compute_stats(np.array([[np.nan, np.inf, 0.0, 2.0]])).nonzero_fraction == 0.5
 
 
 def test_finite_range():

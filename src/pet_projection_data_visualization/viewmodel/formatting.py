@@ -146,16 +146,17 @@ def describe_slice(title: str, image: SliceImage, stats: SliceStats) -> str:
     rows, cols = image.shape
     pixels_exact = max(abs(stats.minimum), abs(stats.maximum)) <= _EXACT_PIXEL
     total = format_count(stats.total, _EXACT_SUM if pixels_exact else _EXACT_PIXEL)
-    return "\n".join(
-        [
-            f"Current slice  ({title})",
-            f"shape:       {rows} x {cols}  ({image.row_axis} x {image.col_axis})",
-            f"min / max:   {format_count(stats.minimum)} / {format_count(stats.maximum)}",
-            f"mean / std:  {format_count(stats.mean)} / {format_count(stats.std)}",
-            f"sum:         {total}",
-            f"non-zero:    {100 * stats.nonzero_fraction:.1f} %",
-        ]
-    )
+    lines = [
+        f"Current slice  ({title})",
+        f"shape:       {rows} x {cols}  ({image.row_axis} x {image.col_axis})",
+        f"min / max:   {format_count(stats.minimum)} / {format_count(stats.maximum)}",
+        f"mean / std:  {format_count(stats.mean)} / {format_count(stats.std)}",
+        f"sum:         {total}",
+        f"non-zero:    {100 * stats.nonzero_fraction:.1f} %",
+    ]
+    if stats.nonfinite:
+        lines.append(f"not finite:  {stats.nonfinite} of {rows * cols}  (NaN or infinite, left out of the statistics)")
+    return "\n".join(lines)
 
 
 _EXACT_PIXEL = 2.0**24  # float32, which the pixels are, holds every whole number up to here
@@ -232,6 +233,11 @@ def context_chips(info: ProjDataInfo, sel: Selection) -> tuple[str, ...]:
     if info.is_tof:
         chips.append(f"TOF bin {sel.tof}" if sel.tof_mode is TofMode.BIN else f"TOF {sel.tof_mode.name.lower()}")
     return tuple(chips)
+
+
+def nonfinite_chips(stats: SliceStats) -> tuple[str, ...]:
+    """A chip with how many values the statistics leave out because they are NaN or infinite; none if there are none."""
+    return (f"{stats.nonfinite} not finite",) if stats.nonfinite else ()
 
 
 def format_level_lock(lo: float, hi: float, log_display: bool = False) -> str:
