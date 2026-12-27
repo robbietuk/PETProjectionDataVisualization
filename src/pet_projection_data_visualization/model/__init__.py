@@ -4,6 +4,7 @@
 no view-model code (enforced by tests/test_architecture.py)."""
 
 from .dataset import ProjDataset
+from .geometry import GeometryNote, ScannerGeometry
 from .header import CompressedDataError, HeaderGuess, HeaderMismatchError, HeaderReport, values_look_misread
 from .info import ProjDataInfo, ProjDataSource, TofTooLargeError
 from .profiles import axis_profile, line_profile, sample_bilinear
@@ -14,12 +15,14 @@ from .stir_setup import StirCheck, StirNotFoundError
 __all__ = [
     "DIMENSIONS",
     "CompressedDataError",
+    "GeometryNote",
     "HeaderGuess",
     "HeaderMismatchError",
     "HeaderReport",
     "ProjDataInfo",
     "ProjDataSource",
     "ProjDataset",
+    "ScannerGeometry",
     "Selection",
     "SliceImage",
     "SliceMode",

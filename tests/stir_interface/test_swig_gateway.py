@@ -4,6 +4,8 @@ exercised by test_real_stir_integration.py where STIR is installed)."""
 
 import sys
 import warnings
+from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -74,6 +76,33 @@ def test_open_error_becomes_oserror_with_filename():
     gw, _ = gateway()
     with pytest.raises(OSError, match=r"missing\.hs"):
         gw.open("missing.hs")
+
+
+def cutting_gateway() -> SwigStirGateway:
+    """Fails as STIR does for a path with a comma: it looks for the part before the first one."""
+
+    def read_from_file(name: str):
+        raise RuntimeError(f"Error opening file {name.partition(',')[0]}")
+
+    return SwigStirGateway(stir_module=SimpleNamespace(ProjData=SimpleNamespace(read_from_file=read_from_file)))
+
+
+@pytest.mark.parametrize("name", ["a,b.hs", "scans, old/b.hs"])
+def test_a_path_with_a_comma_is_named_as_the_cause(tmp_path: Path, name: str):
+    gw = cutting_gateway()
+    path = tmp_path / name
+    path.parent.mkdir(exist_ok=True)
+    path.touch()
+    with pytest.raises(OSError, match="before the first comma") as caught:
+        gw.open(str(path))
+    assert str(path) in str(caught.value) and "Error opening file" in str(caught.value)  # STIR's own words stay
+
+
+def test_the_comma_is_not_blamed_for_a_file_that_does_not_exist(tmp_path: Path):
+    gw = cutting_gateway()
+    with pytest.raises(OSError, match="Error opening file") as caught:
+        gw.open(str(tmp_path / "a,b.hs"))
+    assert "first comma" not in str(caught.value)
 
 
 def test_wrong_axis_order_is_detected_by_shape():
@@ -196,3 +225,23 @@ def test_explicit_path_is_searched_first_and_env_var_is_honoured(tmp_path, monke
     monkeypatch.setenv(ENV_VAR, str(tmp_path))
     assert import_stir().MARK == "from tmp"
     monkeypatch.delitem(sys.modules, "stir", raising=False)
+
+
+@pytest.mark.parametrize(
+    ("segment", "axial", "tof"), [(2, 0, 0), (-2, 0, 0), (0, 0, 2), (0, 0, -2), (0, 4, 0), (1, 3, 0), (0, -1, 0)]
+)
+def test_bins_that_do_not_exist_never_reach_stir(segment, axial, tof, monkeypatch):
+    """STIR does not check them: it reads beyond its tables, and then may allocate many GB before it fails."""
+    gw, pd = gateway()
+    handle = gw.wrap(pd)
+
+    def reached(*_args):
+        raise AssertionError("STIR was asked for a bin that does not exist")
+
+    monkeypatch.setattr(pd, "get_segment_by_view", reached)
+    monkeypatch.setattr(pd, "get_sinogram", reached)
+    with pytest.raises(IndexError):
+        handle.read_sinogram(segment, axial, tof)
+    if axial == 0:
+        with pytest.raises(IndexError):
+            handle.read_segment(segment, tof)

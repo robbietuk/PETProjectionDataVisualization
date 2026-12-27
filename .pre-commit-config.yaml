@@ -29,7 +29,7 @@ repos:
     # pytest is only for the tests, in the same list so that both hooks share one environment.
     # numpy 2.4 (not 2.5) because it still installs on Python 3.11, the oldest version the package supports.
     # Dependabot updates the others, but not numpy (.github/dependabot.yml).
-    additional_dependencies: &pyrefly-deps [numpy==2.4.6, pillow==13.0.0, PySide6-Essentials==6.12.0, pytest==9.1.1]
+    additional_dependencies: &pyrefly-deps [numpy==2.4.6, pillow==13.0.0, PySide6-Essentials==6.12.0, pytest==9.2.0]
   - id: pyrefly-check
     alias: pyrefly-tests
     name: pyrefly (tests, default checks)

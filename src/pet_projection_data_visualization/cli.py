@@ -5,7 +5,10 @@
 from __future__ import annotations
 
 import argparse
+import signal
 import sys
+from collections.abc import Generator
+from contextlib import contextmanager
 
 from . import __version__
 from ._library_path import restart_without_library_path
@@ -59,25 +62,43 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+@contextmanager
+def _ctrl_c_ends_the_process() -> Generator[None, None, None]:
+    """Python turns Ctrl-C into a ``KeyboardInterrupt`` in whichever Qt slot runs next, where PySide prints it and
+    goes on; the imports before that can lose it too. Let the system end the process instead, also during a long
+    read. A handler that is not Python's own stays: a script that starts the viewer with ``&`` has Ctrl-C ignored,
+    for example."""
+    before = signal.getsignal(signal.SIGINT)
+    if before is not signal.default_int_handler:
+        yield
+        return
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGINT, before)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     given = sys.argv[1:] if argv is None else argv
-    try:
-        from .stir_interface.stir_config import restart_for_saved_path
+    with _ctrl_c_ends_the_process():
+        try:
+            from .stir_interface.stir_config import restart_for_saved_path
 
-        restart_for_saved_path(given, args.stir_path)  # does not return if the saved STIR needs a library path
-        from .app import launch  # imported here so --help works without Qt
-    except ImportError:
-        restart_without_library_path(given)  # does not return if that library path is the cause
-        raise
-    return launch(
-        args.filename or args.path,
-        stir_path=args.stir_path,
-        demo=args.demo,
-        theme=args.theme,
-        restart_on_save=True,
-        cache_bytes=args.cache_size * (1 << 20),
-    )
+            restart_for_saved_path(given, args.stir_path)  # does not return if the saved STIR needs a library path
+            from .app import launch  # imported here so --help works without Qt
+        except ImportError:
+            restart_without_library_path(given)  # does not return if that library path is the cause
+            raise
+        return launch(
+            args.filename or args.path,
+            stir_path=args.stir_path,
+            demo=args.demo,
+            theme=args.theme,
+            restart_on_save=True,
+            cache_bytes=args.cache_size * (1 << 20),
+        )
 
 
 if __name__ == "__main__":
