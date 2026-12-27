@@ -94,7 +94,8 @@ class ArraySource:
     views, tangential positions and number of TOF bins.
 
     The arrays are copied, so changing them later does not change the data shown. ``copy=False`` saves that
-    memory for arrays that are float32 already; they must then not be changed while they are shown.
+    memory for arrays that are float32 already, and leaves a memory-mapped one on disk; they must then not be
+    changed while they are shown.
     """
 
     def __init__(
