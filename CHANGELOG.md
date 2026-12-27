@@ -136,6 +136,9 @@ These came out of two independent code reviews, before the split from STIR:
 - The global level range covers every TOF bin, so levels locked to it do not change during playback.
 - The `(segment, tof)` overload of `get_segment_by_view` is used, which every `ProjData` subclass
   has.
+- An array with an axis of length 0 is refused with a message that names the axis (#171).
+- `launch(array)` shows a numpy array as segment 0, as for a `.npy` file, with or without STIR. For an object that
+  it cannot show, the message says what it accepts, instead of naming a missing STIR method (#172).
 - Hovering reads single sinograms instead of whole segments, and the segment cache is capped at
   about 1 GiB.
 - Memory on large TOF data: the raw and the Sum/Mean/Max caches each had their own 1 GiB, and the

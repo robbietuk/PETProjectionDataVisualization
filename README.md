@@ -195,7 +195,7 @@ STIR it uses. conda-forge's STIR needs this to read `.hs` files.
 ### 3. From Python
 
 `launch` blocks until the window is closed, then frees the memory and the file it used. It takes a filename, a `stir.ProjData` object you already have
-(for example one you just forward projected into), or nothing:
+(for example one you just forward projected into), a numpy array, or nothing:
 
 ```python
 from pet_projection_data_visualization.app import launch    # `launch_GUI` is kept as an alias of the old name
@@ -205,6 +205,8 @@ launch("my_sinogram.hs")                         # a filename (.hs, .npy, .npz)
 import stir
 proj_data = stir.ProjData.read_from_file("my_sinogram.hs")
 launch(proj_data)                                # an in-memory stir.ProjData
+
+launch(array)                                    # a numpy array with one segment, see "numpy layout" below
 
 launch(demo=True)                                # the synthetic demo
 launch("my_sinogram.hs", stir_path="/opt/stir/python", theme="light")
@@ -235,7 +237,7 @@ Two `.npz` layouts are accepted, plus `.npy`:
   `(views, axial, tangential)` for non-TOF data or `(tof, views, axial, tangential)` for TOF data. Segment
   numbers must be contiguous (e.g. -1, 0, 1). All segments must have the same number of views, tangential
   positions and TOF bins; the axial size may differ.
-* `.npy`: a single array with the same shape rules, shown as segment 0.
+* `.npy`, or an array passed to `launch`: a single array with the same shape rules, shown as segment 0.
 
 Values are shown as 32-bit floats, like STIR's own data. When that rounds a count above 16,777,216 (2^24), the
 *Data set* panel says so.

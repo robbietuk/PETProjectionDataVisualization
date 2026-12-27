@@ -56,6 +56,9 @@ def _rounds_large_counts(original: npt.NDArray[np.generic], converted: npt.NDArr
     return False
 
 
+_AXES = ("TOF bins", "views", "axial positions", "tangential positions")
+
+
 class ArraySource:
     """Projection data held in numpy arrays.
 
@@ -89,6 +92,9 @@ class ArraySource:
         ref = self._data[keys[0]]
         for seg in keys:
             a = self._data[seg]
+            empty = [f"0 {axis}" for axis, size in zip(_AXES, a.shape, strict=True) if size == 0]
+            if empty:
+                raise ValueError(f"segment {seg} is empty: its array has {' and '.join(empty)}")
             if a.shape[0] != ref.shape[0] or a.shape[1] != ref.shape[1] or a.shape[3] != ref.shape[3]:
                 raise ValueError(
                     f"segment {seg} has shape {a.shape}, inconsistent with segment {keys[0]} {ref.shape} "
