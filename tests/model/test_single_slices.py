@@ -182,3 +182,35 @@ def test_a_tangential_slice_still_reads_its_segment():
     ds = ProjDataset(src)
     ds.slice(initial(src, SliceMode.TANGENTIAL))
     assert (src.reads, plane_reads(src)) == (1, 0)
+
+
+@pytest.mark.parametrize("cache_bytes", [0, None])
+@pytest.mark.parametrize(("first", "then"), [(TofMode.SUM, TofMode.MEAN), (TofMode.MEAN, TofMode.SUM)])
+@pytest.mark.parametrize("slice_mode", list(SliceMode))
+def test_mean_after_sum_and_sum_after_mean_read_nothing(slice_mode, first, then, cache_bytes):
+    """Issue #139: for the first slice, after a step to another one (whole segments) and for the global range."""
+    src = SinogramCountingSource(LazyTofSource())
+    ds = ProjDataset(src, cache_bytes)
+    sel = initial(src, slice_mode, first)
+    reduce = {TofMode.SUM: np.sum, TofMode.MEAN: np.mean}[then]
+    bins = ProjDataset(src.inner)
+    for shown in (sel, moved(src, sel, 1)):
+        ds.slice(shown)
+        reads = (src.reads, plane_reads(src))
+        image = ds.slice(shown.with_tof_mode(then))
+        assert (src.reads, plane_reads(src)) == reads
+        parts = [bins.slice(replace(shown, tof_mode=TofMode.BIN, tof=k)).data for k in src.info.tof_bins]
+        np.testing.assert_allclose(image.data, reduce(parts, axis=0, dtype=np.float64), rtol=2e-7)
+        assert image.data.dtype == np.float32
+    ds.global_range(sel)
+    reads = (src.reads, plane_reads(src))
+    lo, hi = ds.global_range(sel.with_tof_mode(then))
+    assert (src.reads, plane_reads(src)) == reads
+    segments = [ds.segment_array(s, then) for s in src.info.segments]
+    assert (lo, hi) == (min(s.min() for s in segments), max(s.max() for s in segments))
+
+
+def test_the_global_range_of_mean_without_finite_values_is_the_default_one():
+    src = ArraySource({0: np.full((3, 4, 2, 5), np.nan)})
+    ds, sel = ProjDataset(src), Selection.initial(src.info)
+    assert [ds.global_range(sel.with_tof_mode(m)) for m in (TofMode.MEAN, TofMode.SUM)] == [(0.0, 1.0)] * 2
