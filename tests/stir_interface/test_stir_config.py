@@ -526,6 +526,17 @@ def test_a_path_that_is_too_long_is_reported(tmp_path, tail):
         assert stir_candidates(None, {}, path) == []
 
 
+@pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0, reason="every folder can be read")
+def test_a_folder_that_may_not_be_read_is_reported(tmp_path):
+    folder = tmp_path / "private"
+    folder.mkdir(mode=0)
+    try:
+        r = check_stir(str(folder))
+    finally:
+        folder.chmod(0o700)  # so that pytest can remove it
+    assert not r.ok and "STIR isn't in this folder" in r.message
+
+
 def test_check_reports_the_import_error(tmp_path):
     inst = fake_install(tmp_path / "inst", "raise ImportError('libstir_buildblock.so: cannot open shared object')\n")
     r = check_stir(str(inst))
