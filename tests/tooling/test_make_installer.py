@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import time
 import xml.etree.ElementTree as ET
 
 import pytest
@@ -112,9 +113,9 @@ def test_linux_install_update_and_uninstall(tmp_path, make):
     ("folder", "command"),
     [
         ("my apps", '"{}/my apps/opt/{}" %f'),
-        ("a%fb", 'env "{}/a%%fb/opt/{}" %f'),
+        ("a=b%fc", 'nice -n 0 "{}/a=b%%fc/opt/{}" %f'),
         ('$a`b"c\\d', r'"{}/\\$a\\`b\\"c\\\\d/opt/{}" %f'),
-        (r"50%\$x", r'env "{}/50%%\\\\\\$x/opt/{}" %f'),
+        (r"50%\\$x\n", r'nice -n 0 "{}/50%%\\\\\\\\\\$x\\\\n/opt/{}" %f'),
     ],
 )
 def test_the_linux_menu_entry_starts_the_app_in_a_folder_with_special_characters(tmp_path, make, folder, command):
@@ -125,11 +126,15 @@ def test_the_linux_menu_entry_starts_the_app_in_a_folder_with_special_characters
     exe = f"{mi.NAME}/{mi.NAME}"
     assert f"Exec={command.format(tmp_path, exe)}\n" in desktop.read_text(encoding="utf-8")
     if gio := shutil.which("gio"):  # GLib starts it, as GNOME does
-        (tmp_path / folder / "opt" / exe).write_text('#!/bin/sh\necho "$1" > "$OUT"\n', encoding="utf-8")
+        (tmp_path / folder / "opt" / exe).write_text(
+            '#!/bin/sh\necho "$1" > "$OUT.part" && mv "$OUT.part" "$OUT"\n', encoding="utf-8"
+        )
         out = tmp_path / "out"
-        os.mkfifo(out)
         env = {**os.environ, "OUT": str(out)}
         subprocess.run([gio, "launch", desktop, tmp_path / "scan %f.hs"], check=True, env=env, timeout=30)
+        end = time.monotonic() + 30  # gio does not wait for the app
+        while not out.exists() and time.monotonic() < end:
+            time.sleep(0.02)
         assert out.read_text(encoding="utf-8") == f"{tmp_path / 'scan %f.hs'}\n"
 
 
