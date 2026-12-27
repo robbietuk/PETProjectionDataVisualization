@@ -15,6 +15,7 @@ import numpy.typing as npt
 from ..model.file_types import NUMPY_ARCHIVE, NUMPY_ARRAY
 from ..model.geometry import ScannerGeometry
 from ..model.info import ProjDataInfo
+from .stored_array import StoredArray, StoredSegment
 
 
 def standard_segment_sequence(num_segments: int) -> list[int]:
@@ -42,13 +43,17 @@ _REFUSED_KINDS = {
 }
 
 
+def _refuse_other_kinds(dtype: np.dtype[np.generic], seg: int) -> None:
+    if dtype.kind not in "biuf":
+        what = _REFUSED_KINDS.get(dtype.kind, f"values of type {dtype.name}")
+        raise TypeError(f"segment {seg}: holds {what}, but only true/false, whole and real numbers can be shown")
+
+
 def _to_float32(original: npt.NDArray[np.generic], seg: int, copy: bool) -> npt.NDArray[np.float32]:
     """Convert to the type that the viewer shows, or raise if that would show something else than the data.
     ``copy``: return a new array even if ``original`` has that type already."""
     dtype = original.dtype
-    if dtype.kind not in "biuf":
-        what = _REFUSED_KINDS.get(dtype.kind, f"values of type {dtype.name}")
-        raise TypeError(f"segment {seg}: holds {what}, but only true/false, whole and real numbers can be shown")
+    _refuse_other_kinds(dtype, seg)
     with np.errstate(over="ignore"):  # checked below
         converted = original.astype(np.float32, copy=copy)
     if dtype.kind == "f" and not np.can_cast(dtype, np.float32):
@@ -83,6 +88,7 @@ def _rounds_large_counts(original: npt.NDArray[np.generic], converted: npt.NDArr
     return False
 
 
+_ROUNDED = f"some counts above {_MAX_EXACT_COUNT:,}"
 _AXES = ("TOF bins", "views", "axial positions", "tangential positions")
 
 
@@ -96,11 +102,14 @@ class ArraySource:
     The arrays are copied, so changing them later does not change the data shown. ``copy=False`` saves that
     memory for arrays that are float32 already, and leaves a memory-mapped one on disk; they must then not be
     changed while they are shown.
+
+    A segment can also be a ``StoredSegment``, which stays in its file: each part is read, checked and converted
+    when it is asked for.
     """
 
     def __init__(
         self,
-        segments: Mapping[int, npt.ArrayLike],
+        segments: Mapping[int, npt.ArrayLike | StoredSegment],
         name: str = "array data",
         extra: dict[str, str] | None = None,
         geometry: ScannerGeometry | None = None,
@@ -110,9 +119,13 @@ class ArraySource:
     ) -> None:
         if not segments:
             raise ValueError("need at least one segment")
-        self._data: dict[int, npt.NDArray[np.float32]] = {}
+        self._data: dict[int, npt.NDArray[np.float32] | StoredSegment] = {}
         rounded = False
         for seg, values in segments.items():
+            if isinstance(values, StoredSegment):
+                _refuse_other_kinds(values.dtype, seg)
+                self._data[int(seg)] = values
+                continue
             original = np.asarray(values)
             if original.ndim == 3:
                 original = original[np.newaxis]
@@ -136,7 +149,7 @@ class ArraySource:
                 )
         extra = dict(extra or {})
         if rounded:
-            extra["rounded"] = f"some counts above {_MAX_EXACT_COUNT:,}"
+            extra["rounded"] = _ROUNDED
         n_tof, n_view, _, n_tang = (int(n) for n in ref.shape)
         self.info = ProjDataInfo(
             name=name,
@@ -156,22 +169,42 @@ class ArraySource:
         if keys != list(range(keys[0], keys[-1] + 1)):
             raise ValueError(f"segment numbers must be contiguous, got {keys}")
 
+    @property
+    def in_memory(self) -> bool:
+        """Are all segments held in memory, so that ``get_segment`` returns views of them?"""
+        return not any(isinstance(data, StoredSegment) for data in self._data.values())
+
+    def _part(
+        self, segment: int, tof_bin: int, views: slice = slice(None), axials: slice = slice(None)
+    ) -> npt.NDArray[np.float32]:
+        """Some views and axial positions (counted from 0) of a segment in one TOF bin."""
+        data, tof = self._data[segment], tof_bin - self.info.min_tof
+        if not isinstance(data, StoredSegment):
+            return data[tof, views, axials]
+        original = data.read(tof, views, axials)[np.newaxis]
+        converted = _to_float32(original, segment, copy=False)
+        if "rounded" not in self.info.extra and _rounds_large_counts(original, converted):
+            self.info.extra["rounded"] = _ROUNDED  # only known now; the information panel follows with the slice
+        part: npt.NDArray[np.float32] = converted[0]
+        return part
+
     def get_segment(self, segment: int, tof_bin: int) -> npt.NDArray[np.float32]:
-        arr = self._data[segment]
-        return arr[tof_bin - self.info.min_tof, ...]
+        return self._part(segment, tof_bin)
 
     def get_sinogram(self, segment: int, axial: int, tof_bin: int) -> npt.NDArray[np.float32]:
-        a_lo, _ = self.info.axial_range(segment)
-        return self._data[segment][tof_bin - self.info.min_tof, :, axial - a_lo, :]
+        index = axial - self.info.axial_range(segment)[0]
+        return self._part(segment, tof_bin, axials=slice(index, index + 1))[:, 0]
 
     def get_viewgram(self, segment: int, view: int, tof_bin: int) -> npt.NDArray[np.float32]:
-        return self._data[segment][tof_bin - self.info.min_tof, view - self.info.min_view, ...]
+        index = view - self.info.min_view
+        viewgram: npt.NDArray[np.float32] = self._part(segment, tof_bin, views=slice(index, index + 1))[0]
+        return viewgram
 
     # ---- STIR's own numpy export --------------------------------------------
     @classmethod
     def from_stir_as_array(
         cls,
-        data: npt.ArrayLike,
+        data: npt.ArrayLike | StoredArray,
         axial_counts: npt.ArrayLike,
         segment_numbers: npt.ArrayLike | None = None,
         name: str = "array data",
@@ -189,10 +222,12 @@ class ArraySource:
         The TOF bins get STIR's numbers, which are centred on 0: -2..2 for five bins, -2..1 for four.
         ``copy`` is as for the class.
         """
-        arr = np.asarray(data)  # __init__ checks the values and converts them to float32
-        if arr.ndim == 3:
+        arr = (
+            data if isinstance(data, StoredArray) else np.asarray(data)
+        )  # __init__ checks the values and converts them to float32
+        if not isinstance(arr, StoredArray) and arr.ndim == 3:
             arr = arr[np.newaxis]
-        if arr.ndim != 4:
+        if not isinstance(arr, StoredArray) and arr.ndim != 4:
             raise ValueError(f"STIR as_array data must be 3D or 4D, got {arr.ndim}D")
         counts = [int(c) for c in np.atleast_1d(axial_counts)]
         if any(c < 1 for c in counts):
@@ -212,11 +247,13 @@ class ArraySource:
                 f"axial counts add up to {sum(counts)} sinograms, but the array has "
                 f"{arr.shape[1]} (shape {arr.shape}: expected (tof, sinograms, views, tangential))"
             )
-        segments: dict[int, npt.NDArray[np.generic]] = {}
+        segments: dict[int, npt.NDArray[np.generic] | StoredSegment] = {}
         start = 0
         for seg, n in zip(segs, counts, strict=True):
-            # (tof, axial, view, tang) -> (tof, view, axial, tang)
-            segments[seg] = arr[:, start : start + n].transpose(0, 2, 1, 3)
+            if isinstance(arr, StoredArray):
+                segments[seg] = StoredSegment(arr, range(start, start + n))
+            else:  # (tof, axial, view, tang) -> (tof, view, axial, tang)
+                segments[seg] = arr[:, start : start + n].transpose(0, 2, 1, 3)
             start += n
         return cls(segments, name=name, extra=extra, min_tof=-(arr.shape[0] // 2), copy=copy)
 
@@ -224,14 +261,20 @@ class ArraySource:
     @classmethod
     def from_file(cls, path: str | os.PathLike[str]) -> ArraySource:
         """Load ``.npy`` (one segment, 3D or 4D) or ``.npz`` (keys ``segment_<n>``).
-        Nothing else uses the arrays read here, so they are not copied."""
+
+        The values stay in the file and are read when needed, except for compressed archives and arrays in Fortran
+        order: those are read here. Nothing else uses them, so they are not copied."""
         path = Path(path)
         suffix = path.suffix.lower()
         if suffix == NUMPY_ARRAY:
             extra = {"format": f"numpy {suffix} (treated as segment 0)"}
-            return cls({0: np.load(path)}, name=path.name, extra=extra, copy=False)
+            with path.open("rb") as file:
+                stored = StoredArray.find(file, path)
+                file.seek(0)
+                values = np.load(file) if stored is None else StoredSegment(stored)
+            return cls({0: values}, name=path.name, extra=extra, copy=False)
         if suffix == NUMPY_ARCHIVE:
-            with np.load(path) as z:
+            with path.open("rb") as file, np.load(file) as z:
                 if "as_array" in z.files:
                     if "axial_counts" not in z.files:
                         raise ValueError(
@@ -241,15 +284,16 @@ class ArraySource:
                     unknown = set(z.files) - {"as_array", "axial_counts", "segment_numbers"}
                     if unknown:
                         raise ValueError(f"unexpected keys {sorted(unknown)} in {path.name}")
+                    stored = StoredArray.find_in_archive(file, path, z.zip, "as_array.npy")
                     return cls.from_stir_as_array(
-                        z["as_array"],
+                        z["as_array"] if stored is None else stored,
                         z["axial_counts"],
                         z["segment_numbers"] if "segment_numbers" in z.files else None,
                         name=path.name,
                         extra={"format": f"numpy {suffix} (STIR ProjData.as_array layout)"},
                         copy=False,
                     )
-                segs: dict[int, npt.NDArray[np.generic]] = {}
+                segs: dict[int, npt.NDArray[np.generic] | StoredSegment] = {}
                 key_of: dict[int, str] = {}
                 for key in z.files:
                     m = re.fullmatch(r"segment_(-?\d+)", key)
@@ -262,6 +306,7 @@ class ArraySource:
                     if seg in key_of:
                         raise ValueError(f"{path.name} has segment {seg} more than once ({key_of[seg]!r} and {key!r})")
                     key_of[seg] = key
-                    segs[seg] = z[key]
+                    stored = StoredArray.find_in_archive(file, path, z.zip, f"{key}.npy")
+                    segs[seg] = z[key] if stored is None else StoredSegment(stored)
             return cls(segs, name=path.name, extra={"format": f"numpy {suffix}"}, copy=False)
         raise ValueError(f"unsupported array file type: {path.suffix}")

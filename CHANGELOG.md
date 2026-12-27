@@ -355,5 +355,10 @@ These came out of two independent code reviews, before the split from STIR:
 - The project was renamed from `stir-projdata-viewer`. The distribution name is
   `PETProjectionDataVisualization`, the import package is `pet_projection_data_visualization` and
   the command is `pet-projection-data-visualization`.
+- `--cache-size` now limits the memory for `.npy` and `.npz` files too. Only the parts that are shown are read, so
+  opening is immediate and a file larger than the memory can be opened. A count that is rounded, or a value beyond ±3.4e38,
+  is reported when the slice or segment with it is read, not when the file is opened. A file that is written to while
+  it is open has to be opened again. Archives made with `np.savez_compressed` and arrays in Fortran order are still
+  read whole. Segments of an `ArraySource` in memory no longer count towards the limit (#140).
 
 [Unreleased]: https://github.com/robbietuk/PETProjectionDataVisualization/commits/main

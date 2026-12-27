@@ -126,11 +126,11 @@ def test_an_array_can_be_used_without_a_copy():
     assert np.shares_memory(ArraySource({0: arr}, copy=False).get_segment(0, 0), arr)
 
 
-def test_files_are_not_held_in_memory_twice(tmp_path, monkeypatch):
+def test_files_that_are_read_whole_are_not_held_in_memory_twice(tmp_path, monkeypatch):
     arr = np.ones((2, 4, 3, 5), dtype=np.float32)
-    np.save(tmp_path / "a.npy", arr)
-    np.savez(tmp_path / "b.npz", segment_0=arr)
-    np.savez(tmp_path / "c.npz", as_array=arr, axial_counts=[4])
+    np.save(tmp_path / "a.npy", np.asfortranarray(arr))
+    np.savez_compressed(tmp_path / "b.npz", segment_0=arr)
+    np.savez_compressed(tmp_path / "c.npz", as_array=arr, axial_counts=[4])
     read = []
     read_array = np.lib.format.read_array
 
@@ -333,9 +333,10 @@ def test_every_file_layout_says_when_counts_are_rounded(tmp_path):
     np.savez(tmp_path / "b.npz", segment_0=arr)
     np.savez(tmp_path / "c.npz", as_array=arr, axial_counts=[4])
     for name in ("a.npy", "b.npz", "c.npz"):
-        extra = ArraySource.from_file(tmp_path / name).info.extra
-        assert "rounded" in extra, name
-        assert "format" in extra, name
+        source = ArraySource.from_file(tmp_path / name)
+        source.get_segment(0, source.info.min_tof)
+        assert "rounded" in source.info.extra, name
+        assert "format" in source.info.extra, name
 
 
 def test_a_rounded_segment_is_reported_when_the_next_one_is_exact():
@@ -394,6 +395,11 @@ def test_infinite_values_and_the_largest_float32_are_shown():
     np.testing.assert_array_equal(source.get_sinogram(0, 2, 1)[3, :4], np.array(values, np.float32))
 
 
+def _open_and_read(path):
+    source = ArraySource.from_file(path)
+    source.get_segment(0, source.info.min_tof)
+
+
 def test_every_file_layout_refuses_values_that_cannot_be_shown(tmp_path):
     for arr, error in ((np.full((2, 4, 3, 5), 1 + 2j), TypeError), (np.full((2, 4, 3, 5), 1e300), ValueError)):
         np.save(tmp_path / "a.npy", arr)
@@ -401,4 +407,4 @@ def test_every_file_layout_refuses_values_that_cannot_be_shown(tmp_path):
         np.savez(tmp_path / "c.npz", as_array=arr, axial_counts=[4])
         for name in ("a.npy", "b.npz", "c.npz"):
             with pytest.raises(error, match="segment 0: holds"):
-                ArraySource.from_file(tmp_path / name)
+                _open_and_read(tmp_path / name)

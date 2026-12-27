@@ -30,10 +30,11 @@ from typing import Any, TypeAlias, TypeVar
 import numpy as np
 import numpy.typing as npt
 
+from ..model.file_types import FILE_CHANGED
 from ..model.geometry import GeometryNote, ScannerGeometry
 from ..model.stir_setup import StirInUse
 from .gateway import ProjDataLayout, StirNotFoundError
-from .interfile_header import FILE_CHANGED, FileWatch, file_identity
+from .interfile_header import FileWatch, file_identity
 from .leaked_arrays import ArrayReader, check_memory
 from .stir_config import (
     ENV_VAR,

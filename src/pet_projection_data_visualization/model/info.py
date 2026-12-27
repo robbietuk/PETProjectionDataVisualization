@@ -121,5 +121,7 @@ class ProjDataSource(Protocol):
         ``(views, tangential)``. It is optional (looked up with ``getattr``); when present the per-LOR TOF
         profile reads one sinogram per TOF bin instead of whole segments. ``get_viewgram(segment, view, tof_bin)``,
         returning ``(axial, tangential)``, is optional in the same way, for the profile in the other two images.
+        A source whose segments are views of arrays that it keeps in memory anyway may say so with
+        ``in_memory = True``: then they do not count towards the memory limit.
         """
         ...

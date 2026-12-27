@@ -121,7 +121,7 @@ The viewer accepts three kinds of input:
 | Input | Needs `stir`? | Notes |
 |---|---|---|
 | STIR projection data: an Interfile header (`.hs`) or any other file `stir.ProjData.read_from_file` can open | yes | Read lazily, one segment (and TOF bin) at a time. |
-| A numpy file (`.npy` / `.npz`) | no | See [numpy layout](#numpy-layout) below. |
+| A numpy file (`.npy` / `.npz`) | no | Read lazily too, unless it is compressed or in Fortran order. See [numpy layout](#numpy-layout) below. |
 | The built-in demo (`--demo`) | no | A synthetic TOF phantom, handy to check the install. |
 
 ### 1. From the command line
@@ -229,6 +229,9 @@ viewer from a terminal.
 
 On Linux without a display, such as over SSH or in a notebook on a server, `launch` raises a `RuntimeError` too.
 
+An in-memory `stir.ProjData` is not shown from its own memory: the viewer copies the segments and slices that it shows
+into its cache, up to the `cache_bytes` limit.
+
 In a program with Qt windows of its own, `launch` changes neither their look nor pyqtgraph's settings.
 
 **To make an in-memory object like one you already have, copy it** with `stir.ProjDataInMemory(proj_data)`. This copies the
@@ -269,6 +272,12 @@ Two `.npz` layouts are accepted, plus `.npy`:
 Values are shown as 32-bit floats, like STIR's own data. When that rounds a count above 16,777,216 (2^24), the
 *Data set* panel says so. Data that holds complex numbers, dates, text,
 Python objects or values beyond ±3.4e38 is refused.
+
+Only the parts of a file that are shown are read, so `--cache-size` limits the memory for numpy files as it does for
+STIR's. A rounded count or a value beyond ±3.4e38 is therefore reported once the slice or segment with it is read, not when the
+file is opened. If the file is written to while it is open, the viewer asks you to open it again. Two kinds of file are
+read whole when they are opened, whatever the `--cache-size`: archives made with `np.savez_compressed`, and arrays in
+Fortran order.
 
 ```python
 import numpy as np
