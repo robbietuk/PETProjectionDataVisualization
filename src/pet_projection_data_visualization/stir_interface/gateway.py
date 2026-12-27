@@ -40,6 +40,7 @@ class StirProjDataHandle(Protocol):
     """One opened projection data set."""
 
     name: str
+    warnings: tuple[str, ...]  # what STIR warned about while it opened the file, one line each
 
     def layout(self) -> ProjDataLayout: ...
 

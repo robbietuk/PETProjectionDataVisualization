@@ -44,6 +44,7 @@ class ProjDataInfo:
     geometry_note: GeometryNote = GeometryNote.MISSING
     header: HeaderReport | None = None  # for data described by a text header that was checked
     stir: StirInUse | None = None  # for data that STIR read
+    warnings: tuple[str, ...] = ()  # what the library that opened the file warned about, one line each
 
     @property
     def segments(self) -> range:

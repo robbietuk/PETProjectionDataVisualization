@@ -8,7 +8,13 @@ import pytest
 
 from fakes import FakeGateway
 from helpers import need
-from pet_projection_data_visualization.model import CompressedDataError, HeaderGuess, HeaderMismatchError, HeaderReport
+from pet_projection_data_visualization.model import (
+    CompressedDataError,
+    HeaderGuess,
+    HeaderMismatchError,
+    HeaderReport,
+    UnreadableDataFileError,
+)
 from pet_projection_data_visualization.stir_interface import open_stir_source
 from pet_projection_data_visualization.stir_interface.interfile_header import InterfileHeader
 
@@ -169,12 +175,38 @@ def test_siemens_headers_spell_the_byte_order_differently(tmp_path: Path):
 def test_lines_stir_cannot_do_without_are_named(tmp_path: Path, keyword: str):
     changes: dict[str, str | None] = {keyword: None}
     h = header(write(tmp_path, 4 * BINS, "!INTERFILE :=", **changes))
-    assert f"no '{keyword}' line" in need(h.why_not_opened())
+    assert f"no '{keyword}' line" in str(need(h.why_not_opened()))
 
 
 def test_a_missing_data_file_is_named(tmp_path: Path):
     why = need(header(write(tmp_path, size=None)).why_not_opened())
-    assert "scan.s" in why and "does not exist" in why
+    assert "scan.s" in str(why) and "does not exist" in str(why)
+    assert isinstance(why, UnreadableDataFileError) and why.short == "The data file scan.s is missing."
+
+
+def test_a_data_file_that_cannot_be_read_is_named(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    h = header(write(tmp_path))
+
+    def refuse(*_args: object, **_kwargs: object) -> None:
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(Path, "open", refuse)  # chmod does not stop an administrator, nor Windows
+    why = need(h.why_not_opened())
+    assert isinstance(why, UnreadableDataFileError) and why.short == "The data file scan.s cannot be read."
+    assert "scan.s" in str(why) and "Permission denied" in str(why)
+
+
+def test_a_folder_is_no_data_file(tmp_path: Path):
+    (tmp_path / "scan.s").mkdir()
+    why = need(header(write(tmp_path, size=None)).why_not_opened())
+    assert isinstance(why, UnreadableDataFileError) and why.short == "The data file scan.s is not a file."
+
+
+def test_a_long_data_file_name_is_shortened_for_the_window(tmp_path: Path):
+    name = "a" * 100 + "z.s"
+    why = need(header(write(tmp_path, size=None, name_of_data_file=name)).why_not_opened())
+    assert isinstance(why, UnreadableDataFileError) and name in str(why)
+    assert "aaa…aaa" in why.short and "z.s is missing" in why.short and len(why.short) < 100
 
 
 def test_what_this_reader_does_not_know_is_left_to_stir(tmp_path: Path):

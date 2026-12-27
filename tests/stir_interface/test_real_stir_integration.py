@@ -311,3 +311,18 @@ def test_small_mismatches_open_and_show_the_message(tof_file, tmp_path):
     assert vm.load(path) and "longer than the header says" in need(vm.load_message).detail
     data.write_bytes(whole[: int(len(whole) * 0.97)])
     assert vm.load(path) and "3.0% shorter than the header says" in need(vm.load_message).detail
+
+
+def test_stirs_warnings_and_reasons_are_passed_on(tof_file: tuple[str, bool], tmp_path: pathlib.Path):
+    text = pathlib.Path(tof_file[0]).read_text(encoding="utf-8")
+    if "!END OF INTERFILE" not in text or "maximum ring difference per segment := {" not in text:
+        pytest.skip("another kind of header than STIR writes")
+    data = pathlib.Path(tof_file[0]).with_suffix(".s")
+    text = text.replace(data.name, str(data))
+    odd = tmp_path / "odd.hs"
+    odd.write_text(text.replace("!END OF INTERFILE", "some odd key := 3\n!END OF INTERFILE"), encoding="utf-8")
+    assert any("some odd key" in w for w in open_stir_source(str(odd)).info.warnings)
+    key = "maximum ring difference per segment := {"
+    odd.write_text(text.replace(key, f"{key} 1 }}\n;"), encoding="utf-8")
+    with pytest.raises(OSError, match="per-segment information is inconsistent"):
+        open_stir_source(str(odd))
