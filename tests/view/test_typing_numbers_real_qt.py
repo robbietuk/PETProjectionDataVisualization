@@ -12,7 +12,7 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 from PySide6.QtTest import QTest
 
 from fakes import small_demo
@@ -108,6 +108,34 @@ def test_a_step_between_selecting_and_typing_a_level(win: ViewerWindow):
     assert need(pane.levels)[1] == 250
 
 
+@pytest.mark.parametrize("clicks", [1, 2])  # the second selects a part of the number
+def test_playback_leaves_a_level_box_alone_that_was_clicked_into(win: ViewerWindow, clicks):
+    pane, high = win.vm.pane, win.level_edits["high"]
+    _play(win, "tof")
+    high.setFocus()
+    win.pages.setFocus()  # from here on Qt reports no end of editing until the text changes
+    click = QTest.mouseClick if clicks == 1 else QTest.mouseDClick
+    click(high, QtCore.Qt.MouseButton.LeftButton, pos=QtCore.QPoint(16, high.height() // 2))
+    before = high.text(), high.cursorPosition(), high.selectedText()
+    assert before[2] != before[0]
+    pane.tick()
+    assert (high.text(), high.cursorPosition(), high.selectedText()) == before
+    win.pages.setFocus()  # nothing typed: the box follows again
+    assert pane.level_mode is LevelMode.ADAPTIVE
+    assert float(high.text()) == pytest.approx(need(pane.levels)[1], rel=1e-5) != float(before[0])
+
+
+def test_a_level_box_follows_again_after_enter(win: ViewerWindow):
+    pane, high = win.vm.pane, win.level_edits["high"]
+    _start_typing(high, "250")
+    _enter(win, high)
+    pane.set_level_mode(LevelMode.ADAPTIVE)
+    assert high.hasFocus() and float(high.text()) == pytest.approx(need(pane.levels)[1], rel=1e-5)
+    QTest.keyClicks(high, "50")  # Enter selected the text
+    _enter(win, high)
+    assert need(pane.levels)[1] == 50
+
+
 @pytest.mark.parametrize("first", ["", "1"])  # before anything is typed, or to correct what was
 def test_a_step_between_selecting_and_typing_an_axis_number(win: ViewerWindow, first):
     pane, box = win.vm.pane, win.dim_controls["axial"]._spin
@@ -160,6 +188,54 @@ def test_playback_leaves_an_axis_box_alone_while_it_is_typed(win: ViewerWindow, 
     if playing == "segment":  # typing is done: the box follows again
         pane.tick()
         assert box.text() == str(_selected(win, "segment")) != "-1"
+
+
+def test_a_step_from_9_to_10_keeps_the_whole_number_selected(win: ViewerWindow):
+    pane, box = win.vm.pane, win.dim_controls["view"]._spin
+    pane.set_slice_mode(ImageType.VIEWGRAM)
+    pane.set_value("view", 9)
+    _play(win, "view")
+    _start_typing(box, "")
+    pane.tick()
+    assert box.text() == "10"
+    QTest.keyClicks(box, "5")
+    _enter(win, box)
+    assert _selected(win, "view") == 5
+
+
+@pytest.mark.parametrize("done", ["arrow at the end", "left and entered again"])
+def test_an_axis_box_follows_playback_again_once_typing_is_done(win: ViewerWindow, done):
+    """In both cases Qt itself still calls the text modified."""
+    pane, box = win.vm.pane, win.dim_controls["axial"]._spin
+    pane.set_value("axial", 1)
+    _play(win, "axial")
+    if done == "arrow at the end":
+        _start_typing(box, str(box.maximum()))
+        QTest.keyClick(box, Key.Key_Up)
+    else:
+        _start_typing(box, "2")
+        win.pages.setFocus()
+        box.setFocus()
+    win._run_waiting_steps()
+    typed = box.text()
+    pane.tick()
+    assert box.text() == str(_selected(win, "axial")) != typed
+
+
+def test_the_wheel_over_the_slider_goes_on_from_a_typed_number(win: ViewerWindow):
+    pane, row = win.vm.pane, win.dim_controls["axial"]
+    pane.set_value("axial", 1)
+    _start_typing(row._spin, "5")
+    slider = row._slider
+    centre = QtCore.QPointF(slider.rect().center())
+    none = QtCore.Qt.MouseButton.NoButton, QtCore.Qt.KeyboardModifier.NoModifier
+    wheel = QtGui.QWheelEvent(
+        centre, slider.mapToGlobal(centre), QtCore.QPoint(), QtCore.QPoint(0, -120), *none,
+        QtCore.Qt.ScrollPhase.NoScrollPhase, False,
+    )  # fmt: skip
+    QtWidgets.QApplication.sendEvent(slider, wheel)
+    win._run_waiting_steps()
+    assert 1 < _selected(win, "axial") < 5 and row._spin.value() == _selected(win, "axial")
 
 
 def test_a_typed_axial_position_survives_a_new_range(win: ViewerWindow):

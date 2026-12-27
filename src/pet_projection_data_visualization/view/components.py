@@ -668,6 +668,7 @@ class AxisRowControl(QtWidgets.QWidget):
         self._spin.setMinimumWidth(64)
         self._slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
         self._slider.setMinimumWidth(80)
+        self._slider.installEventFilter(self)
         self._play = CompactButton(PLAY_TEXT)
         self._play.setCheckable(True)
         self._play.setProperty("compact", "true")
@@ -700,6 +701,12 @@ class AxisRowControl(QtWidgets.QWidget):
         b.setProperty("compact", "true")
         b.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
         return b
+
+    @override
+    def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
+        if watched is self._slider and event.type() == QtCore.QEvent.Type.Wheel:
+            self._spin.interpretText()  # the wheel does not move the focus: it goes on from a number just typed
+        return super().eventFilter(watched, event)
 
     @property
     def play_button(self) -> QtWidgets.QPushButton:
@@ -851,8 +858,8 @@ class NumberEdit(QtWidgets.QLineEdit):
     A ``QDoubleSpinBox`` has a fixed number of decimals, so small values (normalisation factors,
     scatter estimates) would display as zero. ``valueEdited(float)`` fires when the user commits a
     valid number (Enter or focus-out); invalid text is put back to the last shown value.
-    ``set_value`` updates the text without firing ``valueEdited``; while the user types, the text stays, and
-    the new value is what invalid text is put back to.
+    ``set_value`` updates the text without firing ``valueEdited``. The text stays as it is from the moment the user
+    clicks into it until Enter or focus-out; only a box whose whole text is selected, ready to be typed over, follows.
     """
 
     valueEdited = QtCore.Signal(float)
@@ -865,21 +872,28 @@ class NumberEdit(QtWidgets.QLineEdit):
 
     def set_value(self, value: float) -> None:
         self._value_text = format_number(value)
-        if not (self.hasFocus() and self.isModified()):
+        if not self.hasFocus() or (_all_selected(self) and not self.isModified()):  # else the user edits the text
             self._show_value()
 
     def _show_value(self) -> None:
         self._text_before = self._value_text
-        all_selected = _all_selected(self)
         silently(self, lambda: self.setText(self._value_text))
-        if all_selected:
-            self.selectAll()  # the user is about to type over it
+        if self.hasFocus():
+            self.selectAll()  # the next key replaces it
+
+    @override
+    def focusOutEvent(self, event: QtGui.QFocusEvent) -> None:
+        super().focusOutEvent(event)  # takes what was typed
+        if not self.hasFocus() and not self.isModified() and self.text() == self._text_before:
+            self._show_value()  # the value may have changed since the user clicked into the box
 
     def _commit(self) -> None:
         text = self.text().strip()
         value = parse_number(text)
-        if text == self._text_before or value is None:  # focus-out without an edit, or not a number
+        if text == self._text_before or value is None:  # Enter or focus-out without an edit, or not a number
             self._show_value()
             return
         self.setModified(False)  # typing is done: the answer to valueEdited is shown
+        if self.hasFocus():
+            self.selectAll()
         self.valueEdited.emit(value)
