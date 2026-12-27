@@ -46,6 +46,14 @@ def test_pixel_from_axes_outside_is_outside():
     assert img.value_at(row, col) is None
 
 
+def test_less_than_a_pixel_outside_the_image_is_outside():
+    img = image(rows=4, cols=6, row0=2, col0=-3)  # covers x from -3.5 to 2.5 and y from 1.5 to 5.5
+    assert img.pixel_from_axes(-3.6, 3) == (1, -1)
+    assert img.pixel_from_axes(2.6, 3) == (1, 6)
+    assert img.pixel_from_axes(0, 1.4) == (-1, 3)
+    assert img.pixel_from_axes(0, 5.6) == (4, 3)
+
+
 def test_lru_evicts_least_recently_used():
     c = LRUCache(2)
     c.put("a", 1)
