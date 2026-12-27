@@ -79,3 +79,24 @@ def test_each_step_has_a_peak_of_its_own():
     with mm.step("small", ds, rows):
         pass
     assert rows[0]["peak_rss_mib"] - rows[1]["peak_rss_mib"] > mib / 2
+
+
+def test_data_without_segment_0_can_be_measured(tmp_path, capsys):
+    path = tmp_path / "scan.npz"
+    np.savez(path, segment_1=np.ones((4, 3, 5), np.float32), segment_2=np.ones((4, 2, 5), np.float32))
+    assert mm.main([str(path)]) == 0
+    assert "segments 1..2; segment 1 is" in capsys.readouterr().out
+
+
+def test_no_summary_where_the_peak_cannot_be_reset(monkeypatch):
+    """The peak of loading the file would count as the start."""
+    monkeypatch.setattr(mm, "reset_peak_rss", lambda: False)
+    lines = []
+    mm.run(small_source(), cache_bytes=0, report=lines.append)
+    assert any("peak RSS so far" in line for line in lines) and not any("above the start" in line for line in lines)
+
+
+def test_a_missing_file_is_a_usage_error(tmp_path, capsys):
+    with pytest.raises(SystemExit):
+        mm.main([str(tmp_path / "none.hs")])
+    assert "no such file" in capsys.readouterr().err

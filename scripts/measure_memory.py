@@ -5,7 +5,8 @@
     python scripts/measure_memory.py [--tof-bins 33] [--views 272] [--tangential 415] [--rings 71]
                                      [--max-segment 4] [--cache-size 1024]
 
-Give a file to learn what the viewer needs for it. The synthetic data are for comparing versions of the data
+Give a file to learn what the data model needs for it; the window comes on top. A numpy file is read before the
+start, so its values are in the numbers from the start on. The synthetic data are for comparing versions of the data
 model without STIR: they are generated on demand, one (segment, TOF bin) at a time, as a single array. STIR
 makes copies of its own while it reads a segment, so a STIR file needs more than synthetic data of its size.
 
@@ -138,32 +139,32 @@ def step(name: str, ds: ProjDataset, rows: list[dict[str, object]]) -> Generator
 def run(src: ProjDataSource, cache_bytes: int | None, report: Callable[[str], None] = print) -> list[dict[str, object]]:
     """Walk through a typical session; returns one row per step (also printed through ``report``)."""
     info = src.info
-    largest = max(info.segments, key=info.num_axial)
-    seg_mib = info.num_views * info.num_axial(largest) * info.num_tangential * 4 / MIB
+    sel = Selection.initial(info)
+    segment = sel.segment  # 0, or the first one of data without it
+    seg_mib = info.num_views * info.num_axial(segment) * info.num_tangential * 4 / MIB
     report(
         f"data: {info.num_tof_bins} TOF bins, {info.num_views} views, {info.num_tangential} tangential, "
-        f"segments {info.min_segment}..{info.max_segment}; segment {largest} is {seg_mib:.1f} MiB per TOF bin, "
+        f"segments {info.min_segment}..{info.max_segment}; segment {segment} is {seg_mib:.1f} MiB per TOF bin, "
         f"{seg_mib * info.num_tof_bins:.0f} MiB for all bins; total {info.total_bins * 4 / MIB:.0f} MiB"
     )
     report(f"cache budget: {'unlimited' if cache_bytes is None else f'{cache_bytes / MIB:.0f} MiB'}")
     per_step = reset_peak_rss()
     start = peak_rss_mib()
-    report(f"start: RSS {'n/a' if start is None else f'{start:.0f} MiB'}")
+    report(f"start: {'RSS' if per_step else 'peak RSS so far'} {'n/a' if start is None else f'{start:.0f} MiB'}")
     tracemalloc.start()
     rows: list[dict[str, object]] = []
     ds = ProjDataset(src, cache_bytes=cache_bytes)
-    sel = Selection.initial(info)
     with step("open (first slice)", ds, rows):
         ds.slice(sel)
-    with step("play all TOF bins of segment 0", ds, rows):
+    with step("play all TOF bins of one segment", ds, rows):
         for k in info.tof_bins:
-            ds.segment_array(0, TofMode.BIN, k)
+            ds.segment_array(segment, TofMode.BIN, k)
     with step("step through all segments (one bin)", ds, rows):
         for s in info.segments:
             ds.segment_array(s, TofMode.BIN, info.min_tof)
-    with step("switch to Sum, Mean, Max (segment 0)", ds, rows):
+    with step("switch to Sum, Mean, Max (same segment)", ds, rows):
         for mode in (TofMode.SUM, TofMode.MEAN, TofMode.MAX):
-            ds.segment_array(0, mode)
+            ds.segment_array(segment, mode)
     with step("step through all segments in Sum", ds, rows):
         for s in info.segments:
             ds.segment_array(s, TofMode.SUM)
@@ -185,10 +186,12 @@ def run(src: ProjDataSource, cache_bytes: int | None, report: Callable[[str], No
             f"{r['step']!s:45} {'n/a' if rss is None else f'{rss:.0f} MiB':>15} "
             f"{r['peak_traced_mib']:6.0f} MiB {r['cached_mib']:6.0f} MiB {r['seconds']:7.3f}s"
         )
-    peaks = [r["peak_rss_mib"] for r in rows if isinstance(r["peak_rss_mib"], float)]
-    if start is not None and peaks:
-        above = max(peaks) - start
-        report(f"highest peak: {above:.0f} MiB above the start, {above / seg_mib:.1f} times segment {largest}")
+    if per_step and start is not None:  # a peak from before the start could hide the largest one here
+        working = max(float(str(r["peak_rss_mib"])) - float(str(r["cached_mib"])) for r in rows) - start
+        report(
+            f"most above the start and what is cached afterwards: {working:.0f} MiB, "
+            f"{working / seg_mib:.1f} times segment {segment}"
+        )
     report(f"re-reads when going back to the cached slice: {rows[-1]['rereads']}")
     return rows
 
@@ -213,7 +216,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    a = build_parser().parse_args(argv)
+    p = build_parser()
+    a = p.parse_args(argv)
+    if a.file and not Path(a.file).exists():
+        p.error(f"no such file: {a.file}")
     src = (
         make_source(a.file, a.stir_path)
         if a.file
