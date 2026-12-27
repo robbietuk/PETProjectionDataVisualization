@@ -27,7 +27,7 @@ def _read(name: str) -> str:
 
 
 @needs_workflows
-@pytest.mark.parametrize("name", [*CI, "release.yml", "stir-master.yml"])
+@pytest.mark.parametrize("name", [*CI, "release.yml", "stir-master.yml", "uv-lock.yml"])
 def test_actions_are_pinned_to_a_commit(name):
     """A tag can be moved to other code; a commit can't. Dependabot updates both the commit and the comment."""
     for used in re.findall(r"uses: (.+)", _read(name)):
@@ -48,7 +48,7 @@ def test_only_outdated_pull_request_runs_are_cancelled():
 
 
 @needs_workflows
-@pytest.mark.parametrize("name", [*CI, "release.yml"])
+@pytest.mark.parametrize("name", [*CI, "release.yml", "uv-lock.yml"])
 def test_every_job_that_runs_steps_has_a_time_limit(name):
     text = _read(name)
     assert text.count("\n    timeout-minutes: ") == text.count("\n    runs-on: ")
@@ -105,6 +105,24 @@ def test_a_pull_request_has_exactly_one_mac_test():
 def test_the_whole_suite_runs_in_parallel_and_a_dead_worker_is_not_replaced(name):
     assert "python -m pytest -n auto --dist loadfile --max-worker-restart=0 " in _read(name)
     assert 'if grep -E "^INTERNALERROR|xdist: .*crashed" pytest.log; then' in _read(name)
+
+
+@needs_workflows
+def test_the_tests_run_with_the_locked_versions():
+    text = _read("test.yml")
+    assert "run: uv sync --locked " in text
+    # `uv run` would put the locked PySide6 back in the job that forces 6.12.0
+    assert "uv run" not in text
+
+
+@needs_workflows
+def test_the_job_that_upgrades_the_lock_file_cannot_write():
+    """Resolving can run a package's build code, so the job that pushes must not do it."""
+    upgrade, pull_request = _read("uv-lock.yml").split("\n  pull-request:\n")
+    assert "uv lock --upgrade" in upgrade and ": write" not in upgrade and "persist-credentials: false" in upgrade
+    assert "setup-uv" not in pull_request and "contents: write" in pull_request
+    # its pull request starts no checks by itself
+    assert "gh workflow run test.yml --ref deps/uv-lock" in pull_request
 
 
 @needs_workflows
