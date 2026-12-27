@@ -6,9 +6,11 @@
 
 import ast
 import re
+import sys
 from collections.abc import Iterator
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import override
+from typing import Self
 
 from guardlint import File, file_rule
 from mvvm_names import PKG, LocalValues, is_private
@@ -27,6 +29,11 @@ def _parts(annotation: ast.AST) -> Iterator[ast.AST]:
             except SyntaxError:  # a text, as in Literal["not found"]
                 continue
             yield from _parts(quoted.body)
+
+
+def _last(name: ast.AST) -> str:
+    """``Callable`` of ``typing.Callable``."""
+    return ast.unparse(name).rpartition(".")[2]
 
 
 def _bases(owner: ast.ClassDef) -> list[str]:
@@ -62,7 +69,7 @@ class _Types:
             elif isinstance(node, ast.AnnAssign) and node.value is not None and isinstance(node.target, ast.Name):
                 if "TypeAlias" in ast.unparse(node.annotation):
                     self._aliases[node.target.id] = node.value
-            elif isinstance(node, ast.TypeAlias):
+            elif sys.version_info >= (3, 12) and isinstance(node, ast.TypeAlias):
                 self._aliases[node.name.id] = node.value
         before = -1
         while len(self.model) > before:
@@ -86,17 +93,39 @@ class _Types:
                 return node.attr
         return None
 
+    def plain(self, annotation: ast.expr) -> ast.expr:
+        """``annotation`` without quotes, an alias, ``| None`` and what is around the type of a field."""
+        for _ in range(10):  # enough for real code, and a type can be a part of itself
+            match annotation:
+                case ast.Constant(value=str(text)) if len(list(_parts(annotation))) > 1:
+                    annotation = ast.parse(text.strip(), mode="eval").body
+                case ast.Name(id=name) if name in self._aliases:
+                    annotation = self._aliases[name]
+                case ast.BinOp(left=one, op=ast.BitOr(), right=ast.Constant(value=None)):
+                    annotation = one
+                case ast.Subscript(value=outer, slice=inner) if _last(outer) in {
+                    "Observed",
+                    "Final",
+                    "Optional",
+                    "ClassVar",
+                }:
+                    annotation = inner
+                case _:
+                    break
+        return annotation
+
     def in_type(self, annotation: ast.AST | None) -> list[str]:
         """The model's classes in an annotation."""
         parts = _parts(annotation) if annotation is not None else ()
         return sorted({kind for part in parts if (kind := self.of_class(part)) is not None})
 
-    def given_to_callback(self, annotation: ast.AST | None) -> list[str]:
-        """The model's classes that a function of this type is called with: ``Callable[[Selection], None]``."""
+    def given_to_callback(self, annotation: ast.AST | None, seen: frozenset[str] = frozenset()) -> list[str]:
+        """The model's classes that a function of this type is called with: ``Callable[[Selection], None]``. ``seen``:
+        the aliases that this one is a part of, because a type can be a part of itself."""
         found = list[str]()
         for part in _parts(annotation) if annotation is not None else ():
-            if isinstance(part, ast.Name) and part.id in self._aliases:
-                found += self.given_to_callback(self._aliases[part.id])
+            if isinstance(part, ast.Name) and part.id in self._aliases and part.id not in seen:
+                found += self.given_to_callback(self._aliases[part.id], seen | {part.id})
             elif (
                 isinstance(part, ast.Subscript)
                 and isinstance(part.slice, ast.Tuple)
@@ -127,15 +156,6 @@ def _public_members(owner: ast.ClassDef) -> Iterator[tuple[ast.stmt, str, ast.AS
                     yield inner, name, inner.annotation
 
 
-def _pairs(target: ast.expr, value: ast.expr) -> list[tuple[ast.expr, ast.expr]]:
-    """The assignments in ``a, b = 1, 2``, or in ``a, b = both``."""
-    if not isinstance(target, (ast.Tuple, ast.List)):
-        return [(target, value)]
-    if isinstance(value, (ast.Tuple, ast.List)) and len(value.elts) == len(target.elts):
-        return [pair for one, its_value in zip(target.elts, value.elts, strict=True) for pair in _pairs(one, its_value)]
-    return [pair for one in target.elts for pair in _pairs(one, value)]
-
-
 def _trees(layer: str) -> dict[str, ast.Module]:
     """The files of ``layer``, by the name of their module."""
     return {
@@ -155,129 +175,278 @@ def _model_classes() -> frozenset[str]:
     )
 
 
-def _givers(classes: frozenset[str]) -> tuple[set[str], set[str]]:
-    """Full names of the values and of the functions of the package that give an object of the model."""
-    values, functions = set[str](), set[str]()
+_TABLES = {"dict", "Mapping", "MutableMapping", "defaultdict", "OrderedDict"}
+
+
+@dataclass(frozen=True)
+class _Type:
+    """The type of an expression, as an annotation says it, with what the names in that file stand for."""
+
+    annotation: ast.expr
+    types: _Types
+
+    def is_of_model(self) -> bool:
+        return bool(self.types.in_type(self.annotation))
+
+    def _of(self, annotation: ast.expr) -> Self:
+        return replace(self, annotation=annotation)
+
+    def _inside(self) -> tuple[str, list[ast.expr]]:
+        """``dict`` and its two types, for ``dict[str, int] | None``."""
+        plain = self.types.plain(self.annotation)
+        if not isinstance(plain, ast.Subscript):
+            return "", []
+        return _last(plain.value), plain.slice.elts if isinstance(plain.slice, ast.Tuple) else [plain.slice]
+
+    def item(self, index: ast.expr) -> Self | None:
+        """Of ``x[index]``."""
+        name, inside = self._inside()
+        if name in _TABLES and len(inside) == 2:
+            return self._of(inside[1])
+        if isinstance(index, ast.Slice):
+            return self
+        if name == "tuple" and isinstance(index, ast.Constant) and isinstance(index.value, int):
+            return self.part(index.value, len(inside))
+        return self.each()
+
+    def part(self, index: int, count: int) -> Self | None:
+        """Of the target ``index`` when the value is unpacked into ``count``."""
+        name, inside = self._inside()
+        if name == "tuple" and not (len(inside) == 2 and isinstance(inside[1], ast.Constant)):
+            return self._of(inside[index]) if len(inside) == count and -count <= index < count else None
+        return self.each()
+
+    def each(self) -> Self | None:
+        """Of ``one`` in ``for one in x``."""
+        name, inside = self._inside()
+        if name == "tuple" and not (len(inside) == 2 and isinstance(inside[1], ast.Constant)):
+            return None
+        return self._of(inside[0]) if inside and name != "Callable" else None
+
+    def called(self, method: str) -> Self | None:
+        """Of ``x()``, or of ``x.get()`` and the like on a table."""
+        name, inside = self._inside()
+        if not method:
+            return self._of(inside[1]) if name == "Callable" and len(inside) == 2 else None
+        if name not in _TABLES or len(inside) != 2:
+            return None
+        key, value = inside
+        whole = {
+            "get": value,
+            "pop": value,
+            "setdefault": value,
+            "keys": ast.Subscript(ast.Name("list"), key),
+            "values": ast.Subscript(ast.Name("list"), value),
+            "items": ast.Subscript(ast.Name("list"), ast.Subscript(ast.Name("tuple"), ast.Tuple([key, value]))),
+        }.get(method)
+        return None if whole is None else self._of(whole)
+
+
+def _members(body: list[ast.stmt], types: _Types) -> tuple[dict[str, _Type], dict[str, _Type]]:
+    """What a module or a class has with an annotation: its values, and what its functions return."""
+    values, functions = dict[str, _Type](), dict[str, _Type]()
+    for node in body:
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            values[node.target.id] = _Type(node.annotation, types)
+        elif isinstance(node, _Function):
+            values.update({name: _Type(inner.annotation, types) for inner, name in _annotated_attributes(node)})
+            if node.returns is not None:
+                is_property = any(ast.unparse(d).endswith("property") for d in node.decorator_list)
+                (values if is_property else functions)[node.name] = _Type(node.returns, types)
+    return values, functions
+
+
+def _of_package(classes: frozenset[str]) -> tuple[dict[str, _Type], dict[str, _Type]]:
+    """The same for all of the model and the view model, by full names."""
+    values, functions = dict[str, _Type](), dict[str, _Type]()
     for module, tree in (*_trees("model").items(), *_trees("viewmodel").items()):
         types = _Types(tree, classes)
-        if ".model" in module:  # there the classes are not imported, but defined or used by name
+        if module.split(".")[1] == "model":  # there the classes are not imported, but defined or used by name
             types.model.update({name: name for name in classes})
-        for scope, body in (
-            (module, tree.body),
-            *((f"{module}.{c.name}", c.body) for c in tree.body if isinstance(c, ast.ClassDef)),
-        ):
-            is_enum = scope.rpartition(".")[2] in classes and any(
-                isinstance(c, ast.ClassDef) and scope.endswith(f".{c.name}") and "Enum" in _bases(c) for c in tree.body
-            )
-            for node in body:
-                if isinstance(node, _Function):
-                    if types.in_type(node.returns) and not node.name.startswith("__"):
-                        is_property = any(ast.unparse(d).endswith("property") for d in node.decorator_list)
-                        (values if is_property else functions).add(f"{scope}.{node.name}")
-                    values.update(
-                        f"{scope}.{name}"
-                        for inner, name in _annotated_attributes(node)
-                        if types.in_type(inner.annotation)
-                    )
-                elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
-                    if types.in_type(node.annotation):
-                        values.add(f"{scope}.{node.target.id}")
-                elif isinstance(node, ast.Assign) and is_enum:
-                    values.update(f"{scope}.{t.id}" for t in node.targets if isinstance(t, ast.Name))
+        scopes = [(module, tree.body)]
+        for owner in (node for node in tree.body if isinstance(node, ast.ClassDef)):
+            scopes.append((f"{module}.{owner.name}", owner.body))
+            if "Enum" in _bases(owner):  # its members are objects of the class
+                names = [
+                    t.id for n in owner.body if isinstance(n, ast.Assign) for t in n.targets if isinstance(t, ast.Name)
+                ]
+                values.update({f"{module}.{owner.name}.{name}": _Type(ast.Name(owner.name), types) for name in names})
+        for scope, body in scopes:
+            for found, given in zip((values, functions), _members(body, types), strict=True):
+                found.update({f"{scope}.{name}": kind for name, kind in given.items() if not name.startswith("__")})
     return values, functions
 
 
 _CLASSES = _model_classes()
-_VALUES, _FUNCTIONS = _givers(_CLASSES)
+_VALUES, _FUNCTIONS = _of_package(_CLASSES)
+
+# what these are called with, they hold: Observed(Mode.A), ChoiceOptions.from_enum(Mode), tuple(x), field(default=Mode.A)
+_KEEPS = re.compile(
+    r"([\w.]*\.)?(Observed|ChoiceOptions(\.\w+)?|field|partial|replace|copy|deepcopy"
+    r"|list|tuple|dict|set|frozenset|sorted|reversed|iter|next|min|max|filter|zip|enumerate)(\[.*\])?"
+)
 
 
 class _ModelObjects(LocalValues):
     """Which expressions of a file are an object of the model, or hold one: by the types of the package, by the
     annotations of this file, and through its local variables."""
 
+    COUNTS_IF_REUSED = True
+
     def __init__(self, file: File, types: _Types) -> None:
         self._types = types
-        self._typed = {
-            file.node(use)
-            for use in file.uses
-            if use.certain and (use.name in _VALUES or (use.is_call and use.name in _FUNCTIONS))
-        }
-        self._own = dict[ast.AST, set[str]]()  # of each class in this file: what gives an object of the model
+        self._typed = dict[ast.AST, _Type]()
+        for use in file.uses:
+            kind = _FUNCTIONS.get(use.name) if use.is_call else _VALUES.get(use.name)
+            if use.certain and kind is not None:
+                self._typed[file.node(use)] = kind
+        self._values, self._functions = _members(file.tree.body, types)
+        self._own = dict[ast.AST, tuple[dict[str, _Type], dict[str, _Type]]]()  # the same of each class in this file
         self._class_of = dict[ast.AST, ast.ClassDef]()
-        self._functions = {
-            node.name for node in file.tree.body if isinstance(node, _Function) and types.in_type(node.returns)
-        }
+        self._inferred = set[tuple[ast.AST, str]]()  # (class, attribute): without an annotation
         for owner in (node for node in ast.walk(file.tree) if isinstance(node, ast.ClassDef)):
             self._class_of.update(dict.fromkeys(ast.walk(owner), owner))
-            own = self._own[owner] = set[str]()
-            for node in ast.walk(owner):
-                if isinstance(node, _Function) and types.in_type(node.returns):
-                    own.add(node.name)
-                elif isinstance(node, ast.AnnAssign) and types.in_type(node.annotation):
-                    target = node.target
-                    own.add(target.attr if isinstance(target, ast.Attribute) else ast.unparse(target))
+            self._own[owner] = _members(owner.body, types)
+        self._variables = dict[tuple[ast.AST, str], _Type]()  # (function, name): with an annotation
+        for function in (node for node in ast.walk(file.tree) if isinstance(node, _Function)):
+            for node in ast.walk(function):
+                if isinstance(node, ast.arg) and node.annotation is not None:
+                    self._variables[function, node.arg] = _Type(node.annotation, types)
+                elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+                    self._variables[function, node.target.id] = _Type(node.annotation, types)
+        self._tables = dict[str, ast.Dict | ast.DictComp]()  # names = {Mode.A: "a"}, by the last part of the name
+        for node in ast.walk(file.tree):
+            if isinstance(node, ast.Assign) and isinstance(node.value, (ast.Dict, ast.DictComp)):
+                self._tables.update({_last(target): node.value for target in node.targets})
         super().__init__(file)
         before = -1
-        while sum(map(len, self._own.values())) > before:  # self._shown = data, for later uses of self._shown
-            before = sum(map(len, self._own.values()))
-            for node in self._class_of:
+        while len(self._inferred) > before:  # self._shown = data, for later uses of self._shown
+            before = len(self._inferred)
+            for node, owner in self._class_of.items():
                 if isinstance(node, ast.Assign):
-                    for target in node.targets:
-                        for one, value in _pairs(target, node.value):
-                            if isinstance(one, ast.Attribute) and ast.unparse(one.value) == "self" and self.has(value):
-                                self._own[self._class_of[node]].add(one.attr)
+                    given = [one for target in node.targets for one in self.given(target, node.value)]
+                    self._inferred.update((owner, one.attr) for one in given if isinstance(one, ast.Attribute))
             self.follow()
 
-    @override
+    def given(self, target: ast.expr, value: ast.expr) -> list[ast.expr]:
+        """The targets in ``target = value`` that get an object of the model."""
+        if not isinstance(target, (ast.Tuple, ast.List)):
+            return [target] if self.has(value) else []
+        if isinstance(value, (ast.Tuple, ast.List)) and len(value.elts) == len(target.elts):
+            pairs = zip(target.elts, value.elts, strict=True)
+            return [found for one, its_value in pairs for found in self.given(one, its_value)]
+        return [one for index, one in enumerate(target.elts) if self.has_part(value, index, len(target.elts))]
+
+    def _type_of(self, node: ast.AST) -> _Type | None:
+        """The type of ``node``, where an annotation says it."""
+        if node in self._typed:
+            return self._typed[node]
+        match node:
+            case ast.Name(id=name):
+                if self._is_of_a_lambda(node):
+                    return None
+                scope = self._scope[node]
+                while scope is not None:
+                    if (scope, name) in self._variables:
+                        return self._variables[scope, name]
+                    scope = self._outer.get(scope)
+                return self._values.get(name)
+            case ast.Attribute(value=ast.Name(id="self" | "cls"), attr=name):
+                owner = self._class_of.get(node)
+                return self._own[owner][0].get(name) if owner is not None else None
+            case ast.Subscript(value=inner, slice=index):
+                kind = self._type_of(inner)
+                return kind.item(index) if kind is not None else None
+            case ast.NamedExpr(value=inner):
+                return self._type_of(inner)
+            case ast.Call(func=ast.Name(id=name)) if name in self._functions:
+                return self._functions[name]
+            case ast.Call(func=ast.Attribute(value=ast.Name(id="self" | "cls"), attr=name)):
+                owner = self._class_of.get(node)
+                if owner is not None and name in self._own[owner][1]:
+                    return self._own[owner][1][name]
+        if isinstance(node, ast.Call):
+            if (kind := self._type_of(node.func)) is not None:
+                return kind.called("")
+            if isinstance(node.func, ast.Attribute) and (kind := self._type_of(node.func.value)) is not None:
+                return kind.called(node.func.attr)
+        return None
+
+    def _in_table(self, node: ast.expr) -> bool | None:
+        """Whether the values of a table in this file are objects of the model. None if ``node`` is not a table."""
+        table = node if isinstance(node, (ast.Dict, ast.DictComp)) else self._tables.get(_last(node))
+        if isinstance(table, ast.Dict):
+            return any(map(self.has, table.values))
+        return None if table is None else self.has(table.value)
+
     def starts_with(self, argument: ast.arg) -> bool:
         return bool(self._types.in_type(argument.annotation))
 
-    @override
+    def has_part(self, value: ast.expr, index: int, count: int) -> bool:
+        kind = self._type_of(value)
+        part = kind.part(index, count) if kind is not None else None
+        return part.is_of_model() if part is not None else self.has(value)
+
+    def has_each(self, items: ast.expr) -> bool:
+        kind = self._type_of(items)
+        each = kind.each() if kind is not None else None
+        return each.is_of_model() if each is not None else self.has(items)
+
+    def has_part_of_each(self, items: ast.expr, index: int, count: int) -> bool:
+        if isinstance(items, ast.Call) and isinstance(items.func, ast.Attribute) and items.func.attr == "items":
+            in_table = self._in_table(items.func.value)
+            if in_table is not None and index == 1:
+                return in_table
+        kind = self._type_of(items)
+        each = kind.each() if kind is not None else None
+        part = each.part(index, count) if each is not None else None
+        return part.is_of_model() if part is not None else self.has_each(items)
+
     def has(self, node: ast.AST) -> bool:
-        if node in self._typed or self._types.of_class(node) is not None:
+        if self._types.of_class(node) is not None:
             return True
+        if (kind := self._type_of(node)) is not None:
+            return kind.is_of_model()
         match node:
             case ast.Name():
                 return self.is_known(node)
             case ast.Attribute(value=ast.Name(id="self"), attr=name):
-                owner = self._class_of.get(node)
-                return owner is not None and name in self._own[owner]
-            case ast.Subscript(value=inner) | ast.Starred(value=inner) | ast.NamedExpr(value=inner):
+                return (self._class_of.get(node), name) in self._inferred
+            case ast.Subscript(value=inner):
+                in_table = self._in_table(inner)
+                return self.has(inner) if in_table is None else in_table
+            case ast.Starred(value=inner) | ast.NamedExpr(value=inner) | ast.Await(value=inner):
                 return self.has(inner)
             case ast.IfExp(body=one, orelse=other):
                 return self.has(one) or self.has(other)
+            case ast.BoolOp(op=ast.And(), values=several):
+                return self.has(several[-1])
             case ast.BoolOp(values=several) | ast.Tuple(elts=several) | ast.List(elts=several) | ast.Set(elts=several):
                 return any(map(self.has, several))
             case ast.Dict(keys=keys, values=several):
                 return any(self.has(one) for one in (*keys, *several) if one is not None)
-            case ast.GeneratorExp(elt=one) | ast.ListComp(elt=one) | ast.SetComp(elt=one):
+            case ast.GeneratorExp(elt=one) | ast.ListComp(elt=one) | ast.SetComp(elt=one) | ast.Lambda(body=one):
                 return self.has(one)
             case ast.DictComp(key=key, value=one):
                 return self.has(key) or self.has(one)
-            case ast.Lambda(body=one):
-                return self.has(one)
             case ast.Call():
                 return self._is_given_by(node)
             case _:
                 return False
 
     def _is_given_by(self, call: ast.Call) -> bool:
-        name = ast.unparse(call.func)
+        if self._types.of_class(call.func) is not None:
+            return True  # Selection(...)
         if isinstance(call.func, ast.Subscript) and self._types.in_type(call.func.slice):
             return True  # Observed[Selection | None](None)
-        if self._types.of_class(call.func) is not None or name in self._functions:
-            return True  # Selection(...)
-        if isinstance(call.func, ast.Attribute) and self.has(call.func) and name.startswith("self."):
-            return True  # self._current()
-        # what a container or a class is made with, it holds: Observed(Mode.A), ChoiceOptions.from_enum(Mode), tuple(x)
-        keeps = re.fullmatch(
-            r"([\w.]*\.)?([A-Z]\w*(\[.*\])?(\.from_\w+)?|replace|copy|list|tuple|dict|set|frozenset)", name
-        )
-        return keeps is not None and any(map(self.has, (*call.args, *(k.value for k in call.keywords))))
+        if isinstance(call.func, ast.Attribute) and call.func.attr in {"get", "pop", "values"}:
+            return bool(self._in_table(call.func.value))
+        keeps = _KEEPS.fullmatch(ast.unparse(call.func)) is not None
+        return keeps and any(map(self.has, (*call.args, *(k.value for k in call.keywords))))
 
 
 @file_rule(
-    uses=sorted(_VALUES | _FUNCTIONS),
+    uses=sorted(_VALUES.keys() | _FUNCTIONS.keys()),
     unknown=False,
     help="Return a display dataclass, a plain value or text (as `DisplayImage` and `AxisRow`), and make this "
     "one private. A test can look at those too.",
@@ -304,7 +473,7 @@ class _ModelObjects(LocalValues):
         f"from {PKG} import model\nclass V:\n    @property\n    def selection(self) -> model.Selection: ...",
         f"import {PKG}.model as m\nclass V:\n    selection: m.Selection | None = None",
         f"from {PKG}.model import Selection\nCurrent = Selection | None\nclass V:\n    def current(self) -> Current: ...",
-        f"from {PKG}.model import Selection\ntype Current = Selection | None\nclass V:\n    def current(self) -> Current: ...",
+        f"from {PKG}.model import Selection\nCurrent: TypeAlias = 'Selection | None'\nclass V:\n    def current(self) -> Current: ...",
         (
             f"from {PKG}.model import Selection\nfrom collections.abc import Callable\n"
             "class V:\n    def __init__(self, on_change: Callable[[Selection], None]) -> None: ..."
@@ -331,6 +500,27 @@ class _ModelObjects(LocalValues):
             "        self.current = Selection.initial(info)"
         ),
         f"from {PKG}.model import Selection\nclass Shown(Selection): ...",
+        (
+            f"from {PKG}.model import ProjDataset\nclass V:\n    def show(self, data: ProjDataset | None) -> None:\n"
+            "        if data is None:\n            data = load()\n        self.data = data"
+        ),
+        (
+            f"from {PKG}.model import ProjDataset\nclass V:\n    def show(self, data: ProjDataset) -> None:\n"
+            "        self.state.data = data"
+        ),
+        (
+            f"from {PKG}.model import SliceMode\nfrom dataclasses import field\nclass V:\n"
+            "    mode = field(default=SliceMode.SINOGRAM)"
+        ),
+        (
+            f"from {PKG}.model import Selection\nclass V:\n    _cache: dict[str, Selection]\n"
+            "    def show(self):\n        self.last = self._cache.get('a')"
+        ),
+        (
+            f"from {PKG}.model import Selection\nclass V:\n    _cache: dict[str, Selection]\n"
+            "    def show(self):\n        for name, value in self._cache.items():\n            self.last = value"
+        ),
+        f"from {PKG}.model import SliceMode\nMODES = sorted(SliceMode)",
     ],
     good=[
         (
@@ -361,6 +551,31 @@ class _ModelObjects(LocalValues):
             "class V:\n    def __init__(self) -> None:\n        self._helper = _Helper()"
         ),
         f"from {PKG}.model import Selection\ndef _current() -> Selection: ...",
+        (
+            "from collections.abc import Callable\nTree: TypeAlias = 'dict[str, Tree] | str'\nHandler = Callable[[int], 'Handler | None']\n"
+            "def flat(tree: Tree, handler: Handler) -> str: ..."
+        ),
+        (
+            f"from {PKG}.model import SliceMode\nclass V:\n    _NAMES: dict[SliceMode, str]\n    def show(self, mode: SliceMode):\n"
+            "        names = {SliceMode.SINOGRAM: 'Sinogram'}\n        self.title = names[mode]\n"
+            "        self.other = self._NAMES[mode]\n        self.all = [text for _, text in self._NAMES.items()]"
+        ),
+        (
+            f"from {PKG}.model import Selection\nclass V:\n    def _find(self) -> tuple[str, Selection]: ...\n"
+            "    def show(self):\n        self.name, self._sel = self._find()\n        name, sel = self._find()\n        self.x = name"
+        ),
+        (
+            f"from {PKG}.model import Selection\nclass V:\n    def show(self, all: list[tuple[str, Selection]]):\n"
+            "        for name, sel in all:\n            self.name = name"
+        ),
+        (
+            f"from {PKG}.model import SliceImage\nclass V:\n    def show(self, image: SliceImage):\n"
+            "        self.image = DisplayImage.from_slice(image)\n        self.summary = Summary(image)"
+        ),
+        (
+            f"from {PKG}.model import ProjDataset\nclass V:\n    _data: ProjDataset | None\n    def show(self):\n"
+            "        self.name = self._data and self._data.info.name\n        self._state.data = self._data"
+        ),
     ],
 )
 def no_model_through_viewmodel(file: File) -> Iterator[tuple[ast.stmt, str]]:
@@ -369,27 +584,32 @@ def no_model_through_viewmodel(file: File) -> Iterator[tuple[ast.stmt, str]]:
     objects = _ModelObjects(file, types)
     found = dict[tuple[int, str], tuple[ast.stmt, str]]()  # one finding for each name, with the first message
 
-    def add(where: ast.stmt, name: str, what: str) -> None:
-        if not name.rpartition(".")[2].startswith("_"):
-            found.setdefault((where.lineno, name), (where, f"`{name}` gives the view {what} of the model"))
+    def add(where: ast.stmt, name: str, what: str, how: str = "gives the view") -> None:
+        if not re.search(r"(^|\.)_", name):  # a part of something private is not the view's either
+            found.setdefault((where.lineno, name), (where, f"`{name}` {how} {what} of the model"))
 
     def add_function(function: ast.FunctionDef | ast.AsyncFunctionDef, name: str) -> None:
         for kind in types.in_type(function.returns):
             add(function, name, f"a `{kind}`")
         for argument in (a for a in ast.walk(function.args) if isinstance(a, ast.arg)):
             for kind in types.given_to_callback(argument.annotation):
-                add(function, name.removesuffix(".__init__"), f"a `{kind}`, through `{argument.arg}`,")
+                add(function, name.removesuffix(".__init__"), f"a `{kind}`", f"calls `{argument.arg}` with")
 
     def add_values(body: list[ast.stmt], owner: str) -> None:
         """OPTIONS = ChoiceOptions.from_enum(Mode), or mode = Observed(Mode.A)."""
         for node in body:
-            if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
-                if not owner and not isinstance(node.value, ast.Call):
-                    continue  # an alias
-                for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
-                    for one, value in _pairs(target, node.value):
-                        if isinstance(one, ast.Name) and objects.has(value):
-                            add(node, f"{owner}{one.id}", "an object")
+            if not isinstance(node, (ast.Assign, ast.AnnAssign)) or node.value is None:
+                continue
+            is_call = isinstance(node.value, ast.Call)
+            if not owner and not is_call:
+                continue  # an alias
+            for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
+                given = objects.given(target, node.value)
+                if is_call and isinstance(node, ast.Assign) and types.in_type(node.value):
+                    given = [target]  # there is no annotation, so take it that the call keeps what it is given
+                for one in given:
+                    if isinstance(one, ast.Name):
+                        add(node, f"{owner}{one.id}", "an object")
 
     for node in file.tree.body:
         if isinstance(node, _Function):
@@ -413,11 +633,7 @@ def no_model_through_viewmodel(file: File) -> Iterator[tuple[ast.stmt, str]]:
             for node in ast.walk(method):
                 if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
                     for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
-                        for one, value in _pairs(target, node.value):
-                            if (
-                                isinstance(one, ast.Attribute)
-                                and ast.unparse(one.value) == "self"
-                                and objects.has(value)
-                            ):
-                                add(node, f"{owner.name}.{one.attr}", "an object")
+                        for one in objects.given(target, node.value):
+                            if isinstance(one, ast.Attribute):
+                                add(node, f"{owner.name}.{ast.unparse(one).removeprefix('self.')}", "an object")
     yield from found.values()

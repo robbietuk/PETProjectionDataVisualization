@@ -106,9 +106,16 @@ def is_reached_from_view_model(node: ast.expr, names: set[str], attributes: set[
             return False
 
 
+def _stored(target: ast.expr) -> list[str]:
+    return [n.id for n in ast.walk(target) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)]
+
+
 class LocalValues(ABC):
     """Which expressions of a file hold a value that a rule looks for. ``has`` says it for an expression, and this
     class follows the values through local variables, loops and comprehensions."""
+
+    COUNTS_IF_REUSED = False
+    """Whether a variable that is also given something else still counts, as in `x = vm.fps`, later `x = box.width()`."""
 
     def __init__(self, file: File) -> None:
         self._file = file
@@ -128,6 +135,18 @@ class LocalValues(ABC):
     @abstractmethod
     def has(self, node: ast.AST) -> bool:
         """Whether ``node`` is such a value."""
+
+    def has_part(self, value: ast.expr, index: int, count: int) -> bool:
+        """Whether ``value`` gives such a value to the target ``index`` when it is unpacked into ``count``."""
+        return self.has(value)
+
+    def has_each(self, items: ast.expr) -> bool:
+        """Whether a loop over ``items`` gives such values."""
+        return self.has(items)
+
+    def has_part_of_each(self, items: ast.expr, index: int, count: int) -> bool:
+        """The same for one of the targets of ``for a, b in items``."""
+        return self.has_each(items)
 
     def starts_with(self, argument: ast.arg) -> bool:
         """Whether a function is given such a value for ``argument``."""
@@ -150,8 +169,7 @@ class LocalValues(ABC):
         seen = set(known)
         inside = [node for node in ast.walk(scope) if self._scope[node] is scope]
         self._add_given(inside, known)
-        # a name that is also given something else may hold either, as in `x = vm.fps` and later `x = box.width()`
-        other = self._given_something_else(inside)
+        other = set[str]() if self.COUNTS_IF_REUSED else self._given_something_else(inside)
         if other & known:
             known.intersection_update(seen)
             self._add_given(inside, known, never=other)
@@ -200,9 +218,12 @@ class LocalValues(ABC):
         ):
             for one, its_value in zip(target.elts, value.elts, strict=True):
                 self._give(one, its_value, known)
-            return
-        if self.has(value):
-            known.update(n.id for n in ast.walk(target) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store))
+        elif isinstance(target, displays):
+            for index, one in enumerate(target.elts):
+                if self.has_part(value, index, len(target.elts)):
+                    known.update(_stored(one))
+        elif self.has(value):
+            known.update(_stored(target))
 
     def _give_each(self, target: ast.expr, items: ast.expr, known: set[str]) -> None:
         """The same for ``for target in items``."""
@@ -214,7 +235,12 @@ class LocalValues(ABC):
             if items.func.id == "enumerate" and len(target.elts) == 2 and items.args:
                 self._give_each(target.elts[1], items.args[0], known)
                 return
-        self._give(target, items, known)
+        if isinstance(target, (ast.Tuple, ast.List)):
+            for index, one in enumerate(target.elts):
+                if self.has_part_of_each(items, index, len(target.elts)):
+                    known.update(_stored(one))
+        elif self.has_each(items):
+            known.update(_stored(target))
 
     def _is_of_a_lambda(self, name: ast.Name) -> bool:
         around = [p for p in self._file.parents(name) if isinstance(p, ast.Lambda)]

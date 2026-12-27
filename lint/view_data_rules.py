@@ -8,7 +8,6 @@ import ast
 import re
 from collections.abc import Iterator
 from itertools import pairwise
-from typing import override
 
 from guardlint import File, Use, file_rule, rule
 from mvvm_names import PKG, VM, LocalValues, is_reached_from_view_model, public_names, view_models
@@ -155,7 +154,6 @@ class _ViewModelValues(LocalValues):
         self._view_models = view_models(file.tree)
         super().__init__(file)
 
-    @override
     def has(self, node: ast.AST) -> bool:
         """Whether ``node`` is a value from a view model, or is worked out from one."""
         if node in self._members or (
