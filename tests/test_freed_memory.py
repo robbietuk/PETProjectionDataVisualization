@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The memory of a data set that is no longer shown goes back to the system (#136). Real PySide6, offscreen."""
+"""The memory of a data set goes back to the system once another one is shown (#136). Real PySide6, offscreen."""
 
 import os
 import subprocess
