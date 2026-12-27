@@ -42,6 +42,8 @@ def describe_dataset(info: ProjDataInfo) -> str:
         + (f"  ({info.min_tof} .. {info.max_tof})" if info.is_tof else "  (non-TOF)"),
         f"Total bins:  {info.total_bins:,}  (~{info.total_bins * 4 / 1e6:.1f} MB as float32)",
     ]
+    if data_set := describe_data_set(info.header):
+        lines.append(f"Data set:    {data_set}  (only the first is read)")
     if size := describe_size_difference(info.header):
         lines.append(f"Data file:   {size}")
     elif info.header is not None and info.header.size_difference is None:
@@ -59,6 +61,11 @@ _GEOMETRY_NOTES = {
 def describe_geometry_note(note: GeometryNote) -> str:
     """Shown in place of the 3D scanner view."""
     return _GEOMETRY_NOTES[note]
+
+
+def describe_data_set(header: HeaderReport | None) -> str:
+    """Which one of several data sets in the file is shown, such as "1 of 2"; empty when there is only one."""
+    return f"1 of {header.data_sets:,}" if header is not None and header.data_sets > 1 else ""
 
 
 def describe_size_difference(header: HeaderReport | None) -> str:

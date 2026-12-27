@@ -12,6 +12,8 @@ from .header import (
     HeaderMismatchError,
     HeaderReport,
     PathTooLongError,
+    ScalingFactorsError,
+    SkippedOffsetError,
     values_look_misread,
 )
 from .info import ProjDataInfo, ProjDataSource, TofTooLargeError
@@ -36,8 +38,10 @@ __all__ = [
     "ProjDataInfo",
     "ProjDataSource",
     "ProjDataset",
+    "ScalingFactorsError",
     "ScannerGeometry",
     "Selection",
+    "SkippedOffsetError",
     "SliceImage",
     "SliceMode",
     "SliceStats",

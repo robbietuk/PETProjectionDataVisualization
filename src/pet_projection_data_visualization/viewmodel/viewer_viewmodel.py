@@ -26,6 +26,8 @@ from ..model import (
     PathTooLongError,
     ProjDataset,
     ProjDataSource,
+    ScalingFactorsError,
+    SkippedOffsetError,
     StirNotFoundError,
     TofTooLargeError,
 )
@@ -51,6 +53,8 @@ StirProbe = Callable[[], tuple[bool, str]]
 # data that is refused with a pop-up, and the reason in one line ("": only the log says why). The first match counts
 _REFUSALS: tuple[tuple[type[Exception], str], ...] = (
     (CompressedDataError, "The data is compressed."),
+    (SkippedOffsetError, "The data offset is above 'type of data' in the header."),
+    (ScalingFactorsError, "Parts of the data have different scaling factors."),
     (TofTooLargeError, "The TOF data is too large for this version of STIR."),
     (PathTooLongError, "The path of the data file is too long for STIR."),
     (HeaderMismatchError, ""),
@@ -217,6 +221,8 @@ class ViewerViewModel(ObservableObject):
         if self.source_path:
             self._remember(self.source_path)
         self.status = f"Loaded {dataset.info.name}" + ("  (colour levels unlocked)" if was_locked else "")
+        if data_set := formatting.describe_data_set(dataset.info.header):
+            self.status += f"  (data set {data_set})"
         if size := formatting.describe_size_difference(dataset.info.header):
             self.status += f"  (the data file is {size})"
         misread = self.pane.looks_misread()

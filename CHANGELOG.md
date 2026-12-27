@@ -187,6 +187,12 @@ These came out of two independent code reviews, before the split from STIR:
 - After a part of a STIR file could not be read, because the file is cut short or was out of reach for a moment, the
   rest of it can still be read. Nothing could be read until the file was opened again. The message now names the
   segment and TOF bin (#105).
+- A header with its `data offset in bytes` line above `!type of data := PET` is refused, with the reason. STIR skips
+  the line there, so every value came from the wrong place, without a word (#289).
+- A header with different values in `image scaling factor[1]` is refused, with the reason. STIR multiplies all of the
+  data by the first one, so the rest showed wrong values, without a word (#290).
+- A file with several data sets, such as time frames, energy windows, or prompts and randoms, says in the status bar
+  and under *Data set* that the first one is shown, such as "data set 1 of 2" (#291).
 - The caches are no longer limited to a fixed number of segments, so data that fits in `--cache-size`
   is read only once.
 - Holding Page Up, Page Down, Left or Right on large data no longer keeps the viewer stepping for seconds after the

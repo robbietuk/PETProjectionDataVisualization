@@ -16,6 +16,8 @@ from pet_projection_data_visualization.model import (
     HeaderMismatchError,
     HeaderReport,
     PathTooLongError,
+    ScalingFactorsError,
+    SkippedOffsetError,
     TofTooLargeError,
 )
 from pet_projection_data_visualization.sources import ArraySource
@@ -107,6 +109,35 @@ def test_a_too_long_path_is_named_on_screen_and_explained_in_the_log(caplog: pyt
     assert need(vm.load_message).detail == short
     assert vm.error == f"Could not load scan.hs. {short if log_path else 'move the files'}"
     assert "move the files" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("error", "short"),
+    [
+        (SkippedOffsetError, "The data offset is above 'type of data' in the header."),
+        (ScalingFactorsError, "Parts of the data have different scaling factors."),
+    ],
+)
+def test_a_header_that_gives_wrong_values_is_refused_with_the_reason(
+    caplog: pytest.LogCaptureFixture, error: type[HeaderMismatchError], short: str
+):
+    def refuse(_path: object) -> ArraySource:
+        raise error("change the header")
+
+    vm = ViewerViewModel(refuse, log_path="/logs/viewer.log")
+    assert not vm.load("scan.hs") and not vm.loaded
+    assert need(vm.load_message).detail == short and vm.error == f"Could not load scan.hs. {short}"
+    assert "change the header" in caplog.text
+
+
+def test_the_first_of_several_data_sets_is_named_without_a_pop_up(caplog: pytest.LogCaptureFixture):
+    vm = vm_opening(with_header(small_demo(), HeaderReport(size_difference=None, data_sets=3)))
+    assert vm.load("scan.hs") and vm.load_message is None
+    assert vm.status.endswith("(data set 1 of 3)")
+    assert "Data set:    1 of 3  (only the first is read)" in vm.pane.info_text
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+    vm = vm_opening(with_header(small_demo(), HeaderReport()))
+    assert vm.load("scan.hs") and "data set" not in (vm.status + vm.pane.info_text).lower()
 
 
 def test_a_refused_object_is_named_by_its_type():
