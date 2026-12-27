@@ -185,6 +185,10 @@ These came out of two independent code reviews, before the split from STIR:
 - After a part of a STIR file could not be read, because the file is cut short or was out of reach for a moment, the
   rest of it can still be read. Nothing could be read until the file was opened again. The message now names the
   segment and TOF bin (#105).
+- A STIR file that is written to while it is open, for example by running a script again, no longer gives a mix of old
+  and new data in slices, Sum, Mean, Max, the global range and TOF profiles. The viewer keeps what it has read and says
+  that the file has changed; open it again to see the new data. This also applies to a file that is still being
+  copied when it is opened (#104).
 - The caches are no longer limited to a fixed number of segments, so data that fits in `--cache-size`
   is read only once.
 - Holding Page Up, Page Down, Left or Right on large data no longer keeps the viewer stepping for seconds after the

@@ -288,6 +288,20 @@ def test_the_longest_path_that_is_let_through_does_not_end_the_program(tof_file,
         open_stir_source(_edited(tof_file, tmp_path, name, "x" * (room + 1)))
 
 
+def test_a_file_written_to_while_open_is_not_mixed_with_the_old_one(tof_file, tmp_path):
+    path = _edited(tof_file, tmp_path, "number format", "number format")
+    data = next(tmp_path.glob("*.s"))
+    os.utime(data, (1e9, 1e9))  # a while ago: the write changes the time also where clocks are coarse
+    dataset = ProjDataset(open_stir_source(path))
+    old = dataset.segment_array(0, TofMode.BIN, 0).copy()
+    np.ones(data.stat().st_size // 4, np.float32).tofile(data)
+    with pytest.raises(RuntimeError, match="changed since it was opened"):
+        dataset.segment_array(0, TofMode.SUM)
+    np.testing.assert_array_equal(dataset.segment_array(0, TofMode.BIN, 0), old)
+    dataset = ProjDataset(open_stir_source(path))
+    assert np.all(dataset.segment_array(0, TofMode.SUM) == dataset.info.num_tof_bins)
+
+
 def test_small_mismatches_open_and_show_the_message(tof_file, tmp_path):
     """The commonest slips are far below 5%: a header one column off, a forgotten offset, an interrupted copy."""
     columns = open_stir_source(tof_file[0]).info.num_tangential
