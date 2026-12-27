@@ -115,7 +115,9 @@ def test_fill_values_are_unique_per_segment_and_tof_bin():
         (512, 5, {"6.4": 5, "6.5": 4}),  # UPENN_5rings: no odd divisor, so STIR 6.4 gets a factor that does not divide
     ],
 )
-def test_the_file_has_the_nearest_number_of_tof_bins_that_stir_accepts(tmp_path, version, max_bins, wanted, bins):
+def test_the_nearest_number_of_tof_bins_that_divides_is_used_if_stir_accepts_it(
+    tmp_path, version, max_bins, wanted, bins
+):
     stir, _ = make_fake_stir({"X": FakeScanner("X", max_bins)}, version)
     pd = mk.make_tof_projdata(stir, str(tmp_path / "tof.hs"), ("X",), tof_bins=wanted)
     expected = bins[version] if isinstance(bins, dict) else bins

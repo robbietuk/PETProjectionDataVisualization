@@ -129,7 +129,7 @@ def main(argv: list[str] | None = None) -> int:
         "--tof-bins",
         type=int,
         default=5,
-        help="TOF bins after mashing: the nearest number that STIR accepts for the scanner (default 5)",
+        help="about this many TOF bins after mashing, preferably a number that divides the scanner's (default 5)",
     )
     args = p.parse_args(argv)
     if not args.path.endswith(".hs"):
