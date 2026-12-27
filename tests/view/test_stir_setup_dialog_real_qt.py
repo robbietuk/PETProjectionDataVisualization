@@ -13,7 +13,7 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6 import QtWidgets
+from PySide6 import QtCore, QtWidgets
 
 from pet_projection_data_visualization.model import StirCheck
 from pet_projection_data_visualization.sources.loader import make_source
@@ -24,6 +24,8 @@ from pet_projection_data_visualization.viewmodel import StirSetupViewModel, View
 
 
 class FakeService:
+    python_version = "3.99"
+
     def __init__(self, good="/good"):
         self.good = good
         self.saved, self.applied = [], []
@@ -79,6 +81,45 @@ def test_typing_and_test_show_the_result(dialog: DialogAndService):
     assert d.result_label.text() == ""
     d.test_button.click()
     assert "imports correctly" in d.result_label.text()
+
+
+@pytest.mark.parametrize("save", [False, True])
+def test_testing_is_shown_while_stir_is_tested(dialog: DialogAndService, monkeypatch: pytest.MonkeyPatch, save: bool):
+    d, svc = dialog
+    d.show()
+    QtWidgets.QApplication.processEvents()
+    d.setup.set_path("/bad")
+    painted: list[str] = []
+    during: list[list[str]] = []
+
+    class PaintSpy(QtCore.QObject):
+        def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
+            if event.type() == QtCore.QEvent.Type.Paint:
+                painted.append(d.result_label.text())
+            return False
+
+    spy = PaintSpy()
+    d.result_label.installEventFilter(spy)
+    real_test = svc.test
+
+    def test(path: str) -> StirCheck:
+        during.append(list(painted))
+        return real_test(path)
+
+    monkeypatch.setattr(svc, "test", test)
+    for _ in range(2):  # the second time the result does not change, and has to come back
+        painted.clear()
+        (d.save_button if save else d.test_button).click()
+        assert "built for Python 3.9" in d.result_label.text()
+    assert len(during) == 2 and all(texts[-1] == "Testing..." for texts in during)  # on screen before the test runs
+
+
+def test_the_window_shows_testing_from_the_view_model_alone(dialog: DialogAndService):
+    d, _ = dialog
+    d.setup.testing = True
+    assert d.result_label.text() == "Testing..."
+    d.setup.testing = False
+    assert d.result_label.text() == ""
 
 
 def test_save_with_a_bad_path_keeps_the_window_open(dialog: DialogAndService):
@@ -199,3 +240,48 @@ def test_two_failures_before_the_event_loop_open_one_window(harness: Harness):
     vm.load(str(tmp / "scan.hs"))
     QtWidgets.QApplication.processEvents()
     assert len(RecordingDialog.shown) == 1
+
+
+def test_no_setup_opens_once_the_window_is_closed(harness: Harness):
+    win, vm, svc, tmp = harness
+    (tmp / "scan.hs").write_text("", encoding="utf-8")
+    win.show()
+    vm.load(str(tmp / "scan.hs"))
+    win.close()  # before the event loop ran
+    QtWidgets.QApplication.processEvents()
+    vm.load(str(tmp / "scan.hs"))  # by a program that goes on with the closed window
+    QtWidgets.QApplication.processEvents()
+    win.show()  # it does not come back: the error banner says to open the file again
+    QtWidgets.QApplication.processEvents()
+    assert RecordingDialog.shown == [] and svc.applied == [] and vm.stir_setup_file is None
+    assert "Open the file again" in (vm.error or "")
+    vm.load(str(tmp / "scan.hs"))
+    QtWidgets.QApplication.processEvents()
+    assert RecordingDialog.shown == [str(tmp / "scan.hs")]
+
+
+def test_closing_the_window_cancels_the_open_setup(
+    app: QtWidgets.QApplication, harness: Harness, monkeypatch: pytest.MonkeyPatch
+):
+    win, vm, svc, tmp = harness
+    # An earlier test that closed the last window may have left Qt's request to quit, which ends every later exec()
+    # at once. Only a run of the application's own loop clears it.
+    QtCore.QTimer.singleShot(0, lambda: app.exit(0))
+    app.exec()
+    opened: list[StirSetupDialog] = []
+    gave_up: list[bool] = []
+
+    class RealDialog(StirSetupDialog):
+        def exec(self) -> int:
+            opened.append(self)
+            QtCore.QTimer.singleShot(0, win.close)
+            QtCore.QTimer.singleShot(5000, self, lambda: (gave_up.append(True), self.reject()))  # do not hang
+            return super().exec()
+
+    monkeypatch.setattr(window_module, "StirSetupDialog", RealDialog)
+    (tmp / "scan.hs").write_text("", encoding="utf-8")
+    win.show()
+    vm.load(str(tmp / "scan.hs"))
+    QtWidgets.QApplication.processEvents()
+    assert len(opened) == 1 and not gave_up and not opened[0].isVisible()
+    assert vm.stir_setup_file is None and svc.applied == []

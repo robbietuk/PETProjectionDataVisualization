@@ -53,12 +53,13 @@ def test_macos_distribution_offers_a_per_user_install_for_one_processor():
 
 @pytest.fixture
 def make(tmp_path):
-    """make(version): an installer for a stand-in app that prints its version."""
+    """make(version, libraries): an installer for a stand-in app that prints its version and holds these libraries."""
 
-    def build(version):
+    def build(version, libraries=()):
         bundle = tmp_path / version / mi.NAME
         (bundle / "_internal").mkdir(parents=True)
-        (bundle / "_internal" / version).touch()
+        for name in (version, *libraries):
+            (bundle / "_internal" / name).touch()
         exe = bundle / mi.NAME
         exe.write_text(f"#!/bin/sh\necho {version}\n", encoding="utf-8")
         exe.chmod(0o755)
@@ -69,9 +70,13 @@ def make(tmp_path):
     return build
 
 
-def _sh(*args, home):
+def _sh(*args, home, **env):
     return subprocess.run(
-        ["sh", *map(str, args)], check=False, capture_output=True, text=True, env={**os.environ, "HOME": str(home)}
+        ["sh", *map(str, args)],
+        check=False,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "HOME": str(home), **env},
     )
 
 
@@ -93,6 +98,72 @@ def test_linux_install_update_and_uninstall(tmp_path, make):
     assert r.returncode == 0, r.stderr
     assert not app.exists() and not command.is_symlink() and not desktop.exists()
     assert _sh(tmp_path / "2026.12.1.run", "--uninstall", home=home).returncode == 1
+
+
+@linux_only
+@pytest.mark.parametrize("target_exists", [True, False])
+def test_linux_installer_keeps_a_command_that_another_tool_installed(tmp_path, make, target_exists):
+    """Issue #194: pipx and uv put their link in the same place."""
+    run = make("2026.12.0")
+    app = tmp_path / ".local" / "opt" / mi.NAME / mi.NAME
+    command = tmp_path / ".local" / "bin" / mi.COMMAND
+    other = tmp_path / "pipx" / "venvs" / mi.COMMAND
+    other.parent.mkdir(parents=True)
+    if target_exists:
+        other.write_text("#!/bin/sh\necho pipx\n", encoding="utf-8")
+        other.chmod(0o755)
+    command.parent.mkdir(parents=True)
+    command.symlink_to(other)
+    for _ in range(2):  # a first installation and an update
+        r = _sh(run, home=tmp_path)
+        assert r.returncode == 0, r.stderr
+        assert command.readlink() == other
+        assert f"{command} belongs to another installation ({other}) and was left as it is" in r.stdout
+        assert f"or with: {app}\n" in r.stdout
+    r = _sh(run, "--uninstall", home=tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert f"{command} belongs to another installation ({other}) and was left as it is" in r.stdout
+    assert not app.exists() and command.readlink() == other
+
+
+@linux_only
+def test_linux_installer_knows_its_own_command_by_another_path(tmp_path, make):
+    run = make("2026.12.0")
+    prefix = tmp_path / "p"
+    command = prefix / "bin" / mi.COMMAND
+    same = tmp_path / "same"
+    same.symlink_to(prefix)
+    assert _sh(run, "--prefix", prefix, home=tmp_path).returncode == 0
+    r = _sh(run, "--prefix", same, home=tmp_path)
+    assert r.returncode == 0 and "left as it is" not in r.stdout
+    r = _sh(run, "--uninstall", "--prefix", prefix, home=tmp_path)
+    assert r.returncode == 0 and "left as it is" not in r.stdout
+    assert not command.is_symlink()
+
+
+@linux_only
+def test_linux_installer_repairs_its_own_broken_command(tmp_path, make):
+    run = make("2026.12.0")
+    app = tmp_path / "p" / "opt" / mi.NAME
+    command = tmp_path / "p" / "bin" / mi.COMMAND
+    command.parent.mkdir(parents=True)
+    command.symlink_to(app / mi.NAME)  # the app's folder was deleted by hand
+    r = _sh(run, "--prefix", tmp_path / "p", home=tmp_path)
+    assert r.returncode == 0 and "left as it is" not in r.stdout
+    assert command.exists()
+
+
+@linux_only
+@pytest.mark.parametrize("args", [[], ["--uninstall"]])
+def test_linux_installer_knows_its_own_command_after_the_home_folder_was_renamed(tmp_path, make, args):
+    run = make("2026.12.0")
+    old, new = tmp_path / "old", tmp_path / "new"
+    assert _sh(run, "--prefix", old, home=tmp_path).returncode == 0
+    old.rename(new)
+    r = _sh(run, *args, "--prefix", new, home=tmp_path)
+    assert r.returncode == 0 and "left as it is" not in r.stdout
+    command = new / "bin" / mi.COMMAND
+    assert not command.is_symlink() if args else command.exists()
 
 
 @linux_only
@@ -129,3 +200,40 @@ def test_a_damaged_linux_installer_changes_nothing(tmp_path, make):
     run.write_bytes(run.read_bytes()[:-100])
     assert _sh(run, "--prefix", tmp_path / "p", home=tmp_path).returncode != 0
     assert not list((tmp_path / "p" / "opt").iterdir())
+
+
+BUNDLED = ["libxkbcommon.so.0", "libfontconfig.so.1", "libdbus-1.so.3", "libxcb-cursor.so.0"]
+OPENGL = ["libEGL.so.1", "libGL.so.1", "libOpenGL.so.0"]
+
+
+@linux_only
+@pytest.mark.parametrize(
+    ("bundled", "system", "missing", "packages"),
+    [
+        (BUNDLED, OPENGL, "", ""),
+        (BUNDLED, ["libGL.so.1"], "libEGL.so.1 libOpenGL.so.0", "libegl1 libopengl0"),
+        (BUNDLED[:-1], OPENGL, "libxcb-cursor.so.0", "libxcb-cursor0"),
+        (
+            [],
+            [],
+            " ".join(OPENGL + BUNDLED),
+            "libegl1 libgl1 libopengl0 libxkbcommon0 libfontconfig1 libdbus-1-3 libxcb-cursor0",
+        ),
+    ],
+)
+def test_linux_installer_names_only_libraries_that_nothing_provides(tmp_path, make, bundled, system, missing, packages):
+    """Issue #193: it asked for libraries that are inside the app."""
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    ldconfig = tools / "ldconfig"  # stands in for the libraries of the computer the test runs on
+    listing = "\n".join(f"\t{lib} (libc6,x86-64) => /usr/lib/{lib}" for lib in system)
+    ldconfig.write_text(f"#!/bin/sh\ncat <<'EOF'\n{listing}\nEOF\n", encoding="utf-8")
+    ldconfig.chmod(0o755)
+    run = make("2026.12.0", bundled)
+    r = _sh(run, home=tmp_path, PATH=f"{tools}:{os.environ['PATH']}")
+    assert r.returncode == 0, r.stderr
+    if missing:
+        assert f"seem to be missing: {missing}\n" in r.stdout
+        assert f"sudo apt-get install {packages}\n" in r.stdout
+    else:
+        assert "missing" not in r.stdout and "apt-get" not in r.stdout

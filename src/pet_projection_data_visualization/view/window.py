@@ -25,7 +25,12 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..viewmodel import (
     COLORMAP_OPTIONS,
+    EMPTY_PAGE_HINT,
+    FILE_DIALOG_FILTER,
     KEYBOARD_SHORTCUTS,
+    MAX_FPS,
+    MIN_FPS,
+    PATH_PLACEHOLDER,
     PLAY_MODE_OPTIONS,
     SLICE_MODE_OPTIONS,
     TOF_MODE_OPTIONS,
@@ -101,7 +106,9 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.palette_tokens = palette
         self.resize(1320, 840)
         self._stir_setup_pending = False  # the STIR setup window is scheduled or open
+        self._stir_setup_dialog: StirSetupDialog | None = None  # while open
         self.load_message_dialog: LoadMessageDialog | None = None  # while open
+        self._was_closed = False  # closed and not shown again: open no pop-up
         self._build_menu()
         self._build_layout()
         self._timer = QtCore.QTimer(self)
@@ -155,10 +162,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         row.setSpacing(GAP)
         row.addWidget(self._build_rail())
         self.pages = QtWidgets.QStackedWidget()
-        self.empty = ui.EmptyState(
-            "No projection data loaded",
-            "Open an Interfile header (.hs), a .npy/.npz array, or try the synthetic TOF demo.",
-        )
+        self.empty = ui.EmptyState("No projection data loaded", EMPTY_PAGE_HINT)
         self.empty.add_action("Open file...", self._open_file, primary=True)
         self.empty.add_action("Load demo data", lambda: self._run(self.vm.load_demo))
         self.pages.addWidget(self.empty)
@@ -257,7 +261,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.loaded_label.setWordWrap(True)
         card.body.addWidget(self.loaded_label)
         self.path_edit = QtWidgets.QLineEdit()
-        self.path_edit.setPlaceholderText("path to .hs / .npy / .npz")
+        self.path_edit.setPlaceholderText(PATH_PLACEHOLDER)
         self.path_edit.returnPressed.connect(self._load_typed_path)
         buttons = QtWidgets.QHBoxLayout()
         browse = QtWidgets.QPushButton("Browse...")
@@ -324,7 +328,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         card.body.addWidget(self.line_profile_switch)
         card.body.addWidget(_section("Animation"))
         self.fps_spin = ui.SpinBox()
-        self.fps_spin.setRange(1, 30)
+        self.fps_spin.setRange(MIN_FPS, MAX_FPS)
         self.fps_spin.setSuffix(" fps")
         self.fps_spin.setAccessibleName("Animation speed")
         self.fps_spin.valueChanged.connect(self._slot(lambda: self.vm.pane.set_fps))
@@ -506,10 +510,23 @@ class ViewerWindow(QtWidgets.QMainWindow):
         settings.sync()
 
     @override
+    def showEvent(self, event: QtGui.QShowEvent) -> None:
+        super().showEvent(event)
+        if self._was_closed:
+            self._was_closed = False
+            ui.soon(self, self._show_load_message)  # one that came too late for the close, if any
+
+    @override
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
         # First: whoever waits for it must not hang if the settings cannot be saved. It means that the close is
         # final (launch then destroys the window), so do not emit it for a close that is refused.
         self.closed.emit()
+        self.vm.pane.stop_playing()  # a closed window is only hidden: its timer would go on reading slices
+        self._was_closed = True
+        if self.load_message_dialog is not None:
+            self.load_message_dialog.close()
+        if self._stir_setup_dialog is not None:
+            self._stir_setup_dialog.reject()
         self.save_settings()
         super().closeEvent(event)
 
@@ -549,9 +566,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.pane.ignore_press_on(widget)
 
     def _open_file(self) -> None:
-        path, _ = QtWidgets.QFileDialog.getOpenFileName(
-            self, "Open projection data", "", "Projection data (*.hs *.npy *.npz);;All files (*)"
-        )
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Open projection data", "", FILE_DIALOG_FILTER)
         if path:
             self._run(self.vm.load, path)
 
@@ -581,12 +596,17 @@ class ViewerWindow(QtWidgets.QMainWindow):
 
     def _show_stir_setup(self) -> None:
         try:
+            if self._was_closed:  # drop the request; the error banner says to open the file again
+                self.vm.finish_stir_setup()
+                return
             setup = self.vm.open_stir_setup()
             if setup is None:
                 return
-            StirSetupDialog(setup, self).exec()
+            self._stir_setup_dialog = StirSetupDialog(setup, self)
+            self._stir_setup_dialog.exec()
         finally:
             self._stir_setup_pending = False
+            self._stir_setup_dialog = None
         self.save_settings()  # a restart ends this process without closing the window
         self._run(self.vm.finish_stir_setup)  # after Save: restart, or load the file again
 
@@ -599,7 +619,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
 
     def _show_load_message(self) -> None:
         message = self.vm.load_message
-        if message is None or self.load_message_dialog is not None:
+        if message is None or self.load_message_dialog is not None or self._was_closed:
             return
         dialog = self.load_message_dialog = LoadMessageDialog(message, self)
 

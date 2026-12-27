@@ -3,10 +3,10 @@
 """VIEWMODEL layer: one projection data pane, the self-contained display of one data set.
 
 A pane owns everything about the data set it shows: the selection (slice mode, indices, TOF mode),
-the display (colour map, log display, colour levels and their lock), the hover readout (and the corner
-it floats in), the profiles (the TOF profile and the Row | Column | Free line profile, see ``profiles``;
-a click freezes them at one LOR, ``release_freeze`` lets them follow the cursor again), the shapes of the 3D
-scanner view (``scanner_scene``, with the LOR the profiles read) and playback.
+the display (colour map, log display, colour levels and their lock), the hover readout, the profiles
+(the TOF profile and the Row | Column | Free line profile, see ``profiles``;
+a click freezes them at one LOR, ``release_freeze`` lets them follow the cursor again), the shapes of the
+3D scanner view (``scanner_scene``, with the LOR the profiles read) and playback.
 
 The slice toolbar has one row (``axis_rows``) per axis not shown in the image: the segment, the fixed
 axis of the image type and, for TOF data, the TOF bin. Each row can play its axis; only one plays at a
@@ -55,7 +55,6 @@ from .profiles import (
     lor_at,
     tof_profile,
 )
-from .readout import DEFAULT_CORNER, Corner, near_for, readout_corner
 from .scanner_boxes import DetectorBoxes
 from .scanner_card import NO_CARD, SCANNER_TITLE, scanner_card
 from .scanner_scene import ScannerScene, build_slice, with_lor
@@ -225,7 +224,6 @@ class ProjectionPaneViewModel(ObservableObject):
     show_tof_profile: Observed[bool] = Observed(True)  # the user's choice; shown only for TOF data
     pixel_text: Observed[str] = Observed("")
     readout: Observed[tuple[tuple[str, str], ...]] = Observed(())  # (label, value) of the bin under the cursor
-    readout_corner: Observed[Corner] = Observed(DEFAULT_CORNER)  # where the readout floats over the image
     tof_profile: Observed[TofProfile | None] = Observed(None)
     show_line_profile: Observed[bool] = Observed(True)
     line_mode: Observed[LineMode] = Observed(LineMode.ROW)  # the default reads along tangential (sinogram, viewgram)
@@ -255,9 +253,9 @@ class ProjectionPaneViewModel(ObservableObject):
         self._last_pixel: tuple[int, int] | None = None
         self._cursor: tuple[float, float] | None = None  # last hover position in axis coordinates
         self._frozen: Lor | None = None  # the LOR the profiles keep while frozen (a click)
-        self.readout_share = (0.0, 0.0)  # see set_readout_share
         self.data_number = 0  # counts the data sets shown: tells the view one from the next
         self._profile_lor: Lor | None = None  # the LOR the profiles on screen read
+        self._tof_profile_of: tuple[Lor, Selection | None] | None = None  # what ``tof_profile`` was worked out for
         self._tof_profile_failed = False  # the TOF profile of that LOR could not be read: the next hover tries again
         self._bin_images: tuple[SliceImage, ...] | None = None  # the image in every TOF bin, once the overlay needed it
         self._free_line_axes: tuple[str, str] | None = None  # the image axes the free line was drawn on
@@ -363,7 +361,12 @@ class ProjectionPaneViewModel(ObservableObject):
     @_command
     def show_dataset(self, dataset: ProjDataset) -> bool:
         """Show ``dataset`` from its initial selection. Raises if its first slice cannot be read, and then
-        nothing changes. Returns True if colour levels locked on the previous data set were unlocked."""
+        nothing changes on screen. Returns True if colour levels locked on the previous data set were unlocked.
+
+        The previous data set keeps only what is on screen from here on, so that its cache is not in memory
+        together with the segments read from ``dataset``."""
+        if self._dataset is not None:
+            self._dataset.drop_unused()
         selection = Selection.initial(dataset.info)
         rendered = self._render(dataset, selection, None)  # first slice must be readable
         # A new data set starts adaptive: limits locked on another data set (other units, other scale)
@@ -382,7 +385,6 @@ class ProjectionPaneViewModel(ObservableObject):
         self.tof_profile = None
         self.pixel_text = ""
         self.readout = ()
-        self.readout_corner = DEFAULT_CORNER
         self._cursor = None
         self._frozen = None
         self._free_line_axes = None
@@ -444,6 +446,12 @@ class ProjectionPaneViewModel(ObservableObject):
             self._pause()
         else:
             self._start_playing(dim)
+
+    @_command
+    def stop_playing(self) -> None:
+        """End playback without reading anything, for a window that closes. A pause may read every TOF bin, for the
+        line profile's curves that playback left out; here they come back with the next slice."""
+        self._set_play_axis(None)
 
     @_command
     def set_play_mode(self, mode: PlayMode) -> None:
@@ -655,23 +663,7 @@ class ProjectionPaneViewModel(ObservableObject):
         if self._slice is None or self._dataset is None:
             return
         self._cursor = (x, y)
-        self._place_readout()
         self._hover(x, y)
-
-    @_command
-    def set_readout_share(self, width: float, height: float) -> None:
-        """How much of the image the readout covers, as fractions of its width and height: the smaller
-        the image, the earlier the readout moves out of the cursor's way."""
-        self.readout_share = (width, height)
-        self._place_readout()
-
-    def _place_readout(self) -> None:
-        """Move the readout out of the cursor's way."""
-        if (im := self.image) is not None and self._cursor is not None:
-            x, y = self._cursor
-            self.readout_corner = readout_corner(
-                self.readout_corner, (x - im.x0) / im.width, (y - im.y0) / im.height, near_for(self.readout_share)
-            )
 
     @_command
     def hover_leave(self) -> None:
@@ -889,8 +881,14 @@ class ProjectionPaneViewModel(ObservableObject):
         if not dataset.info.is_tof or lor is None or not self.show_tof_profile:
             self.tof_profile = None
         else:
+            # The counts depend on the LOR alone; the rest on the selection, but only while TOF is collapsed.
+            # So it stays while the TOF bins play: with a small cache every bin would be read again for each frame.
+            shows = (lor, None if sel.tof_mode is TofMode.BIN else sel)
+            if self.tof_profile is not None and self._tof_profile_of == shows:
+                return
             try:
                 self.tof_profile = tof_profile(dataset, sel, lor)
+                self._tof_profile_of = shows
             except Exception as exc:  # noqa: BLE001 - the image stays, tell the user why
                 self.tof_profile = None  # not the previous LOR's counts
                 self._tof_profile_failed = True

@@ -22,12 +22,14 @@ the install prefix itself, or a conda environment; ``locate_stir`` works out whi
 from __future__ import annotations
 
 import enum
+import errno
 import json
 import os
 import posixpath
 import re
 import subprocess
 import sys
+import uuid
 import warnings
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -50,6 +52,7 @@ ENV_VAR: Final = "STIR_PYTHON_PATH"
 CONFIG_DIR_ENV_VAR: Final = "PET_PDV_CONFIG_DIR"  # overrides the config folder (tests, portable setups)
 STIR_CONFIG_ENV_VAR: Final = "STIR_CONFIG_DIR"  # read by STIR itself: the folder with its tables
 _STIR_CONFIG_TABLE: Final = "radionuclide_info.json"  # STIR cannot open a .hs file without it
+NO_CONFIG_DIR: Final = f"there is no home folder; set {CONFIG_DIR_ENV_VAR} to the full path of a folder"
 APP_DIR_NAME: Final = "PETProjectionDataVisualization"
 CONFIG_FILE_NAME: Final = "config.json"
 _STIR_PATH_KEY: Final = "stir_path"
@@ -85,14 +88,34 @@ class ResolvedStirPath:
 
 
 # Paths the user gives. pathlib would change what these do: Path.resolve() follows links, so another folder would be
-# used and saved; Path.expanduser() raises for an unknown user; Path.is_dir() and is_file() raise for a folder that
-# may not be read (before Python 3.14).
+# used and saved; Path.expanduser() raises for an unknown user, and also rewrites the rest of the path; Path.is_dir()
+# and is_file() raise for a folder that may not be read and for a path that is too long (before Python 3.14).
+def expand_home(path: str) -> str:
+    return os.path.expanduser(path)  # noqa: PTH111 - see above
+
+
 def absolute_path(path: str) -> str:
-    return os.path.abspath(os.path.expanduser(path))  # noqa: PTH100, PTH111 - see above
+    return os.path.abspath(expand_home(path))  # noqa: PTH100 - see above
 
 
 def is_dir(path: str) -> bool:
     return os.path.isdir(path)  # noqa: PTH112 - see above
+
+
+def is_file(path: Path) -> bool:
+    return os.path.isfile(path)  # noqa: PTH113 - see above
+
+
+def is_too_long(path: str) -> bool:
+    """Whether the file system refuses ``path`` for its length (Windows reports it as a missing folder)."""
+    try:
+        os.stat(path)  # noqa: PTH116 - see above
+    except OSError as exc:
+        return exc.errno == errno.ENAMETOOLONG
+    # guardlint: ignore[exceptions/no-silent-fallback] the caller then reports a missing folder
+    except ValueError:  # a null character in the path
+        return False
+    return False
 
 
 def current_python() -> str:
@@ -105,31 +128,53 @@ def is_frozen() -> bool:
 
 
 # ---- the config file -------------------------------------------------------------------------
-def config_dir(environ: Mapping[str, str] | None = None, platform: str | None = None, home: Path | None = None) -> Path:
-    """The per-user config folder of the platform (what ``QStandardPaths.AppConfigLocation`` gives)."""
+def _home_dir() -> Path | None:
+    try:
+        return Path.home()
+    # guardlint: ignore[exceptions/no-silent-fallback] the callers say what does not work without one
+    except RuntimeError:  # e.g. a container that runs as an unknown user, without $HOME
+        return None
+
+
+def config_dir(
+    environ: Mapping[str, str] | None = None, platform: str | None = None, home: Path | None = None
+) -> Path | None:
+    """The per-user config folder of the platform (what ``QStandardPaths.AppConfigLocation`` gives). None if it
+    would be in the home folder and the user has none."""
     env = os.environ if environ is None else environ
     plat = sys.platform if platform is None else platform
     if env.get(CONFIG_DIR_ENV_VAR):
-        return Path(env[CONFIG_DIR_ENV_VAR]).expanduser()
-    home = Path.home() if home is None else home
+        try:
+            return Path(env[CONFIG_DIR_ENV_VAR]).expanduser()
+        # guardlint: ignore[exceptions/no-silent-fallback] the callers say what does not work without a folder
+        except RuntimeError:  # "~" without a home folder
+            return None
+    xdg = env.get("XDG_CONFIG_HOME", "")
+    if plat.startswith("win") and env.get("APPDATA"):
+        return Path(env["APPDATA"]) / APP_DIR_NAME
+    # XDG: relative values are invalid; POSIX rules, not the host's: ntpath.isabs("/x") is False since Python 3.13
+    if not plat.startswith("win") and plat != "darwin" and posixpath.isabs(xdg):
+        return Path(xdg) / APP_DIR_NAME
+    home = _home_dir() if home is None else home  # only now: the user may have none
+    if home is None:
+        return None
     if plat.startswith("win"):
-        base = Path(env["APPDATA"]) if env.get("APPDATA") else home / "AppData" / "Roaming"
-    elif plat == "darwin":
-        base = home / "Library" / "Application Support"
-    else:
-        xdg = env.get("XDG_CONFIG_HOME", "")
-        base = Path(xdg) if xdg and posixpath.isabs(xdg) else home / ".config"  # XDG: relative values are invalid;
-        # POSIX rules, not the host's: ntpath.isabs("/x") is False since Python 3.13
-    return base / APP_DIR_NAME
+        return home / "AppData" / "Roaming" / APP_DIR_NAME
+    if plat == "darwin":
+        return home / "Library" / "Application Support" / APP_DIR_NAME
+    return home / ".config" / APP_DIR_NAME
 
 
-def config_file_path(environ: Mapping[str, str] | None = None, platform: str | None = None) -> Path:
-    return config_dir(environ, platform) / CONFIG_FILE_NAME
+def config_file_path(environ: Mapping[str, str] | None = None, platform: str | None = None) -> Path | None:
+    folder = config_dir(environ, platform)
+    return None if folder is None else folder / CONFIG_FILE_NAME
 
 
-def _read_config(file: Path) -> dict[str, object]:
+def _read_config(file: Path | None) -> dict[str, object]:
+    if file is None:  # no config folder, so nothing was saved
+        return {}
     try:
-        text = file.read_text(encoding="utf-8")
+        text = file.read_text(encoding="utf-8-sig")  # some Windows editors add a byte order mark
     # guardlint: ignore[exceptions/no-silent-fallback] nothing has been saved yet, which is normal
     except FileNotFoundError:
         return {}
@@ -162,13 +207,21 @@ def saved_path_needs_library_path(file: Path | None = None) -> bool:
 def save_path(stir_path: str, file: Path | None = None, needs_library_path: bool = False) -> Path:
     """Store ``stir_path`` (made absolute) in the config file, keeping any other settings. Returns the file."""
     file = config_file_path() if file is None else file
+    if file is None:
+        raise FileNotFoundError(NO_CONFIG_DIR)
     data = _read_config(file)
     data[_STIR_PATH_KEY] = absolute_path(stir_path)
     data[_NEEDS_LIBRARY_PATH_KEY] = needs_library_path
-    file.parent.mkdir(parents=True, exist_ok=True)
-    tmp = file.with_name(file.name + ".tmp")
-    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    tmp.replace(file)  # atomic: a crash never leaves half a file
+    # write to the file that a link points to; replacing the link would cut it off from, say, a dotfiles folder
+    target = Path(os.path.realpath(file))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    # a name of its own: another viewer may be saving at the same moment
+    tmp = target.with_name(f"{target.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        tmp.replace(target)  # atomic: a crash never leaves half a file
+    finally:
+        tmp.unlink(missing_ok=True)  # still there only if the save failed
     return file
 
 
@@ -176,7 +229,7 @@ def save_path(stir_path: str, file: Path | None = None, needs_library_path: bool
 def has_stir(folder: Path) -> bool:
     """Whether ``import stir`` with ``folder`` on ``sys.path`` finds a ``stir`` module there."""
     # a bare directory called "stir" (e.g. a conda environment) would import as an empty namespace package
-    return (folder / "stir" / "__init__.py").is_file() or (folder / "stir.py").is_file()
+    return is_file(folder / "stir" / "__init__.py") or is_file(folder / "stir.py")
 
 
 def locate_stir(path: str) -> StirLocation:
@@ -191,11 +244,14 @@ def locate_stir(path: str) -> StirLocation:
             return StirLocation(str(p), str(p.parents[up]))
         return StirLocation(str(p), str(p.parent))
     site = f"python{current_python()}"
+    lib = p / "lib"
+    # glob() raises for a path that is too long (before Python 3.13)
+    other_pythons = sorted(lib.glob("python3.*/site-packages")) if is_dir(str(lib)) else []
     for candidate in (
         p / "python",
         p / "lib" / site / "site-packages",
         p / "Lib" / "site-packages",
-        *sorted(p.glob("lib/python3.*/site-packages")),
+        *other_pythons,
     ):
         if has_stir(candidate):
             return StirLocation(str(candidate), str(p))
@@ -391,6 +447,8 @@ def check_stir(
         return StirCheck(False, "Choose the folder where STIR is installed.")
     plat = sys.platform if platform is None else platform
     location = locate_stir(text)
+    if is_too_long(location.python_dir):
+        return StirCheck(False, "This path is too long. Choose the folder where STIR is installed.")
     if not is_dir(location.python_dir):
         return StirCheck(False, f"This folder doesn't exist: {location.python_dir}")
     if not has_stir(Path(location.python_dir)):
@@ -536,22 +594,26 @@ class StirSetupActions:
         self._restart_without = restart_without
         self._config_file = config_file
         self._needs_library_path: str | None = None  # the last tested path that does
+        self.python_version = current_python()
 
     def initial_path(self) -> str:
         return self.stir_path or os.environ.get(ENV_VAR) or load_saved_path(self._config_file) or ""
 
     def test(self, path: str) -> StirCheck:
+        path = expand_home(path)
         check = check_stir(path)
         self._needs_library_path = path if check.needs_library_path else None
         return check
 
     def save(self, path: str) -> str:
+        path = expand_home(path)
         return str(save_path(path, self._config_file, needs_library_path=path == self._needs_library_path))
 
     def apply(self, path: str, file: str) -> str | None:
         """Use ``path`` from now on. Where the library path of this process does not fit it, restart (this does
         not return), or return what the user has to do if that is not possible. Otherwise the caller loads
         ``file`` again."""
+        path = expand_home(path)
         self.stir_path = path  # beats a wrong --stir-path or $STIR_PYTHON_PATH in this session
         location = locate_stir(path)
         args = [

@@ -270,6 +270,69 @@ def test_frozen_profiles_keep_their_lor_while_the_slice_changes():
     assert need(pane.tof_profile).y == need(tof).y
 
 
+def _pane_without_cache_room():
+    source = SinogramCountingSource(small_demo())
+    pane = ProjectionPaneViewModel()
+    pane.show_dataset(ProjDataset(source, cache_bytes=0))
+    return pane, source
+
+
+@pytest.mark.parametrize("frozen", [False, True])
+@pytest.mark.parametrize("slice_mode", list(ImageType))
+def test_playing_the_tof_bins_reads_no_sinograms_for_the_profile(slice_mode, frozen):
+    pane, source = _pane_without_cache_room()
+    pane.set_slice_mode(slice_mode)
+    (x, y), (row, col) = _centre(pane)
+    (pane.click_at if frozen else pane.hover_at)(x, y)
+    lor, tof, sinograms = _lor(pane, row, col), pane.tof_profile, source.sinogram_reads
+    pane.toggle_play_axis("tof")
+    for _ in range(source.info.num_tof_bins + 1):
+        reads = source.reads
+        pane.tick()
+        assert source.reads == reads + 1  # the segment of the bin on screen
+        assert pane.tof_profile == tof and pane.tof_marker == need(pane._selection).tof
+        assert need(pane.line_profile).y  # still follows the image
+    assert pane.playing and source.sinogram_reads == sinograms
+    assert need(tof).y == tuple(need(pane._dataset).tof_profile(**lor))
+
+
+def test_the_kept_tof_profile_is_replaced_when_what_it_shows_changes():
+    pane, _ = _pane_without_cache_room()
+    (x, y), (row, col) = _centre(pane)
+    pane.hover_at(x, y)
+    first = need(pane.tof_profile)
+    pane.set_tof_mode(TofDisplay.SUM)
+    assert need(pane.tof_profile).reference == pytest.approx(sum(first.y))
+    pane.set_tof_mode(TofDisplay.BIN)
+    assert pane.tof_profile == first
+    pane.step("axial", 1)
+    assert need(pane.tof_profile).y == tuple(need(pane._dataset).tof_profile(**_lor(pane, row, col)))
+    pane.show_dataset(ProjDataset(small_demo(seed=7), cache_bytes=0))
+    assert pane.tof_profile is None
+    pane.hover_at(x, y)
+    assert need(pane.tof_profile).y == tuple(need(pane._dataset).tof_profile(**_lor(pane, row, col))) != first.y
+
+
+def test_the_tof_profile_comes_back_when_it_is_shown_again():
+    pane, _ = _pane_without_cache_room()
+    pane.hover_at(*_centre(pane)[0])
+    before = need(pane.tof_profile)
+    pane.set_show_tof_profile(False)
+    assert pane.tof_profile is None
+    pane.set_show_tof_profile(True)
+    assert pane.tof_profile == before
+
+
+def test_a_frozen_tof_profile_says_when_the_image_moves_to_another_slice():
+    pane, _ = _pane_without_cache_room()
+    pane.set_tof_mode(TofDisplay.SUM)
+    (x, y), _ = _centre(pane)
+    pane.click_at(x, y)
+    assert "another slice" not in need(pane.tof_profile).context
+    pane.step("axial", 1)
+    assert "another slice" in need(pane.tof_profile).context
+
+
 def test_esc_or_another_click_releases_the_profiles():
     pane, status = _pane()
     (x, y), _ = _centre(pane)
@@ -675,6 +738,25 @@ def test_playing_the_segments_with_the_overlay_reads_each_segment_once():
         pane.tick()
         assert len(need(pane.line_profile).overlay) == info.num_tof_bins
     assert source.reads == info.num_segments * info.num_tof_bins
+
+
+def test_stopping_for_a_close_reads_nothing_where_a_pause_reads_every_tof_bin():
+    source = CountingSource(small_demo())
+    info = source.info
+    pane = _pane_with_overlay(source, SliceMode.VIEWGRAM, TofMode.BIN, cache_bytes=1)  # nothing is kept
+    pane.toggle_play_axis("view")
+    pane.tick()
+    assert not need(pane.line_profile).overlay  # playback leaves the curves out
+    reads = source.reads
+    pane.stop_playing()
+    assert source.reads == reads and not pane.playing
+    pane.step_active(1)  # shown again: the next slice has them
+    assert len(need(pane.line_profile).overlay) == info.num_tof_bins
+    pane.toggle_play_axis("view")
+    pane.tick()
+    reads = source.reads
+    pane.toggle_play()
+    assert source.reads >= reads + info.num_tof_bins - 1
 
 
 def test_the_free_line_comes_back_after_a_look_at_a_row():

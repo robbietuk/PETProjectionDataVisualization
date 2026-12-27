@@ -294,6 +294,17 @@ def test_hovering_reads_each_bin_once_per_sinogram_and_keeps_the_displayed_segme
     assert ds.segment_array(0, TofMode.SUM) is shown and src.reads == 0
 
 
+def test_hovering_back_over_the_last_sinograms_reads_nothing():
+    src = SinogramCountingSource(LazyTofSource())
+    ds = ProjDataset(src)
+    axials = range(4)  # at least four are kept, however many TOF bins there are
+    first = [ds.tof_profile(0, 3, axial, 0) for axial in axials]
+    reads = (src.reads, src.sinogram_reads)
+    for axial in axials:
+        np.testing.assert_array_equal(ds.tof_profile(0, 3, axial, 0), first[axial])
+    assert (src.reads, src.sinogram_reads) == reads
+
+
 def test_a_profile_without_sinogram_reads_keeps_the_displayed_segment():
     src = CountingSource(LazyTofSource())  # no get_sinogram: whole segments are read
     ds = ProjDataset(src, cache_bytes=0)

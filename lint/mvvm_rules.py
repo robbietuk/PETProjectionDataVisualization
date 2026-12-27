@@ -29,6 +29,7 @@ _READS_FILES = [
     "os.makedirs",
     "os.remove",
     "os.path.exists",
+    "os.path.expanduser",
     "os.path.getmtime",
     "os.path.getsize",
     "os.path.isdir",
@@ -43,6 +44,7 @@ _READS_FILES = [
     "numpy.savez",
     "pathlib.Path.cwd",
     "pathlib.Path.exists",
+    "pathlib.Path.expanduser",
     "pathlib.Path.glob",
     "pathlib.Path.home",
     "pathlib.Path.is_dir",
@@ -530,11 +532,16 @@ def no_io_in_view(use: Use) -> Iterator[str]:
 
 
 @rule(
-    uses=_READS_FILES,
+    uses=[*_READS_FILES, "sys.version_info"],
     unknown=False,
     help="Take a callable or a service (a Protocol, as `StirSetupService`) in the constructor, and let app.py pass the "
     "real one. Then the view model can be tested without a disk.",
-    bad=["from pathlib import Path\nPath('a').exists()", "import subprocess", "import os\nos.getenv('HOME')"],
+    bad=[
+        "from pathlib import Path\nPath('a').exists()",
+        "import subprocess",
+        "import os\nos.getenv('HOME')",
+        "import sys\nsys.version_info",
+    ],
     good=[
         "from pathlib import Path\nPath('a/b').name",
         "import os\nos.fspath('a')",
@@ -742,6 +749,7 @@ def _in_error(file: File, node: ast.AST) -> bool:
         "def title(s):\n    return f'Sinogram  segment {s}'",
         "from enum import Enum\nclass Mode(Enum):\n    A = 'Single TOF bin'",
         "NO_GEOMETRY = 'No scanner geometry in this data'",
+        "HS = FileType('.hs', 'Interfile (read with STIR)')",
         "LABELS = {'segment': 'Segment'}",
         "def label():\n    return 'Axial position'",
     ],
@@ -777,5 +785,5 @@ def no_display_text_in_model(file: File) -> Iterator[tuple[ast.AST, str]]:
             )
             is_label = is_member or isinstance(parents[0], ast.Return)
             is_label = is_label or (isinstance(parents[0], ast.Dict) and node in parents[0].values)
-            if re.match(r"[A-Z][a-z]*\b" if is_label else r"[A-Z]\w* \w+ \w", node.value):
+            if re.match(r"[A-Z][a-z]*\b" if is_label else r"[A-Z]\w* \(?\w+ \w", node.value):
                 yield node, f"`{node.value}` is a label for the screen"

@@ -2,11 +2,15 @@
 """STIR lookup, the saved setting, the Test import and the restart, all without real STIR (fake ``stir``
 packages in ``tmp_path``)."""
 
+import importlib
 import json
 import os
+import re
 import subprocess
 import sys
+import types
 import warnings
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -32,6 +36,7 @@ from pet_projection_data_visualization.stir_interface.stir_config import (
     config_dir,
     config_file_path,
     current_python,
+    expand_home,
     extension_python_versions,
     find_stir_tables,
     load_saved_path,
@@ -84,6 +89,36 @@ def test_config_dir_checks_xdg_with_posix_rules_on_any_host(tmp_path):
     )
 
 
+@pytest.fixture
+def no_home(monkeypatch):
+    """A user without a home folder, such as an unknown user in a container without ``$HOME``."""
+
+    def fail(*_args):
+        raise RuntimeError("Could not determine home directory.")
+
+    monkeypatch.setattr(Path, "home", fail)
+    monkeypatch.setattr(Path, "expanduser", fail)
+    for name in (CONFIG_DIR_ENV_VAR, "XDG_CONFIG_HOME", "APPDATA"):
+        monkeypatch.delenv(name, raising=False)
+
+
+@pytest.mark.usefixtures("no_home")
+def test_the_config_folder_without_a_home_folder():
+    assert config_dir({"XDG_CONFIG_HOME": "/x/cfg"}, "linux") == Path("/x/cfg/PETProjectionDataVisualization")
+    assert config_dir({"APPDATA": "/roam"}, "win32") == Path("/roam/PETProjectionDataVisualization")
+    for platform in ("linux", "darwin", "win32"):
+        assert config_dir({}, platform) is None
+    assert config_dir({CONFIG_DIR_ENV_VAR: "~/settings"}, "linux") is None
+
+
+@pytest.mark.usefixtures("no_home")
+def test_without_a_home_folder_nothing_is_saved():
+    assert load_saved_path() is None
+    assert not saved_path_needs_library_path()
+    with pytest.raises(OSError, match="no home folder; set PET_PDV_CONFIG_DIR"):  # the setup window shows OSErrors
+        save_path("/opt/stir")
+
+
 def test_tests_use_a_private_config_folder(tmp_path):
     assert os.environ[CONFIG_DIR_ENV_VAR] in str(config_file_path())  # conftest: never the user's real file
 
@@ -120,6 +155,69 @@ def test_a_broken_config_file_is_ignored_with_a_warning(tmp_path, text, match):
     with pytest.warns(RuntimeWarning):
         save_path("/opt/stir", file)  # overwritten with a valid file
     assert load_saved_path(file) == str(Path("/opt/stir").absolute())
+
+
+def test_a_config_file_with_a_byte_order_mark_is_read(tmp_path):
+    file = tmp_path / "config.json"
+    file.write_text(json.dumps({"stir_path": "/opt/stír", "other": 1}, ensure_ascii=False), encoding="utf-8-sig")
+    assert load_saved_path(file) == "/opt/stír"
+    save_path("/opt/new", file)
+    assert json.loads(file.read_text(encoding="utf-8"))["other"] == 1
+
+
+def symlink(link: Path, target: Path) -> None:
+    try:
+        link.symlink_to(target)
+    except OSError as exc:  # Windows without the right to make links
+        pytest.skip(f"cannot make a symbolic link: {exc}")
+
+
+@pytest.mark.parametrize("exists", [True, False])
+def test_saving_through_a_link_writes_the_file_it_points_to(tmp_path, exists):
+    target = tmp_path / "dotfiles" / "viewer.json"
+    if exists:
+        target.parent.mkdir()
+        target.write_text(json.dumps({"other": 1}), encoding="utf-8")
+    link = tmp_path / "config.json"
+    symlink(link, Path("dotfiles") / "viewer.json")
+    assert save_path("/opt/stir", link) == link
+    assert link.is_symlink()
+    saved = json.loads(target.read_text(encoding="utf-8"))
+    assert saved["stir_path"] == str(Path("/opt/stir").absolute())
+    assert saved.get("other") == (1 if exists else None)
+    assert not list(tmp_path.rglob("*.tmp"))
+
+
+def test_two_saves_at_the_same_moment_do_not_share_a_temporary_file(tmp_path, monkeypatch):
+    file = tmp_path / "config.json"
+    real_replace = Path.replace
+    seen = []
+
+    def replace_after_another_save(self, target):
+        monkeypatch.setattr(Path, "replace", real_replace)
+        save_path("/opt/second", file)  # another viewer saves between this one's write and swap
+        seen.append(load_saved_path(file))
+        return real_replace(self, target)
+
+    monkeypatch.setattr(Path, "replace", replace_after_another_save)
+    save_path("/opt/first", file)
+    assert seen == [str(Path("/opt/second").absolute())]
+    assert load_saved_path(file) == str(Path("/opt/first").absolute())
+    assert [f.name for f in tmp_path.iterdir()] == ["config.json"]
+
+
+def test_a_failed_save_keeps_the_old_file_and_leaves_no_temporary_file(tmp_path, monkeypatch):
+    file = tmp_path / "config.json"
+    save_path("/opt/old", file)
+
+    def refuse(self, target):
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(Path, "replace", refuse)
+    with pytest.raises(PermissionError, match="in use"):  # the setup window shows it
+        save_path("/opt/new", file)
+    assert load_saved_path(file) == str(Path("/opt/old").absolute())
+    assert [f.name for f in tmp_path.iterdir()] == ["config.json"]
 
 
 def test_non_string_saved_value_is_ignored(tmp_path):
@@ -321,6 +419,30 @@ def test_a_stir_module_without_projdata_is_not_stir(tmp_path, clean_stir):
     with pytest.raises(StirNotFoundError, match="no ProjData"):
         swig_gateway.import_stir(str(tmp_path / "other"))
     assert "stir" not in sys.modules
+    sys.path.insert(0, str(tmp_path / "other"))  # found by a plain ``import stir``: the message says where
+    with pytest.raises(StirNotFoundError, match=re.escape(str(tmp_path / "other")) + ".*not the STIR library"):
+        swig_gateway.import_stir()
+
+
+@pytest.mark.parametrize("kind", ["file", "package", "bare folder", "made in memory"])
+def test_another_module_called_stir_that_is_already_imported_is_explained(tmp_path, clean_stir, monkeypatch, kind):
+    if kind == "file":
+        (tmp_path / "stir.py").write_text("x = 1\n", encoding="utf-8")
+    elif kind != "made in memory":
+        (tmp_path / "stir").mkdir()
+        if kind == "package":
+            (tmp_path / "stir" / "__init__.py").write_text("x = 1\n", encoding="utf-8")
+    sys.path.insert(0, str(tmp_path))
+    other = types.ModuleType("stir") if kind == "made in memory" else importlib.import_module("stir")
+    sys.modules.pop("stir", None)  # so that monkeypatch leaves nothing behind
+    monkeypatch.setitem(sys.modules, "stir", other)
+    with pytest.raises(ImportError, match="not the STIR library") as e:
+        swig_gateway.import_stir()
+    assert "Restart Python" in str(e.value)
+    assert (str(tmp_path) in str(e.value)) == (kind != "made in memory")
+    # no setup window for this: another STIR folder cannot replace the imported module
+    assert not isinstance(e.value, StirNotFoundError)
+    assert sys.modules["stir"] is other
 
 
 def test_an_explicit_folder_without_stir_never_uses_another_stir(tmp_path, clean_stir):
@@ -344,7 +466,7 @@ def test_the_packaged_app_ignores_the_saved_path(tmp_path, clean_stir, monkeypat
 
 
 def test_a_config_file_that_is_not_utf8_is_ignored(tmp_path, clean_stir):
-    config_file_path().write_bytes(json.dumps({"stir_path": "x"}).encode("utf-16"))
+    need(config_file_path()).write_bytes(json.dumps({"stir_path": "x"}).encode("utf-16"))
     sys.path.insert(0, str(fake_stir(tmp_path / "site", "MARK = 'environment'\n")))
     with pytest.warns(RuntimeWarning, match="cannot read the settings file"):
         assert swig_gateway.import_stir().MARK == "environment"
@@ -363,6 +485,14 @@ def test_find_stir_tables_takes_the_newest_version(tmp_path):
     tables(tmp_path, "6.5")
     newest = tables(tmp_path, "6.10")
     (tmp_path / "share" / "STIR-7.0" / "config").mkdir(parents=True)  # no tables in it
+    assert find_stir_tables(str(tmp_path)) == str(newest)
+
+
+def test_find_stir_tables_looks_in_condas_library_folder_on_windows(tmp_path):
+    older = tables(tmp_path / "Library", "6.4")
+    assert find_stir_tables(str(tmp_path)) == str(older)
+    newest = tables(tmp_path / "Library", "6.5")
+    tables(tmp_path, "6.3")
     assert find_stir_tables(str(tmp_path)) == str(newest)
 
 
@@ -421,7 +551,31 @@ def test_check_needs_a_path(path, match):
 
 def test_check_reports_a_missing_folder_and_a_folder_without_stir(tmp_path):
     assert "doesn't exist" in check_stir(str(tmp_path / "nope")).message
+    assert "doesn't exist" in check_stir(str(tmp_path / "null\0character")).message
     r = check_stir(str(tmp_path))
+    assert not r.ok and "STIR isn't in this folder" in r.message
+
+
+@pytest.mark.parametrize("tail", ["x" * 300, "/".join(["folder"] * 1000)], ids=["name", "whole path"])
+def test_a_path_that_is_too_long_is_reported(tmp_path, tail):
+    path = f"{tmp_path}/{tail}"
+    actions = StirSetupActions(config_file=tmp_path / "config.json")
+    r = actions.test(path)
+    # Windows does not tell such a path from a missing folder
+    assert not r.ok and ("doesn't exist" if sys.platform == "win32" else "This path is too long") in r.message
+    assert actions.apply(path, "scan.hs") is None
+    with pytest.warns(RuntimeWarning, match="is not a directory"):
+        assert stir_candidates(None, {}, path) == []
+
+
+@pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0, reason="every folder can be read")
+def test_a_folder_that_may_not_be_read_is_reported(tmp_path):
+    folder = tmp_path / "private"
+    folder.mkdir(mode=0)
+    try:
+        r = check_stir(str(folder))
+    finally:
+        folder.chmod(0o700)  # so that pytest can remove it
     assert not r.ok and "STIR isn't in this folder" in r.message
 
 
@@ -538,6 +692,38 @@ def test_check_refuses_a_library_path_that_breaks_the_viewer(tmp_path, monkeypat
     monkeypatch.setattr(stir_config, "VIEWER_MODULES", ("viewer_part",))
     r = check_stir(str(inst), {**os.environ, "PYTHONPATH": str(tmp_path / "mods")})
     assert not r.ok and "viewer can't run with that folder" in r.message and shown in r.message
+
+
+def test_check_registers_the_dll_folders_of_a_windows_conda_environment(tmp_path, monkeypatch):
+    env = tmp_path / "env"
+    (env / "Library" / "bin").mkdir(parents=True)
+    # like Windows, this STIR loads only once the folder with its DLLs is registered
+    fake_stir(
+        env / "Lib" / "site-packages",
+        "import os\nif not any(d.endswith(os.path.join('Library', 'bin')) for d in os.dll_folders):\n"
+        "    raise ImportError('DLL load failed while importing _stir')\n",
+    )
+    # a viewer module that gives the child process, on every system, a stand-in for Windows' function
+    (tmp_path / "mods").mkdir()
+    (tmp_path / "mods" / "stand_in.py").write_text(
+        "import os\nos.dll_folders = []\nos.add_dll_directory = os.dll_folders.append\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(stir_config, "VIEWER_MODULES", ("stand_in",))
+    r = check_stir(str(env), {**os.environ, "PYTHONPATH": str(tmp_path / "mods")}, "win32")
+    assert r.ok, r.message
+
+
+def test_check_does_not_try_a_library_path_on_windows(tmp_path, monkeypatch):
+    commands = []
+
+    def failed(command, **_):
+        commands.append(command)
+        return subprocess.CompletedProcess(command, 1, "", "ImportError: DLL load failed while importing _stir")
+
+    monkeypatch.setattr(stir_config.subprocess, "run", failed)
+    r = check_stir(str(fake_install(tmp_path / "inst")), {}, "win32")
+    assert not r.ok and not r.needs_library_path and "DLL load failed" in r.message
+    assert len(commands) == 1  # a new viewer with another library path would not help there
 
 
 # ---- restart ---------------------------------------------------------------------------------
@@ -705,6 +891,31 @@ def test_actions_test_save_and_apply_with_restart(tmp_path, monkeypatch):
     ((loc, args),) = restarts
     assert loc == locate_stir(str(inst))
     assert args == ["--stir-path", str(inst), "--theme", "light", "--", "-odd name.hs"]
+
+
+def test_actions_take_a_path_in_the_home_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    needs_library_path(monkeypatch)
+    monkeypatch.setenv("HOME", str(tmp_path))  # POSIX
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))  # Windows
+    inst = str(fake_install(tmp_path / "inst"))
+    restarts = list[Sequence[str]]()
+    actions = StirSetupActions(
+        restartable=True, config_file=tmp_path / "c.json", restart=lambda _loc, args: restarts.append(args) or True
+    )
+    typed = str(Path("~") / "inst")
+    assert actions.test(typed).ok
+    actions.save(typed)
+    assert load_saved_path(tmp_path / "c.json") == inst and saved_path_needs_library_path(tmp_path / "c.json")
+    assert actions.apply(typed, "a.hs") is None
+    assert actions.stir_path == inst and restarts == [["--stir-path", inst, "--", "a.hs"]]
+
+
+def test_expand_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("HOME", str(tmp_path))  # POSIX
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))  # Windows
+    assert Path(expand_home("~/a b.hs")) == tmp_path / "a b.hs"
+    assert expand_home("~no-such-user-here/x.hs") == "~no-such-user-here/x.hs"  # kept, not an error
+    assert expand_home("data/../x.hs") == "data/../x.hs"
 
 
 def test_a_restart_keeps_the_cache_size(tmp_path, monkeypatch):

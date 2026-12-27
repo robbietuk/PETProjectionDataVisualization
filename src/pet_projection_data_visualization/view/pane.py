@@ -30,7 +30,6 @@ from ..viewmodel import (
     SIDE,
     BindingRegistry,
     Camera,
-    Corner,
     LevelMode,
     LineMode,
     ProjectionPaneViewModel,
@@ -42,6 +41,7 @@ from . import components as ui
 from ._compat import override
 from .elevation import ShadowedSplitter
 from .folding import FoldingPanel
+from .readout import DEFAULT_CORNER, near_for, readout_corner
 from .scanner_view import ScannerView
 from .styling import (
     fit_graphics_width,
@@ -160,6 +160,8 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.vm = vm
         self.palette_tokens = palette
         self._geometry_key: tuple[object, ...] | None = None
+        self._readout_corner = DEFAULT_CORNER  # where the readout floats over the image
+        self._readout_data = vm.data_number  # the data set the corner was chosen for
         self._applying_levels = False
         self._levels_from_histogram = False  # set while a histogram drag is handed to the view model
         self._painted_levels: tuple[float, float] | None = None
@@ -562,9 +564,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         if vb.sceneBoundingRect().contains(scene_pos):
             p = vb.mapSceneToView(scene_pos)
             self.vm.hover_at(p.x(), p.y())
-            share = self._readout_share()
-            if share != self.vm.readout_share:
-                self.vm.set_readout_share(*share)
+            self._avoid_cursor(p.x(), p.y())
         else:
             self.vm.hover_leave()
 
@@ -584,7 +584,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         b(("levels", "level_mode"), self._paint_levels)  # after the image, as before
         b("level_mode", lambda: self.level_control.set_choice(self.vm.level_mode))
         b(("levels", "level_mode"), self._paint_level_edits)  # a failed read announces the mode: drop the typed value
-        b(("readout", "readout_corner"), self._paint_readout)
+        b("readout", self._paint_readout)
         b(
             "pixel_text", lambda: self.readout.setAccessibleDescription(self.vm.pixel_text)
         )  # one line for screen readers
@@ -620,6 +620,22 @@ class ProjectionDataPane(QtWidgets.QWidget):
             self.readout.adjustSize()
             self._place_readout()
 
+    def _avoid_cursor(self, x: float, y: float) -> None:
+        """Move the readout out of the way of the cursor at axis coordinates ``(x, y)``. A new data set starts
+        in the default corner again."""
+        image = self.vm.image
+        if image is None:
+            return
+        same_data = self._readout_data == self.vm.data_number
+        self._readout_data = self.vm.data_number
+        self._readout_corner = readout_corner(
+            self._readout_corner if same_data else DEFAULT_CORNER,
+            (x - image.x0) / image.width,
+            (y - image.y0) / image.height,
+            near_for(self._readout_share()),  # the smaller the image, the earlier the readout moves
+        )
+        self._place_readout()
+
     def _readout_share(self) -> tuple[float, float]:
         """The part of the image the readout covers, with its margin: (width, height) as fractions."""
         box, size = self.plot.vb.sceneBoundingRect(), self.readout.sizeHint()
@@ -640,9 +656,9 @@ class ProjectionDataPane(QtWidgets.QWidget):
         return max(0, image_right - plots_left)
 
     def _place_readout(self) -> None:
-        """Put the readout in ``readout_corner`` of the image (the plot's view box, inside the axes)."""
+        """Put the readout in its corner of the image (the plot's view box, inside the axes)."""
         box = self.glw.mapFromScene(self.plot.vb.sceneBoundingRect()).boundingRect()
-        corner: Corner = self.vm.readout_corner
+        corner = self._readout_corner
         size = self.readout.sizeHint()
         right = box.right() - self._covered_by_plots()  # beside the popped-out plots, not under them
         x = right - size.width() - READOUT_MARGIN if corner.right else box.left() + READOUT_MARGIN

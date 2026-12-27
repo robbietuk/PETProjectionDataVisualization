@@ -15,7 +15,7 @@ import functools
 import json
 import logging
 import os
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Concatenate, ParamSpec, TypeVar, cast
@@ -101,17 +101,20 @@ class ViewerViewModel(ObservableObject):
         stir_setup: StirSetupService | None = None,
         cache_bytes: int | None = DEFAULT_CACHE_BYTES,
         log_path: str = "",
+        expand_home: Callable[[str], str] = str,
     ) -> None:
         """``stir_probe`` reports whether STIR can be used and where it is (see ``refresh_stir_status``);
         ``stir_setup`` is what the STIR setup window works with (None: no such window). ``cache_bytes`` is
         the memory budget of each loaded data set's caches (None: unlimited). ``log_path`` is the file that
-        this package's log messages go to, for pointing the user to it ("": there is none)."""
+        this package's log messages go to, for pointing the user to it ("": there is none).
+        ``expand_home`` replaces a ``~`` at the start of a typed path (the default keeps it)."""
         super().__init__()
         if cache_bytes is not None and cache_bytes < 0:
             raise ValueError("cache_bytes must be >= 0")
         self._factory = source_factory
         self._cache_bytes = cache_bytes
         self._log_path = log_path
+        self._expand_home = expand_home
         self._demo_factory = demo_factory
         self._stir_probe = stir_probe
         self._stir_service = stir_setup
@@ -226,7 +229,18 @@ class ViewerViewModel(ObservableObject):
         path = clean_path(text)
         if not path:
             return False
-        return self.load(path)
+        return self.load(self._expand_home(path))
+
+    @_command
+    def open_documents(self, paths: Sequence[str]) -> bool:
+        """Load what the operating system asked to open together. The window shows one data set, so only the
+        last file is read. Returns whether it loaded."""
+        return bool(paths) and self.load(paths[-1])
+
+    @_command
+    def refuse_remote_document(self, address: str) -> None:
+        """Say that a document the operating system asked to open is not a local file."""
+        self._report_error(f"Cannot open {address or 'the document'}: only local files are supported")
 
     @_command
     def load_demo(self) -> bool:

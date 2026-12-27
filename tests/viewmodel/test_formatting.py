@@ -5,8 +5,30 @@ import numpy as np
 import pytest
 
 from fakes import non_tof_source, small_demo
-from pet_projection_data_visualization.model import ProjDataset, Selection, SliceMode, TofMode, compute_stats
+from pet_projection_data_visualization.model import (
+    FILE_TYPES,
+    ProjDataset,
+    Selection,
+    SliceMode,
+    TofMode,
+    compute_stats,
+)
 from pet_projection_data_visualization.viewmodel import formatting
+
+
+def test_the_texts_about_opening_a_file():
+    assert formatting.FILE_DIALOG_FILTER == "Projection data (*.hs *.npy *.npz);;All files (*)"
+    assert formatting.PATH_PLACEHOLDER == "path to .hs / .npy / .npz"
+    assert formatting.EMPTY_PAGE_HINT == (
+        "Open an Interfile header (.hs), a .npy/.npz array, or try the synthetic TOF demo."
+    )
+
+
+@pytest.mark.parametrize(
+    "text", [formatting.FILE_DIALOG_FILTER, formatting.PATH_PLACEHOLDER, formatting.EMPTY_PAGE_HINT]
+)
+def test_the_texts_about_opening_a_file_name_every_type(text):
+    assert [suffix for suffix in FILE_TYPES if suffix not in text] == []
 
 
 def test_describe_dataset_tof():
@@ -32,6 +54,13 @@ def test_describe_dataset_non_tof_and_extra_fields():
 
     with_extra = ProjDataInfo("n", 0, 0, 0, 1, 0, 1, {0: (0, 0)}, extra={"scanner": "Biograph"})
     assert "scanner: Biograph" in formatting.describe_dataset(with_extra)
+
+
+def test_describe_dataset_gives_the_size_in_megabytes():
+    from pet_projection_data_visualization.model import ProjDataInfo
+
+    info = ProjDataInfo("n", 0, 0, 0, 99, -50, 49, {0: (0, 24)}, min_tof=0, max_tof=9)  # 2.5 million bins of 4 bytes
+    assert "Total bins:  2,500,000  (~10.0 MB as float32)" in formatting.describe_dataset(info)
 
 
 def test_describe_slice_reports_stats():

@@ -21,7 +21,6 @@ from pet_projection_data_visualization.view.theme import LIGHT
 from pet_projection_data_visualization.view.window import ViewerWindow
 from pet_projection_data_visualization.viewmodel import (
     Camera,
-    Corner,
     ImageType,
     LevelMode,
     LineMode,
@@ -90,21 +89,43 @@ def _cursor_at(win: ViewerWindow, fx, fy):
     QtWidgets.QApplication.processEvents()
 
 
+def _mouse_at(win: ViewerWindow, fx, fy):
+    """The mouse itself, at a fraction of the image: the pane also moves the readout out of its way."""
+    box = win.pane.plot.vb.sceneBoundingRect()
+    win.pane._on_mouse_moved(QtCore.QPointF(box.x() + fx * box.width(), box.y() + fy * box.height()))
+    QtWidgets.QApplication.processEvents()
+
+
+def _readout_side(win: ViewerWindow):
+    """(right, bottom): the half of the image the readout is in."""
+    centre = win.pane.readout.geometry().center()
+    box = win.pane.glw.mapFromScene(win.pane.plot.vb.sceneBoundingRect()).boundingRect()
+    return centre.x() > box.center().x(), centre.y() > box.center().y()
+
+
 def test_the_readout_floats_over_the_image_and_avoids_the_cursor(win: ViewerWindow):
     pane = win.pane
     assert pane.readout.isHidden()  # nothing under the cursor yet
-    _cursor_at(win, 0.5, 0.5)
+    _mouse_at(win, 0.5, 0.5)
     assert pane.readout.isVisible() and "Segment" in pane.readout.text() and "Value" in pane.readout.text()
     box = pane.glw.mapFromScene(pane.plot.vb.sceneBoundingRect()).boundingRect()
     geo = pane.readout.geometry()
     assert box.contains(geo.topLeft()) and box.contains(geo.bottomRight())  # inside the image
-    assert geo.center().x() > box.center().x() and geo.center().y() < box.center().y()  # top right
-    _cursor_at(win, 0.95, 0.05)  # the cursor comes close: it moves left
-    assert win.vm.pane.readout_corner is Corner.TOP_LEFT
-    geo = pane.readout.geometry()
-    assert geo.center().x() < box.center().x() and geo.center().y() < box.center().y()
+    assert _readout_side(win) == (True, False)  # top right
+    _mouse_at(win, 0.95, 0.05)  # the cursor comes close: it moves left
+    assert _readout_side(win) == (False, False)
+    _mouse_at(win, 0.5, 0.5)  # and stays there, so that it does not jump about
+    assert _readout_side(win) == (False, False)
     win.vm.pane.hover_leave()
     assert pane.readout.isHidden()
+
+
+def test_the_readout_starts_top_right_again_with_a_new_data_set(win: ViewerWindow):
+    _mouse_at(win, 0.95, 0.05)
+    assert _readout_side(win) == (False, False)
+    win.vm.load(small_demo())
+    _mouse_at(win, 0.5, 0.5)
+    assert _readout_side(win) == (True, False)
 
 
 def test_the_readout_lets_the_mouse_through(win: ViewerWindow):
