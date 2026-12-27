@@ -73,6 +73,32 @@ class ChoiceControl(QtWidgets.QWidget, Generic[T]):
         raise NotImplementedError
 
 
+def draw_focus_line(button: QtWidgets.QPushButton) -> None:
+    """Show the keyboard focus on a button filled with the accent colour: a line inside the fill, in the colour of
+    the label. The stylesheet's focus border alone has the colour of the fill in the light theme."""
+    painter = QtGui.QPainter(button)
+    try:
+        painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        painter.setPen(QtGui.QPen(button.palette().color(QtGui.QPalette.ColorRole.HighlightedText), 1))
+        painter.drawRoundedRect(QtCore.QRectF(button.rect()).adjusted(2.5, 2.5, -2.5, -2.5), 4, 4)
+    finally:
+        painter.end()
+
+
+class PrimaryButton(QtWidgets.QPushButton):
+    """The main action of a page or window, filled with the accent colour."""
+
+    def __init__(self, text: str, parent: QtWidgets.QWidget | None = None) -> None:
+        super().__init__(text, parent)
+        self.setProperty("variant", "primary")
+
+    @override
+    def paintEvent(self, event: QtGui.QPaintEvent) -> None:
+        super().paintEvent(event)
+        if self.hasFocus():
+            draw_focus_line(self)
+
+
 COMPACT_BUTTON_PAD = 10  # each side of a compact button's text, frame included
 
 
@@ -100,13 +126,16 @@ class CompactButton(QtWidgets.QPushButton):
         hint = super().minimumSizeHint()
         return QtCore.QSize(min(hint.width(), self.text_width()), hint.height())
 
+    @override
+    def paintEvent(self, event: QtGui.QPaintEvent) -> None:
+        super().paintEvent(event)
+        if self.hasFocus() and self.isChecked():
+            draw_focus_line(self)
+
 
 class _SegmentButton(CompactButton):
     """A segment of a ``SegmentedControl``. The checked one is drawn bold (stylesheet), so the size hints
-    leave room for the bold label: choosing a segment never clips its text. They also leave room between the
-    label and the line that shows the keyboard focus, which the stylesheet draws inside its padding."""
-
-    _LABEL_PAD = 5  # each side
+    leave room for the bold label: choosing a segment never clips its text."""
 
     def _bold_extra(self) -> int:
         bold = QtGui.QFont(self.font())
@@ -117,12 +146,12 @@ class _SegmentButton(CompactButton):
     @override
     def sizeHint(self) -> QtCore.QSize:
         hint = super().sizeHint()
-        width = min(hint.width() + 2 * self._LABEL_PAD, self.text_width())  # text_width: without the stylesheet
-        return QtCore.QSize(width + self._bold_extra(), hint.height())
+        return QtCore.QSize(hint.width() + self._bold_extra(), hint.height())
 
     @override
     def minimumSizeHint(self) -> QtCore.QSize:
-        return self.sizeHint()
+        hint = super().minimumSizeHint()
+        return QtCore.QSize(hint.width() + self._bold_extra(), hint.height())
 
 
 class SegmentedControl(ChoiceControl[T]):
@@ -585,9 +614,7 @@ class EmptyState(QtWidgets.QWidget):
         lay.addLayout(self.action_row)
 
     def add_action(self, text: str, slot: Callable[[], object], primary: bool = False) -> QtWidgets.QPushButton:
-        b = QtWidgets.QPushButton(text)
-        if primary:
-            b.setProperty("variant", "primary")
+        b = PrimaryButton(text) if primary else QtWidgets.QPushButton(text)
         b.clicked.connect(lambda _=False: slot())
         self.action_row.addWidget(b)
         return b

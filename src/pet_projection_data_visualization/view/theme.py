@@ -125,7 +125,6 @@ TOOLBAR = Elevation(blur=22, offset=7, strength=1.0, radius=RADIUS_TOOLBAR)
 FLOATING = Elevation(blur=32, offset=12, strength=1.25, radius=RADIUS)
 SHADOW_ALPHA = {DARK.name: 150, LIGHT.name: 60}  # 0-255; a dark surface needs a stronger shadow to show one
 
-SEGMENT_PAD = 3  # px from the side of a segment to its focus line; components._SegmentButton adds room inside it
 CHIP_HEIGHT = 24  # header chips are pills: radius CHIP_HEIGHT / 2
 FONT_FAMILY = '"Inter", "Segoe UI Variable Text", "Segoe UI", "SF Pro Text", "Helvetica Neue", Arial, sans-serif'
 MONO_FAMILY = '"JetBrains Mono", "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace'
@@ -189,9 +188,8 @@ def build_stylesheet(p: Palette) -> str:
     shadows that ``elevation.Shadows`` paints under them (a Qt stylesheet has none). The accent is the only
     saturated colour (selection, primary action, focus, checked state).
 
-    The control with the keyboard focus has a line in the ``ring`` colour, or a filled handle (slider). On an
-    accent fill, which in the light theme has the same colour as ``ring``, the line is ``on_accent`` and lies
-    inside the fill: a Qt ``outline``, which Qt draws around the text and which takes no room."""
+    The control with the keyboard focus has a line in the ``ring`` colour, or a filled handle (slider). In the
+    light theme an accent fill has that same colour, so ``components.draw_focus_line`` adds a line inside it."""
     return f"""
 * {{ font-family: {FONT_FAMILY}; font-size: {FONT_SIZE}px; color: {p.text}; }}
 QMainWindow, QDialog {{ background: {p.canvas}; }}
@@ -253,22 +251,20 @@ QPushButton[variant="primary"]:disabled {{ background: {p.border_subtle}; color:
 QPushButton[variant="ghost"] {{ background: transparent; border-color: transparent; }}
 QPushButton[variant="ghost"]:hover {{ background: {p.raised}; }}
 QPushButton:focus {{ border-color: {p.ring}; }}
-QPushButton:checked:focus, QPushButton[variant="primary"]:focus {{ outline: 1px solid {p.on_accent}; outline-radius: 4px; }}
 
-QPushButton[segment="true"] {{ background: transparent; border: none; border-radius: {RADIUS_SMALL - 2}px; padding: 5px {SEGMENT_PAD}px; min-height: 16px; color: {p.text_muted}; }}
-QPushButton[segment="true"]:hover {{ color: {p.text}; background: {p.surface}; }}
-QPushButton[segment="true"]:checked {{ background: {p.accent}; color: {p.on_accent}; }}
-QPushButton[segment="true"]:disabled {{ color: {p.border}; background: transparent; }}
-QPushButton[segment="true"]:focus {{ outline: 1px solid {p.ring}; outline-radius: 4px; }}
-QPushButton[segment="true"]:checked:focus {{ outline-color: {p.on_accent}; }}
+QPushButton[segment="true"] {{ background: transparent; border: 1px solid transparent; border-radius: {RADIUS_SMALL - 2}px; padding: 4px 7px; min-height: 16px; color: {p.text_muted}; }}
+QPushButton[segment="true"]:hover {{ color: {p.text}; background: {p.surface}; border-color: {p.surface}; }}
+QPushButton[segment="true"]:checked {{ background: {p.accent}; color: {p.on_accent}; border-color: {p.accent}; }}
+QPushButton[segment="true"]:disabled {{ color: {p.border}; background: transparent; border-color: transparent; }}
+QPushButton[segment="true"]:focus {{ border-color: {p.ring}; }}
 QFrame#Segmented {{ background: {p.raised}; border: 1px solid {p.border_subtle}; border-radius: {RADIUS_SMALL + 1}px; }}
 QPushButton[rail="true"] {{ background: transparent; border-color: transparent; border-radius: {RADIUS_SMALL + 2}px; padding: 12px 2px; }}
 QPushButton[rail="true"]:hover {{ background: {p.sheet}; }}
 QPushButton[rail="true"]:checked {{ background: {p.surface}; color: {p.text}; border-color: {p.edge}; font-weight: 600; }}
-QPushButton[rail="true"]:focus {{ border-color: {p.ring}; outline: none; }}
+QPushButton[rail="true"]:focus {{ border-color: {p.ring}; }}
 QPushButton[align="left"] {{ text-align: left; padding: 4px 8px; }}
 QPushButton[compact="true"] {{ padding: 2px 8px; min-width: 12px; min-height: 16px; }}
-QPushButton[segment="true"][compact="segment"] {{ padding: 2px {SEGMENT_PAD}px; min-height: 14px; }}
+QPushButton[segment="true"][compact="segment"] {{ padding: 1px 7px; min-height: 14px; }}
 QLabel#Peek {{ background: {p.surface}; color: {p.text}; border: 1px solid {p.edge}; border-radius: {RADIUS}px;
     padding: 12px 14px; }}
 QLabel#Section {{ color: {p.text_muted}; font-size: {FONT_SIZE_SMALL}px; font-weight: 600; padding-top: 6px; }}

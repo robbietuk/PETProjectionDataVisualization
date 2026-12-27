@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Every control that Tab reaches must show that it has the keyboard focus, in both themes and in each state."""
+"""The controls must show that they have the keyboard focus, in both themes and in each state."""
 
 from __future__ import annotations
 
@@ -29,6 +29,14 @@ def _button(checked: bool = False, **properties: str) -> QtWidgets.QPushButton:
     button.setChecked(checked)
     for name, value in properties.items():
         button.setProperty(name, value)
+    return button
+
+
+def _playing() -> QtWidgets.QWidget:
+    button = ui.CompactButton(ui.PAUSE_TEXT)
+    button.setProperty("compact", "true")
+    button.setCheckable(True)
+    button.setChecked(True)
     return button
 
 
@@ -70,8 +78,8 @@ CONTROLS: dict[str, Callable[[], QtWidgets.QWidget]] = {
     "slider, in the middle": lambda: _slider(5),
     "banner's close button": _banner,
     "button": _button,
-    "button, checked": lambda: _button(checked=True),
-    "primary button": lambda: _button(variant="primary"),
+    "play button, playing": _playing,
+    "primary button": lambda: ui.PrimaryButton("Load"),
     "ghost button": lambda: _button(variant="ghost"),
     "rail button": lambda: _button(rail="true"),
     "rail button, checked": lambda: _button(checked=True, rail="true"),
@@ -97,6 +105,15 @@ def card(app: QtWidgets.QApplication, request: pytest.FixtureRequest) -> Iterato
     app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
 
 
+def _label_pixels(button: QtWidgets.QPushButton, card: ui.Card) -> set[int]:
+    """The pixels of ``card``, numbered as in ``_colours``, in the box around the button's label."""
+    box = QtCore.QRect(0, 0, button.fontMetrics().horizontalAdvance(button.text()), button.fontMetrics().capHeight())
+    box.moveCenter(button.mapTo(card, button.rect().center()))
+    return {
+        y * card.width() + x for y in range(box.top(), box.bottom() + 1) for x in range(box.left(), box.right() + 1)
+    }
+
+
 def _colours(widget: QtWidgets.QWidget) -> list[str]:
     image = widget.grab().toImage().convertToFormat(QtGui.QImage.Format.Format_RGB32)
     return [image.pixelColor(x, y).name() for y in range(image.height()) for x in range(image.width())]
@@ -105,7 +122,7 @@ def _colours(widget: QtWidgets.QWidget) -> list[str]:
 @pytest.mark.parametrize("name", CONTROLS)
 def test_a_control_shows_that_it_has_the_focus(app: QtWidgets.QApplication, card: ui.Card, name: str):
     control = CONTROLS[name]()
-    card.body.addWidget(control)
+    card.body.addWidget(control, 0, QtCore.Qt.AlignmentFlag.AlignLeft)  # no wider than it needs to be
     card.show()
     card.activateWindow()
     target = control if control.focusPolicy() else need(control.findChild(QtWidgets.QPushButton))
@@ -117,7 +134,9 @@ def test_a_control_shows_that_it_has_the_focus(app: QtWidgets.QApplication, card
     target.setFocus(QtCore.Qt.FocusReason.TabFocusReason)
     app.processEvents()
     assert target.hasFocus()
-    changed = [contrast_ratio(a, b) for a, b in zip(without, _colours(card), strict=True) if a != b]
-    clear = sum(ratio >= MIN_CONTRAST for ratio in changed)
+    changed = {i: contrast_ratio(a, b) for i, (a, b) in enumerate(zip(without, _colours(card), strict=True)) if a != b}
+    clear = sum(ratio >= MIN_CONTRAST for ratio in changed.values())
     assert clear >= MIN_PIXELS, f"{len(changed)} pixels change, {clear} of them clearly"
     assert target.sizeHint() == size, "the focus must not move the controls"
+    if isinstance(target, QtWidgets.QPushButton):
+        assert not changed.keys() & _label_pixels(target, card), "the focus line touches the label"
