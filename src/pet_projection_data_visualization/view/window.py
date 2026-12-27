@@ -97,6 +97,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.resize(1320, 840)
         self._stir_setup_pending = False  # the STIR setup window is scheduled or open
         self.load_message_dialog: LoadMessageDialog | None = None  # while open
+        self._was_closed = False  # closed and not shown again: open no pop-up about a file
         self._build_menu()
         self._build_layout()
         self._timer = QtCore.QTimer(self)
@@ -495,11 +496,21 @@ class ViewerWindow(QtWidgets.QMainWindow):
         settings.sync()
 
     @override
+    def showEvent(self, event: QtGui.QShowEvent) -> None:
+        super().showEvent(event)
+        if self._was_closed:
+            self._was_closed = False
+            ui.soon(self, self._show_load_message)  # one that came too late for the close, if any
+
+    @override
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
         # First: whoever waits for it must not hang if the settings cannot be saved. It means that the close is
         # final (launch then destroys the window), so do not emit it for a close that is refused.
         self.closed.emit()
         self.vm.pane.stop_playing()  # a closed window is only hidden: its timer would go on reading slices
+        self._was_closed = True
+        if self.load_message_dialog is not None:
+            self.load_message_dialog.close()
         self.save_settings()
         super().closeEvent(event)
 
@@ -589,7 +600,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
 
     def _show_load_message(self) -> None:
         message = self.vm.load_message
-        if message is None or self.load_message_dialog is not None:
+        if message is None or self.load_message_dialog is not None or self._was_closed:
             return
         dialog = self.load_message_dialog = LoadMessageDialog(message, self)
 

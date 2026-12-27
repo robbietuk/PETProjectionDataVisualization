@@ -136,6 +136,8 @@ These came out of two independent code reviews, before the split from STIR:
 - The global level range covers every TOF bin, so levels locked to it do not change during playback.
 - The `(segment, tof)` overload of `get_segment_by_view` is used, which every `ProjData` subclass
   has.
+- An `.npz` file that has the same segment twice, such as `segment_1` and `segment_01` or a repeated number in
+  `segment_numbers`, is refused with a message that names the segment. One of the two used to be dropped (#168).
 - Hovering reads single sinograms instead of whole segments, and the segment cache is capped at
   about 1 GiB.
 - Memory on large TOF data: the raw and the Sum/Mean/Max caches each had their own 1 GiB, and the
@@ -148,8 +150,8 @@ These came out of two independent code reviews, before the split from STIR:
   is read only once.
 - A level typed with thousands separators, such as `1,000`, is read as 1000 instead of 1. A decimal comma still
   works, `1,5` is 1.5 and `0,125` is 0.125, except before exactly three digits: type `2.125`, because `2,125` is 2125.
-- An `.npz` file that has the same segment twice, such as `segment_1` and `segment_01` or a repeated number in
-  `segment_numbers`, is refused with a message that names the segment. One of the two used to be dropped (#168).
+- The pop-up about a file no longer opens, or stays open, after its window is closed, in a program that goes on after
+  the close (#218).
 - Ctrl-C in the terminal ends a viewer started from the command line; it printed `KeyboardInterrupt` and went on.
   As when a program is killed, the window's settings are not saved; close the window to keep them.
 - A TOF profile that could not be read is read again at the next mouse movement, also on the same pixel. It used to

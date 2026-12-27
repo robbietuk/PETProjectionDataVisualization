@@ -66,6 +66,39 @@ def test_a_good_file_opens_none_and_closes_the_one_about_the_previous_file(windo
     assert window.load_message_dialog is None
 
 
+def test_no_pop_up_opens_once_the_window_is_closed(window: ViewerWindow):
+    window.show()
+    window.vm.load(incomplete())
+    window.close()  # before the event loop ran
+    QtWidgets.QApplication.processEvents()
+    assert window.load_message_dialog is None
+    window.vm.load(incomplete())  # by a program that goes on with the closed window
+    QtWidgets.QApplication.processEvents()
+    assert window.load_message_dialog is None
+    window.show()  # nobody has seen the message yet
+    QtWidgets.QApplication.processEvents()
+    assert need(window.load_message_dialog).isVisible()
+
+
+def test_closing_the_window_closes_its_pop_up(window: ViewerWindow):
+    window.show()
+    window.vm.load(incomplete())
+    QtWidgets.QApplication.processEvents()
+    box = need(window.load_message_dialog)
+    window.close()
+    assert not box.isVisible() and window.load_message_dialog is None
+    window.show()  # it was seen: not again
+    QtWidgets.QApplication.processEvents()
+    assert window.load_message_dialog is None
+
+
+def test_a_message_about_a_file_loaded_before_the_window_is_shown_appears(window: ViewerWindow):
+    window.vm.load(incomplete())
+    window.show()
+    QtWidgets.QApplication.processEvents()
+    assert need(window.load_message_dialog).isVisible()
+
+
 def test_the_pop_up_shows_the_path_and_opens_the_log(app: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch):
     opened: list[str] = []
     monkeypatch.setattr(QtGui.QDesktopServices, "openUrl", lambda url: opened.append(url.toLocalFile()))
