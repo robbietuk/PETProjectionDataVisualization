@@ -11,7 +11,7 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6 import QtCore, QtGui, QtWidgets
+from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
 from fakes import non_tof_source, small_demo
 from helpers import as_is, need
@@ -840,3 +840,38 @@ def test_the_slice_title_is_shortened_again_when_the_axis_takes_more_room(
         app.processEvents()
     assert label.size().width() < before
     assert label.item.boundingRect().width() <= label.size().width() + 1
+
+
+def test_the_scanner_view_follows_a_level_while_it_is_dragged(win, app):
+    vm = win.vm.pane
+    vm.set_slice_mode(ImageType.VIEWGRAM)
+    app.processEvents()
+    before, levels = need(win.pane.scanner_view._image), need(vm.levels)
+    win.pane.hist.region.lines[1].setValue(levels[1] / 4)  # moved, not yet let go
+    assert vm.levels == levels
+    dragged = need(win.pane.scanner_view._image)
+    assert not np.array_equal(dragged, before)
+    win.pane.hist.region.lines[1].setValue(levels[0])  # both levels the same: there is nothing to colour by
+    np.testing.assert_array_equal(need(win.pane.scanner_view._image), dragged)
+
+
+@pytest.mark.parametrize("way", ["narrowed", "escape"])
+def test_a_plot_column_that_is_put_away_leaves_the_keys_to_the_slice(win, app, way):
+    vm, panel = win.vm.pane, win.pane.plot_panel
+    win.resize(1320 if way == "narrowed" else 800, 840)
+    app.processEvents()
+    if way == "escape":
+        QtTest.QTest.mouseClick(panel.tab, QtCore.Qt.MouseButton.LeftButton)
+        app.processEvents()
+    QtTest.QTest.mouseClick(win.pane.scanner_view, QtCore.Qt.MouseButton.LeftButton)
+    assert win.focusWidget() is win.pane.scanner_view
+    if way == "escape":
+        QtTest.QTest.keyClick(win.focusWidget(), QtCore.Qt.Key.Key_Escape)
+    else:
+        win.resize(800, 700)
+    app.processEvents()
+    assert panel.folded and not panel.popped_out
+    assert win.focusWidget() is win.pages
+    mode, axial = vm.slice_mode, need(vm._selection).axial
+    QtTest.QTest.keyClick(need(win.focusWidget()), QtCore.Qt.Key.Key_Right)
+    assert (vm.slice_mode, need(vm._selection).axial) == (mode, axial + 1)

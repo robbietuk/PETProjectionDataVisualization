@@ -178,6 +178,7 @@ class HistogramLUTItem(QtWidgets.QGraphicsWidget):
     axis: AxisItem
     gradient: GradientEditorItem
     region: LinearRegionItem  # the level range
+    sigLevelsChanged: QtCore.SignalInstance  # also while a level is dragged
     sigLevelChangeFinished: QtCore.SignalInstance
     sigLookupTableChanged: QtCore.SignalInstance
     def setImageItem(self, img: ImageItem) -> None: ...

@@ -235,6 +235,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.hist.setImageItem(self.img)
         self.glw.addItem(self.hist, row=0, col=1)
         self.hist.sigLevelChangeFinished.connect(self._on_user_levels)
+        self.hist.sigLevelsChanged.connect(self._on_levels_dragged)
         self.hist.sigLookupTableChanged.connect(self._paint_scanner_image)  # also edited on the colour bar
         self.plot.scene().sigMouseMoved.connect(self._on_mouse_moved)
         self.glw.left.connect(self.vm.hover_leave)
@@ -342,6 +343,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
             see_through.setAutoFillBackground(False)
         holder.addWidget(scroll)
         self.plot_panel = FoldingPanel(self.plot_column, "Profiles")
+        self.plot_panel.focusFreed.connect(self.focusFreed)
         self.plot_panel.openChanged.connect(self._on_plots_popped)
         return self.plot_panel
 
@@ -490,6 +492,13 @@ class ProjectionDataPane(QtWidgets.QWidget):
     def _level_bound_slot(self, key: str) -> Callable[[float], None]:
         """A slot for one level box: ``key`` is ``low`` or ``high`` (the keyword of ``set_level_bounds``)."""
         return lambda value: self._run(self.vm.set_level_bounds, **{key: value})
+
+    def _on_levels_dragged(self) -> None:
+        """The image follows a level while it is dragged, so its copy in the 3D view does too."""
+        if not self._applying_levels:
+            lo, hi = self.hist.getLevels()
+            if lo < hi:
+                self._colour_scanner_image((lo, hi))
 
     def _on_user_levels(self) -> None:
         if not self._applying_levels:
@@ -698,7 +707,10 @@ class ProjectionDataPane(QtWidgets.QWidget):
 
     def _paint_scanner_image(self) -> None:
         """The viewgram, coloured like the image, for the panel in the 3D view."""
-        im, levels = self.vm.scanner_image, self.vm.levels
+        self._colour_scanner_image(self.vm.levels)
+
+    def _colour_scanner_image(self, levels: tuple[float, float] | None) -> None:
+        im = self.vm.scanner_image
         if im is None or levels is None:
             self.scanner_view.set_image(None)
         else:

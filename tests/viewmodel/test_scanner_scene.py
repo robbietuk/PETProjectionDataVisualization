@@ -228,6 +228,18 @@ def test_every_box_a_merged_ring_pair_ends_on_is_lit(mode, segment):
         assert set(np.flatnonzero(rows)) == expected
 
 
+@pytest.mark.parametrize("segment", [-1, 1])
+def test_merged_rings_are_lit_at_their_own_end_of_the_lors(segment):
+    """In view 0 the LORs run along y, from ring a at the bottom to ring b at the top."""
+    g = geometry(rings=16, crystals=(4, 1), spread=0)
+    boxes = build_boxes(g)
+    lit = build_scene(g, boxes, select(SliceMode.VIEWGRAM, segment, view=0), None).lit.reshape(boxes.sectors, 16)
+    bottom, top = (lit[boxes.sector_of(np.array([angle]))[0]] for angle in (-np.pi / 2, np.pi / 2))
+    first, last = (0, 2) if segment > 0 else (2, 0)
+    np.testing.assert_array_equal(np.flatnonzero(bottom), np.arange(first, 16 - last))
+    np.testing.assert_array_equal(np.flatnonzero(top), np.arange(last, 16 - first))
+
+
 @pytest.mark.parametrize("segment", [-1, 0, 1])
 @pytest.mark.parametrize("mode", list(SliceMode))
 def test_every_box_a_merged_view_ends_on_is_lit(mode, segment):

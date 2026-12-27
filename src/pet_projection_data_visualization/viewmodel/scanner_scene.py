@@ -184,11 +184,12 @@ def _lit(
     the axial positions ``m`` of ``segment``."""
     lit = np.zeros((boxes.sectors, boxes.cells), dtype=np.bool_)
     opening = np.arccos(s / g.radius)
+    angles = _unmashed(g, phi)[:, None] + _interleaving(g, s)
     reach = RING_REACH * g.ring_spacing  # a position between two rings lights the boxes of both
     rings = g.ring_z(segment, m)
     for end in (-1, 1):
         sectors = np.zeros(boxes.sectors, dtype=np.bool_)
-        sectors[boxes.sector_of(_unmashed(g, phi)[:, None] + end * opening).ravel()] = True
+        sectors[boxes.sector_of(angles + end * opening).ravel()] = True
         cells = np.zeros(boxes.cells, dtype=np.bool_)
         z = np.concatenate([m + end * g.h[segment] + by for by in (-reach, reach)]) if rings is None else rings[end > 0]
         cells[boxes.cell_of(z)] = True
@@ -206,6 +207,16 @@ def _unmashed(g: ScannerGeometry, phi: Floats) -> Floats:
     spread = (merged - 1) / 2 * single
     # boxes are much wider than a degree, so there is no need for more angles than that
     return (phi[:, None] + np.linspace(-spread, spread, min(merged, 1 + math.ceil(math.degrees(2 * spread))))).ravel()
+
+
+def _interleaving(g: ScannerGeometry, s: Floats) -> Floats:
+    """What to add to a view's angle to get that of its LORs at ``s``. Without arc correction every second
+    position joins detectors half a detector further back. STIR's angles leave that out, but it decides between
+    two boxes when the LOR ends at their border."""
+    single = math.pi / g.detectors_per_ring
+    position = np.arcsin(s / g.radius) / single  # a whole number for a pair of detectors
+    nearest = np.round(position)
+    return np.where((np.abs(position - nearest) < 0.01) & (nearest % 2 == 1), -single, 0.0)
 
 
 def _lor(g: ScannerGeometry, phi: float, s: float, m: float, h: float) -> Points:
