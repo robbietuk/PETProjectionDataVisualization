@@ -101,6 +101,59 @@ def test_linux_install_update_and_uninstall(tmp_path, make):
 
 
 @linux_only
+@pytest.mark.parametrize("target_exists", [True, False])
+def test_linux_installer_keeps_a_command_that_another_tool_installed(tmp_path, make, target_exists):
+    """Issue #194: pipx and uv put their link in the same place."""
+    run = make("2026.12.0")
+    app = tmp_path / ".local" / "opt" / mi.NAME / mi.NAME
+    command = tmp_path / ".local" / "bin" / mi.COMMAND
+    other = tmp_path / "pipx" / "venvs" / mi.COMMAND
+    other.parent.mkdir(parents=True)
+    if target_exists:
+        other.write_text("#!/bin/sh\necho pipx\n", encoding="utf-8")
+        other.chmod(0o755)
+    command.parent.mkdir(parents=True)
+    command.symlink_to(other)
+    for _ in range(2):  # a first installation and an update
+        r = _sh(run, home=tmp_path)
+        assert r.returncode == 0, r.stderr
+        assert command.readlink() == other
+        assert f"{command} belongs to another installation ({other}) and was left as it is" in r.stdout
+        assert f"or with: {app}\n" in r.stdout
+    r = _sh(run, "--uninstall", home=tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert f"{command} belongs to another installation ({other}) and was left as it is" in r.stdout
+    assert not app.exists() and command.readlink() == other
+
+
+@linux_only
+def test_linux_installer_knows_its_own_command_by_another_path(tmp_path, make):
+    run = make("2026.12.0")
+    prefix = tmp_path / "p"
+    command = prefix / "bin" / mi.COMMAND
+    same = tmp_path / "same"
+    same.symlink_to(prefix)
+    assert _sh(run, "--prefix", prefix, home=tmp_path).returncode == 0
+    r = _sh(run, "--prefix", same, home=tmp_path)
+    assert r.returncode == 0 and "left as it is" not in r.stdout
+    r = _sh(run, "--uninstall", "--prefix", prefix, home=tmp_path)
+    assert r.returncode == 0 and "left as it is" not in r.stdout
+    assert not command.is_symlink()
+
+
+@linux_only
+def test_linux_installer_repairs_its_own_broken_command(tmp_path, make):
+    run = make("2026.12.0")
+    app = tmp_path / "p" / "opt" / mi.NAME
+    command = tmp_path / "p" / "bin" / mi.COMMAND
+    command.parent.mkdir(parents=True)
+    command.symlink_to(app / mi.NAME)  # the app's folder was deleted by hand
+    r = _sh(run, "--prefix", tmp_path / "p", home=tmp_path)
+    assert r.returncode == 0 and "left as it is" not in r.stdout
+    assert command.exists()
+
+
+@linux_only
 def test_a_failed_check_still_uninstalls(tmp_path, make, monkeypatch):
     monkeypatch.setattr(mi.tempfile, "tempdir", str(tmp_path))
     installer = make("2026.12.0")

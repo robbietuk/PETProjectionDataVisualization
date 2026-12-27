@@ -193,6 +193,8 @@ These came out of two independent code reviews, before the split from STIR:
 - Empty slices are drawn with the levels 0 to 1, and no longer fill the console with overflow warnings.
 - The Linux installer no longer asks for system libraries that are inside the app, such as `libxcb-cursor`, and
   its `apt-get` line names only the packages for libraries that are missing.
+- The Linux installer leaves a `pet-projection-data-visualization` command from pipx or uv as it is, and says so,
+  both when it installs and when it uninstalls the app; it used to replace or delete it (#194).
 - The path box shows the loaded file again when the file already open is opened after another path failed to load.
 - Data compressed by a Siemens scanner is refused with a message that says so, and no longer shows as noise. STIR
   cannot uncompress it. The log says what to do.

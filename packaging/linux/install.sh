@@ -36,6 +36,11 @@ case "$prefix" in /*) ;; *) prefix="$PWD/$prefix" ;; esac
 app="$prefix/opt/$NAME"
 link="$prefix/bin/$COMMAND"
 desktop="$prefix/share/applications/$APP_ID.desktop"
+# pipx and uv put their own link at the same place: replace or delete only one that leads to this app
+other=
+if [ -L "$link" ] && [ "$(readlink "$link")" != "$app/$NAME" ] && ! [ "$link" -ef "$app/$NAME" ]; then
+  other="$link belongs to another installation ($(readlink "$link")) and was left as it is"
+fi
 
 remove() {
   # only a folder that holds this app
@@ -48,9 +53,10 @@ remove() {
 if [ "$action" = uninstall ]; then
   [ -e "$app" ] || { echo "$TITLE is not installed in $prefix" >&2; exit 1; }
   remove
-  [ ! -L "$link" ] || rm -f "$link"
+  [ ! -L "$link" ] || [ -n "$other" ] || rm -f "$link"
   rm -f "$desktop"
   echo "Removed $TITLE from $prefix"
+  [ -z "$other" ] || echo "$other"
   exit 0
 fi
 
@@ -73,7 +79,7 @@ tail -n "+$PAYLOAD_LINE" "$0" | tar -xzf - -C "$new"
 # unpacked completely: now replace an older version
 remove
 mv "$new/$NAME" "$app"
-ln -sfn "$app/$NAME" "$link"
+[ -n "$other" ] || ln -sfn "$app/$NAME" "$link"
 cat > "$desktop" <<EOF
 [Desktop Entry]
 Type=Application
@@ -84,8 +90,13 @@ Terminal=false
 Categories=Science;MedicalSoftware;
 EOF
 
-echo "Done. Start it from your applications menu, or with: $link"
-case ":$PATH:" in *":$prefix/bin:"*) ;; *) echo "($prefix/bin is not on your PATH, so type the whole path)" ;; esac
+if [ -n "$other" ]; then
+  echo "$other"
+  echo "Done. Start it from your applications menu, or with: $app/$NAME"
+else
+  echo "Done. Start it from your applications menu, or with: $link"
+  case ":$PATH:" in *":$prefix/bin:"*) ;; *) echo "($prefix/bin is not on your PATH, so type the whole path)" ;; esac
+fi
 # library:Debian package. Only what the app does not bring itself has to come from the system.
 missing=
 packages=
