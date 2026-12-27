@@ -17,20 +17,19 @@ logic, no data access, no formatting; colours come from the active ``Palette``.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import ParamSpec, TypeVar, cast
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from ..model import DIMENSIONS
 from ..viewmodel import (
     COLORMAP_OPTIONS,
     KEYBOARD_SHORTCUTS,
     PLAY_MODE_OPTIONS,
     SLICE_MODE_OPTIONS,
     TOF_MODE_OPTIONS,
+    TOOLBAR_DIMENSIONS,
     BindingRegistry,
     ViewerViewModel,
 )
@@ -49,7 +48,7 @@ from .theme_switch import ThemeSwitch
 TOOLBAR_PAD = 8  # above and below the toolbar's content (a card has PAD)
 TOOLBAR_ROW_SPACING = 2  # between the toolbar's axis rows
 # QSettings keys
-KEY_STATE = "viewer/state"  # ViewerViewModel.settings(), as JSON
+KEY_STATE = "viewer/state"  # ViewerViewModel.settings_text()
 KEY_THEME = "window/theme"
 KEY_GEOMETRY = "window/geometry"
 KEY_PLOT_COLUMN = (
@@ -92,6 +91,7 @@ def _section(title: str) -> QtWidgets.QLabel:
 
 class ViewerWindow(QtWidgets.QMainWindow):
     PAGE_EMPTY, PAGE_VIEWER = 0, 1
+    closed = QtCore.Signal()
 
     def __init__(self, vm: ViewerViewModel, palette: Palette = DARK, settings: QtCore.QSettings | None = None) -> None:
         super().__init__()
@@ -405,7 +405,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
             QtWidgets.QSizePolicy.Policy.Preferred,
         )
         self.dim_controls: dict[str, ui.AxisRowControl] = {}
-        for dim in DIMENSIONS:  # shown in this order; _paint_rows hides the image's axes
+        for dim in TOOLBAR_DIMENSIONS:  # shown in this order; _paint_rows hides the image's axes
             ctrl = ui.AxisRowControl(self.tof_mode_control if dim == "tof" else None)
             ctrl.userChanged.connect(self._axis_slot(dim, lambda: self.vm.pane.set_value))
             ctrl.stepRequested.connect(self._axis_slot(dim, lambda: self.vm.pane.step))
@@ -478,13 +478,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
             return
         state = settings.value(KEY_STATE)
         if isinstance(state, str):
-            try:
-                saved = json.loads(state)
-            # guardlint: ignore[exceptions/no-silent-fallback] a damaged settings file must not stop the viewer
-            except ValueError:
-                saved = None  # start from the defaults
-            if isinstance(saved, dict):
-                self.vm.restore_settings({str(k): v for k, v in cast(dict[object, object], saved).items()})
+            self.vm.restore_settings_text(state)
         geometry = settings.value(KEY_GEOMETRY)
         if isinstance(geometry, QtCore.QByteArray):
             self.restoreGeometry(geometry)
@@ -502,7 +496,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         settings = self._settings
         if settings is None:
             return
-        settings.setValue(KEY_STATE, json.dumps(self.vm.settings()))
+        settings.setValue(KEY_STATE, self.vm.settings_text())
         settings.setValue(KEY_THEME, self.palette_tokens.name)
         settings.setValue(KEY_GEOMETRY, self.saveGeometry())
         if (
@@ -513,6 +507,9 @@ class ViewerWindow(QtWidgets.QMainWindow):
 
     @override
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
+        # First: whoever waits for it must not hang if the settings cannot be saved. It means that the close is
+        # final (launch then destroys the window), so do not emit it for a close that is refused.
+        self.closed.emit()
         self.save_settings()
         super().closeEvent(event)
 
@@ -580,7 +577,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         # opened from the event loop, not from inside the load command that asked for it
         if self.vm.stir_setup_file is not None and not self._stir_setup_pending:
             self._stir_setup_pending = True
-            QtCore.QTimer.singleShot(0, self._show_stir_setup)
+            ui.soon(self, self._show_stir_setup)
 
     def _show_stir_setup(self) -> None:
         try:
@@ -598,7 +595,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         if dialog is not None:  # it was about the previous file
             dialog.close()
         if self.vm.load_message is not None:  # from the event loop: a file may be loaded before the window shows
-            QtCore.QTimer.singleShot(0, self._show_load_message)
+            ui.soon(self, self._show_load_message)
 
     def _show_load_message(self) -> None:
         message = self.vm.load_message
@@ -687,7 +684,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         if leaving:  # not to the new page's first button: Space plays
             self.pages.setFocus()
         if self.vm.loaded and self._pending_plot_sizes is not None:
-            QtCore.QTimer.singleShot(0, self._restore_panel_sizes)  # once the pane shows its plots
+            ui.soon(self, self._restore_panel_sizes)  # once the pane shows its plots
 
     def _enable_controls(self) -> None:
         for widget in (self.toolbar, self.cmap_row, self.log_switch):  # the theme needs no data

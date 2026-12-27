@@ -14,9 +14,9 @@ DIMENSIONS: Final = ("segment", "axial", "view", "tangential", "tof")
 
 
 class SliceMode(Enum):
-    SINOGRAM = "Sinogram"  # fixed axial position  -> image (view x tangential)
-    VIEWGRAM = "Viewgram"  # fixed view            -> image (axial x tangential)
-    TANGENTIAL = "Tangential slice"  # fixed tangential pos. -> image (view x axial)
+    SINOGRAM = "sinogram"  # fixed axial position  -> image (view x tangential)
+    VIEWGRAM = "viewgram"  # fixed view            -> image (axial x tangential)
+    TANGENTIAL = "tangential"  # fixed tangential pos. -> image (view x axial)
 
     @property
     def fixed_dimension(self) -> str:
@@ -24,10 +24,10 @@ class SliceMode(Enum):
 
 
 class TofMode(Enum):
-    BIN = "Single TOF bin"
-    SUM = "Sum over TOF bins"
-    MEAN = "Mean over TOF bins"
-    MAX = "Max over TOF bins"
+    BIN = "bin"
+    SUM = "sum"
+    MEAN = "mean"
+    MAX = "max"
 
 
 @dataclass(frozen=True)

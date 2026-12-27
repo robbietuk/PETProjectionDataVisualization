@@ -2,7 +2,7 @@
 # login shell so the environment is active) and on how STIR runs its Python tests:
 # pytest with real projection data, then an example run.
 # conda-forge's `stir` 6.4.0 is built for linux-64, linux-aarch64, osx-64, osx-arm64 and win-64, Python 3.11 to 3.14.
-# Pull requests run each Python once, spread over the operating systems; pushes to main, releases and manual
+# Pull requests and pushes to main run each Python once, spread over the operating systems; releases and manual
 # runs test all twelve combinations (see test.yml).
 name: real STIR
 
@@ -16,6 +16,13 @@ on:
   workflow_dispatch:
   # release.yml calls this before publishing a release
   workflow_call:
+    inputs:
+      full:
+        # true for a caller, unset on push and pull_request. github.event_name can't tell a release from a push
+        # to main: in a called workflow it is the caller's event.
+        description: Test every combination of the matrix
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -40,13 +47,13 @@ jobs:
     strategy:
       matrix:
         # every Python conda-forge stir is built for
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || '["ubuntu-24.04", "macos-latest", "windows-latest"]') }}
-        python-version: ${{ fromJSON(github.event_name == 'pull_request' && '["3.11", "3.14"]' || '["3.11", "3.12", "3.13", "3.14"]') }}
+        os: ${{ fromJSON((github.event_name == 'workflow_dispatch' || inputs.full) && '["ubuntu-24.04", "macos-latest", "windows-latest"]' || '["ubuntu-24.04"]') }}
+        python-version: ${{ fromJSON((github.event_name == 'workflow_dispatch' || inputs.full) && '["3.11", "3.12", "3.13", "3.14"]' || '["3.11", "3.14"]') }}
         include:
-          # the pull request's Windows and macOS jobs; in the full matrix they are already there
+          # the small matrix's Windows and macOS jobs; in the full matrix they are already there
           - os: windows-latest
             python-version: "3.12"
-          - os: macos-latest
+          - os: macos-latest            # the only Mac test before a release: keep it
             python-version: "3.13"
       fail-fast: false
     name: stir-${{ matrix.os }}-py${{ matrix.python-version }}
@@ -61,8 +68,10 @@ jobs:
         fetch-depth: 0          # tags, for the version (hatch-vcs)
 
     - name: Setup conda environment
+      id: conda
+      continue-on-error: true   # a failed download gets a second try below
       uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3.2.1
-      with:
+      with: &conda
         environment-name: stir-viewer
         create-args: >-
           python=${{ matrix.python-version }}
@@ -71,9 +80,20 @@ jobs:
           pyside6
           pyqtgraph>=0.13.7
           pytest
+          pytest-xdist
           pip
         cache-environment: true
         cache-downloads: true
+
+    - name: Wait before trying the conda set-up again
+      if: steps.conda.outcome == 'failure'
+      shell: bash               # the login shell needs the environment that is missing
+      run: sleep 10
+
+    - name: Setup conda environment (second try)
+      if: steps.conda.outcome == 'failure'
+      uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3.2.1
+      with: *conda
 
     - name: Qt system libraries (Linux)
       if: runner.os == 'Linux'
@@ -112,10 +132,13 @@ jobs:
     - name: pytest with real STIR
       run: |
         source scripts/ci_stir_env.sh
-        # the whole suite once, then the tests that read the file again on a second one
-        STIR_TEST_PROJDATA=stir_data/smalllong.hs python -m pytest -ra --junitxml=pytest-smalllong.xml 2>&1 | tee pytest.log
+        # the whole suite once, in parallel as in test.yml, then the tests that read the file again on a second one
+        STIR_TEST_PROJDATA=stir_data/smalllong.hs python -m pytest -n auto --dist loadfile --max-worker-restart=0 \
+          -ra --junitxml=pytest-smalllong.xml 2>&1 | tee pytest.log
         STIR_TEST_PROJDATA=stir_data/Utahscat600k_ca_seg4.hs python -m pytest -ra --junitxml=pytest-Utahscat600k_ca_seg4.xml \
           tests/stir_interface 2>&1 | tee -a pytest.log
+        # pytest-xdist can end with success after an internal error or a crash while it collects the tests
+        if grep -E "^INTERNALERROR|xdist: .*crashed" pytest.log; then echo "::error::pytest lost tests"; exit 1; fi
         # -ra lists the skipped tests; the real-STIR tests must have run
         if ! grep -q "[1-9][0-9]* passed" pytest.log; then echo "::error::no test ran"; exit 1; fi
         if grep -E "SKIPPED.*test_real_stir_integration" pytest.log; then echo "::error::real-STIR tests were skipped"; exit 1; fi

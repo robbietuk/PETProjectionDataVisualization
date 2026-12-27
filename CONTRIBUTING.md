@@ -8,8 +8,13 @@ cd PETProjectionDataVisualization
 python -m venv .venv && . .venv/bin/activate      # Python 3.11 or newer
 pip install -e ".[test]" pre-commit
 pre-commit install                                  # runs the checks below on every git commit
-QT_QPA_PLATFORM=offscreen pytest                    # the same command CI runs
+QT_QPA_PLATFORM=offscreen pytest                    # the same tests CI runs
+QT_QPA_PLATFORM=offscreen pytest -n auto --dist loadfile --max-worker-restart=0      # in parallel, as CI does
 ```
+
+Pull requests and pushes to `main` test every supported Python once, on Linux or Windows, and run one Mac test, in
+the **real STIR** workflow. Every Python on every system is tested before a release, and on demand with **Actions** ›
+**tests** or **real STIR** › **Run workflow**.
 
 The real-STIR tests run only where `import stir` works. Use a conda environment with conda-forge
 `stir` and point the tests at a file with `STIR_TEST_PROJDATA=/path/to/file.hs`.
@@ -21,6 +26,18 @@ changes before they reach a conda-forge release. A failure comments on the one o
 (`scripts/ci_tracking_issue.sh`). The workflow is
 [.github/workflows/stir-master.yml](.github/workflows/stir-master.yml); run it by hand from the Actions tab
 (**STIR master** › **Run workflow**), optionally on another STIR branch, tag or commit.
+
+### Test coverage
+
+```sh
+QT_QPA_PLATFORM=offscreen pytest --cov              # the lines and branches of the package that no test runs
+QT_QPA_PLATFORM=offscreen pytest --cov --cov-report=html      # the same as pages: open htmlcov/index.html
+```
+
+One job of the **tests** workflow (Ubuntu, Python 3.13) measures the same. Its summary, on the page of the run, has
+the table for the whole package and, on a pull request, the changed lines that no test runs. Those lines are also
+marked in the **Files changed** tab. This only informs: low coverage does not fail the check. The real-STIR tests run
+in another workflow and do not count here. The settings are in `pyproject.toml` under `[tool.coverage]`.
 
 ### VS Code
 
@@ -72,6 +89,19 @@ itself; on the command line, name the file:
 git blame --ignore-revs-file .git-blame-ignore-revs <file>
 ```
 
+### Updating the tools
+
+Dependabot (`.github/dependabot.yml`) looks for new releases every week, and proposes one when it is a week old:
+
+- one pull request for all the GitHub Actions
+- one for each linting tool in `.pre-commit-config.yaml`: the `rev` of each hook repository, and the PySide6,
+  Pillow and pytest that Pyrefly checks against
+
+If an update brings new findings, fix them on its pull request. These stay by hand:
+
+- the numpy that Pyrefly checks against, which stays at 2.4 while Python 3.11 is supported
+- the minimum versions in `pyproject.toml`. There is no lock file, so CI already installs the newest allowed releases.
+
 ## Type checking
 
 `src/`, `scripts/` and `packaging/` are type-checked with [Pyrefly](https://pyrefly.org) in strict mode, as a
@@ -81,9 +111,11 @@ pre-commit hook (so also in CI). The settings are in `pyproject.toml` under `[to
 ```sh
 pre-commit run pyrefly-check --all-files            # both checks, as CI runs them (pinned Pyrefly and dependencies)
 pre-commit run pyrefly-tests --all-files            # only the tests
-pip install pyrefly==1.5.3 && pyrefly check         # or directly, against the active environment
+pip install pyrefly==<version> && pyrefly check     # or directly, against the active environment
 pyrefly check -c tests/pyrefly.toml
 ```
+
+`<version>` is the `rev` of the Pyrefly hook in `.pre-commit-config.yaml`.
 
 The hooks check against numpy 2.4 (the newest numpy that installs on Python 3.11); a direct run uses the
 numpy of the active environment, whose stubs can differ slightly. CI runs the hooks.
@@ -91,7 +123,7 @@ numpy of the active environment, whose stubs can differ slightly. CI runs the ho
 What strict means here, for the package:
 
 - Every function and method annotates all parameters and its return type; generic classes get their type
-  arguments (`frozenset[str]`, `npt.NDArray[np.float32]`, `ChoiceOptions[SliceMode]`), and overriding methods
+  arguments (`frozenset[str]`, `npt.NDArray[np.float32]`, `ChoiceOptions[ImageType]`), and overriding methods
   carry `@override` (from `view/_compat.py`, since `typing.override` needs Python 3.12).
 - No `Any`, written or inferred. The one exception is the `StirObject` alias in
   `stir_interface/swig_gateway.py`: the SWIG `stir` module has no type information, and that file converts
@@ -114,11 +146,11 @@ fixture returns, so it checks nothing that is done with a parameter that has no 
 
 [guardlint](https://github.com/robbietuk/guardlint) checks what Ruff and Pyrefly can't, such as an `except` that
 hides an error, or a suppression with no reason. It runs as a pre-commit hook with its default rules and this project's
-own, which are in `lint/rules.py`. The settings are in `guardlint.toml`.
+own, which are in `lint/`: `rules.py`, and `mvvm_rules.py` for the boundary between model, view model and view. The settings are in `guardlint.toml`.
 
 ```sh
 pre-commit run guardlint --all-files                # the check, and each rule on its own examples
-pip install guardlint==0.3.0                        # for the commands below; the version pre-commit uses
+pip install guardlint==<version>                    # for the commands below; the hook's rev, without the "v"
 guardlint exceptions                                # every exception with its reason
 guardlint baseline                                  # take fixed findings out of the baseline
 ```
@@ -128,6 +160,9 @@ guardlint baseline                                  # take fixed findings out of
 - `guardlint-baseline.json` records the findings from before guardlint was added. They do not fail the check until
   their code changes. Then fix them, or write an exception. Do not record new ones; only a new rule may add to it,
   with `guardlint baseline --allow-more <plugin/rule>`.
+- `guardlint.toml` says which folder each MVVM rule is for. guardlint stops with an error if one of those folders is
+  renamed, so update the settings with it. The rules read the names of the model and view-model members from the code.
+  Run guardlint in the environment where the viewer is installed: without PySide6 and pyqtgraph it does not know what `self.vm` is.
 - A review comment that keeps coming back can become a rule in `lint/rules.py`, with a bad and a good example.
 
 ## Pull requests

@@ -135,3 +135,4 @@ def test_rings_are_unknown_without_ring_differences_or_between_rings():
     assert ring().ring_z(0, np.array([0.0])) is None
     rings = ring(ring_differences={-1: (0, 0), 0: (0, 0), 1: (0, 0)})
     assert rings.ring_z(0, np.array([-1.2])) is None and rings.ring_z(0, np.array([0.0])) is None
+    assert rings.ring_z(0, np.array([-1.7])) is None  # nearest to ring 1 (z = -2.5), but not on it

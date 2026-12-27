@@ -29,7 +29,7 @@ from typing import Any, TypeAlias, TypeVar
 import numpy as np
 import numpy.typing as npt
 
-from ..model.geometry import CYLINDRICAL_ONLY, NO_GEOMETRY, UNREADABLE_GEOMETRY, ScannerGeometry
+from ..model.geometry import GeometryNote, ScannerGeometry
 from .gateway import ProjDataLayout, StirNotFoundError
 from .leaked_arrays import ArrayReader
 from .stir_config import (
@@ -244,6 +244,25 @@ def _ring_differences(info: StirObject, h: dict[int, float]) -> dict[int, tuple[
     return result
 
 
+def _axial_positions(
+    info: StirObject, new_bin: Callable[..., StirObject], ranges: dict[int, tuple[int, int]], ring_spacing: float
+) -> dict[int, tuple[float, ...]] | None:
+    """``get_m`` of every axial position, by segment, worked out as STIR does: each segment is centred in the
+    scanner. None if that puts compressed data where no pair of rings is. Uncompressed data that is not centred
+    on the rings gets positions half a ring off, as in STIR, which only warns about it.
+
+    ``get_m`` itself must not be called for such data, for example compressed data with one axial position
+    trimmed off: STIR then throws where Python cannot catch it, which ends the process."""
+    result: dict[int, tuple[float, ...]] = {}
+    for seg, (first, last) in ranges.items():
+        step = float(info.get_sampling_in_m(new_bin(seg, 0, first, 0)))
+        two_per_ring = step < 0.75 * ring_spacing
+        if two_per_ring and (first + last) % 2:
+            return None
+        result[seg] = tuple((axial - (first + last) / 2) * step for axial in range(first, last + 1))
+    return result
+
+
 class SwigProjData:
     """Handle for one ``stir.ProjData``."""
 
@@ -289,21 +308,26 @@ class SwigProjData:
             extra["TOF mashing factor"] = str(mash)
         return extra
 
-    def geometry(self) -> ScannerGeometry | str:
+    def geometry(self) -> ScannerGeometry | GeometryNote:
         try:
             return self._read_geometry()
         except Exception:  # noqa: BLE001 - an extra: whatever goes wrong, the data can still be viewed
-            _log.warning("%s: %s", self.name, UNREADABLE_GEOMETRY, exc_info=True)
-            return UNREADABLE_GEOMETRY
+            _log.warning("%s: the scanner geometry could not be read", self.name, exc_info=True)
+            return GeometryNote.UNREADABLE
 
-    def _read_geometry(self) -> ScannerGeometry | str:
+    def _read_geometry(self) -> ScannerGeometry | GeometryNote:
         """Read the position of every bin. On a cylindrical scanner phi, s, m and h each depend only on the
         bin numbers they are read for here, which is not so for the other scanner types.
 
-        ``get_proj_data_info`` returns STIR's base class in Python, so the methods for detector and ring pairs
-        do not exist on it. Do not ask the scanner for ``get_num_transaxial_blocks``: for an unknown scanner
-        it divides by zero, which ends the process and cannot be caught."""
+        Depending on the version of STIR and on where the data came from, ``get_proj_data_info`` may return
+        STIR's base class in Python, which has no methods for detector and ring pairs.
+
+        Two STIR methods can end the process, which cannot be caught, so do not call them: ``get_m`` (see
+        ``_axial_positions``) and the scanner's ``get_num_transaxial_blocks``, which divides by zero for an
+        unknown scanner."""
         info = self._pd.get_proj_data_info()
+        if type(info).__name__.startswith(("ProjDataInfoBlocksOnCylindrical", "ProjDataInfoGeneric")):
+            return GeometryNote.NOT_CYLINDRICAL  # STIR 6.5 has these types, but no ``get_scanner`` for them in Python
         scanner = info.get_scanner()
         try:
             kind = str(scanner.get_scanner_geometry())
@@ -311,16 +335,22 @@ class SwigProjData:
         except AttributeError:
             kind = "Cylindrical"
         if kind != "Cylindrical":
-            return CYLINDRICAL_ONLY
+            return GeometryNote.NOT_CYLINDRICAL
         radius, spacing = float(scanner.get_effective_ring_radius()), float(scanner.get_ring_spacing())
         rings, detectors = int(scanner.get_num_rings()), int(scanner.get_num_detectors_per_ring())
         if min(radius, spacing, rings, detectors) <= 0:
-            return NO_GEOMETRY
+            return GeometryNote.MISSING
 
         lay, new_bin = self._layout, self._stir.Bin
+        # far more bins than detectors: a wrong header, and reading the position of each could take minutes
+        if max(lay.max_view - lay.min_view, lay.max_tangential - lay.min_tangential) > 10 * detectors:
+            return GeometryNote.UNREADABLE
         segments = range(lay.min_segment, lay.max_segment + 1)
         view, segment = lay.min_view, 0 if 0 in segments else lay.min_segment
         axial = lay.axial_ranges[segment][0]
+        m = _axial_positions(info, new_bin, {seg: lay.axial_ranges[seg] for seg in segments}, spacing)
+        if m is None:
+            return GeometryNote.UNREADABLE
         tangentials = range(lay.min_tangential, lay.max_tangential + 1)
         centre = min(tangentials, key=abs)
         s = tuple(float(info.get_s(new_bin(segment, view, axial, t))) for t in tangentials)
@@ -351,13 +381,7 @@ class SwigProjData:
             min_tangential=lay.min_tangential,
             s=s,
             min_axial={seg: lay.axial_ranges[seg][0] for seg in segments},
-            m={
-                seg: tuple(
-                    float(info.get_m(new_bin(seg, view, a, centre)))
-                    for a in range(lay.axial_ranges[seg][0], lay.axial_ranges[seg][1] + 1)
-                )
-                for seg in segments
-            },
+            m=m,
             h=h,
             min_tof=lay.min_tof,
             k=k,

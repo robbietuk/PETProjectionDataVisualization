@@ -24,7 +24,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | [`agent-triage.yml`](../.github/workflows/agent-triage.yml) | Triage | a new or reopened issue; `/triage`; the author replying while `agent:needs-info` | nothing. It returns JSON; the workflow posts one "Agent triage" comment and labels |
 | [`agent-implement.yml`](../.github/workflows/agent-implement.yml) | Implement | `/approve` on an issue, the label `agent:approved`, or a manual run | the branch `agent/issue-N`, the pull request, comments |
-| [`agent-pr.yml`](../.github/workflows/agent-pr.yml) | Review | every non-draft pull request from this repository (opened, pushed to, reopened, ready); `/review` | inline review comments only. The workflow posts one "Agent review" comment, a label and the `agent/review` status |
+| [`agent-pr.yml`](../.github/workflows/agent-pr.yml) | Review | CI finishing on a non-draft pull request from this repository; `/review` | nothing. The workflow posts the findings as inline comments, one "Agent review" comment, a label and the `agent/review` status |
 | [`agent-pr.yml`](../.github/workflows/agent-pr.yml) | Fix | a review that asks for changes on an `agent/` branch or a pull request labelled `agent:autofix`; `/fix` | that pull request's branch, comments |
 | [`agent-readme.yml`](../.github/workflows/agent-readme.yml) | README | a release published from `main` (not a pre-release); a manual run | the branch `docs/readme-<version>`, a pull request that corrects `README.md` and `docs/`. No pull request if nothing is out of date |
 | [`claude.yml`](../.github/workflows/claude.yml) | On demand | `@claude` in a comment or review | a `claude/...` branch, or the pull request's branch |
@@ -49,8 +49,8 @@ gh workflow run agent-pr.yml -f pr=34 -f mode=fix
 gh workflow run agent-triage.yml -f issue=12
 ```
 
-A review started this way (not by a push or `/review`) posts its findings only in the "Agent review"
-comment: the action offers inline comments only on pull request and comment events.
+A review started with `/review` or by hand waits for CI if it is still running, and takes the place of the
+automatic one for that commit.
 
 ### What "ready to merge" means
 
@@ -63,7 +63,7 @@ passed. The workflow, not the model, makes this call: failing CI or a blocking f
 - the "Agent review" comment says so.
 
 The maintainer merges with a merge commit. Each new push starts CI and the review again and replaces
-the status.
+the status. A review that a push overtakes is not published.
 
 ### Labels
 
@@ -120,9 +120,9 @@ This is a public repository, so anyone can open an issue or a pull request.
 - **Fork pull requests** get no secrets on the `pull_request` event, so they are not reviewed
   automatically. `/review` reviews them with the fork's files outside the checkout, stripped of agent
   configuration (`CLAUDE.md`, `.claude/`), read-only. The fix agent and `@claude` never run on them.
-- **Pull requests that change the agent workflows** are not reviewed by the agents: the Claude action
-  only runs workflow files identical to `main`'s. The review marks them "needs a human review" and sets
-  `agent/review` to success so that they can be merged; review those by hand.
+- **Pull requests that change the agent workflows** are reviewed by `main`'s copy of them, so the change
+  itself is not in use yet. A draft made ready after CI has finished is the exception: the Claude action refuses
+  to run a changed copy, and the review says so. Look at all of those by hand as well.
 - **Agents cannot merge.** The review agent has read-only tools. `gh pr merge` and `gh api` are blocked
   for the agents that write, and the Claude GitHub App cannot change `.github/workflows/`. Branch
   protection on `main` is the hard limit: without it, an agent with a push token could reach `main`.
@@ -134,8 +134,9 @@ This is a public repository, so anyone can open an issue or a pull request.
 
 ## Costs and limits
 
-- GitHub Actions minutes are free on a public repository. The review job waits for CI (up to 75
-  minutes) before it reviews, so that it can see the results.
+- GitHub Actions minutes are free on a public repository, but only 20 jobs run at once. So the review does
+  not wait in a job: each CI workflow starts it when it ends, and it goes ahead after the last one. A new
+  workflow that runs on pull requests must be added to the `workflow_run` list in `agent-pr.yml`.
 - Claude usage is billed to the credential in step 2: the plan's usage limits, or API tokens. Opus
   reviews and implementations cost the most. Set `AGENT_MODEL` to a Sonnet model to spend less.
 - The README agent runs once per release. If it opens a pull request, the review agent reviews that one like any other.

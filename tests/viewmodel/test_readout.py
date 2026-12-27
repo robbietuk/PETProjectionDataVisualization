@@ -5,8 +5,14 @@ import pytest
 
 from fakes import non_tof_source, small_demo
 from helpers import need
-from pet_projection_data_visualization.model import ProjDataset, SliceMode, TofMode
-from pet_projection_data_visualization.viewmodel import Corner, ProjectionPaneViewModel, readout_corner
+from pet_projection_data_visualization.model import ProjDataset
+from pet_projection_data_visualization.viewmodel import (
+    Corner,
+    ImageType,
+    ProjectionPaneViewModel,
+    TofDisplay,
+    readout_corner,
+)
 from pet_projection_data_visualization.viewmodel.readout import DEFAULT_CORNER, near_corner, near_for
 
 
@@ -53,7 +59,7 @@ def test_the_readout_names_every_index_of_the_bin_and_its_value():
     assert pane.readout == () and pane.readout_corner is DEFAULT_CORNER
     pane.hover_at(-7.0, 3.0)  # sinogram: x tangential, y view
     lines = dict(pane.readout)
-    sel = pane.selection
+    sel = pane._selection
     assert list(lines) == ["Segment", "View", "Axial", "Tangential", "TOF bin", "Value"]
     assert (lines["Segment"], lines["View"], lines["Axial"], lines["Tangential"]) == (
         str(need(sel).segment),
@@ -62,9 +68,9 @@ def test_the_readout_names_every_index_of_the_bin_and_its_value():
         "-7",
     )
     assert lines["TOF bin"] == str(need(sel).tof)
-    value = need(pane.dataset).slice(need(sel)).data[3, 0]
+    value = need(pane._dataset).slice(need(sel)).data[3, 0]
     assert lines["Value"] == f"{value:.6g}"
-    pane.set_tof_mode(TofMode.SUM)
+    pane.set_tof_mode(TofDisplay.SUM)
     assert dict(pane.readout)["TOF"] == "Sum of 5 bins"
     pane.hover_leave()
     assert pane.readout == ()
@@ -72,11 +78,11 @@ def test_the_readout_names_every_index_of_the_bin_and_its_value():
 
 def test_the_readout_follows_the_image_type():
     pane = _pane(small_demo())
-    pane.set_slice_mode(SliceMode.TANGENTIAL)  # x axial, y view
+    pane.set_slice_mode(ImageType.TANGENTIAL)  # x axial, y view
     pane.hover_at(2.0, 5.0)
     lines = dict(pane.readout)
     assert (
-        lines["Axial"] == "2" and lines["View"] == "5" and lines["Tangential"] == str(need(pane.selection).tangential)
+        lines["Axial"] == "2" and lines["View"] == "5" and lines["Tangential"] == str(need(pane._selection).tangential)
     )
 
 

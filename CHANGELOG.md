@@ -129,10 +129,16 @@ first release, everything under Unreleased below is the work since the viewer wa
 
 ### Fixed
 
+- The number boxes for the segment, axial position, view, tangential position and TOF bin show their number
+  again with PySide6 6.11.3 and 6.12.0, where they were empty (#214).
+
 These came out of two independent code reviews, before the split from STIR:
 
 - A failed load or slice read leaves the previous data, selection and widgets exactly as they were.
 - The TOF profile under a resting cursor updates whenever the slice changes.
+- Whole-number counts up to 16,777,216 (2^24) are shown with every digit in the cursor readout, the slice
+  information and the profile titles; they used to be rounded to 6 digits, so neighbouring pixels could show
+  the same number. The tiles under the image stay short.
 - The global level range covers every TOF bin, so levels locked to it do not change during playback.
 - The `(segment, tof)` overload of `get_segment_by_view` is used, which every `ProjData` subclass
   has.
@@ -144,6 +150,8 @@ These came out of two independent code reviews, before the split from STIR:
   On 33-bin synthetic data the peak went from about 2.4 GiB to 1.3 GiB.
 - The caches are no longer limited to a fixed number of segments, so data that fits in `--cache-size`
   is read only once.
+- A level typed with thousands separators, such as `1,000`, is read as 1000 instead of 1. A decimal comma still
+  works, `1,5` is 1.5 and `0,125` is 0.125, except before exactly three digits: type `2.125`, because `2,125` is 2125.
 - Two tests assumed POSIX paths and failed on Windows.
 - A PySide6 crash during interpreter shutdown no longer fails the Linux/Python 3.11 test run.
 - Python 3.11 with PySide6 6.12.0 on Linux aborted after a few seconds of playback ("deallocating None",
@@ -163,11 +171,18 @@ These came out of two independent code reviews, before the split from STIR:
 - Memory grew with every segment or sinogram read from a STIR file, because the arrays from STIR's
   `as_array()` (6.4.0 and 6.5.0) are never freed. The viewer now frees them.
 - The viewer warns when it can't check the axis order of STIR data, instead of skipping the check in silence.
+- Every `launch()` from Python kept its window, its data cache (up to 1 GiB) and the open file until Python
+  ended. They are now freed when the window is closed (#103).
+- `launch()` now blocks until its window is closed also when a Qt event loop is already running, where it
+  returned -1 at once, and no longer waits for other windows of the calling program to close (#103).
 - A STIR header that does not match its data file no longer opens without a word. A data file more than 5% shorter
-  than its header describes, or compressed by a Siemens scanner, is refused. With any other
+  than its header describes is refused. With any other
   size difference, when STIR had to guess the number format or the byte order, or when the values are impossible for
   projection data, noisy or not, it opens with a warning. A pop-up names the file, and its *Open log* button opens the
   new log file (`viewer.log` in the config folder), which explains what is wrong.
+- The path box shows the loaded file again when the file already open is opened after another path failed to load.
+- Data compressed by a Siemens scanner is refused with a message that says so, and no longer shows as noise. STIR
+  cannot uncompress it. The log says what to do.
 
 ### Changed
 

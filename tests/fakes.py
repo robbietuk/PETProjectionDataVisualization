@@ -233,7 +233,7 @@ class FakeScanner:
 class FakeProjDataInfo:
     """Where the bins of ``FakeProjData`` lie. s0 is not 0, as with an even number of tangential positions."""
 
-    PHI0, S0, HALF_DISTANCE = 0.1, 3.0, 10.0
+    PHI0, S0, HALF_DISTANCE, SAMPLING = 0.1, 3.0, 10.0, 5.0
 
     def __init__(self, scanner: FakeScanner):
         self.scanner = scanner
@@ -247,8 +247,11 @@ class FakeProjDataInfo:
     def get_s(self, b):
         return self.S0 + 20.0 * b.tangential
 
+    def get_sampling_in_m(self, b):
+        return self.SAMPLING
+
     def get_m(self, b):
-        return 5.0 * b.axial - 7.5 + 2.5 * abs(b.segment)
+        raise AssertionError("ends the whole process for some trimmed data: must not be called")
 
     def get_tantheta(self, b):
         return self.HALF_DISTANCE * b.segment / math.sqrt(100.0**2 - self.get_s(b) ** 2)
@@ -275,7 +278,9 @@ class FakeProjData:
         }
         self.transpose = transpose
 
-    get_min_segment_num = lambda self: -1  # noqa: E731
+    def get_min_segment_num(self) -> int:
+        return -1
+
     get_max_segment_num = lambda self: 1  # noqa: E731
     get_min_view_num = lambda self: 0  # noqa: E731
     get_max_view_num = lambda self: 3  # noqa: E731
@@ -284,10 +289,10 @@ class FakeProjData:
     get_min_tof_pos_num = lambda self: -1  # noqa: E731
     get_max_tof_pos_num = lambda self: 1  # noqa: E731
 
-    def get_min_axial_pos_num(self, segment):
+    def get_min_axial_pos_num(self, segment) -> int:
         return 0
 
-    def get_max_axial_pos_num(self, segment):
+    def get_max_axial_pos_num(self, segment) -> int:
         return 3 + (1 - abs(segment)) - 1
 
     def get_segment_by_view(self, seg_or_idx, tof=0):

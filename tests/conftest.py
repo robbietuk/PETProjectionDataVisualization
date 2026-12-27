@@ -45,6 +45,27 @@ def _private_config_dir(tmp_path_factory, monkeypatch):
     monkeypatch.delenv("PET_PDV_STIR_RESTARTED", raising=False)
 
 
+def _encodable(value):
+    """``value`` with each half of a surrogate pair written out (``\\udce9``), in nested lists and dicts too."""
+    if isinstance(value, str):
+        return value.encode("utf-8", "backslashreplace").decode("utf-8")
+    if isinstance(value, dict):
+        return {_encodable(k): _encodable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_encodable(v) for v in value)
+    return value
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_report_to_serializable():
+    """pytest-xdist cannot send such text, which file names that are not UTF-8 have.
+
+    It then stops the run, and sometimes reports success without the failed test.
+    """
+    outcome = yield
+    outcome.force_result(_encodable(outcome.get_result()))
+
+
 def pytest_sessionfinish(session, exitstatus):
     global _exit_status
     _exit_status = int(exitstatus)
@@ -57,7 +78,10 @@ def _skip_interpreter_shutdown(config) -> bool:
     exit code 134), seen on Linux CI with Python 3.11 after every test had passed. That was most likely the
     PySide6 6.12.0 reference-count bug that ``protect_singletons`` above now guards against; this stays as a
     second line of defence for interpreter shutdown. Locally, in IDE runners,
-    under ``coverage``, or when pytest is called in-process (``pytest.main``), normal shutdown is kept.
+    or when pytest is called in-process (``pytest.main``), normal shutdown is kept.
+
+    ``pytest --cov`` has saved its data by then. ``coverage run -m pytest`` saves only at a normal shutdown, so
+    with ``CI`` set it loses everything: measure with ``pytest --cov``.
     """
     return (
         bool(os.environ.get("CI"))

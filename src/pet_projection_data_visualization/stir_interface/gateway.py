@@ -14,7 +14,7 @@ from typing import Protocol, runtime_checkable
 import numpy as np
 import numpy.typing as npt
 
-from ..model.geometry import ScannerGeometry
+from ..model.geometry import GeometryNote, ScannerGeometry
 from ..model.stir_setup import StirNotFoundError
 
 __all__ = ["ProjDataLayout", "StirGateway", "StirNotFoundError", "StirProjDataHandle"]
@@ -47,8 +47,8 @@ class StirProjDataHandle(Protocol):
         """Best-effort descriptive (label, value) pairs; may be empty."""
         ...
 
-    def geometry(self) -> ScannerGeometry | str:
-        """Where the bins lie in the scanner, or a short note for the user saying why that is not known.
+    def geometry(self) -> ScannerGeometry | GeometryNote:
+        """Where the bins lie in the scanner, or the reason why that is not known.
         Never raises: a file without usable geometry can still be viewed."""
         ...
 

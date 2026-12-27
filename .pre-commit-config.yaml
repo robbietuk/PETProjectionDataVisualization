@@ -28,6 +28,7 @@ repos:
     # comes from the stubs in typings/.
     # pytest is only for the tests, in the same list so that both hooks share one environment.
     # numpy 2.4 (not 2.5) because it still installs on Python 3.11, the oldest version the package supports.
+    # Dependabot updates the others, but not numpy (.github/dependabot.yml).
     additional_dependencies: &pyrefly-deps [numpy==2.4.6, pillow==13.0.0, PySide6-Essentials==6.12.0, pytest==9.1.1]
   - id: pyrefly-check
     alias: pyrefly-tests
@@ -36,13 +37,16 @@ repos:
     args: [--config, tests/pyrefly.toml]
     additional_dependencies: *pyrefly-deps
 - repo: https://github.com/robbietuk/guardlint-pre-commit
-  rev: v0.3.0  # the guardlint version; settings are in guardlint.toml, this project's own rules in lint/rules.py
+  rev: v0.3.0  # the guardlint version; settings are in guardlint.toml, this project's own rules in lint/
   hooks:
   - id: guardlint
+    # so that the MVVM rules know what `self.vm` is inside a widget
+    additional_dependencies: &guardlint-deps [PySide6-Essentials==6.12.0, pyqtgraph==0.14.0]
   - id: guardlint
     alias: guardlint-rules
     name: guardlint (the rules on their own examples)
     entry: guardlint test
+    additional_dependencies: *guardlint-deps
     files: ^(guardlint\.toml|lint/.*\.py|\.pre-commit-config\.yaml)$
     types_or: [python, toml, yaml]
     pass_filenames: false

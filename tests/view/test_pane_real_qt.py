@@ -15,11 +15,19 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from fakes import non_tof_source, small_demo
 from helpers import as_is, need
-from pet_projection_data_visualization.model import NO_GEOMETRY, SliceMode
+from pet_projection_data_visualization.model import GeometryNote
 from pet_projection_data_visualization.view.styling import apply_theme
 from pet_projection_data_visualization.view.theme import LIGHT
 from pet_projection_data_visualization.view.window import ViewerWindow
-from pet_projection_data_visualization.viewmodel import Camera, Corner, LevelMode, LineMode, ViewerViewModel
+from pet_projection_data_visualization.viewmodel import (
+    Camera,
+    Corner,
+    ImageType,
+    LevelMode,
+    LineMode,
+    ViewerViewModel,
+    formatting,
+)
 
 
 @pytest.fixture(scope="module")
@@ -359,7 +367,7 @@ def test_a_level_that_could_not_be_applied_does_not_stay_in_its_box(win: ViewerW
 
     edit = win.pane.level_edits["high"]
     before = edit.text()
-    monkeypatch.setattr(win.vm.pane.dataset, "slice", gone)
+    monkeypatch.setattr(win.vm.pane._dataset, "slice", gone)
     edit.setText("777")
     edit.editingFinished.emit()
     assert "drive gone" in need(win.vm.error) and edit.text() == before
@@ -469,7 +477,9 @@ def test_demo_card_says_the_scanner_is_invented_and_a_note_replaces_the_view(win
     win.vm.load(non_tof_source())
     app.processEvents()
     assert dock.title_label.text() == "SCANNER VIEW"
-    assert win.pane.scanner_view.isHidden() and win.pane.scanner_note.text() == NO_GEOMETRY
+    assert win.pane.scanner_view.isHidden() and win.pane.scanner_note.text() == formatting.describe_geometry_note(
+        GeometryNote.MISSING
+    )
     assert dock.height() < 120  # the plots get the room
     win.vm.load(small_demo())
     app.processEvents()
@@ -477,23 +487,23 @@ def test_demo_card_says_the_scanner_is_invented_and_a_note_replaces_the_view(win
 
 
 def test_arrow_keys_rotate_the_focused_view_and_do_not_step_the_slice(win, app):
-    view, sel, camera = win.pane.scanner_view, win.vm.pane.selection, win.pane.scanner_view.camera
+    view, sel, camera = win.pane.scanner_view, win.vm.pane._selection, win.pane.scanner_view.camera
     view.setFocus()
     assert win.focusWidget() is view
     win._on_shortcut(QtCore.Qt.Key.Key_Right)  # what the window's shortcut runs
-    assert view.camera != camera and win.vm.pane.selection == sel
+    assert view.camera != camera and win.vm.pane._selection == sel
     win.pages.setFocus()
     camera = view.camera
     win._on_shortcut(QtCore.Qt.Key.Key_Right)
-    assert view.camera == camera and win.vm.pane.selection.axial == sel.axial + 1
+    assert view.camera == camera and win.vm.pane._selection.axial == sel.axial + 1
 
 
 def test_using_the_view_changes_no_selection(win, app):
-    view, sel = win.pane.scanner_view, win.vm.pane.selection
+    view, sel = win.pane.scanner_view, win.vm.pane._selection
     view.setFocus()
     for key in (QtCore.Qt.Key.Key_Up, QtCore.Qt.Key.Key_Plus, QtCore.Qt.Key.Key_Home, QtCore.Qt.Key.Key_Left):
         _press(app, view, key)
-    assert win.vm.pane.selection == sel and win.vm.pane.frozen_at is None
+    assert win.vm.pane._selection == sel and win.vm.pane.frozen_at is None
 
 
 @pytest.mark.parametrize("focus", ["view", "preset"])
@@ -510,9 +520,9 @@ def test_a_vanishing_scanner_view_gives_the_keys_back_to_the_slice(win, app, foc
         win.vm.pane.set_show_scanner_view(False)
     app.processEvents()
     assert win.focusWidget() is win.pages
-    axial, mode = win.vm.pane.selection.axial, win.vm.pane.line_mode
+    axial, mode = win.vm.pane._selection.axial, win.vm.pane.line_mode
     win._on_shortcut(QtCore.Qt.Key.Key_Right)
-    assert win.vm.pane.selection.axial == axial + 1 and win.vm.pane.line_mode is mode
+    assert win.vm.pane._selection.axial == axial + 1 and win.vm.pane.line_mode is mode
 
 
 def test_face_view_is_offered_only_with_a_view_to_face(win, app):
@@ -522,12 +532,12 @@ def test_face_view_is_offered_only_with_a_view_to_face(win, app):
     assert button.isEnabled()
     vm.release_freeze()
     assert not button.isEnabled()
-    vm.set_slice_mode(SliceMode.VIEWGRAM)
+    vm.set_slice_mode(ImageType.VIEWGRAM)
     assert button.isEnabled()
     win.activateWindow()
     app.processEvents()
     button.setFocus()
-    vm.set_slice_mode(SliceMode.SINOGRAM)
+    vm.set_slice_mode(ImageType.SINOGRAM)
     assert not button.isEnabled() and win.focusWidget() is win.pages
 
 
@@ -543,7 +553,7 @@ def test_the_camera_stays_when_the_slice_changes(win):
     view = win.pane.scanner_view
     view.set_camera(view.camera.rotated(30, 10))
     camera = view.camera
-    win.vm.pane.set_slice_mode(SliceMode.VIEWGRAM)
+    win.vm.pane.set_slice_mode(ImageType.VIEWGRAM)
     win.vm.pane.step("view", 2)
     assert view.camera == camera
 
@@ -551,7 +561,7 @@ def test_the_camera_stays_when_the_slice_changes(win):
 def test_the_scanner_view_shows_the_viewgram_in_the_images_colours(win):
     vm, view = win.vm.pane, win.pane.scanner_view
     assert view._image is None  # a sinogram is not drawn in 3D
-    vm.set_slice_mode(SliceMode.VIEWGRAM)
+    vm.set_slice_mode(ImageType.VIEWGRAM)
     vm.set_colormap("grey")
     vm.set_manual_levels(1e6, 2e6)  # everything is below the levels: black
     shown = need(view._image)
@@ -568,7 +578,7 @@ def test_the_scanner_view_shows_the_viewgram_in_the_images_colours(win):
     vm.step("view", 1)
     vm.set_show_scanner_view(True)
     assert view._image is not None and view._image is not before
-    vm.set_slice_mode(SliceMode.TANGENTIAL)
+    vm.set_slice_mode(ImageType.TANGENTIAL)
     assert view._image is None
 
 
@@ -588,7 +598,7 @@ def test_presets_turn_the_camera_and_keep_the_zoom(win):
 
 def test_face_view_looks_along_the_lors_once(win):
     vm, view = win.vm.pane, win.pane.scanner_view
-    vm.set_slice_mode(SliceMode.VIEWGRAM)
+    vm.set_slice_mode(ImageType.VIEWGRAM)
     vm.set_value("view", 2)
     win.pane.preset_buttons["Face view"].click()
     camera = view.camera
@@ -626,7 +636,7 @@ def test_presets_are_reachable_with_tab_and_hidden_with_the_note(win, app):
 
 def test_the_line_plot_says_when_the_frozen_lor_is_not_on_the_image(win: ViewerWindow, app: QtWidgets.QApplication):
     pane = win.vm.pane
-    pane.set_slice_mode(SliceMode.VIEWGRAM)
+    pane.set_slice_mode(ImageType.VIEWGRAM)
     pane.set_value("segment", 0)
     _cursor_at(win, 0.5, 0.97)
     pane.toggle_freeze()
@@ -751,7 +761,7 @@ def test_a_long_slice_title_is_shortened_and_never_widens_the_window(win: Viewer
     for _ in range(5):
         app.processEvents()
     width, pane, label = win.width(), win.pane, win.pane.plot.titleLabel
-    for mode in SliceMode:
+    for mode in ImageType:
         for tof_button in win.tof_mode_control._buttons:
             win.vm.pane.set_slice_mode(mode)
             tof_button.click()
@@ -770,7 +780,7 @@ def test_the_slice_title_is_shortened_again_when_the_axis_takes_more_room(
     win: ViewerWindow, app: QtWidgets.QApplication
 ):
     win.resize(100, 700)  # as narrow as it gets
-    win.vm.pane.set_slice_mode(SliceMode.SINOGRAM)
+    win.vm.pane.set_slice_mode(ImageType.SINOGRAM)
     for _ in range(5):
         app.processEvents()
     label = win.pane.plot.titleLabel

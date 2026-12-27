@@ -10,7 +10,7 @@ from dataclasses import replace
 import numpy as np
 import numpy.typing as npt
 
-from ..model.geometry import NO_GEOMETRY, ScannerGeometry
+from ..model.geometry import GeometryNote, ScannerGeometry
 from ..model.header import HeaderMismatchError
 from ..model.info import ProjDataInfo
 from .gateway import StirGateway, StirProjDataHandle
@@ -35,7 +35,7 @@ class StirProjDataSource:
             max_tof=lay.max_tof,
             extra=dict(handle.metadata()),
             geometry=geometry if isinstance(geometry, ScannerGeometry) else None,
-            geometry_note=geometry if isinstance(geometry, str) else NO_GEOMETRY,
+            geometry_note=geometry if isinstance(geometry, GeometryNote) else GeometryNote.MISSING,
         )
 
     def get_segment(self, segment: int, tof_bin: int) -> npt.NDArray[np.float32]:
@@ -59,6 +59,8 @@ def open_stir_source(
         return StirProjDataSource(gateway.wrap(obj))
     filename = os.fspath(obj)
     header = InterfileHeader.read(filename)
+    if header is not None:
+        header.refuse_compressed()
     try:
         source = StirProjDataSource(gateway.open(filename))
     except OSError as exc:

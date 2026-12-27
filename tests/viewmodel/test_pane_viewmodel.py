@@ -5,8 +5,15 @@ import pytest
 
 from fakes import non_tof_source, small_demo
 from helpers import as_is, need
-from pet_projection_data_visualization.model import ProjDataset, SliceMode
-from pet_projection_data_visualization.viewmodel import LevelMode, ProjectionPaneViewModel, ViewerViewModel
+from pet_projection_data_visualization.model import DIMENSIONS, ProjDataset, SliceMode, TofMode
+from pet_projection_data_visualization.viewmodel import (
+    TOOLBAR_DIMENSIONS,
+    ImageType,
+    LevelMode,
+    ProjectionPaneViewModel,
+    TofDisplay,
+    ViewerViewModel,
+)
 
 
 class Broken:
@@ -27,13 +34,13 @@ def make_pane():
 
 def test_a_pane_works_without_a_window():
     pane, _, errors = make_pane()
-    assert pane.image is None and pane.dataset is None and pane.title == ""
+    assert pane.image is None and pane._dataset is None and pane.title == ""
     was_locked = pane.show_dataset(ProjDataset(small_demo()))
     assert was_locked is False and errors == []
     assert pane.image is not None and pane.levels is not None and "demo" in pane.title
     assert pane.tof_available and pane.tof_range == (0, 4)
-    pane.set_slice_mode(SliceMode.VIEWGRAM)
-    assert pane.slice_mode is SliceMode.VIEWGRAM
+    pane.set_slice_mode(ImageType.VIEWGRAM)
+    assert pane.slice_mode is ImageType.VIEWGRAM
 
 
 def test_default_callbacks_do_nothing():
@@ -67,12 +74,12 @@ def test_show_dataset_returns_whether_a_lock_was_dropped():
 def test_show_dataset_that_cannot_be_read_raises_and_changes_nothing():
     pane, _, _ = make_pane()
     pane.show_dataset(ProjDataset(small_demo()))
-    before = (pane.image, pane.selection, pane.title, pane.levels)
+    before = (pane.image, pane._selection, pane.title, pane.levels)
     notes = []
     pane.subscribe(notes.append)
     with pytest.raises(OSError, match="unreadable"):
         pane.show_dataset(ProjDataset(Broken(non_tof_source())))
-    assert (pane.image, pane.selection, pane.title, pane.levels) == before and notes == []
+    assert (pane.image, pane._selection, pane.title, pane.levels) == before and notes == []
 
 
 def test_the_window_view_model_owns_one_pane_and_relays_its_messages():
@@ -82,7 +89,7 @@ def test_the_window_view_model_owns_one_pane_and_relays_its_messages():
     vm.pane.set_level_mode(LevelMode.LOCKED)
     assert vm.status.startswith("Colour levels locked")
     vm.pane.lock_global_range()
-    need(vm.pane.dataset).global_range = lambda sel: (_ for _ in ()).throw(OSError("disk"))
+    need(vm.pane._dataset).global_range = lambda sel: (_ for _ in ()).throw(OSError("disk"))
     vm.pane.lock_global_range()
     assert vm.error and "disk" in vm.error and vm.status == vm.error
 
@@ -93,3 +100,36 @@ def test_window_state_is_separate_from_the_pane():
     assert vm.source_label == vm.pane.title and vm.loaded
     # guardlint: ignore[attributes/no-dynamic-access] the test is that these attributes do not exist
     assert not hasattr(vm, "levels") and not hasattr(vm.pane, "load")
+
+
+def test_every_dimension_of_the_model_has_a_place_in_the_toolbar():
+    assert TOOLBAR_DIMENSIONS == DIMENSIONS
+
+
+@pytest.mark.parametrize(("shown", "model"), [(ImageType, SliceMode), (TofDisplay, TofMode)])
+def test_the_views_choices_stand_for_the_models(shown, model):
+    assert [choice.name for choice in shown] == [mode.name for mode in model]
+
+
+def test_choices_reach_the_model_and_come_back_as_the_views_own():
+    pane = ProjectionPaneViewModel()
+    pane.show_dataset(ProjDataset(small_demo()))
+    for image_type in ImageType:
+        for tof in TofDisplay:
+            pane.set_slice_mode(image_type)
+            pane.set_tof_mode(tof)
+            selection = need(pane._selection)
+            assert (selection.slice_mode, selection.tof_mode) == (SliceMode[image_type.name], TofMode[tof.name])
+            assert pane.slice_mode is image_type and pane.tof_mode is tof
+
+
+@pytest.mark.parametrize("log_display", [False, True])
+@pytest.mark.parametrize("image_type", list(ImageType))
+def test_the_view_cannot_write_into_the_data_set(image_type: ImageType, log_display: bool):
+    pane = ProjectionPaneViewModel()
+    pane.show_dataset(ProjDataset(small_demo()))
+    pane.set_slice_mode(image_type)
+    pane.set_log_display(log_display)
+    data = need(pane.image).data
+    with pytest.raises(ValueError, match="read-only"):
+        data[0, 0] = 0

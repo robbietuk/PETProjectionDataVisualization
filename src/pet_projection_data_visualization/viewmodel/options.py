@@ -14,7 +14,6 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Final, Generic, TypeVar
 
-from ..model import SliceMode, TofMode
 from .playback import PlayMode
 from .profiles import LineMode
 
@@ -32,6 +31,23 @@ class LevelMode(Enum):
 
     ADAPTIVE = "Adaptive (per slice)"
     LOCKED = "Locked (constant)"
+
+
+class ImageType(Enum):
+    """What the image shows. The view's own choices: each stands for the model's ``SliceMode`` of the same name."""
+
+    SINOGRAM = "Sinogram"
+    VIEWGRAM = "Viewgram"
+    TANGENTIAL = "Tangential"
+
+
+class TofDisplay(Enum):
+    """One TOF bin, or all of them reduced. Each stands for the model's ``TofMode`` of the same name."""
+
+    BIN = "Bin"
+    SUM = "Sum"
+    MEAN = "Mean"
+    MAX = "Max"
 
 
 @dataclass(frozen=True)
@@ -77,12 +93,8 @@ class ChoiceOptions(Generic[T]):
         return self.labels[self.index_of(value)]
 
 
-SLICE_MODE_OPTIONS = ChoiceOptions.from_enum(
-    SliceMode, {SliceMode.SINOGRAM: "Sinogram", SliceMode.VIEWGRAM: "Viewgram", SliceMode.TANGENTIAL: "Tangential"}
-)
-TOF_MODE_OPTIONS = ChoiceOptions.from_enum(
-    TofMode, {TofMode.BIN: "Bin", TofMode.SUM: "Sum", TofMode.MEAN: "Mean", TofMode.MAX: "Max"}
-)
+SLICE_MODE_OPTIONS = ChoiceOptions.from_enum(ImageType)
+TOF_MODE_OPTIONS = ChoiceOptions.from_enum(TofDisplay)
 LEVEL_MODE_OPTIONS = ChoiceOptions.from_enum(LevelMode, {LevelMode.ADAPTIVE: "Adaptive", LevelMode.LOCKED: "Locked"})
 COLORMAP_OPTIONS = ChoiceOptions.from_values(COLORMAPS)
 PLAY_MODE_OPTIONS = ChoiceOptions.from_enum(PlayMode)

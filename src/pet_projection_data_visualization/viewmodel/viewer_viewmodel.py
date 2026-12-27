@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import json
 import logging
 import os
 from collections.abc import Callable, Mapping
@@ -19,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Concatenate, ParamSpec, TypeVar, cast
 
-from ..model import HeaderMismatchError, ProjDataset, ProjDataSource, StirNotFoundError
+from ..model import CompressedDataError, HeaderMismatchError, ProjDataset, ProjDataSource, StirNotFoundError
 from ..model.dataset import DEFAULT_CACHE_BYTES
 from . import formatting
 from .formatting import clean_path
@@ -124,6 +125,10 @@ class ViewerViewModel(ObservableObject):
         pane's display, profile and animation choices (see ``restore_settings``)."""
         return {"recent_files": list(self.recent_files), "pane": self.pane.settings()}
 
+    def settings_text(self) -> str:
+        """``settings`` as one line of text, for the view to store."""
+        return json.dumps(self.settings())
+
     # ---- commands --------------------------------------------------------------------
     @_command
     def restore_settings(self, saved: Mapping[str, object]) -> None:
@@ -138,6 +143,17 @@ class ViewerViewModel(ObservableObject):
             self.pane.restore_settings({str(k): v for k, v in cast(dict[object, object], pane).items()})
 
     @_command
+    def restore_settings_text(self, text: str) -> None:
+        """Restore what ``settings_text`` returned in an earlier session. A damaged text changes nothing."""
+        try:
+            saved: object = json.loads(text)
+        # guardlint: ignore[exceptions/no-silent-fallback] a damaged settings file must not stop the viewer
+        except ValueError:
+            return
+        if isinstance(saved, dict):
+            self.restore_settings({str(k): v for k, v in cast(dict[object, object], saved).items()})
+
+    @_command
     def load(self, obj: object) -> bool:
         """Load a path, ``stir.ProjData`` or ``ProjDataSource`` through the injected factory into the pane.
         On failure the previous data stays, ``error`` is set and False is returned."""
@@ -150,8 +166,9 @@ class ViewerViewModel(ObservableObject):
         except Exception as exc:  # noqa: BLE001 - any loader failure is reported, not raised
             _log.error("Could not load %s: %s", path or type(obj).__name__, exc)
             if isinstance(exc, HeaderMismatchError):
-                self._show_load_message("Error loading data", path)
-                why = "The log says why." if self._log_path else str(exc)
+                detail = "The data is compressed." if isinstance(exc, CompressedDataError) else ""
+                self._show_load_message("Error loading data", path, detail)
+                why = (detail or "The log says why.") if self._log_path else str(exc)
                 self._report_error(f"Could not load {Path(path).name}. {why}")
                 return False
             ask_for_stir = (
@@ -175,14 +192,14 @@ class ViewerViewModel(ObservableObject):
         self.window_title = f"{DEFAULT_TITLE} - {dataset.info.name}"
         self.source_label = dataset.info.name
         self.source_path = os.fspath(obj) if isinstance(obj, (str, os.PathLike)) else ""
+        self._mark_changed("source_path")  # the path box may hold a path that failed to load
         self.data_summary = formatting.data_summary(dataset.info, self.source_path)
         if self.source_path:
             self._remember(self.source_path)
         self.status = f"Loaded {dataset.info.name}" + ("  (colour levels unlocked)" if was_locked else "")
         if size := formatting.describe_size_difference(dataset.info.header):
             self.status += f"  (the data file is {size})"
-        selection = self.pane.selection
-        misread = selection is not None and dataset.looks_misread(selection)
+        misread = self.pane.looks_misread()
         _log.info("Loaded %s", path or dataset.info.name)
         if notes := formatting.describe_header_check(dataset.info.header, misread):
             _log.warning("%s may be shown wrongly.\n%s", path or dataset.info.name, notes)

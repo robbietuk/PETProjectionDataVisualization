@@ -9,14 +9,21 @@ import pytest
 from fakes import non_tof_source, small_demo
 from helpers import need
 from pet_projection_data_visualization.model import (
-    CYLINDRICAL_ONLY,
-    NO_GEOMETRY,
-    UNREADABLE_GEOMETRY,
+    GeometryNote,
     ProjDataset,
-    SliceMode,
-    TofMode,
 )
-from pet_projection_data_visualization.viewmodel import ProjectionPaneViewModel, Role, pane_viewmodel
+from pet_projection_data_visualization.viewmodel import (
+    ImageType,
+    ProjectionPaneViewModel,
+    Role,
+    TofDisplay,
+    pane_viewmodel,
+)
+from pet_projection_data_visualization.viewmodel.formatting import describe_geometry_note
+
+MISSING = describe_geometry_note(GeometryNote.MISSING)
+UNREADABLE = describe_geometry_note(GeometryNote.UNREADABLE)
+NOT_CYLINDRICAL = describe_geometry_note(GeometryNote.NOT_CYLINDRICAL)
 
 
 def pane_with(source, vm=None):
@@ -41,7 +48,7 @@ def markers(vm):
 
 
 def ends(vm, **lor):
-    return vm.dataset.info.geometry.lor_ends(**lor)
+    return vm._dataset.info.geometry.lor_ends(**lor)
 
 
 def test_scene_follows_the_slice_and_the_cursor(vm):
@@ -50,9 +57,9 @@ def test_scene_follows_the_slice_and_the_cursor(vm):
     vm.step("axial", 1)
     assert vm.scanner_scene is not before and vm.scanner_scene.fills[0][0, 2] != before.fills[0][0, 2]
     vm.hover_at(2, 4)  # tangential 2, view 4
-    sel = vm.selection
+    sel = vm._selection
     np.testing.assert_array_equal(markers(vm), [ends(vm, segment=0, view=4, axial=sel.axial, tangential=2)])
-    vm.set_slice_mode(SliceMode.VIEWGRAM)
+    vm.set_slice_mode(ImageType.VIEWGRAM)
     assert vm.scanner_scene.panel is not None
 
 
@@ -61,7 +68,7 @@ def test_frozen_lor_stays_in_the_scene_when_the_slice_changes(vm):
     frozen = markers(vm)
     vm.step("axial", 1)
     vm.step("segment", 1)
-    vm.set_slice_mode(SliceMode.TANGENTIAL)
+    vm.set_slice_mode(ImageType.TANGENTIAL)
     np.testing.assert_array_equal(markers(vm), frozen)
     vm.release_freeze()
     assert not np.array_equal(markers(vm), frozen)
@@ -83,15 +90,15 @@ def test_loading_while_hidden_then_showing_uses_the_new_scanner(vm):
     assert vm.scanner_scene is None
     vm.set_show_scanner_view(True)
     assert len(need(vm.scanner_scene).lit) == len(vm.scanner_boxes)
-    assert vm.scanner_boxes.cell_edges[-1] == vm.dataset.info.geometry.axial_length / 2
+    assert vm.scanner_boxes.cell_edges[-1] == vm._dataset.info.geometry.axial_length / 2
 
 
 def test_data_without_geometry_shows_its_note(vm):
     assert vm.scanner_note == "" and vm.scanner_title == "Scanner view (invented scanner)"
     pane_with(non_tof_source(), vm)
-    assert vm.scanner_note == NO_GEOMETRY and vm.scanner_title == "Scanner view"
-    pane_with(demo_with(geometry=None, geometry_note=CYLINDRICAL_ONLY), vm)
-    assert vm.scanner_note == CYLINDRICAL_ONLY
+    assert vm.scanner_note == MISSING and vm.scanner_title == "Scanner view"
+    pane_with(demo_with(geometry=None, geometry_note=GeometryNote.NOT_CYLINDRICAL), vm)
+    assert vm.scanner_note == NOT_CYLINDRICAL
     pane_with(small_demo(), vm)
     assert vm.scanner_note == "" and vm.scanner_scene is not None
 
@@ -117,13 +124,13 @@ def test_boxes_are_built_once_per_data_set_and_the_slice_once_per_slice(monkeypa
     )
     vm = pane_with(small_demo())
     for view in range(10):
-        vm.set_slice_mode(SliceMode.VIEWGRAM)
+        vm.set_slice_mode(ImageType.VIEWGRAM)
         vm.set_value("view", view)
     assert len(boxes) == 1
     slices.clear()
     for x in range(-3, 4):
         vm.hover_at(x, 2)
-    vm.set_tof_mode(TofMode.SUM)
+    vm.set_tof_mode(TofDisplay.SUM)
     assert not slices  # neither the cursor nor TOF changes the slice's shapes
 
 
@@ -137,7 +144,7 @@ def test_a_failing_scene_does_not_stop_the_slice_and_is_logged(monkeypatch, capl
     vm = pane_with(small_demo(), ProjectionPaneViewModel(on_error=errors.append))
     vm.step("axial", 1)
     assert vm.image is not None and not errors
-    assert vm.scanner_scene is None and vm.scanner_note == UNREADABLE_GEOMETRY
+    assert vm.scanner_scene is None and vm.scanner_note == UNREADABLE
     assert "ValueError: no" in caplog.text
 
 
@@ -172,7 +179,7 @@ def test_the_tof_part_follows_the_tof_bin(vm):
     first = part()
     vm.step("tof", 1)
     assert len(first) == len(part()) == 1 and not np.array_equal(first, part())
-    vm.set_tof_mode(TofMode.SUM)
+    vm.set_tof_mode(TofDisplay.SUM)
     assert not part()
 
 
@@ -183,16 +190,16 @@ def test_view_angle_comes_from_the_geometry_not_the_view_number():
     geometry = need(source.info.geometry)
     shifted = dataclasses.replace(geometry, phi=tuple(phi - 0.07 for phi in geometry.phi))
     source.info = dataclasses.replace(source.info, geometry=shifted)
-    pane_with(source, vm).set_slice_mode(SliceMode.VIEWGRAM)
+    pane_with(source, vm).set_slice_mode(ImageType.VIEWGRAM)
     vm.set_value("view", 3)
     assert vm.view_angle == pytest.approx(3 * np.pi / 12 - 0.07)
     assert pane_with(non_tof_source(), vm).view_angle is None
 
 
 def test_a_slice_with_every_view_has_only_the_frozen_lors_angle(vm):
-    vm.set_slice_mode(SliceMode.VIEWGRAM)
+    vm.set_slice_mode(ImageType.VIEWGRAM)
     vm.set_value("view", 3)
-    vm.set_slice_mode(SliceMode.SINOGRAM)
+    vm.set_slice_mode(ImageType.SINOGRAM)
     assert vm.view_angle is None  # not the one left over from the viewgram
     vm.click_at(2, 4)
     assert vm.view_angle == pytest.approx(4 * np.pi / 12)
@@ -203,12 +210,12 @@ def test_a_slice_with_every_view_has_only_the_frozen_lors_angle(vm):
 def test_a_geometry_of_other_bins_is_refused_at_once(caplog):
     geometry = need(small_demo().info.geometry)
     vm = pane_with(demo_with(geometry=dataclasses.replace(geometry, phi=geometry.phi[:3])))
-    assert vm.scanner_boxes is None and vm.scanner_note == UNREADABLE_GEOMETRY and vm.view_angle is None
+    assert vm.scanner_boxes is None and vm.scanner_note == UNREADABLE and vm.view_angle is None
     assert "not that of the data's bins" in caplog.text
 
 
 def test_the_same_data_set_shown_again_keeps_its_scene(vm):
-    vm.show_dataset(vm.dataset)
+    vm.show_dataset(vm._dataset)
     assert vm.scanner_scene is not None
 
 
@@ -231,7 +238,7 @@ def test_the_cursor_outside_the_ring_marks_nothing():
     assert markers(vm)
     vm.hover_at(geometry.min_tangential, 2)
     assert vm.readout and not markers(vm)
-    vm.set_slice_mode(SliceMode.TANGENTIAL)
+    vm.set_slice_mode(ImageType.TANGENTIAL)
     vm.set_value("tangential", geometry.min_tangential)
     outside = need(vm.scanner_scene)
     assert not outside.lines and not outside.lit.any()

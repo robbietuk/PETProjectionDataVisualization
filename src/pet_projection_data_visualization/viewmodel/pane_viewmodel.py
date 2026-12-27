@@ -21,14 +21,13 @@ import functools
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from typing import Concatenate, ParamSpec, TypeVar
+from typing import Concatenate, Final, ParamSpec, TypeVar
 
 import numpy as np
 import numpy.typing as npt
 
 from ..model import (
-    NO_GEOMETRY,
-    UNREADABLE_GEOMETRY,
+    GeometryNote,
     ProjDataInfo,
     ProjDataset,
     Selection,
@@ -40,7 +39,7 @@ from ..model import (
 )
 from . import formatting
 from .observable import ObservableObject, Observed
-from .options import COLORMAPS, LevelMode
+from .options import COLORMAPS, ImageType, LevelMode, TofDisplay
 from .playback import PlayMode, next_play_value
 from .profiles import (
     FreeLine,
@@ -70,6 +69,7 @@ DIM_LABELS = {
     "tangential": "Tangential position",
     "tof": "TOF bin",
 }
+TOOLBAR_DIMENSIONS: Final = tuple(DIM_LABELS)  # every axis that can have a toolbar row, from top to bottom
 DIM_NOUNS = {dim: label if label.startswith("TOF") else label.lower() for dim, label in DIM_LABELS.items()}
 MIN_FPS, MAX_FPS = 1, 30
 SCANNER_TITLE = "Scanner view"
@@ -157,6 +157,13 @@ class _LevelLock:
         return float(np.expm1(self.lo)), float(np.expm1(self.hi))
 
 
+def _read_only(data: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:
+    """``data`` for the view, which cannot write to it: it may be the data set's cached segment, not a copy."""
+    shown = data.view()
+    shown.flags.writeable = False
+    return shown
+
+
 def _min_span(value: float) -> float:
     """Smallest usable width of a level range starting at ``value`` (for constant data)."""
     return max(abs(value) * 1e-6, float(np.finfo(np.float32).tiny))
@@ -190,8 +197,8 @@ class ProjectionPaneViewModel(ObservableObject):
     # ---- observable state (read-only for the view) --------------------------------
     title: Observed[str] = Observed("")  # name of the data set shown in this pane
     axis_rows: Observed[tuple[AxisRow, ...]] = Observed(())  # the slice toolbar's rows, in order
-    slice_mode: Observed[SliceMode] = Observed(SliceMode.SINOGRAM)
-    tof_mode: Observed[TofMode] = Observed(TofMode.BIN)
+    slice_mode: Observed[ImageType] = Observed(ImageType.SINOGRAM)
+    tof_mode: Observed[TofDisplay] = Observed(TofDisplay.BIN)
     tof_available: Observed[bool] = Observed(False)
     tof_range: Observed[tuple[int, int] | None] = Observed(None)  # (first, last) TOF bin; None for non-TOF data
     can_play: Observed[bool] = Observed(False)  # Space (``toggle_play``) can play the axis played last
@@ -253,14 +260,12 @@ class ProjectionPaneViewModel(ObservableObject):
         self._play_axial: int | None = None  # the axial position to keep while the segments play
         self._play_direction = 1  # +1 or -1; turns round at the ends in BOUNCE mode
 
-    # ---- read access for tests and views --------------------------------------------
+    # ---- read access ------------------------------------------------------------------
     @property
-    def selection(self) -> Selection | None:
-        return self._selection
-
-    @property
-    def dataset(self) -> ProjDataset | None:
-        return self._dataset
+    def scanner_image(self) -> DisplayImage | None:
+        """The image to paint into the 3D scanner view: a viewgram, while that view is shown."""
+        shown = self.show_scanner_view and not self.scanner_note and self.slice_mode is ImageType.VIEWGRAM
+        return self.image if shown else None
 
     @property
     def view_angle(self) -> float | None:
@@ -308,6 +313,11 @@ class ProjectionPaneViewModel(ObservableObject):
             "show_tof_overlay": self.show_tof_overlay,
             "show_scanner_view": self.show_scanner_view,
         }
+
+    def looks_misread(self) -> bool:
+        """Do the values on screen look as if the header gives a wrong number format or byte order?"""
+        current = self._current()
+        return current is not None and current[0].looks_misread(current[1])
 
     # ---- commands --------------------------------------------------------------------
     @_command
@@ -395,16 +405,16 @@ class ProjectionPaneViewModel(ObservableObject):
             self.step(sel.active_dimension, delta)
 
     @_command
-    def set_slice_mode(self, mode: SliceMode) -> None:
+    def set_slice_mode(self, mode: ImageType) -> None:
         if (current := self._current()) is not None:
             _, sel = current
-            self._show(sel.with_slice_mode(mode))
+            self._show(sel.with_slice_mode(SliceMode[mode.name]))
 
     @_command
-    def set_tof_mode(self, mode: TofMode) -> None:
+    def set_tof_mode(self, mode: TofDisplay) -> None:
         if (current := self._current()) is not None:
             _, sel = current
-            self._show(sel.with_tof_mode(mode))
+            self._show(sel.with_tof_mode(TofMode[mode.name]))
 
     @_command
     def set_playing(self, playing: bool) -> None:
@@ -737,8 +747,8 @@ class ProjectionPaneViewModel(ObservableObject):
         redrawn = dataset is self._dataset and sel == self._selection  # only the levels or the log display changed
         self._dataset, self._selection = dataset, sel
         info = dataset.info
-        self.slice_mode = sel.slice_mode
-        self.tof_mode = sel.tof_mode
+        self.slice_mode = ImageType[sel.slice_mode.name]
+        self.tof_mode = TofDisplay[sel.tof_mode.name]
         self.tof_marker = sel.tof if info.is_tof and sel.tof_mode is TofMode.BIN else None
         if self.play_axis is not None and play_blocker(info, sel, self.play_axis) is not None:
             self._set_play_axis(None)  # e.g. TOF collapsed, or the playing axis is now an image axis
@@ -748,14 +758,14 @@ class ProjectionPaneViewModel(ObservableObject):
         old = self.image
         rows, cols = image.shape
         new = DisplayImage(
-            rendered.display,
+            _read_only(rendered.display),
             image.col_origin - 0.5,
             image.row_origin - 0.5,
             float(cols),
             float(rows),
             image.row_axis,
             image.col_axis,
-            image.title,
+            formatting.slice_title(info, sel),
         )
         self.image = new
         if self._cursor is not None and old is not None:
@@ -769,7 +779,9 @@ class ProjectionPaneViewModel(ObservableObject):
             if self.log_display
             else ()
         )
-        self.info_text = formatting.describe_dataset(info) + "\n\n" + formatting.describe_slice(image, rendered.stats)
+        self.info_text = (
+            formatting.describe_dataset(info) + "\n\n" + formatting.describe_slice(new.title, image, rendered.stats)
+        )
         self.line_axis_names = line_axis_names(image)
         self._update_free_line()
         self.frozen_at = image_position(image, self._frozen) if self._frozen is not None else None
@@ -872,10 +884,10 @@ class ProjectionPaneViewModel(ObservableObject):
         self.scanner_scene = None
         self.scanner_boxes = None
         self.scanner_title = SCANNER_TITLE
-        self.scanner_note = info.geometry_note or NO_GEOMETRY
+        self.scanner_note = formatting.describe_geometry_note(info.geometry_note)
         if (geometry := info.geometry) is None:
             return
-        self.scanner_note = UNREADABLE_GEOMETRY
+        self.scanner_note = formatting.describe_geometry_note(GeometryNote.UNREADABLE)
         if not info.geometry_fits():
             _log.warning("%s: the scanner geometry is not that of the data's bins", info.name)
             return
@@ -905,7 +917,7 @@ class ProjectionPaneViewModel(ObservableObject):
             self.scanner_boxes = None
             self.scanner_scene = None
             self.scanner_title = SCANNER_TITLE
-            self.scanner_note = UNREADABLE_GEOMETRY
+            self.scanner_note = formatting.describe_geometry_note(GeometryNote.UNREADABLE)
 
     def _update_line_profile(self) -> None:
         if not self.show_line_profile:

@@ -13,7 +13,7 @@ from typing import Protocol, runtime_checkable
 import numpy as np
 import numpy.typing as npt
 
-from .geometry import NO_GEOMETRY, ScannerGeometry
+from .geometry import GeometryNote, ScannerGeometry
 from .header import HeaderReport
 
 
@@ -40,7 +40,7 @@ class ProjDataInfo:
     extra: dict[str, str] = field(default_factory=dict)
     # where the bins lie in the scanner, if known; otherwise ``geometry_note`` says why not
     geometry: ScannerGeometry | None = None
-    geometry_note: str = NO_GEOMETRY
+    geometry_note: GeometryNote = GeometryNote.MISSING
     header: HeaderReport | None = None  # for data described by a text header that was checked
 
     @property

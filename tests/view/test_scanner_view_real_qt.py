@@ -16,7 +16,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from fakes import small_demo
-from pet_projection_data_visualization.model import ProjDataset, SliceMode
+from pet_projection_data_visualization.model import ProjDataset
 from pet_projection_data_visualization.view.pane import colormap, coloured
 from pet_projection_data_visualization.view.scanner_view import ScannerView
 from pet_projection_data_visualization.view.theme import DARK, LIGHT
@@ -24,6 +24,7 @@ from pet_projection_data_visualization.viewmodel import (
     ALONG_AXIS,
     SIDE,
     Camera,
+    ImageType,
     ProjectionPaneViewModel,
     Role,
     ScannerScene,
@@ -61,13 +62,13 @@ def view_of(vm, palette=DARK, size=(300, 260)):
     view.setPalette(colours)
     view.set_scanner(vm.scanner_boxes)
     view.set_scene(vm.scanner_scene)
-    if vm.slice_mode is SliceMode.VIEWGRAM:
+    if vm.slice_mode is ImageType.VIEWGRAM:
         view.set_image(coloured(vm.image.data, vm.levels, colormap("viridis")))
     return view
 
 
 def view_angle(vm):
-    return vm.dataset.info.geometry.phi[vm.selection.view]
+    return vm._dataset.info.geometry.phi[vm._selection.view]
 
 
 def pixels(view):
@@ -83,7 +84,7 @@ def has_colour(view, colour):
 
 @pytest.mark.parametrize("palette", [DARK, LIGHT], ids=["dark", "light"])
 @pytest.mark.parametrize("segment", [0, 1])
-@pytest.mark.parametrize("mode", list(SliceMode))
+@pytest.mark.parametrize("mode", list(ImageType))
 def test_every_slice_type_paints(vm, palette, mode, segment):
     vm.set_slice_mode(mode)
     vm.set_value("segment", segment)
@@ -95,7 +96,7 @@ def test_every_slice_type_paints(vm, palette, mode, segment):
 
 
 def test_the_viewgram_image_is_on_the_panel_the_right_way_round(vm):
-    vm.set_slice_mode(SliceMode.VIEWGRAM)
+    vm.set_slice_mode(ImageType.VIEWGRAM)
     vm.hover_leave()
     view = view_of(vm)
     rows, columns = vm.image.data.shape
@@ -185,7 +186,7 @@ def test_the_wheel_event_is_accepted_so_the_column_does_not_scroll(vm):
 
 
 def test_edge_on_panel_tiny_widget_and_full_zoom_do_not_fail(vm):
-    vm.set_slice_mode(SliceMode.VIEWGRAM)
+    vm.set_slice_mode(ImageType.VIEWGRAM)
     for size in ((1, 1), (3, 200), (300, 260)):
         view = view_of(vm, size=size)
         view.setMinimumHeight(0)
@@ -206,7 +207,7 @@ def test_edge_on_panel_tiny_widget_and_full_zoom_do_not_fail(vm):
 
 @pytest.mark.parametrize("value", [0.0, 7.0, np.nan])
 def test_constant_and_nan_images_paint(vm, value):
-    vm.set_slice_mode(SliceMode.VIEWGRAM)
+    vm.set_slice_mode(ImageType.VIEWGRAM)
     view = view_of(vm)
     image = coloured(np.full(vm.image.data.shape, value, np.float32), (value, value + 1e-3), colormap("viridis"))
     view.set_image(image)
@@ -227,7 +228,7 @@ def test_colours_match_the_levels():
 
 
 def test_an_image_of_another_slice_is_not_drawn(vm):
-    vm.set_slice_mode(SliceMode.VIEWGRAM)
+    vm.set_slice_mode(ImageType.VIEWGRAM)
     view = view_of(vm)
     view.set_image(np.full((1, 1, 4), 255, np.uint8))
     view.grab()
@@ -327,7 +328,7 @@ def test_the_end_of_the_scanner_is_drawn_only_where_it_can_be_seen(vm):
 
 
 def test_lors_pass_in_front_of_the_viewgram_only_on_the_near_side(vm):
-    vm.set_slice_mode(SliceMode.VIEWGRAM)
+    vm.set_slice_mode(ImageType.VIEWGRAM)
     vm.hover_leave()
     whole = vm.scanner_scene
     view = view_of(vm)
@@ -347,13 +348,13 @@ def test_lors_pass_in_front_of_the_viewgram_only_on_the_near_side(vm):
 @pytest.mark.parametrize(
     ("mode", "segment", "part"),
     [
-        (SliceMode.SINOGRAM, 0, "fills"),
-        (SliceMode.SINOGRAM, 0, Role.OUTLINE),
-        (SliceMode.SINOGRAM, 1, Role.LOR),
-        (SliceMode.SINOGRAM, 1, Role.OUTLINE),
-        (SliceMode.VIEWGRAM, 0, Role.LOR),
-        (SliceMode.TANGENTIAL, 0, Role.LOR),
-        (SliceMode.TANGENTIAL, 0, Role.OUTLINE),
+        (ImageType.SINOGRAM, 0, "fills"),
+        (ImageType.SINOGRAM, 0, Role.OUTLINE),
+        (ImageType.SINOGRAM, 1, Role.LOR),
+        (ImageType.SINOGRAM, 1, Role.OUTLINE),
+        (ImageType.VIEWGRAM, 0, Role.LOR),
+        (ImageType.TANGENTIAL, 0, Role.LOR),
+        (ImageType.TANGENTIAL, 0, Role.OUTLINE),
     ],
 )
 def test_every_part_of_a_slice_is_drawn(vm, mode, segment, part):
@@ -408,7 +409,7 @@ def test_the_axes_in_the_corner_are_named_and_turned_like_the_scanner(vm):
 
 
 def test_enlarged_bins_keep_their_edges(vm):
-    vm.set_slice_mode(SliceMode.VIEWGRAM)
+    vm.set_slice_mode(ImageType.VIEWGRAM)
     view = view_of(vm)
     image = np.zeros((*vm.image.data.shape, 4), np.uint8)
     image[..., 3] = 255
@@ -424,7 +425,7 @@ def test_enlarged_bins_keep_their_edges(vm):
 
 # ---- the mouse ----------------------------------------------------------------------------------------
 def test_a_new_image_replaces_the_one_on_the_panel(vm):
-    vm.set_slice_mode(SliceMode.VIEWGRAM)
+    vm.set_slice_mode(ImageType.VIEWGRAM)
     view = view_of(vm)
     before = pixels(view)
     view.set_image(np.full((*vm.image.data.shape, 4), 255, np.uint8))

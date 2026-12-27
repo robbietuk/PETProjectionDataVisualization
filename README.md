@@ -194,7 +194,7 @@ STIR it uses. conda-forge's STIR needs this to read `.hs` files.
 
 ### 3. From Python
 
-`launch` blocks until the window is closed. It takes a filename, a `stir.ProjData` object you already have
+`launch` blocks until the window is closed, then frees the memory and the file it used. It takes a filename, a `stir.ProjData` object you already have
 (for example one you just forward projected into), or nothing:
 
 ```python
@@ -337,7 +337,9 @@ stir module ─▶ stir_interface ─▶ model ◀─ viewmodel ◀─ view (PyS
 | `view/` | viewmodel, Qt | `ViewerWindow` arranges the icon rail (`rail.py`), the self-contained `ProjectionDataPane` (`pane.py`: image, colour bar, readout, profile plots, and the 3D view in `scanner_view.py`) and the slice toolbar, built from reusable `components`; `theme` (colour scheme) is Qt-free; knows nothing about sources or STIR |
 | `app.py` | everything | composition root: wires loader, demo data, the STIR probe, view model, window and the `QSettings` file |
 
-`tests/test_architecture.py` enforces these import rules, and checks in a clean interpreter that the
+The guardlint rules in `lint/mvvm_rules.py` and `tests/test_architecture.py` enforce these import rules, and the rules
+also keep each layer to its role: the view may not change view-model state, compute or read files, and the model writes
+no text for the screen. The tests check in a clean interpreter that the
 Qt-free layers never load PySide6, pyqtgraph, matplotlib or `stir`.
 
 ## Look and feel
@@ -371,7 +373,7 @@ pip install -e .[test] && pytest
 | `tests/sources` | array/demo sources, file loading, loader dispatch | numpy |
 | `tests/stir_interface` | SWIG gateway against a fake `stir`, adapter, one contract run on every handle implementation | numpy |
 | `tests/viewmodel` | every command, notification batching, levels, hover/profile, failure paths, seeded random-command invariants | numpy |
-| `tests/view` | window binding with stubbed Qt (always runs) and with real PySide6 offscreen (if installed) | Qt optional |
+| `tests/view` | window binding with stubbed Qt (always runs) and with real PySide6 offscreen (if installed), with clicks, drags and keys simulated inside Qt | Qt optional |
 | `tests/tooling` | the project itself: release checks and tag rules, changelog format, licence and SPDX headers, the CI helper scripts (`scripts/`) | numpy (Qt for the smoke test) |
 | `tests/stir_interface/test_real_stir_integration.py` | real bindings on a non-TOF and a TOF file: contract, axis order vs STIR's own accessors, TOF bins and Sum, full stack | `stir`; a non-TOF `.hs` (`STIR_TEST_PROJDATA`); a TOF `.hs` (`STIR_TEST_PROJDATA_TOF`, else written by `scripts/make_tof_projdata.py`) |
 

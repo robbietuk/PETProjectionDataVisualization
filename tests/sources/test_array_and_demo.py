@@ -7,6 +7,7 @@ import pytest
 
 from fakes import non_tof_source, shifted_tof_source, small_demo
 from helpers import need
+from pet_projection_data_visualization.model import GeometryNote
 from pet_projection_data_visualization.sources import ArraySource, make_demo_source
 
 
@@ -97,7 +98,7 @@ def test_npz_with_bad_key_and_unknown_suffix(tmp_path):
 # ---- scanner geometry (#54) ---------------------------------------------------------------------------
 def test_numpy_data_has_no_geometry():
     info = non_tof_source().info
-    assert info.geometry is None and info.geometry_note == "No scanner geometry in this data"
+    assert info.geometry is None and info.geometry_note == GeometryNote.MISSING
 
 
 def test_demo_geometry_covers_every_bin():

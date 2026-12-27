@@ -23,7 +23,6 @@ import numpy.typing as npt
 import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from ..model import SliceMode
 from ..viewmodel import (
     ALONG_AXIS,
     LEVEL_MODE_OPTIONS,
@@ -38,6 +37,7 @@ from ..viewmodel import (
     facing_view,
 )
 from ..viewmodel.pane_viewmodel import SCANNER_TITLE
+from ..viewmodel.scanner_picture import colour_image
 from . import components as ui
 from ._compat import override
 from .elevation import ShadowedSplitter
@@ -92,14 +92,8 @@ def colormap(name: str) -> pg.ColorMap:
 
 
 def coloured(data: npt.NDArray[np.float32], levels: tuple[float, float], cmap: pg.ColorMap) -> npt.NDArray[np.uint8]:
-    """``data`` as RGBA pixels, the way the image shows it: ``levels`` are the ends of ``cmap``. NaN is transparent."""
-    lo, hi = levels
-    table = cmap.getLookupTable(0.0, 1.0, 256, alpha=True)
-    valid = ~np.isnan(data)
-    step = np.where(valid, (np.where(valid, data, lo).astype(np.float64) - lo) / (hi - lo) * 255, 0)
-    pixels = table[np.clip(step, 0, 255).astype(np.intp)]
-    pixels[~valid] = 0
-    return pixels
+    """``data`` as RGBA pixels, the way the image shows it."""
+    return colour_image(data, levels, cmap.getLookupTable(0.0, 1.0, 256, alpha=True))
 
 
 class _ImageArea(pg.GraphicsLayoutWidget):
@@ -659,7 +653,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
     def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
         # the plot area, not the widget: wider tick labels take room from it without a resize of the widget
         if watched is self.plot.vb and event.type() == QtCore.QEvent.Type.GraphicsSceneResize:
-            QtCore.QTimer.singleShot(0, self._on_image_resized)  # once the layout has settled
+            ui.soon(self, self._on_image_resized)  # once the layout has settled
         return False
 
     def _paint_scanner_available(self) -> None:
@@ -692,14 +686,8 @@ class ProjectionDataPane(QtWidgets.QWidget):
 
     def _paint_scanner_image(self) -> None:
         """The viewgram, coloured like the image, for the panel in the 3D view."""
-        im, levels = self.vm.image, self.vm.levels
-        if (
-            im is None
-            or levels is None
-            or self.vm.slice_mode is not SliceMode.VIEWGRAM
-            or not self.vm.show_scanner_view
-            or self.vm.scanner_note
-        ):
+        im, levels = self.vm.scanner_image, self.vm.levels
+        if im is None or levels is None:
             self.scanner_view.set_image(None)
         else:
             self.scanner_view.set_image(coloured(im.data, levels, self.hist.gradient.colorMap()))

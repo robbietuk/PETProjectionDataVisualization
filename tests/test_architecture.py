@@ -24,7 +24,7 @@ ALLOWED_INTERNAL = {
     "sources": {"model", "sources", "stir_interface"},  # loader reaches stir_interface lazily
     "stir_interface": {"model", "stir_interface"},
     "viewmodel": {"model", "viewmodel"},
-    "view": {"model", "viewmodel", "view"},  # no sources: demo data is injected into the view model
+    "view": {"viewmodel", "view"},  # no model, no sources: everything comes from the view model
 }
 QT = {"PySide6", "pyqtgraph"}
 
