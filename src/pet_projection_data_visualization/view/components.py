@@ -414,7 +414,11 @@ class CopyableLabel(QtWidgets.QLabel):
 
     def _copy(self, mode: QtGui.QClipboard.Mode = QtGui.QClipboard.Mode.Clipboard) -> None:
         if self.hasSelectedText():
-            QtGui.QGuiApplication.clipboard().setText(self.selectedText().replace(ZERO_WIDTH_SPACE, ""), mode)
+            text = self.selectedText().replace(ZERO_WIDTH_SPACE, "").replace("\u2029", "\n")  # Qt's line break
+            QtGui.QGuiApplication.clipboard().setText(text, mode)
+
+    def _select_all(self) -> None:
+        self.setSelection(0, len(self.text().encode("utf-16-le")) // 2)  # Qt counts UTF-16 units
 
     @override
     def keyPressEvent(self, event: QtGui.QKeyEvent) -> None:
@@ -427,7 +431,8 @@ class CopyableLabel(QtWidgets.QLabel):
     @override
     def mouseReleaseEvent(self, event: QtGui.QMouseEvent) -> None:
         super().mouseReleaseEvent(event)
-        if QtGui.QGuiApplication.clipboard().supportsSelection():  # Linux: a middle click pastes the selection
+        # Linux: a middle click pastes the selection
+        if event.button() == QtCore.Qt.MouseButton.LeftButton and QtGui.QGuiApplication.clipboard().supportsSelection():
             self._copy(QtGui.QClipboard.Mode.Selection)
 
     @override
@@ -438,7 +443,7 @@ class CopyableLabel(QtWidgets.QLabel):
         copy = menu.addAction("Copy")
         copy.setEnabled(self.hasSelectedText())
         copy.triggered.connect(lambda: self._copy())
-        menu.addAction("Select All").triggered.connect(lambda: self.setSelection(0, len(self.text())))
+        menu.addAction("Select All").triggered.connect(lambda: self._select_all())
         menu.popup(event.globalPos())
         event.accept()
 

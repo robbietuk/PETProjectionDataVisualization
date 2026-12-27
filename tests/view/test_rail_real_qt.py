@@ -4,6 +4,7 @@ access, and the four flyouts' content. Real PySide6 + pyqtgraph, offscreen."""
 
 import os
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
@@ -273,6 +274,36 @@ def _choose_in_menu(label: QtWidgets.QLabel, text: str, can_copy: bool) -> None:
 def _copy_with_menu(label: QtWidgets.QLabel) -> None:
     _choose_in_menu(label, "Select All", False)
     _choose_in_menu(label, "Copy", True)
+
+
+def test_select_all_and_copy_take_the_whole_text_with_emoji_and_line_breaks(win: ViewerWindow):
+    status = "Could not check for STIR:\nC:\\data\\\U0001f600\U0001f600\\miniforge3\\envs\\stir"
+    win.vm._stir_probe = lambda: (True, status)
+    win.rail.open("data")
+    _copy_with_menu(win.stir_label)
+    assert QtWidgets.QApplication.clipboard().text() == status
+
+
+def test_only_a_left_click_sets_the_text_that_a_middle_click_pastes(win: ViewerWindow, monkeypatch):
+    class LinuxClipboard:
+        texts: ClassVar[list[tuple[str, QtGui.QClipboard.Mode]]] = []
+
+        def supportsSelection(self) -> bool:
+            return True
+
+        def setText(self, text: str, mode: QtGui.QClipboard.Mode) -> None:
+            self.texts.append((text, mode))
+
+    win.vm._stir_probe = lambda: (True, WINDOWS_STATUS)
+    win.rail.open("data")
+    label = win.stir_label
+    monkeypatch.setattr(QtGui.QGuiApplication, "clipboard", LinuxClipboard)
+    monkeypatch.setattr(label, "selectedText", lambda: label.text())
+    monkeypatch.setattr(label, "hasSelectedText", lambda: True)
+    QtTest.QTest.mouseClick(label, QtCore.Qt.MouseButton.MiddleButton)
+    assert LinuxClipboard.texts == []
+    QtTest.QTest.mouseClick(label, QtCore.Qt.MouseButton.LeftButton)
+    assert LinuxClipboard.texts == [(WINDOWS_STATUS, QtGui.QClipboard.Mode.Selection)]
 
 
 @pytest.mark.parametrize("copy", [_copy_with_keys, _copy_with_menu], ids=["keys", "menu"])
