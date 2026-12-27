@@ -61,7 +61,9 @@ def test_the_slices_of_all_tof_bins_are_those_of_each_bin(segment, mode, wrap, c
     slices = list(ds.tof_slices(sel, ds.slice(sel)))
     assert len(slices) == SHIFTED.num_tof_bins
     for k, image in zip(SHIFTED.tof_bins, slices, strict=True):
-        np.testing.assert_array_equal(image.data, ds.slice(sel.with_value(SHIFTED, "tof", k)).data)
+        # not from ``ds``: a wrong bin that it put in its cache would be on both sides
+        want = ProjDataset(shifted_source()).slice(sel.with_value(SHIFTED, "tof", k))
+        np.testing.assert_array_equal(image.data, want.data)
 
 
 @pytest.mark.parametrize("segment", SEGMENTS)
