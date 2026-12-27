@@ -66,6 +66,7 @@ def make_demo_source(
         name="demo phantom (synthetic)",
         extra={"format": "synthetic", "note": "3 hot spots, Gaussian TOF kernel"},
         geometry=_invented_geometry(axial_base, axial_counts, theta, tang, [float(c) for c in tof_centres]),
+        copy=False,  # made here, so nothing else can change them
     )
 
 

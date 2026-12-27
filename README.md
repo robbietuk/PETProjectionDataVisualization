@@ -47,7 +47,14 @@ the profiles are frozen on one line of response:
 
 ## Try it in a minute
 
-No data and no STIR needed, only Python 3.11 or newer. In a virtual environment:
+No data and no STIR needed. With [uv](https://docs.astral.sh/uv/), one command fetches Python and the viewer and
+opens the demo, and installs nothing permanently:
+
+```sh
+uvx --python 3.13 --from https://github.com/robbietuk/PETProjectionDataVisualization/archive/refs/heads/main.zip pet-projection-data-visualization --demo
+```
+
+Or with Python 3.11 or newer, in a virtual environment:
 
 ```sh
 pip install https://github.com/robbietuk/PETProjectionDataVisualization/archive/refs/heads/main.zip
@@ -369,7 +376,7 @@ dismissable banner instead of a modal dialog, and an empty state is shown until 
 ## Tests
 
 ```sh
-pip install -e .[test] && pytest
+uv run pytest                         # or: pip install -e ".[test]" && pytest
 ```
 
 | Directory | What it covers | Needs |

@@ -45,6 +45,18 @@ def test_version_stub_is_not_shipped_in_the_wheel():
     assert "/src/pet_projection_data_visualization/_version.pyi" in wheel.get("exclude", [])
 
 
+@pytest.mark.skipif(not (ROOT / "uv.lock").is_file(), reason="the sdist does not ship uv.lock")
+def test_lock_file_never_gives_python_311_the_pyside6_that_aborts_it():
+    """PySide6 6.12 and Python < 3.12: see _refcount_guard.py."""
+    import tomllib
+
+    lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
+    package = next(p for p in lock["package"] if p["name"] == "petprojectiondatavisualization")
+    pyside6 = {d["marker"]: d["version"] for d in package["dependencies"] if d["name"] == "pyside6"}
+    assert set(pyside6) == {"python_full_version < '3.12'", "python_full_version >= '3.12'"}
+    assert not pyside6["python_full_version < '3.12'"].startswith("6.12.")
+
+
 @pytest.mark.skipif(not (ROOT / ".git").exists(), reason="the sdist does not ship .vscode/")
 class TestVSCodeLauncher:
     @staticmethod

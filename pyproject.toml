@@ -49,6 +49,11 @@ Issues = "https://github.com/robbietuk/PETProjectionDataVisualization/issues"
 # pillow: the animation in README.md (scripts/screenshots.py)
 test = ["pytest>=7", "pytest-cov>=5", "pytest-xdist>=3.5", "pillow"]
 
+[dependency-groups]
+# what `uv sync` installs on top of the package; pip users install the `test` extra and pre-commit themselves.
+# Ruff, Pyrefly and guardlint are not here: .pre-commit-config.yaml pins them.
+dev = ["PETProjectionDataVisualization[test]", "pre-commit"]
+
 [project.scripts]
 pet-projection-data-visualization = "pet_projection_data_visualization.cli:main"
 
@@ -63,6 +68,13 @@ git_describe_command = ["git", "describe", "--dirty", "--tags", "--long", "--mat
 # Used when there is no git metadata (e.g. a GitHub "Download ZIP"); before the first v* tag it is also
 # the base of development versions (0.0.1.devN+...). Release builds always come from a tag.
 fallback_version = "0.0.0+unknown"
+
+[tool.uv]
+# Development and test.yml only: these settings and uv.lock do not affect people who install the viewer.
+required-version = ">=0.9.17"  # the first to understand the relative exclude-newer below
+exclude-newer = "7 days"       # let others find a bad release first, as in .github/dependabot.yml
+# the version comes from git: rebuild the package after a commit or a new tag, not only when this file changes
+cache-keys = [{ file = "pyproject.toml" }, { git = { commit = true, tags = true } }]
 
 [tool.hatch.build.hooks.vcs]
 version-file = "src/pet_projection_data_visualization/_version.py"

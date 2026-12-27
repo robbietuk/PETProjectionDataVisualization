@@ -42,7 +42,7 @@ jobs:
       matrix:
         os: ${{ fromJSON((github.event_name == 'workflow_dispatch' || inputs.full) && '["ubuntu-24.04", "macos-latest", "windows-latest"]' || '["ubuntu-24.04"]') }}
         python-version: ${{ fromJSON((github.event_name == 'workflow_dispatch' || inputs.full) && '["3.11", "3.12", "3.13", "3.14", "3.15"]' || '["3.11", "3.13", "3.14", "3.15"]') }}
-        pyside6: [""]           # "": whatever pip resolves from pyproject.toml
+        pyside6: [""]           # "": the version in uv.lock
         experimental: [false]   # true only in an include below, for a Python that may still fail
         include:
           # adds `coverage` to this one job, which is in both matrices; the other jobs don't measure
@@ -55,8 +55,8 @@ jobs:
           # A Python that PySide6, numpy or pyqtgraph don't support yet can be tried here first with
           # `experimental: true`: the job is then named "(allowed to fail)" and never blocks a merge.
           # Move it into python-version above (and add its classifier) once it passes reliably.
-          # PySide6 6.12.0 over-releases None/True/False on Linux; pip will not pick it with Python 3.11
-          # (pyproject.toml), so force it here to prove the start-up guard (_refcount_guard.py) holds.
+          # PySide6 6.12.0 over-releases None/True/False on Linux; pyproject.toml excludes it on Python 3.11,
+          # so force it here to prove the start-up guard (_refcount_guard.py) holds.
           # A separate job: pyside6 differs from the "" above, so this include cannot merge into ubuntu/3.11.
           - os: ubuntu-24.04
             python-version: "3.11"
@@ -74,11 +74,11 @@ jobs:
         persist-credentials: false
         fetch-depth: 0          # tags, for the version (hatch-vcs)
 
-    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       with:
-        python-version: ${{ matrix.python-version }}
-        allow-prereleases: true # the newest Python may still be a release candidate
-        cache: pip
+        python-version: ${{ matrix.python-version }}  # uv downloads it if the runner has none
+        activate-environment: true    # .venv, so that `python` below is the one `uv sync` fills
+        enable-cache: false           # Qt is large, and a download takes seconds: keep the cache for the STIR jobs
 
     - name: Qt system libraries (Linux)
       if: runner.os == 'Linux'
@@ -86,14 +86,12 @@ jobs:
         sudo apt-get update
         sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
 
-    - name: Install
-      run: |
-        python -m pip install -U pip
-        python -m pip install -e ".[test]"
+    - name: Install the versions in uv.lock
+      run: uv sync --locked           # fails if uv.lock does not match pyproject.toml: run `uv lock`
 
     - name: Force a PySide6 version (only where the matrix names one)
       if: matrix.pyside6
-      run: python -m pip install "PySide6==${{ matrix.pyside6 }}"
+      run: uv pip install "PySide6==${{ matrix.pyside6 }}"
 
     - name: pytest
       shell: bash
@@ -118,7 +116,7 @@ jobs:
       if: matrix.coverage && github.event_name == 'pull_request'
       shell: bash
       run: |
-        python -m pip install diff-cover==12.0.0
+        uv pip install diff-cover==12.0.0
         # HEAD is the pull request merged into its base branch, so HEAD^1 is the base
         diff-cover coverage.xml --compare-branch=HEAD^1 --format markdown:diff-cover.md,github-annotations:notice
         cat diff-cover.md >> "$GITHUB_STEP_SUMMARY"
