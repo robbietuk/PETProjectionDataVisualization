@@ -33,3 +33,17 @@ def load_script(name: str, folder: str = "scripts") -> ModuleType:
     module = importlib.util.module_from_spec(spec)
     need(spec.loader).exec_module(module)
     return module
+
+
+def fake_stir(folder: Path, body: str = "MARK = 'fake'\n") -> Path:
+    """A ``stir`` package (with the ``ProjData`` that makes it STIR) in ``folder``; returns ``folder``."""
+    (folder / "stir").mkdir(parents=True)
+    (folder / "stir" / "__init__.py").write_text("class ProjData: pass\n" + body, encoding="utf-8")
+    return folder
+
+
+def fake_install(root: Path, body: str = "MARK = 'fake'\n") -> Path:
+    """A source-build install prefix: ``<root>/python/stir`` and ``<root>/lib``; returns ``root``."""
+    fake_stir(root / "python", body)
+    (root / "lib").mkdir()
+    return root

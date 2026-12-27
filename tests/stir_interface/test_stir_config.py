@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from helpers import need
+from helpers import fake_install, fake_stir, need
 from pet_projection_data_visualization._library_path import (
     RESTART_MARKER,
     restart_command,
@@ -48,20 +48,6 @@ from pet_projection_data_visualization.stir_interface.stir_config import (
     stir_candidates,
     windows_dll_dirs,
 )
-
-
-def fake_stir(folder: Path, body: str = "MARK = 'fake'\n") -> Path:
-    """A ``stir`` package (with the ``ProjData`` that makes it STIR) in ``folder``; returns ``folder``."""
-    (folder / "stir").mkdir(parents=True)
-    (folder / "stir" / "__init__.py").write_text("class ProjData: pass\n" + body, encoding="utf-8")
-    return folder
-
-
-def fake_install(root: Path, body: str = "MARK = 'fake'\n") -> Path:
-    """A source-build install prefix: ``<root>/python/stir`` and ``<root>/lib``; returns ``root``."""
-    fake_stir(root / "python", body)
-    (root / "lib").mkdir()
-    return root
 
 
 # ---- config folder and file ----------------------------------------------------------------
@@ -692,6 +678,7 @@ def test_check_refuses_a_library_path_that_breaks_the_viewer(tmp_path, monkeypat
     monkeypatch.setattr(stir_config, "VIEWER_MODULES", ("viewer_part",))
     r = check_stir(str(inst), {**os.environ, "PYTHONPATH": str(tmp_path / "mods")})
     assert not r.ok and "viewer can't run with that folder" in r.message and shown in r.message
+    assert "libstir.so: cannot open shared object file" in r.message  # why STIR did not load in the first place
 
 
 def test_check_registers_the_dll_folders_of_a_windows_conda_environment(tmp_path, monkeypatch):

@@ -179,6 +179,9 @@ These came out of two independent code reviews, before the split from STIR:
   the close (#218). The same goes for the STIR setup window (#227).
 - Ctrl-C in the terminal ends a viewer started from the command line; it printed `KeyboardInterrupt` and went on.
   As when a program is killed, the window's settings are not saved; close the window to keep them.
+- The STIR setup window gives the real reason when STIR does not load: a version mismatch of another library, such as
+  HDF5, is no longer called a Python mismatch, the first error is kept when the second test, with STIR's library
+  folder, cannot run, and an error of several lines is shown from its start, not only its last line (#133).
 - A TOF profile that could not be read is read again at the next mouse movement, also on the same pixel. It used to
   stay empty until the mouse moved to another pixel (#173).
 - The Windows app shows the text of `--help`, `--version` and a wrong option, in the terminal that started it or
