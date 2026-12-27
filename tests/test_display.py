@@ -5,7 +5,10 @@ import sys
 
 import pytest
 
-from pet_projection_data_visualization.view.display import NoDisplayError, require_display
+pytest.importorskip("PySide6")
+pytest.importorskip("pyqtgraph")
+
+from pet_projection_data_visualization.app import NoDisplayError, require_display
 
 VARIABLES = ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM", "XDG_SESSION_TYPE")
 

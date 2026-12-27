@@ -30,7 +30,6 @@ from .stir_interface.stir_config import (
     expand_home,
     is_frozen,
 )
-from .view.display import require_display
 from .view.file_open import install_file_open_handler
 from .view.theme import DEFAULT_PALETTE, PALETTES
 from .view.window import ViewerWindow, saved_theme
@@ -186,6 +185,26 @@ def _show_viewer(
             _destroy(handler)
         _destroy(window)
         del vm, window, handler  # Python may keep this frame, with the last unhandled error of the session
+
+
+class NoDisplayError(RuntimeError):
+    """There is no display to open a window on."""
+
+
+def require_display() -> None:
+    """Raise ``NoDisplayError`` on Linux when nothing in the environment names a display or a Qt platform: Qt would
+    abort the whole Python process, which no ``except`` catches. An empty variable counts as unset, as for Qt. A display
+    that is named but does not answer is not noticed."""
+    if sys.platform != "linux":
+        return
+    if any(os.environ.get(name) for name in ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM")):
+        return
+    if os.environ.get("XDG_SESSION_TYPE") == "wayland":  # Qt then tries the default Wayland socket
+        return
+    raise NoDisplayError(
+        "The viewer cannot open a window, because there is no display: DISPLAY and WAYLAND_DISPLAY are not set. "
+        "Start it on a computer with a desktop, or connect with 'ssh -X' to show the window on your own screen."
+    )
 
 
 def launch(

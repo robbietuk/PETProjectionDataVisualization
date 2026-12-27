@@ -88,8 +88,7 @@ def main(argv: list[str] | None = None) -> int:
             from .stir_interface.stir_config import restart_for_saved_path
 
             restart_for_saved_path(given, args.stir_path)  # does not return if the saved STIR needs a library path
-            from .app import launch  # imported here so --help works without Qt
-            from .view.display import NoDisplayError
+            from .app import NoDisplayError, launch  # imported here so --help works without Qt
         except ImportError:
             restart_without_library_path(given)  # does not return if that library path is the cause
             raise
