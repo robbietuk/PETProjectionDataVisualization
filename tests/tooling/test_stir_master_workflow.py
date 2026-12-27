@@ -1,11 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
 """The STIR-master workflow (.github/workflows/stir-master.yml) and its tracking-issue helper."""
 
+import itertools
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
+import textwrap
 
 import pytest
 
@@ -90,16 +93,31 @@ def test_bad_arguments_are_rejected(tmp_path):
     assert subprocess.run(["bash", str(SCRIPT), "fail"], check=False, capture_output=True).returncode == 2
 
 
+def _block(text, header):
+    """The lines indented below the one line `header`, without comments, and dedented.
+
+    Read as text because PyYAML is not in the test environments, where a test that needs it would be skipped.
+    """
+    lines = [line for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+    assert lines.count(header) == 1, header
+    indent = len(header) - len(header.lstrip())
+    below = itertools.takewhile(lambda line: len(line) - len(line.lstrip()) > indent, lines[lines.index(header) + 1 :])
+    return textwrap.dedent("\n".join(below))
+
+
+@pytest.mark.skipif(not WORKFLOW.is_file(), reason="the sdist does not ship .github/")
 def test_workflow_triggers_permissions_and_build_options():
-    yaml = pytest.importorskip("yaml")
-    wf = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-    on = wf.get("on", wf.get(True))  # YAML 1.1 reads a bare `on` as True
-    assert set(on) == {"schedule", "workflow_dispatch"}
-    assert on["schedule"][0]["cron"].split()[2:4] == ["*", "*"]  # weekly: a fixed weekday
-    assert wf["permissions"] == {"contents": "read"}
-    assert wf["jobs"]["report"]["permissions"] == {"contents": "read", "issues": "write"}
-    assert "permissions" not in wf["jobs"]["stir-master"]
-    build = next(s["run"] for s in wf["jobs"]["stir-master"]["steps"] if s.get("name") == "Build and install STIR")
+    text = WORKFLOW.read_text(encoding="utf-8")
+    on = _block(text, "on:")
+    assert re.findall(r"^\S+", on, re.MULTILINE) == ["schedule:", "workflow_dispatch:"]
+    # weekly: any day of the month, any month, a fixed weekday
+    assert re.fullmatch(r'- cron: "\d+ \d+ \* \* [0-6]"(\s+#.*)?', _block(on, "schedule:"))
+    assert _block(text, "permissions:") == "contents: read"
+    jobs = _block(text, "jobs:")
+    assert _block(_block(jobs, "report:"), "permissions:") == "contents: read\nissues: write"
+    stir_master = _block(jobs, "stir-master:")
+    assert not re.search(r"^permissions:", stir_master, re.MULTILINE)
+    build = _block(stir_master, "- name: Build and install STIR")
     for option in (
         "-DBUILD_SWIG_PYTHON=ON",
         "-DDISABLE_ITK=ON",
@@ -107,6 +125,6 @@ def test_workflow_triggers_permissions_and_build_options():
         "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache",
     ):
         assert option in build
-    text = WORKFLOW.read_text(encoding="utf-8")
-    assert "scripts/ci_tracking_issue.sh" in text and SCRIPT.exists()
+    assert "scripts/ci_tracking_issue.sh" in text
+    assert SCRIPT.exists()
     assert "${{ inputs.stir_ref" not in text.replace("STIR_REF: ${{ inputs.stir_ref", "")  # input only via env
