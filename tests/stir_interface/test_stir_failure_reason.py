@@ -31,6 +31,7 @@ def test_check_does_not_take_an_hdf5_mismatch_for_a_python_mismatch(tmp_path):
     ("error", "mismatch"),
     [
         ("Python version mismatch: module was compiled for Python 3.9, but the interpreter is 3.13", True),
+        ("Python C API version mismatch for module _stir", True),
         ("_stir.so: undefined symbol: _PyUnicode_Ready", True),
         ("_stir.so: undefined symbol: PyCObject_Type", True),
         ("dynamic module does not define module export function (PyInit__stir)", True),
@@ -62,7 +63,15 @@ def test_a_very_long_error_keeps_its_start_and_its_end(tmp_path, monkeypatch):
     monkeypatch.setattr(stir_config, "VIEWER_MODULES", ())
     body = "raise ImportError('Library not loaded: libhdf5' + ' tried this folder' * 500 + ' the end')\n"
     r = check_stir(str(fake_install(tmp_path / "inst", body)))
-    assert "Library not loaded: libhdf5" in r.message and r.message.endswith("the end") and len(r.message) < 1000
+    assert "Library not loaded: libhdf5" in r.message and r.message.endswith("the end") and len(r.message) < 1200
+
+
+def test_the_whole_last_line_of_a_long_error_is_kept(tmp_path, monkeypatch):
+    monkeypatch.setattr(stir_config, "VIEWER_MODULES", ())
+    cause = f"Original error was: /opt/{'folder/' * 40}libstdc++.so.6: version 'CXXABI_1.3.9' not found"
+    advice = "IMPORTANT: PLEASE READ THIS FOR ADVICE\n" + "* Check your numpy installation.\n" * 40
+    r = check_stir(str(fake_install(tmp_path / "inst", f"raise ImportError({advice + cause!r})\n")))  # like numpy's
+    assert "PLEASE READ THIS" in r.message and r.message.endswith(cause)
 
 
 @pytest.mark.skipif(sys.platform.startswith("win"), reason="Windows does not use a library path")
@@ -74,10 +83,15 @@ def test_the_first_error_is_kept_when_the_second_try_does_not_end(tmp_path, monk
     def run(command, **_):
         commands.append(command)
         if len(commands) == 2:
-            raise subprocess.TimeoutExpired("python", 60)
+            raise subprocess.TimeoutExpired(command, 60)
         return subprocess.CompletedProcess(command, 1, "viewer modules loaded\n", error)
 
     monkeypatch.setattr(stir_config.subprocess, "run", run)
     r = check_stir(str(fake_install(tmp_path / "inst")), {})
-    assert len(commands) == 2
-    assert not r.ok and error in r.message and "timed out" in r.message and r.version_mismatch == version_mismatch
+    assert len(commands) == 2 and "import importlib" not in r.message  # not the script that ran
+    assert (
+        not r.ok
+        and error in r.message
+        and "timed out after 60 seconds" in r.message
+        and r.version_mismatch == version_mismatch
+    )

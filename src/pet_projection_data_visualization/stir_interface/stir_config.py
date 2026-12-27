@@ -62,12 +62,13 @@ _PYTHON_TAG = re.compile(r"(?:cpython-|cp)3(\d+)")
 # what the dynamic loader or Python say when an extension was built for another Python version. Each one names
 # Python: other libraries, such as HDF5, report version mismatches of their own
 _MISMATCH_HINTS = re.compile(
-    r"compiled for Python|Python version mismatch|conflicts with this version of Python|"
+    r"compiled for Python|Python (?:C API )?version mismatch|conflicts with this version of Python|"
     r"undefined symbol: _?Py[A-Z_]|PyInit__stir|(?i:python3\d+\.dll)"
 )
 _TRACEBACK: Final = "Traceback (most recent call last):"
 _REASON_START: Final = 500  # characters of a very long error to show: its start, which names the problem...
-_REASON_END: Final = 200  # ... and its end
+_REASON_END: Final = 200  # ... and its end...
+_REASON_LAST_LINE: Final = 500  # ... or its whole last line, up to this: numpy names the cause only there
 
 
 class StirPathSource(enum.Enum):
@@ -471,12 +472,12 @@ def check_stir(
     try:
         result = _run_import(python, location, windows_dll_dirs(location) if windows else [], env, False, timeout)
     except (OSError, subprocess.TimeoutExpired) as exc:
-        return StirCheck(False, f"Couldn't test STIR. Details: {exc}")
+        return StirCheck(False, f"Couldn't test STIR. Details: {_test_problem(exc)}")
     if result.returncode != 0 and not windows and library_dirs(location):
         try:
             retry = _run_import(python, location, [], build_library_env(location, env, plat), True, timeout)
         except (OSError, subprocess.TimeoutExpired) as exc:
-            retry_problem = f"\nA second test, with STIR's own library folder, didn't finish: {exc}"
+            retry_problem = f"\nA second test, with STIR's own library folder, didn't finish: {_test_problem(exc)}"
         else:
             if _VIEWER_RUNS in retry.stdout.splitlines():
                 needs_library_path = retry.returncode == 0
@@ -499,6 +500,11 @@ def check_stir(
     return StirCheck(False, f"STIR is in this folder, but it didn't load. Details: {reason}{retry_problem}")
 
 
+def _test_problem(exc: OSError | subprocess.TimeoutExpired) -> str:
+    # its own text holds the whole command, with the script
+    return f"timed out after {exc.timeout:g} seconds" if isinstance(exc, subprocess.TimeoutExpired) else str(exc)
+
+
 def _reason(result: subprocess.CompletedProcess[str]) -> str:
     return _final_message(result.stderr) or f"exit status {result.returncode}"
 
@@ -513,9 +519,10 @@ def _final_message(stderr: str) -> str:
         message = next((i for i in range(start, len(lines)) if not lines[i][0].isspace()), start)
         lines = lines[message:]
     text = " ".join(ln.strip() for ln in lines)  # not one per line: the window would get too high
-    if len(text) <= _REASON_START + _REASON_END:
+    end = max(_REASON_END, min(len(lines[-1].strip()), _REASON_LAST_LINE)) if lines else 0
+    if len(text) <= _REASON_START + end:
         return text
-    return f"{text[:_REASON_START].rstrip()} ... {text[-_REASON_END:].lstrip()}"
+    return f"{text[:_REASON_START].rstrip()} ... {text[-end:].lstrip()}"
 
 
 def _last_line(text: str) -> str:
