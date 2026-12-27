@@ -77,7 +77,8 @@ new=$(mktemp -d "$prefix/opt/.$NAME.XXXXXX")
 trap 'rm -rf "$new"' EXIT
 trap 'exit 1' HUP INT TERM
 echo "Installing $TITLE $VERSION in $app"
-tail -n "+$PAYLOAD_LINE" "$0" | tar -xzf - -C "$new"
+# the files belong to whoever installs: root's tar would otherwise give them to the owner named in the archive
+tail -n "+$PAYLOAD_LINE" "$0" | tar --no-same-owner -xzf - -C "$new"
 [ -x "$new/$NAME/$NAME" ] || { echo "The installer is damaged; download it again" >&2; exit 1; }
 # unpacked completely: now replace an older version
 remove
