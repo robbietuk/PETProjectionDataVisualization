@@ -189,7 +189,7 @@ def test_the_first_segment_is_copied_only_once(monkeypatch, leaks):
     assert copies.count(3) == 1
 
 
-def test_the_gateway_frees_segments_and_sinograms(monkeypatch):
+def test_the_gateway_frees_what_it_reads(monkeypatch):
     pd, freed = FakeProjData(), []
 
     class Leaky(FakeArray):
@@ -212,10 +212,12 @@ def test_the_gateway_frees_segments_and_sinograms(monkeypatch):
 
     monkeypatch.setattr(pd, "get_segment_by_view", segment_by_view)
     monkeypatch.setattr(pd, "get_sinogram", sinogram)
+    monkeypatch.setattr(pd, "get_viewgram", lambda view, segment, odd, tof: Leaky(pd.data[(segment, tof)][view]))
     handle = SwigStirGateway(stir_module=make_fake_stir(pd)).wrap(pd)
     for _ in range(2):
         np.testing.assert_array_equal(handle.read_segment(1, -1), pd.data[(1, -1)])
         np.testing.assert_array_equal(handle.read_sinogram(1, 2, -1), pd.data[(1, -1)][:, 2, :])
+        np.testing.assert_array_equal(handle.read_viewgram(1, 3, -1), pd.data[(1, -1)][3])
     assert freed and all(a() is None for a in freed)
 
 
@@ -253,7 +255,7 @@ def test_a_trial_with_the_array_itself_needs_memory_for_two(monkeypatch):
     assert asked == [(2, 3), (2, 2, 3)] and not calls
 
 
-def test_the_gateway_checks_the_memory_for_segments_and_sinograms(monkeypatch):
+def test_the_gateway_checks_the_memory_for_what_it_reads(monkeypatch):
     pd = FakeProjData()
 
     class Crashes:
@@ -271,6 +273,19 @@ def test_the_gateway_checks_the_memory_for_segments_and_sinograms(monkeypatch):
         handle.read_segment(0, 0)
     with pytest.raises(MemoryError):
         handle.read_sinogram(0, 0, 0)
+
+
+def test_the_gateway_checks_the_memory_for_a_viewgram(monkeypatch):
+    pd = FakeProjData()
+
+    class Crashes:
+        def as_array(self):
+            raise AssertionError("STIR was asked for an array that does not fit")
+
+    monkeypatch.setattr(pd, "get_max_tangential_pos_num", lambda: 10**15)
+    monkeypatch.setattr(pd, "get_viewgram", lambda *args: Crashes())
+    with pytest.raises(MemoryError):
+        SwigStirGateway(stir_module=make_fake_stir(pd)).wrap(pd).read_viewgram(0, 0, 0)
 
 
 def test_every_array_stir_makes_for_the_first_segment_is_checked_for_just_before(monkeypatch):
