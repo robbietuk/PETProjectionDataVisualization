@@ -101,6 +101,14 @@ def test_view_model_loads_a_real_file(projdata: str):
     assert vm.load(projdata) and vm.pane.image is not None and vm.error is None
 
 
+def test_a_comma_in_the_path_is_named_as_the_cause(tmp_path: pathlib.Path):
+    """If this fails because the file opens, this STIR reads such paths and the message can go."""
+    path = tmp_path / "a,b.hs"
+    load_script("make_tof_projdata").make_tof_projdata(stir, str(path))
+    with pytest.raises(OSError, match="before the first comma"):
+        SwigStirGateway(stir_module=stir).open(str(path))
+
+
 def test_arrays_read_from_stir_are_freed(projdata):
     """STIR's as_array() keeps a reference that nobody owns; without the workaround nothing is freed."""
     handle = SwigStirGateway(stir_module=stir).open(projdata)

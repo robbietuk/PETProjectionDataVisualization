@@ -136,19 +136,27 @@ These came out of two independent code reviews, before the split from STIR:
 - Whole-number counts up to 16,777,216 (2^24) are shown with every digit in the cursor readout, the slice
   information and the profile titles; they used to be rounded to 6 digits, so neighbouring pixels could show
   the same number. The tiles under the image stay short.
+- numpy data that cannot be shown as it is gets refused with a message that says why: complex numbers (they lost
+  their imaginary part), dates, text, Python objects, and values beyond ±3.4e38 (they became infinite) (#169).
 - The global level range covers every TOF bin, so levels locked to it do not change during playback.
 - The `(segment, tof)` overload of `get_segment_by_view` is used, which every `ProjData` subclass
   has.
+- An `.npz` file that has the same segment twice, such as `segment_1` and `segment_01` or a repeated number in
+  `segment_numbers`, is refused with a message that names the segment. One of the two used to be dropped (#168).
 - Hovering reads single sinograms instead of whole segments, and the segment cache is capped at
   about 1 GiB.
 - Memory on large TOF data: the raw and the Sum/Mean/Max caches each had their own 1 GiB, and the
   hovered sinograms none. Sum/Mean/Max and *Lock to global range* pushed every TOF bin they read through
   the cache, evicting the segment on screen; now they keep bins and results only while there is room.
   On 33-bin synthetic data the peak went from about 2.4 GiB to 1.3 GiB.
+- When STIR cannot open a file because its name or folder has a comma, the message says so. It used to name a
+  file that nobody asked for, because STIR cuts the path at the first comma (#174).
 - The caches are no longer limited to a fixed number of segments, so data that fits in `--cache-size`
   is read only once.
 - A level typed with thousands separators, such as `1,000`, is read as 1000 instead of 1. A decimal comma still
   works, `1,5` is 1.5 and `0,125` is 0.125, except before exactly three digits: type `2.125`, because `2,125` is 2125.
+- The pop-up about a file no longer opens, or stays open, after its window is closed, in a program that goes on after
+  the close (#218).
 - Ctrl-C in the terminal ends a viewer started from the command line; it printed `KeyboardInterrupt` and went on.
   As when a program is killed, the window's settings are not saved; close the window to keep them.
 - A TOF profile that could not be read is read again at the next mouse movement, also on the same pixel. It used to
@@ -181,6 +189,8 @@ These came out of two independent code reviews, before the split from STIR:
   size difference, when STIR had to guess the number format or the byte order, or when the values are impossible for
   projection data, noisy or not, it opens with a warning. A pop-up names the file, and its *Open log* button opens the
   new log file (`viewer.log` in the config folder), which explains what is wrong.
+- Closing the window stops playback. In a program that goes on after the close, the hidden window kept reading and
+  drawing slices (#180).
 - *Locked* on an empty slice, or any slice where every bin has the same value, no longer freezes a tiny colour
   range that showed every later slice saturated. The levels stay adaptive and the status bar says why.
 - Empty slices are drawn with the levels 0 to 1, and no longer fill the console with overflow warnings.

@@ -70,7 +70,7 @@ jobs:
           gh issue edit "$ISSUE" --remove-label agent:needs-info,agent:needs-human || true
           gh issue comment "$ISSUE" --body "The implement agent started on \`$BRANCH\`. [Run log]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0          # tags, for the version (hatch-vcs)
           persist-credentials: false
@@ -85,7 +85,7 @@ jobs:
           fi
 
       - name: Prepare the task for the agent
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           NOTES: ${{ github.event.comment.body || inputs.notes }}
         with:
@@ -115,7 +115,7 @@ jobs:
             fs.mkdirSync('.agent-input', { recursive: true });
             fs.writeFileSync('.agent-input/task.md', md);
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -173,7 +173,7 @@ jobs:
 
       - name: Report the outcome on the issue
         if: always()
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           OUT: ${{ steps.claude.outputs.structured_output }}
         with:

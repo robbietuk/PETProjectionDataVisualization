@@ -52,7 +52,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
@@ -100,7 +100,7 @@ jobs:
             --json-schema '{"type":"object","additionalProperties":false,"required":["kind","summary","analysis","plan","acceptance_criteria","questions","size","ready","duplicate_of"],"properties":{"kind":{"type":"string","enum":["bug","feature","docs","question","other"]},"summary":{"type":"string","description":"2 to 4 sentences: what is asked and why"},"analysis":{"type":"string","description":"What the code does today and where the change belongs, with file paths"},"plan":{"type":"array","items":{"type":"string"}},"acceptance_criteria":{"type":"array","items":{"type":"string"}},"questions":{"type":"array","items":{"type":"string"}},"size":{"type":"string","enum":["small","medium","large"]},"ready":{"type":"boolean"},"duplicate_of":{"type":"integer"}}}'
 
       - name: Post the triage and set labels
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           OUT: ${{ steps.claude.outputs.structured_output }}
         with:

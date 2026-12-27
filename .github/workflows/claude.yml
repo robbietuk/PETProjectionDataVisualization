@@ -43,7 +43,7 @@ jobs:
     steps:
       - name: Refuse pull requests from forks
         id: guard
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           script: |
             const number = context.payload.pull_request?.number ?? (context.payload.issue?.pull_request ? context.payload.issue.number : null);
@@ -55,13 +55,13 @@ jobs:
             if (fork) core.notice('@claude does not run on pull requests from forks; comment /review instead');
             core.setOutput('fork', String(fork));
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: steps.guard.outputs.fork == 'false'
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         if: steps.guard.outputs.fork == 'false'
         with:
           python-version: "3.12"

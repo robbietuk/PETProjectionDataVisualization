@@ -120,6 +120,40 @@ def test_npz_with_bad_key_and_unknown_suffix(tmp_path):
         ArraySource.from_file(tmp_path / "d.txt")
 
 
+@pytest.mark.parametrize(
+    ("again", "message"),
+    [
+        ("segment_01", r"segment 1 more than once \('segment_1' and 'segment_01'\)"),
+        ("segment_00", r"segment 0 more than once \('segment_0' and 'segment_00'\)"),
+    ],
+)
+def test_npz_with_two_entries_for_one_segment_is_refused(tmp_path, again, message):
+    """Different names can mean the same segment; neither entry may win silently."""
+    arr = np.zeros((4, 3, 5))
+    entries: dict[str, Any] = {"segment_0": arr, "segment_1": arr, again: arr}
+    np.savez(tmp_path / "twice.npz", **entries)
+    with pytest.raises(ValueError, match=r"twice\.npz has " + message):
+        ArraySource.from_file(tmp_path / "twice.npz")
+
+
+@pytest.mark.parametrize(
+    ("segment_numbers", "message"),
+    [
+        ([0, 1, 1], r"segment 1 is given more than once in the segment numbers \[0, 1, 1\]"),  # a lost minus sign
+        ([0, 0, 0], r"segment 0 is given more than once in the segment numbers \[0, 0, 0\]"),
+    ],
+)
+def test_as_array_npz_with_a_repeated_segment_number_is_refused(tmp_path, segment_numbers, message):
+    np.savez(
+        tmp_path / "export.npz",
+        as_array=np.zeros((1, 7, 4, 5)),
+        axial_counts=[3, 2, 2],
+        segment_numbers=segment_numbers,
+    )
+    with pytest.raises(ValueError, match=message):
+        ArraySource.from_file(tmp_path / "export.npz")
+
+
 # ---- scanner geometry (#54) ---------------------------------------------------------------------------
 def test_numpy_data_has_no_geometry():
     info = non_tof_source().info
@@ -257,3 +291,55 @@ def test_lists_of_counts_are_checked_and_complex_ones_refused():
         ArraySource({0: [[[1 + 2j]]]})
     with pytest.raises(TypeError, match="complex"):
         ArraySource.from_stir_as_array([[[1 + 2j]]], [1])
+
+
+@pytest.mark.parametrize(
+    ("dtype", "what"),
+    [
+        (np.complex64, "complex numbers"),
+        (np.complex128, "complex numbers"),
+        ("M8[D]", "dates or times"),
+        ("m8[s]", "dates or times"),
+        ("U3", "text"),
+        ("S3", "text"),
+        ([("counts", np.float64)], "values of type void64"),
+        (object, "Python objects"),
+    ],
+)
+def test_values_that_are_not_real_numbers_are_refused(dtype, what):
+    """float32 would take them all: a complex number without its imaginary part, a date as a day count."""
+    arr = np.zeros((4, 3, 5), dtype=dtype)
+    message = f"segment 1: holds {what}, but only true/false, whole and real numbers can be shown"
+    with pytest.raises(TypeError, match=message):
+        ArraySource({0: np.zeros((4, 3, 5)), 1: arr})
+    with pytest.raises(TypeError, match=message.replace("segment 1", "segment 0")):
+        ArraySource.from_stir_as_array(arr, [4])
+
+
+@pytest.mark.parametrize("dtype", [bool, np.uint8, ">i2", np.uint64, np.float16, ">f4", np.float64, np.longdouble])
+def test_every_real_number_type_is_shown(dtype):
+    arr = np.ones((4, 3, 5), dtype=dtype)
+    np.testing.assert_array_equal(ArraySource({0: arr}).get_segment(0, 0), np.ones((4, 3, 5), np.float32))
+
+
+@pytest.mark.filterwarnings("error")  # no numpy warning on the terminal either
+@pytest.mark.parametrize("value", [1e300, -1e300, 3.5e38])
+def test_values_beyond_the_float32_range_are_refused(value):
+    with pytest.raises(ValueError, match=r"segment 1: holds values beyond ±3\.4e\+38"):
+        ArraySource({0: np.zeros((2, 4, 3, 5)), 1: _with_values([np.nan, 1, value], np.float64)})
+
+
+def test_infinite_values_and_the_largest_float32_are_shown():
+    values = [np.inf, -np.inf, np.nan, float(np.finfo(np.float32).max)]
+    source = ArraySource({0: _with_values(values, np.float64)})
+    np.testing.assert_array_equal(source.get_sinogram(0, 2, 1)[3, :4], np.array(values, np.float32))
+
+
+def test_every_file_layout_refuses_values_that_cannot_be_shown(tmp_path):
+    for arr, error in ((np.full((2, 4, 3, 5), 1 + 2j), TypeError), (np.full((2, 4, 3, 5), 1e300), ValueError)):
+        np.save(tmp_path / "a.npy", arr)
+        np.savez(tmp_path / "b.npz", segment_0=arr)
+        np.savez(tmp_path / "c.npz", as_array=arr, axial_counts=[4])
+        for name in ("a.npy", "b.npz", "c.npz"):
+            with pytest.raises(error, match="segment 0: holds"):
+                ArraySource.from_file(tmp_path / name)
