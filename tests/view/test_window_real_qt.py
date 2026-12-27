@@ -14,6 +14,7 @@ from PySide6 import QtCore, QtWidgets
 
 from fakes import non_tof_source, small_demo
 from helpers import as_is, need
+from pet_projection_data_visualization.view import window
 from pet_projection_data_visualization.view.styling import apply_theme
 from pet_projection_data_visualization.view.window import ViewerWindow
 from pet_projection_data_visualization.viewmodel import ImageType, LevelMode, LineMode, TofDisplay, ViewerViewModel
@@ -257,10 +258,19 @@ def test_level_edits_handle_tiny_values_and_snap_back_on_rejection(app: QtWidget
         w.close()
 
 
+def _wait_for_steps(win: ViewerWindow):
+    """A step key's picture is drawn a moment after the key (``STEP_WAIT_MS``)."""
+    from PySide6 import QtTest
+
+    while win._step_timer.isActive():  # single-shot, so it ends
+        QtTest.QTest.qWait(5)
+
+
 def _press(widget, key):
     from PySide6 import QtTest
 
     QtTest.QTest.keyClick(widget, key)
+    _wait_for_steps(widget.window())
     QtWidgets.QApplication.processEvents()
 
 
@@ -295,6 +305,93 @@ def test_arrow_keys_go_to_the_focused_slider_not_the_active_dimension(win: Viewe
     win.path_edit.setFocus()  # ...but a text field gets its space
     _press(win.path_edit, QtCore.Qt.Key.Key_Space)
     assert not win.vm.pane.playing and win.path_edit.text().endswith(" ")
+
+
+@pytest.fixture
+def steps(win: ViewerWindow, app: QtWidgets.QApplication, monkeypatch):
+    """The pictures drawn, as ``(segment, axial)``, in a shown window where no widget takes the step keys."""
+    win.vm.load(small_demo(num_segments=21))
+    win.show()
+    win.dim_controls["tof"].play_button.setFocus()
+    app.processEvents()
+    pane = win.vm.pane
+    drawn: list[tuple[int, int]] = []
+    render = pane._render
+
+    def counted(*args, **kwargs):
+        drawn.append((args[1].segment, args[1].axial))
+        return render(*args, **kwargs)
+
+    monkeypatch.setattr(pane, "_render", counted)
+    # QTest handles events after each key: no picture before a test's last key, also on a slow computer
+    monkeypatch.setattr(window, "STEP_WAIT_MS", 200)
+    return drawn
+
+
+def _press_all(win: ViewerWindow, *keys: QtCore.Qt.Key):
+    """Key presses that all wait when the event loop comes to them, as after a slow step."""
+    from PySide6 import QtTest
+
+    for key in keys:
+        QtTest.QTest.keyClick(win, key)
+    _wait_for_steps(win)
+
+
+def test_waiting_steps_of_a_held_key_are_drawn_once(win: ViewerWindow, steps):
+    Key = QtCore.Qt.Key
+    _press_all(win, *[Key.Key_PageUp] * 6)
+    assert [segment for segment, _ in steps] == [6]
+    _press_all(win, Key.Key_PageUp)  # and a single press is one step, as before
+    assert [segment for segment, _ in steps] == [6, 7]
+    _press_all(win, *[Key.Key_PageDown] * 3)
+    assert [segment for segment, _ in steps] == [6, 7, 4]
+    axial = steps[-1][1]
+    _press_all(win, *[Key.Key_Left] * 2)
+    assert steps[-1] == (4, axial - 2) and len(steps) == 4
+
+
+def test_steps_past_the_end_are_not_kept_for_the_way_back(win: ViewerWindow, steps):
+    Key = QtCore.Qt.Key
+    _press_all(win, *[Key.Key_PageUp] * 30, *[Key.Key_PageDown] * 2)
+    assert need(win.vm.pane._selection).segment == 8  # the last is 10
+
+
+def test_a_command_runs_after_the_steps_pressed_before_it(win: ViewerWindow, steps):
+    from PySide6 import QtTest
+
+    Key = QtCore.Qt.Key
+    QtTest.QTest.keyClick(win, Key.Key_PageUp)
+    win.mode_control._buttons[1].click()
+    assert win.vm.pane.slice_mode is ImageType.VIEWGRAM and need(win.vm.pane._selection).segment == 1
+    assert not win._step_timer.isActive()
+    win._run_waiting_steps()
+    assert need(win.vm.pane._selection).segment == 1  # not run a second time
+
+
+def test_a_click_in_the_pane_acts_on_the_slice_the_keys_before_it_lead_to(win: ViewerWindow, steps):
+    """Review finding: the pane's own commands locked the levels, or froze a line, of the slice before the step."""
+    from PySide6 import QtTest
+
+    QtTest.QTest.keyClick(win, QtCore.Qt.Key.Key_PageUp)
+    locked = win.level_control._buttons[list(LevelMode).index(LevelMode.LOCKED)]
+    at_lock = []
+    locked.clicked.connect(lambda: at_lock.append(need(win.vm.pane._selection).segment))
+    QtTest.QTest.mouseClick(locked, QtCore.Qt.MouseButton.LeftButton)
+    assert win.vm.pane.level_mode is LevelMode.LOCKED and at_lock == [1]
+    QtTest.QTest.keyClick(win, QtCore.Qt.Key.Key_PageUp)
+    viewport = win.pane.glw.viewport()
+    QtTest.QTest.mouseClick(viewport, QtCore.Qt.MouseButton.LeftButton, pos=viewport.rect().center())
+    assert need(win.vm.pane._selection).segment == 2 and not win._step_timer.isActive()
+
+
+def test_a_step_waiting_when_the_window_closes_is_dropped(win: ViewerWindow, steps):
+    from PySide6 import QtTest
+
+    QtTest.QTest.keyClick(win, QtCore.Qt.Key.Key_PageUp)
+    win.close()
+    assert not win._step_timer.isActive()
+    win._run_waiting_steps()
+    assert steps == []
 
 
 def test_save_image_writes_a_png(win: ViewerWindow, tmp_path, monkeypatch):

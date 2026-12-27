@@ -51,6 +51,7 @@ from .theme_switch import ThemeSwitch
 
 TOOLBAR_PAD = 8  # above and below the toolbar's content (a card has PAD)
 TOOLBAR_ROW_SPACING = 2  # between the toolbar's axis rows
+STEP_WAIT_MS = 5  # from a step key to its picture: time to collect the repeats that queued up during a slow step
 # QSettings keys
 KEY_STATE = "viewer/state"  # ViewerViewModel.settings_text()
 KEY_THEME = "window/theme"
@@ -89,6 +90,20 @@ def _section(title: str) -> QtWidgets.QLabel:
     return label
 
 
+class _PressWatcher(QtCore.QObject):
+    """An application-wide event filter, on while steps wait (``ViewerWindow._step_later``). ``pressed`` comes before
+    the click or the turn of the wheel does anything, so that it acts on the slice the keys before it lead to."""
+
+    pressed = QtCore.Signal()
+
+    @override
+    def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
+        Type = QtCore.QEvent.Type
+        if event.type() in (Type.MouseButtonPress, Type.MouseButtonRelease, Type.MouseButtonDblClick, Type.Wheel):
+            self.pressed.emit()
+        return False
+
+
 class ViewerWindow(QtWidgets.QMainWindow):
     PAGE_EMPTY, PAGE_VIEWER = 0, 1
     closed = QtCore.Signal()
@@ -108,6 +123,12 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self._build_layout()
         self._timer = QtCore.QTimer(self)
         self._timer.timeout.connect(self._on_timer)
+        self._waiting_steps: tuple[str | None, int] | None = None  # see _step_later
+        self._step_timer = QtCore.QTimer(self)
+        self._step_timer.setSingleShot(True)
+        self._step_timer.timeout.connect(self._run_waiting_steps)
+        self._press_watcher = _PressWatcher(self)
+        self._press_watcher.pressed.connect(self._run_waiting_steps)
         self._install_shortcuts()
         self.bindings = BindingRegistry(vm)  # window state
         self.pane_bindings = BindingRegistry(vm.pane)  # the rail's and toolbar's controls of the pane
@@ -423,10 +444,10 @@ class ViewerWindow(QtWidgets.QMainWindow):
         pane = self.vm.pane
         self._shortcut_commands: dict[QtCore.Qt.Key, Callable[[], None]] = {
             Key.Key_Space: lambda: self._run(pane.toggle_play),
-            Key.Key_Left: lambda: self._run(pane.step_active, -1),
-            Key.Key_Right: lambda: self._run(pane.step_active, +1),
-            Key.Key_PageUp: lambda: self._run(pane.step, "segment", +1),
-            Key.Key_PageDown: lambda: self._run(pane.step, "segment", -1),
+            Key.Key_Left: lambda: self._step_later(None, -1),
+            Key.Key_Right: lambda: self._step_later(None, +1),
+            Key.Key_PageUp: lambda: self._step_later("segment", +1),
+            Key.Key_PageDown: lambda: self._step_later("segment", -1),
             Key.Key_L: lambda: self._run(pane.toggle_level_lock),
             Key.Key_F: lambda: self._run(pane.toggle_freeze),
             Key.Key_Escape: self._on_escape,
@@ -436,6 +457,41 @@ class ViewerWindow(QtWidgets.QMainWindow):
             sc = QtGui.QShortcut(QtGui.QKeySequence(key), self)
             sc.activated.connect(lambda k=key: self._on_shortcut(k))
             self._shortcuts[key] = sc
+
+    def _step_later(self, dim: str | None, delta: int) -> None:
+        """A press of a step key: step ``dim`` (None: the active dimension) by ``delta``, +1 or -1. The presses of
+        ``STEP_WAIT_MS`` are run as one step, with one picture. When a step takes longer than the key's repeat
+        interval, the repeats queue up behind it, and one picture for each would go on long after the release."""
+        waiting = self._waiting_steps
+        if waiting is not None and waiting[0] == dim and (waiting[1] > 0) == (delta > 0):
+            self._waiting_steps = (dim, waiting[1] + delta)
+            return  # the timer is not restarted: a fast repeat must not put the picture off for ever
+        self._run_waiting_steps()  # another key: not added up, because a step past the end of an axis does nothing
+        self._waiting_steps = (dim, delta)
+        self._step_timer.start(STEP_WAIT_MS)
+        self._app().installEventFilter(self._press_watcher)  # only while steps wait: a Python filter sees every event
+
+    def _take_waiting_steps(self) -> tuple[str | None, int] | None:
+        waiting, self._waiting_steps = self._waiting_steps, None
+        if waiting is not None:
+            self._step_timer.stop()
+            self._app().removeEventFilter(self._press_watcher)
+        return waiting
+
+    @staticmethod
+    def _app() -> QtCore.QCoreApplication:
+        # the window exists, so the application does too
+        return cast(QtCore.QCoreApplication, QtWidgets.QApplication.instance())
+
+    def _run_waiting_steps(self) -> None:
+        waiting = self._take_waiting_steps()
+        if waiting is None:
+            return
+        dim, delta = waiting
+        if dim is None:
+            self._run(self.vm.pane.step_active, delta)
+        else:
+            self._run(self.vm.pane.step, dim, delta)
 
     def _on_escape(self) -> None:
         """Esc closes the open flyout (giving the focus back to its rail button); otherwise it releases
@@ -510,6 +566,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         # First: whoever waits for it must not hang if the settings cannot be saved. It means that the close is
         # final (launch then destroys the window), so do not emit it for a close that is refused.
         self.closed.emit()
+        self._take_waiting_steps()  # dropped
         self.vm.pane.stop_playing()  # a closed window is only hidden: its timer would go on reading slices
         self._was_closed = True
         if self.load_message_dialog is not None:
@@ -533,6 +590,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
 
     # ------------------------------------------------------------------ user input -> commands
     def _run(self, command: Callable[_P, object], *args: _P.args, **kwargs: _P.kwargs) -> None:
+        self._run_waiting_steps()  # keys pressed before this command
         with ui.wait_cursor():
             command(*args, **kwargs)
 
