@@ -36,6 +36,14 @@ case "$prefix" in /*) ;; *) prefix="$PWD/$prefix" ;; esac
 app="$prefix/opt/$NAME"
 link="$prefix/bin/$COMMAND"
 desktop="$prefix/share/applications/$APP_ID.desktop"
+# pipx and uv put their own link at the same place: replace or delete only one that leads to this app
+other=
+if [ -L "$link" ] && ! [ "$link" -ef "$app/$NAME" ]; then
+  target=$(readlink "$link")
+  other="$link belongs to another installation ($target) and was left as it is"
+  # a broken link to this app, whose folder was deleted or moved (a renamed home)
+  case "$target" in */opt/"$NAME/$NAME") [ -e "$link" ] || other= ;; esac
+fi
 
 remove() {
   # only a folder that holds this app
@@ -48,9 +56,10 @@ remove() {
 if [ "$action" = uninstall ]; then
   [ -e "$app" ] || { echo "$TITLE is not installed in $prefix" >&2; exit 1; }
   remove
-  [ ! -L "$link" ] || rm -f "$link"
+  [ ! -L "$link" ] || [ -n "$other" ] || rm -f "$link"
   rm -f "$desktop"
   echo "Removed $TITLE from $prefix"
+  [ -z "$other" ] || echo "$other"
   exit 0
 fi
 
@@ -73,7 +82,7 @@ tail -n "+$PAYLOAD_LINE" "$0" | tar -xzf - -C "$new"
 # unpacked completely: now replace an older version
 remove
 mv "$new/$NAME" "$app"
-ln -sfn "$app/$NAME" "$link"
+[ -n "$other" ] || ln -sfn "$app/$NAME" "$link"
 cat > "$desktop" <<EOF
 [Desktop Entry]
 Type=Application
@@ -84,14 +93,26 @@ Terminal=false
 Categories=Science;MedicalSoftware;
 EOF
 
-echo "Done. Start it from your applications menu, or with: $link"
-case ":$PATH:" in *":$prefix/bin:"*) ;; *) echo "($prefix/bin is not on your PATH, so type the whole path)" ;; esac
+if [ -n "$other" ]; then
+  echo "$other"
+  echo "Done. Start it from your applications menu, or with: $app/$NAME"
+else
+  echo "Done. Start it from your applications menu, or with: $link"
+  case ":$PATH:" in *":$prefix/bin:"*) ;; *) echo "($prefix/bin is not on your PATH, so type the whole path)" ;; esac
+fi
+# library:Debian package. Only what the app does not bring itself has to come from the system.
 missing=
-for lib in libEGL.so.1 libGL.so.1 libOpenGL.so.0 libxkbcommon.so.0 libfontconfig.so.1 libdbus-1.so.3 libxcb-cursor.so.0; do
-  { PATH="$PATH:/sbin:/usr/sbin" ldconfig -p 2>/dev/null || true; } | grep -q "$lib" || missing="$missing $lib"
+packages=
+for entry in libEGL.so.1:libegl1 libGL.so.1:libgl1 libOpenGL.so.0:libopengl0 libxkbcommon.so.0:libxkbcommon0 \
+  libfontconfig.so.1:libfontconfig1 libdbus-1.so.3:libdbus-1-3 libxcb-cursor.so.0:libxcb-cursor0; do
+  lib=${entry%%:*}
+  [ ! -e "$app/_internal/$lib" ] || continue
+  { PATH="$PATH:/sbin:/usr/sbin" ldconfig -p 2>/dev/null || true; } | grep -q "$lib" && continue
+  missing="$missing $lib"
+  packages="$packages ${entry#*:}"
 done
 if [ -n "$missing" ]; then
   echo "These system libraries seem to be missing:$missing"
-  echo "On Debian or Ubuntu: sudo apt-get install libegl1 libgl1 libopengl0 libglx0 libxkbcommon0 libfontconfig1 libdbus-1-3 libxcb-cursor0"
+  echo "On Debian or Ubuntu: sudo apt-get install$packages"
 fi
 exit 0

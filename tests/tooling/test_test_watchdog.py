@@ -49,6 +49,9 @@ def _run_child_pytest(tmp_path: pathlib.Path, body: str, timeout: str) -> subpro
             str(tmp_path),
             "-c",
             os.devnull,
+            # -c moves this limit to the null device's folder; without it pytest scans every folder above
+            "--confcutdir",
+            str(tmp_path),
             str(tmp_path / "test_child.py"),
         ],
         cwd=tmp_path,
@@ -62,11 +65,21 @@ def _run_child_pytest(tmp_path: pathlib.Path, body: str, timeout: str) -> subpro
 
 def test_a_hung_test_ends_the_run_with_its_traceback(tmp_path):
     result = _run_child_pytest(tmp_path, "time.sleep(60)", timeout="1")
-    assert result.returncode != 0
-    assert "Timeout" in result.stderr and "test_child" in result.stderr, result.stderr
+    output = result.stdout + result.stderr
+    assert result.returncode != 0, output
+    assert "Timeout" in result.stderr and "test_child" in result.stderr, output
 
 
 def test_a_quick_test_is_not_affected(tmp_path):
     result = _run_child_pytest(tmp_path, "time.sleep(0.01)", timeout="5")
     assert result.returncode == 0, result.stdout + result.stderr
     assert "1 passed" in result.stdout
+
+
+def test_the_child_run_ignores_the_folders_above_it(tmp_path):
+    """Those include the shared temporary folder, where an entry that pytest can't read fails the run."""
+    (tmp_path / "conftest.py").write_text("raise RuntimeError('read from the parent folder')\n", encoding="utf-8")
+    child_dir = tmp_path / "child"
+    child_dir.mkdir()
+    result = _run_child_pytest(child_dir, "pass", timeout="5")
+    assert result.returncode == 0, result.stdout + result.stderr

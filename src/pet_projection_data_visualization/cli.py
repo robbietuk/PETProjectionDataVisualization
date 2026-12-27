@@ -31,6 +31,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="pet-projection-data-visualization",
         description="Interactive viewer for STIR projection data (sinograms, viewgrams, TOF bins).",
     )
+    # the types are model.FILE_TYPES, not imported for the same reason as DEFAULT_CACHE_MIB; a test compares them
     p.add_argument("path", nargs="?", help="projection data header (*.hs), or a .npy/.npz array file")
     p.add_argument(
         "-f",

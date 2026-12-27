@@ -51,12 +51,34 @@ def find_tof_scanner(stir: ModuleType, names: tuple[str, ...]) -> StirObject:
     raise RuntimeError(f"none of these STIR scanners has TOF information: {', '.join(names)}")
 
 
-def tof_mash_factor(max_bins: int, wanted_bins: int) -> int:
-    """TOF mashing factor that leaves about ``wanted_bins`` bins (at least 2) out of ``max_bins``."""
-    if max_bins < 2:
-        raise ValueError("the scanner has no TOF bins")
-    wanted = min(max(wanted_bins, 2), max_bins)
-    return max(1, max_bins // wanted)
+def tof_mash_factors(max_bins: int, wanted_bins: int) -> list[int]:
+    """The TOF mashing factors that leave at least 2 of ``max_bins`` bins, best first.
+
+    Factors that divide ``max_bins`` come before the others, then the number of bins nearest to ``wanted_bins``,
+    then the smaller number of bins.
+    """
+    return sorted(
+        range(1, max_bins // 2 + 1),
+        key=lambda mash: (max_bins % mash != 0, abs(max_bins // mash - wanted_bins), -mash),
+    )
+
+
+def _proj_data_info(
+    stir: ModuleType, scanner: StirObject, max_ring_difference: int, num_views: int, num_tangential: int, tof_bins: int
+) -> StirObject:
+    """The ProjDataInfo with the best TOF mashing factor that this STIR accepts.
+
+    STIR 6.5 only takes a factor that divides the scanner's TOF bins; 6.4 and older need an odd number of bins.
+    """
+    refused: RuntimeError | None = None
+    for mash in tof_mash_factors(max_timing_poss(scanner), tof_bins):
+        try:
+            return stir.ProjDataInfo.construct_proj_data_info(
+                scanner, 1, max_ring_difference, num_views, num_tangential, False, mash
+            )
+        except RuntimeError as error:  # try the next factor
+            refused = error
+    raise refused or RuntimeError("the scanner has no TOF bins")
 
 
 def _empty_segment(stir: ModuleType, pd: StirObject, segment: int, tof_bin: int) -> StirObject:
@@ -87,11 +109,8 @@ def make_tof_projdata(
 ) -> StirObject:
     """Build the TOF ProjData in memory, fill it and write it to ``path`` (``.hs``). Returns the ProjData."""
     scanner = find_tof_scanner(stir, scanner_names)
-    mash = tof_mash_factor(max_timing_poss(scanner), tof_bins)
     num_views = max(1, int(scanner.get_num_detectors_per_ring()) // 2 // view_mash)
-    info = stir.ProjDataInfo.construct_proj_data_info(
-        scanner, 1, max_ring_difference, num_views, num_tangential, False, mash
-    )
+    info = _proj_data_info(stir, scanner, max_ring_difference, num_views, num_tangential, tof_bins)
     pd = stir.ProjDataInMemory(_exam_info(stir), info)
     for segment in range(int(pd.get_min_segment_num()), int(pd.get_max_segment_num()) + 1):
         for tof_bin in range(int(pd.get_min_tof_pos_num()), int(pd.get_max_tof_pos_num()) + 1):
@@ -106,7 +125,12 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Write a small TOF projection data file with the STIR Python bindings.")
     p.add_argument("path", help="output Interfile header, e.g. tof_small.hs")
     p.add_argument("--scanner", action="append", help="STIR scanner name (may be repeated; default: a TOF list)")
-    p.add_argument("--tof-bins", type=int, default=5, help="about this many TOF bins after mashing (default 5)")
+    p.add_argument(
+        "--tof-bins",
+        type=int,
+        default=5,
+        help="about this many TOF bins after mashing, preferably a number that divides the scanner's (default 5)",
+    )
     args = p.parse_args(argv)
     if not args.path.endswith(".hs"):
         p.error("the output path must end in .hs")

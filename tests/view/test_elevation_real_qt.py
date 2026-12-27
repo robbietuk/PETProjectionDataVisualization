@@ -4,6 +4,7 @@
 import gc
 import os
 import weakref
+from collections.abc import Callable
 
 import pytest
 
@@ -76,12 +77,35 @@ def test_a_shadow_lies_around_its_surface_and_follows_it(app: QtWidgets.QApplica
 
 def test_a_moved_surface_leaves_no_shadow_behind_on_the_screen(app: QtWidgets.QApplication):
     """What the window shows after Qt's own partial repaints is what a full repaint would show."""
+    changes: dict[str, Callable[[QtWidgets.QFrame], None]] = {
+        "move": lambda card: card.move(20, 60),
+        "resize": lambda card: card.resize(90, 60),
+        "hide": lambda card: card.hide(),
+        "show": lambda card: card.show(),
+    }
+    # The full repaints come from another window: grabbing the tested one paints it, and that can ask for the very
+    # repaint that is tested here
     host, card = _card_on_white(app)
-    for change in (lambda: card.move(20, 60), lambda: card.resize(90, 60), card.hide, card.show):
-        change()
-        QtTest.QTest.qWait(60)  # Qt gathers repaints for a few ms
-        shown = need(host.screen()).grabWindow(host.winId()).toImage()
-        assert shown == host.grab().toImage().convertToFormat(shown.format())
+    expected: dict[str, QtGui.QImage] = {}
+    for name, change in changes.items():
+        change(card)
+        expected[name] = host.grab().toImage()
+    host.close()
+
+    host, card = _card_on_white(app)
+    # The first paint asks for a second one, which would clean up after the move. If this wait is too short, the
+    # test only misses such a fault; it does not fail
+    QtTest.QTest.qWait(100)
+    for name, change in changes.items():
+        change(card)
+        deadline = QtCore.QDeadlineTimer(5000)  # Qt gathers repaints, and a busy computer is late with them
+        while True:
+            shown = need(host.screen()).grabWindow(host.winId()).toImage()
+            clean = shown == expected[name].convertToFormat(shown.format())
+            if clean or deadline.hasExpired():
+                break
+            QtTest.QTest.qWait(5)
+        assert clean, f"the screen still differs from a full repaint after: {name}"
     host.close()
 
 

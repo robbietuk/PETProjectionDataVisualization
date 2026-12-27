@@ -4,7 +4,6 @@
 import re
 import sys
 import warnings
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -157,7 +156,9 @@ def test_6_npz_in_stir_as_array_layout_round_trips(tmp_path):
     assert src.info.segments == demo.info.segments and src.info.num_tof_bins == demo.info.num_tof_bins
     for s in demo.info.segments:
         for k in range(demo.info.num_tof_bins):
-            np.testing.assert_array_equal(src.get_segment(s, k), demo.get_segment(s, demo.info.min_tof + k))
+            np.testing.assert_array_equal(
+                src.get_segment(s, src.info.min_tof + k), demo.get_segment(s, demo.info.min_tof + k)
+            )
 
 
 def test_6_as_array_layout_errors_are_explicit(tmp_path):
@@ -238,15 +239,21 @@ def test_9_dataset_cache_budget_limits_memory_and_still_gives_right_answers():
 
 
 # ---- 10: path box / typed paths --------------------------------------------------------------------
-def test_10_clean_path_strips_quotes_and_expands_home(monkeypatch, tmp_path):
-    home = str(tmp_path / "me")
-    monkeypatch.setenv("HOME", home)  # POSIX
-    monkeypatch.setenv("USERPROFILE", home)  # Windows
+def test_10_clean_path_strips_spaces_and_quotes():
     assert clean_path('  "C:\\\\data\\\\x.hs"  ') == "C:\\\\data\\\\x.hs"
-    expanded = clean_path("'~/a b.hs'")
-    assert Path(expanded) == Path("~/a b.hs").expanduser() and expanded.startswith(home) and expanded.endswith("a b.hs")
-    assert clean_path("~no-such-user-here/x.hs") == "~no-such-user-here/x.hs"  # kept, not an error
+    assert clean_path("'~/a b.hs'") == "~/a b.hs"
     assert clean_path("   ") == ""
+
+
+def test_10_a_typed_path_is_opened_with_the_home_folder_it_is_given():
+    opened = list[object]()
+
+    def factory(obj: object):
+        opened.append(obj)
+        return small_demo()
+
+    vm = ViewerViewModel(factory, expand_home=lambda path: path.replace("~", "/home/me"))
+    assert vm.load_path(" '~/a b.hs' ") and opened == ["/home/me/a b.hs"] and vm.source_path == "/home/me/a b.hs"
 
 
 def test_10_source_path_is_only_set_for_files(tmp_path):

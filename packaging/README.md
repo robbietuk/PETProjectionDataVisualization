@@ -79,16 +79,18 @@ The builds are unsigned: no Developer ID and no notarisation. The installers tri
   `xattr -dr com.apple.quarantine PETProjectionDataVisualization.app`.
 - **Windows:** SmartScreen may warn. Choose *More info > Run anyway*.
 - **Linux:** run `PETProjectionDataVisualization/PETProjectionDataVisualization`. The build uses the
-  system's OpenGL and desktop libraries. On Debian/Ubuntu install:
-  `sudo apt-get install libegl1 libgl1 libopengl0 libglx0 libxkbcommon0 libfontconfig1 libdbus-1-3`
-  plus `libxcb-cursor0` for the X11 (`xcb`) platform plugin.
+  system's OpenGL libraries (and `libxcb`, which comes with them) and brings most other libraries Qt needs. The
+  installer names any OpenGL library that is missing.
+  On Debian/Ubuntu install: `sudo apt-get install libegl1 libgl1 libopengl0`
 
 ## Using it
 
 - Launched with no arguments, it opens an empty window. Load data with **File > Open**.
 - On macOS, you can drop `.hs`, `.npy` or `.npz` files on the Dock icon, or use Finder's
   **Open With**. `.hs` only has rank *Alternate*, because Haskell source uses the same extension.
-- Command-line options work the same as `pet-projection-data-visualization`.
+- Command-line options work the same as `pet-projection-data-visualization`. The Windows app shows the text of
+  `--help`, `--version` or a wrong option in the terminal that started it, or in a message box if there is none.
+  The terminal does not wait for the app, so the text may come after the next prompt; press Enter for a new one.
 
 ## Notes
 

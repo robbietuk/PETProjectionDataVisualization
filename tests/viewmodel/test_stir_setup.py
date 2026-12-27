@@ -2,6 +2,7 @@
 """The STIR setup window's view model, and when the main view model asks for it."""
 
 import sys
+from collections.abc import Callable
 
 import numpy as np
 import pytest
@@ -15,6 +16,8 @@ from pet_projection_data_visualization.viewmodel import StirSetupViewModel, View
 
 
 class FakeService:
+    python_version = "3.99"
+
     def __init__(self, ok=True, initial=""):
         self.ok = ok
         self.initial = initial
@@ -47,19 +50,20 @@ def test_setup_starts_with_the_initial_path_and_explains_what_is_missing():
     assert "scan.hs" in s.explanation and "STIR" in s.explanation
     how_to = " ".join(text for pair in s.how_to for text in pair)
     assert "conda env list" in how_to and "CMAKE_INSTALL_PREFIX" in how_to
-    assert f"Python {sys.version_info.major}.{sys.version_info.minor}" in how_to
+    assert "Python 3.99," in how_to and "python=3.99 " in how_to
 
 
-def test_test_cleans_the_path_and_reports_the_result():
+def test_test_removes_the_quotes_and_reports_the_result():
     svc = FakeService()
     s = StirSetupViewModel(svc, "a.hs")
     notes = []
     s.subscribe(notes.append)
     s.set_path('  "~/stir"  ')
     assert s.test().ok and need(s.result).message == "fine"
-    assert svc.tested[-1].endswith("stir") and not svc.tested[-1].startswith(("~", '"'))
-    s.test()  # same result: announced again
-    assert notes[-1] == frozenset({"result"})
+    assert svc.tested == ["~/stir"]  # the service knows the home folder
+    notes.clear()
+    s.test()  # same result: only the test itself is announced
+    assert notes == [frozenset({"testing"})] * 2
 
 
 def test_editing_the_path_clears_the_old_result():
@@ -92,6 +96,35 @@ def test_save_stores_a_working_path_and_apply_uses_it():
     assert svc.saved == ["/good"] and s.saved_path == "/good" and "/cfg/config.json" in need(s.result).message
     s.apply()
     assert svc.applied == [("/good", "a.hs")]
+
+
+@pytest.mark.parametrize("command", [StirSetupViewModel.test, StirSetupViewModel.save])
+@pytest.mark.parametrize("ok", [True, False])
+def test_testing_is_announced_before_the_work_and_ends_together_with_the_result(
+    command: Callable[[StirSetupViewModel], object], ok: bool
+):
+    svc = FakeService(ok=ok)
+    s = StirSetupViewModel(svc, "a.hs")
+    seen: list[tuple[bool, bool, int]] = []  # testing, has a result, tests run so far
+    s.subscribe(lambda _names: seen.append((s.testing, s.result is not None, len(svc.tested))))
+    command(s)
+    assert seen == [(True, False, 0), (False, True, 1)]
+
+
+@pytest.mark.parametrize("command", [StirSetupViewModel.test, StirSetupViewModel.save])
+def test_testing_ends_when_the_test_itself_fails(
+    command: Callable[[StirSetupViewModel], object], monkeypatch: pytest.MonkeyPatch
+):
+    svc = FakeService()
+    s = StirSetupViewModel(svc, "a.hs")
+
+    def broken(path: str) -> StirCheck:
+        raise RuntimeError("no child process")
+
+    monkeypatch.setattr(svc, "test", broken)
+    with pytest.raises(RuntimeError, match="no child process"):
+        command(s)
+    assert not s.testing and s.result is None
 
 
 # ---- when the viewer asks for the setup window ---------------------------------------------

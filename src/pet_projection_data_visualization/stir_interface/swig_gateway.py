@@ -78,6 +78,18 @@ def _module_dir(module: ModuleType) -> str | None:
     return str(file.parent.parent if file.name.startswith("__init__.") else file.parent)
 
 
+def _why_not_stir(module: ModuleType) -> str | None:
+    """What to tell the user if ``module`` is another module that is also called ``stir``, else None."""
+    # guardlint: ignore[attributes/no-dynamic-access] asks whether an unknown module is STIR, which has no types
+    if hasattr(module, "ProjData"):
+        return None
+    where = _module_dir(module)
+    if where is None and module.__spec__ is not None:  # a bare folder called "stir" imports without a __file__
+        where = next((str(Path(p).parent) for p in module.__spec__.submodule_search_locations or ()), None)
+    origin = "" if where is None else f", imported from {where},"
+    return f"The Python module 'stir'{origin} is not the STIR library (it has no ProjData)"
+
+
 # where stir came from after a better candidate failed: later calls need not warn about that again
 _fallback_dir: str | None = None
 
@@ -98,8 +110,9 @@ def _import_from(location: StirLocation | None) -> ModuleType:
         unregister = _add_windows_dll_dirs(location)
     try:
         module = importlib.import_module("stir")
-        if not hasattr(module, "ProjData"):
-            raise ImportError("the 'stir' module found is not STIR (it has no ProjData)")
+        problem = _why_not_stir(module)
+        if problem is not None:
+            raise ImportError(problem)
     except Exception:
         for name in set(sys.modules) - before_modules:
             if name.split(".")[0] in ("stir", "_stir"):
@@ -130,7 +143,9 @@ def import_stir(
       import is skipped with a warning.
     * The packaged app has its own STIR, so it ignores the saved setting.
     * A ``stir`` that is already imported cannot be replaced (it is a compiled extension); if it comes from
-      somewhere else than the requested path a warning says which one is used.
+      somewhere else than the requested path a warning says which one is used. If it is another module of that
+      name, this is a plain ``ImportError``: choosing a STIR folder, which the viewer offers after a
+      ``StirNotFoundError``, would not help.
     """
     global _fallback_dir
     explicit = bool(extra_path and extra_path.strip())
@@ -140,6 +155,9 @@ def import_stir(
         raise StirNotFoundError(f"STIR python path does not exist: {candidates[0].location.python_dir}")
     loaded = sys.modules.get("stir")
     if loaded is not None:
+        problem = _why_not_stir(loaded)
+        if problem is not None:
+            raise ImportError(f"{problem}. Restart Python and open the file without importing that module first.")
         where = _module_dir(loaded)
         if candidates and where is not None and (explicit or where != _fallback_dir):
             path = candidates[0].location.python_dir
@@ -196,6 +214,9 @@ def probe_stir(
     importing it (importing the compiled module is slow), so (True, ...) means found, loaded when a file needs it."""
     loaded = sys.modules.get("stir")
     if loaded is not None:
+        wrong = _why_not_stir(loaded)
+        if wrong is not None:
+            return False, wrong
         return True, f"STIR loaded from {_module_dir(loaded) or 'an unknown location'}"
     explicit = bool(extra_path and extra_path.strip())
     with warnings.catch_warnings():
@@ -432,7 +453,7 @@ class SwigProjData:
         a_lo, a_hi = lay.axial_ranges[segment]
         # read at most once: a cheap stand-in for the segment in the reader's trial, and for the axis check
         first_sinogram = functools.cache(lambda: seg.get_sinogram(a_lo))
-        arr = self._arrays.read(seg.as_array, trial=lambda: first_sinogram().as_array())
+        arr = self._arrays.read(seg.as_array, trial=lambda: first_sinogram().as_array)
         expected = (lay.max_view - lay.min_view + 1, a_hi - a_lo + 1, lay.max_tangential - lay.min_tangential + 1)
         if arr.shape != expected:
             raise RuntimeError(
