@@ -207,7 +207,7 @@ and gateway-contract tests), and the key fixes were mutation-checked (re-introdu
 10. **Path box** shows `source_path` (a real path or empty), never a data set label; typed paths lose surrounding
     quotes and expand `~`; a missing file is reported as missing, before STIR is imported.
 11. **STIR lookup.** A bad `$STIR_PYTHON_PATH` warns and falls back to `import stir`; a bad `--stir-path` is still an
-    error; an already imported `stir` from elsewhere is used with a warning.
+    error; an already imported `stir` from elsewhere is used with a warning. The window says so too, and names the STIR that read the file.
 12. **Wired into STIR.** CMake installs `stir_projdata_viewer` next to `stir`; `demo_projdata_viewer.py`, the examples
     README, the User's Guide and the 6.5 release notes describe it. Zoom/pan stays removed by request.
 

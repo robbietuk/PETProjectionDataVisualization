@@ -18,7 +18,7 @@ from pet_projection_data_visualization.stir_interface.swig_gateway import SwigSt
 from pet_projection_data_visualization.viewmodel import TofDisplay, ViewerViewModel
 
 HEADER = "!INTERFILE :=\n!name of data file := scan.s\n"
-CHANGED = "the file has changed since it was opened; open it again to see the new data"
+CHANGED = "the file has changed since it was opened; open it again when it is completely written"
 
 
 class Scan:
@@ -91,6 +91,23 @@ def test_a_file_written_to_while_it_is_opened_is_noticed(scan: Scan, monkeypatch
     handle = scan.gateway.open(str(scan.header))
     with pytest.raises(RuntimeError, match=CHANGED):
         handle.read_segment(0, 0)
+
+
+def test_a_file_that_is_still_being_written_does_not_open_until_that_is_done(
+    scan: Scan, monkeypatch: pytest.MonkeyPatch
+):
+    vm = ViewerViewModel(lambda path: open_stir_source(path, gateway=scan.gateway))
+    layout = scan.pd.get_min_segment_num
+
+    def written_to_meanwhile() -> int:
+        with scan.data.open("ab") as data:
+            data.write(b"more")
+        return layout()
+
+    monkeypatch.setattr(scan.pd, "get_min_segment_num", written_to_meanwhile)
+    assert not vm.load(str(scan.header)) and CHANGED in need(vm.error)
+    monkeypatch.undo()
+    assert vm.load(str(scan.header)) and vm.error is None
 
 
 def test_a_changed_header_is_noticed(scan: Scan):
