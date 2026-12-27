@@ -26,7 +26,7 @@ def _parts(annotation: ast.AST) -> Iterator[ast.AST]:
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value.strip():
             try:
                 quoted = ast.parse(node.value.strip(), mode="eval")
-            except SyntaxError:  # a text, as in Literal["not found"]
+            except (SyntaxError, ValueError, MemoryError, RecursionError):  # a text, as in Literal["not found"]
                 continue
             yield from _parts(quoted.body)
 
@@ -282,8 +282,11 @@ _VALUES, _FUNCTIONS = _of_package(_CLASSES)
 
 # what these are called with, they hold: Observed(Mode.A), ChoiceOptions.from_enum(Mode), tuple(x), field(default=Mode.A)
 _KEEPS = re.compile(
-    r"([\w.]*\.)?(Observed|ChoiceOptions(\.\w+)?|field|partial|replace|copy|deepcopy|cast"
-    r"|list|tuple|dict|set|frozenset|sorted|reversed|iter|next|min|max|filter|zip|enumerate)(\[.*\])?"
+    r"([\w.]*\.)?(Observed|ChoiceOptions(\.\w+)?|field|partial|replace|copy|deepcopy|cast|dict|zip|filter)(\[.*\])?"
+)
+# and these hold what a loop over it gives: of a table, its keys
+_KEEPS_EACH = frozenset(
+    {"enumerate", "frozenset", "iter", "list", "max", "min", "next", "reversed", "set", "sorted", "tuple"}
 )
 
 
@@ -421,7 +424,15 @@ class _ModelObjects(LocalValues):
     def has_each(self, items: ast.expr) -> bool:
         kind = self._type_of(items)
         each = kind.each() if kind is not None else None
-        return each.is_of_model() if each is not None else self.has(items)
+        if each is not None:
+            return each.is_of_model()
+        match self._table(items) if kind is None else None:
+            case ast.Dict(keys=keys):
+                return any(self.has(key) for key in keys if key is not None)
+            case ast.DictComp(key=key):
+                return self.has(key)
+            case _:
+                return self.has(items)
 
     def has_part_of_each(self, items: ast.expr, index: int, count: int) -> bool:
         if isinstance(items, ast.Call) and isinstance(items.func, ast.Attribute) and items.func.attr == "items":
@@ -472,7 +483,10 @@ class _ModelObjects(LocalValues):
             return True  # Observed[Selection | None](None)
         if isinstance(call.func, ast.Attribute) and call.func.attr in {"get", "pop", "values"}:
             return bool(self._in_table(call.func.value))
-        keeps = _KEEPS.fullmatch(ast.unparse(call.func)) is not None
+        name = ast.unparse(call.func)
+        if name in _KEEPS_EACH:
+            return any(map(self.has_each, call.args))
+        keeps = _KEEPS.fullmatch(name) is not None
         return keeps and any(map(self.has, (*call.args, *(k.value for k in call.keywords))))
 
 
@@ -559,6 +573,14 @@ class _ModelObjects(LocalValues):
             "        self.last = cast('Selection', self._sel)\n    def keep(self, sel: 'Selection'):\n        self._sel = sel\n"
             f"from {PKG}.model import Selection"
         ),
+        (
+            f"from {PKG}.model import SliceMode\nfrom typing import Final\n"
+            "MODES: Final = (SliceMode.SINOGRAM, SliceMode.VIEWGRAM)"
+        ),
+        (
+            f"from {PKG}.model import Selection\nclass V:\n    _all: list[Selection]\n"
+            "    def show(self):\n        self.all = sorted(self._all)"
+        ),
     ],
     good=[
         (
@@ -627,6 +649,16 @@ class _ModelObjects(LocalValues):
             "        rows = {1: sel}\n        print(rows)\n"
             "    def b(self, rows):\n        self.first = rows[0]\n        self.name = rows.get('name')"
         ),
+        (
+            f"from {PKG}.model import Selection\nclass V:\n    _all: dict[str, Selection]\n    def show(self, one: Selection):\n"
+            "        self.names, self.first = sorted(self._all), next(iter(self._all))\n"
+            "        mine = {'a': one}\n        self.mine = list(mine)\n"
+            "        self.known: list[str] = describe(list(self._all.items()))"
+        ),
+        (
+            f"from {PKG}.model import Selection\nimport re\nTITLE = Observed('Selection')\n"
+            "PAIRS = re.compile('[\\ud800-\\udfff]')"
+        ),
     ],
 )
 def no_model_through_viewmodel(file: File) -> Iterator[tuple[ast.stmt, str]]:
@@ -646,6 +678,15 @@ def no_model_through_viewmodel(file: File) -> Iterator[tuple[ast.stmt, str]]:
             for kind in types.given_to_callback(argument.annotation):
                 add(function, name.removesuffix(".__init__"), f"a `{kind}`", f"calls `{argument.arg}` with")
 
+    def given_by(node: ast.Assign | ast.AnnAssign) -> list[ast.expr]:
+        """The targets of an assignment that get an object of the model, by the annotation if it says a type."""
+        if node.value is None:
+            return []
+        if isinstance(node, ast.AnnAssign) and _last(node.annotation) not in {"Final", "ClassVar"}:
+            return [node.target] if types.in_type(node.annotation) else []
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+        return [one for target in targets for one in objects.given(target, node.value)]
+
     def add_values(body: list[ast.stmt], owner: str) -> None:
         """OPTIONS = ChoiceOptions.from_enum(Mode), or mode = Observed(Mode.A)."""
         for node in body:
@@ -654,13 +695,12 @@ def no_model_through_viewmodel(file: File) -> Iterator[tuple[ast.stmt, str]]:
             is_call = isinstance(node.value, ast.Call)
             if not owner and (types.of_class(node.value) or isinstance(node.value, (ast.Subscript, ast.BinOp))):
                 continue  # an alias
-            for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
-                given = objects.given(target, node.value)
-                if is_call and isinstance(node, ast.Assign) and types.in_type(node.value):
-                    given = [target]  # there is no annotation, so take it that the call keeps what it is given
-                for one in given:
-                    if isinstance(one, ast.Name):
-                        add(node, f"{owner}{one.id}", "an object")
+            given = given_by(node)
+            if is_call and isinstance(node, ast.Assign) and any(map(types.of_class, ast.walk(node.value))):
+                given = node.targets  # there is no annotation, so take it that the call keeps what it is given
+            for one in given:
+                if isinstance(one, ast.Name):
+                    add(node, f"{owner}{one.id}", "an object")
 
     for node in file.tree.body:
         if isinstance(node, _Function):
@@ -682,9 +722,8 @@ def no_model_through_viewmodel(file: File) -> Iterator[tuple[ast.stmt, str]]:
             if method.name == "__init__" or not method.name.startswith("_"):
                 add_function(method, f"{owner.name}.{method.name}")
             for node in ast.walk(method):
-                if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
-                    for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
-                        for one in objects.given(target, node.value):
-                            if isinstance(one, ast.Attribute):
-                                add(node, f"{owner.name}.{ast.unparse(one).removeprefix('self.')}", "an object")
+                if isinstance(node, (ast.Assign, ast.AnnAssign)):
+                    for one in given_by(node):
+                        if isinstance(one, ast.Attribute):
+                            add(node, f"{owner.name}.{ast.unparse(one).removeprefix('self.')}", "an object")
     yield from found.values()
