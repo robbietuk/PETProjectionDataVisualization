@@ -33,6 +33,7 @@ from ..model import (
 )
 from ..model.dataset import DEFAULT_CACHE_BYTES
 from . import formatting
+from .error_log import log_error
 from .formatting import clean_path
 from .observable import ObservableObject, Observed
 from .options import PLAY_MODE_OPTIONS
@@ -161,7 +162,8 @@ class ViewerViewModel(ObservableObject):
         self._stir_setup: StirSetupViewModel | None = None
         self._stir_problem: str | None = None
         self._stir_not_used: tuple[str, ...] = ()  # what the user has been told about another STIR being used
-        self.pane = ProjectionPaneViewModel(on_status=self._set_status, on_error=self._report_error)
+        # the pane logs its errors itself
+        self.pane = ProjectionPaneViewModel(on_status=self._set_status, on_error=self._show_error)
         self.refresh_stir_status()
 
     # ---- read access ------------------------------------------------------------------
@@ -232,7 +234,7 @@ class ViewerViewModel(ObservableObject):
             was_locked = self.pane.show_dataset(dataset)
         except Exception as exc:  # noqa: BLE001 - any loader failure is reported, not raised
             shown = path or type(obj).__name__
-            _log.error("Could not load %s: %s", shown, exc)
+            log_error(_log, f"Could not load {shown}: {exc}", exc)
             self.refresh_stir_status()  # another STIR than expected may have been loaded for it
             detail = next((reason for kind, reason in _REFUSALS if isinstance(exc, kind)), None)
             if isinstance(exc, UnreadableDataFileError):
@@ -240,7 +242,7 @@ class ViewerViewModel(ObservableObject):
             if detail is not None:
                 self._show_load_message("Error loading data", shown, detail)
                 why = (detail or "The log says why.") if self._log_path else str(exc)
-                self._report_error(f"Could not load {Path(shown).name}. {why}")
+                self._show_error(f"Could not load {Path(shown).name}. {why}")
                 return False
             ask_for_stir = (
                 isinstance(exc, StirNotFoundError)
@@ -248,7 +250,7 @@ class ViewerViewModel(ObservableObject):
                 and self._stir_service is not None
             )
             # the pane stays as it was. The setup window says why STIR did not load
-            self._report_error(
+            self._show_error(
                 f"Couldn't open {Path(obj).name} because STIR isn't set up yet. Open "
                 "the file again to choose where STIR is installed."
                 if ask_for_stir
@@ -436,6 +438,11 @@ class ViewerViewModel(ObservableObject):
         self.status = message
 
     def _report_error(self, message: str) -> None:
+        log_error(_log, message)
+        self._show_error(message)
+
+    def _show_error(self, message: str) -> None:
+        """Show an error that is in the log already."""
         self.error = message
         self._mark_changed("error")  # notify even if the text repeats
         self.status = message
