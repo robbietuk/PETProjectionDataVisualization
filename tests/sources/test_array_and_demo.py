@@ -90,11 +90,17 @@ def test_npz_with_bad_key_and_unknown_suffix(tmp_path):
         ArraySource.from_file(tmp_path / "d.txt")
 
 
-def test_npz_with_two_entries_for_one_segment_is_refused(tmp_path):
-    """``segment_1`` and ``segment_01`` are different names for one segment; neither may win silently."""
-    arr = np.zeros((4, 3, 5))
-    np.savez(tmp_path / "twice.npz", segment_0=arr, segment_1=arr, segment_01=arr + 1)
-    with pytest.raises(ValueError, match=r"twice\.npz has segment 1 more than once \('segment_1' and 'segment_01'\)"):
+@pytest.mark.parametrize(
+    ("keys", "message"),
+    [
+        (["segment_0", "segment_1", "segment_01"], r"segment 1 more than once \('segment_1' and 'segment_01'\)"),
+        (["segment_0", "segment_1", "segment_00"], r"segment 0 more than once \('segment_0' and 'segment_00'\)"),
+    ],
+)
+def test_npz_with_two_entries_for_one_segment_is_refused(tmp_path, keys, message):
+    """Different names can mean the same segment; neither entry may win silently."""
+    np.savez(tmp_path / "twice.npz", **{key: np.zeros((4, 3, 5)) for key in keys})
+    with pytest.raises(ValueError, match=r"twice\.npz has " + message):
         ArraySource.from_file(tmp_path / "twice.npz")
 
 
