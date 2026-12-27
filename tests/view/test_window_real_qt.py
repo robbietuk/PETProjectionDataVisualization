@@ -384,6 +384,19 @@ def test_a_click_in_the_pane_acts_on_the_slice_the_keys_before_it_lead_to(win: V
     assert need(win.vm.pane._selection).segment == 2 and not win._step_timer.isActive()
 
 
+def test_a_key_of_a_focused_control_acts_after_the_steps_pressed_before_it(win: ViewerWindow, steps):
+    from PySide6 import QtTest
+
+    Key = QtCore.Qt.Key
+    button = win.level_control._buttons[list(LevelMode).index(LevelMode.ADAPTIVE)]
+    button.setFocus()
+    at_lock = []
+    win.level_control.choiceChanged.connect(lambda _: at_lock.append(need(win.vm.pane._selection).segment))
+    QtTest.QTest.keyClick(button, Key.Key_PageUp)
+    QtTest.QTest.keyClick(button, Key.Key_Right)  # chooses Locked
+    assert win.vm.pane.level_mode is LevelMode.LOCKED and at_lock == [1]
+
+
 def test_a_step_waiting_when_the_window_closes_is_dropped(win: ViewerWindow, steps):
     from PySide6 import QtTest
 

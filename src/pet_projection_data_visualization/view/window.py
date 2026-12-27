@@ -506,6 +506,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
     def _on_shortcut(self, key: QtCore.Qt.Key) -> None:
         focus = self.focusWidget()  # this window's focus child (also right when the window is not active)
         if focus is not None and _uses_key(focus, key):
+            self._run_waiting_steps()  # keys pressed before this one
             sc = self._shortcuts[key]
             sc.setEnabled(False)  # or the re-sent key would trigger this shortcut again
             code = int(getattr(key, "value", key))
