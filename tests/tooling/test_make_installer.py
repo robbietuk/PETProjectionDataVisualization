@@ -246,7 +246,9 @@ def _tool(folder, name, script):
 
 
 # deletes the main program first, and then the installer is killed, as when the computer is switched off
-KILLED_WHILE_DELETING = f'for f; do :; done; find "$f" -name {mi.NAME} -type f -delete; kill -KILL $PPID'
+KILLED_WHILE_DELETING = f"""for f; do :; done
+[ -d "$f" ] || exec /bin/rm "$@"
+find "$f" -name {mi.NAME} -type f -delete; kill -KILL $PPID"""
 
 
 @linux_only
@@ -262,7 +264,7 @@ def test_an_update_killed_while_it_deletes_the_old_version_leaves_the_new_one(tm
 
 
 @linux_only
-@pytest.mark.parametrize("stop", ["", "kill -TERM $PPID", "kill -INT $PPID"])
+@pytest.mark.parametrize("stop", ["", "kill -TERM $PPID", "kill -INT $PPID", "kill -PIPE $PPID"])
 @pytest.mark.parametrize("linked", [False, True])
 def test_an_update_that_stops_between_the_versions_puts_the_old_one_back(tmp_path, make, stop, linked):
     """Issue #337. ``linked``: the user moved the app to another disk and left a link."""
@@ -289,7 +291,7 @@ def test_a_killed_uninstall_can_be_repeated(tmp_path, make):
     assert _sh(run, "--uninstall", home=tmp_path, PATH=path).returncode < 0
     r = _sh(run, "--uninstall", home=tmp_path)
     assert r.returncode == 0, r.stderr
-    assert not (tmp_path / ".local" / "opt" / mi.NAME).exists()
+    assert not [p for p in (tmp_path / ".local").rglob("*") if not p.is_dir()]
 
 
 BUNDLED = ["libxkbcommon.so.0", "libfontconfig.so.1", "libdbus-1.so.3", "libxcb-cursor.so.0"]

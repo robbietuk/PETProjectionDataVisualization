@@ -53,7 +53,7 @@ check() {
 
 # an update that stops before the new version is in place puts the old one back
 clean_up() {
-  trap '' HUP INT TERM
+  trap '' HUP INT PIPE TERM
   if [ ! -e "$app" ] && { [ -e "$new/old" ] || [ -L "$new/old" ]; }; then
     mv "$new/old" "$app" || { echo "The old version is now in $new/old" >&2; return; }
   fi
@@ -63,11 +63,11 @@ clean_up() {
 if [ "$action" = uninstall ]; then
   [ -e "$app" ] || { echo "$TITLE is not installed in $prefix" >&2; exit 1; }
   check
+  [ ! -L "$link" ] || [ -n "$other" ] || rm -f "$link"
+  rm -f "$desktop"
   # the main program last: without it, a second attempt after an interruption would refuse
   [ -L "$app" ] || rm -rf "$app/_internal"
   rm -rf "$app"
-  [ ! -L "$link" ] || [ -n "$other" ] || rm -f "$link"
-  rm -f "$desktop"
   echo "Removed $TITLE from $prefix"
   [ -z "$other" ] || echo "$other"
   exit 0
@@ -85,7 +85,7 @@ fi
 mkdir -p "$prefix/opt" "$prefix/bin" "$prefix/share/applications"
 new=$(mktemp -d "$prefix/opt/.$NAME.XXXXXX")
 trap clean_up EXIT
-trap 'exit 1' HUP INT TERM
+trap 'exit 1' HUP INT PIPE TERM
 echo "Installing $TITLE $VERSION in $app"
 # the files belong to whoever installs: root's tar would otherwise give them to the owner named in the archive
 tail -n "+$PAYLOAD_LINE" "$0" | tar --no-same-owner -xzf - -C "$new"
