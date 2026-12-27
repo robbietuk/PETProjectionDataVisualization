@@ -543,7 +543,31 @@ def test_check_needs_a_path(path, match):
 
 def test_check_reports_a_missing_folder_and_a_folder_without_stir(tmp_path):
     assert "doesn't exist" in check_stir(str(tmp_path / "nope")).message
+    assert "doesn't exist" in check_stir(str(tmp_path / "null\0character")).message
     r = check_stir(str(tmp_path))
+    assert not r.ok and "STIR isn't in this folder" in r.message
+
+
+@pytest.mark.parametrize("tail", ["x" * 300, "/".join(["folder"] * 1000)], ids=["name", "whole path"])
+def test_a_path_that_is_too_long_is_reported(tmp_path, tail):
+    path = f"{tmp_path}/{tail}"
+    actions = StirSetupActions(config_file=tmp_path / "config.json")
+    r = actions.test(path)
+    # Windows does not tell such a path from a missing folder
+    assert not r.ok and ("doesn't exist" if sys.platform == "win32" else "This path is too long") in r.message
+    assert actions.apply(path, "scan.hs") is None
+    with pytest.warns(RuntimeWarning, match="is not a directory"):
+        assert stir_candidates(None, {}, path) == []
+
+
+@pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0, reason="every folder can be read")
+def test_a_folder_that_may_not_be_read_is_reported(tmp_path):
+    folder = tmp_path / "private"
+    folder.mkdir(mode=0)
+    try:
+        r = check_stir(str(folder))
+    finally:
+        folder.chmod(0o700)  # so that pytest can remove it
     assert not r.ok and "STIR isn't in this folder" in r.message
 
 
