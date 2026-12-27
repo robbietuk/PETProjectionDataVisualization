@@ -320,7 +320,12 @@ class ProjectionPaneViewModel(ObservableObject):
     @_command
     def show_dataset(self, dataset: ProjDataset) -> bool:
         """Show ``dataset`` from its initial selection. Raises if its first slice cannot be read, and then
-        nothing changes. Returns True if colour levels locked on the previous data set were unlocked."""
+        nothing changes on screen. Returns True if colour levels locked on the previous data set were unlocked.
+
+        The previous data set keeps only what is on screen from here on, so that its cache and the new data are
+        not in memory together."""
+        if self._dataset is not None:
+            self._dataset.drop_unused()
         selection = Selection.initial(dataset.info)
         rendered = self._render(dataset, selection, None)  # first slice must be readable
         # A new data set starts adaptive: limits locked on another data set (other units, other scale)
