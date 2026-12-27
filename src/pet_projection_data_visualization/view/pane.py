@@ -851,9 +851,9 @@ class ProjectionDataPane(QtWidgets.QWidget):
         if prof is None:
             self.tof_curve.setData([], [])
             self.tof_title.setText(NO_PROFILE)
-            self.tof_view.set_counts(())
+            self.tof_view.set_floor(None)
         else:
-            self.tof_view.set_counts(prof.y)
+            self.tof_view.set_floor(prof.floor)
             self.tof_curve.setData(list(prof.x), list(prof.y))
             self.tof_title.setText(prof.title)
         context = prof.context if prof is not None else ""

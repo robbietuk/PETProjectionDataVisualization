@@ -827,7 +827,7 @@ def test_tof_plot_y_cannot_be_panned_below_zero_for_non_negative_counts(
     vb.translateBy(y=-1e6)
     app.processEvents()
     assert vb.viewRange()[1][0] >= 0.0
-    vb.set_counts((-1.0, 2.0))
+    vb.set_floor(None)
     assert vb.state["limits"]["yLimits"][0] is None
 
 

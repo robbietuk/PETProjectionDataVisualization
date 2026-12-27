@@ -55,6 +55,11 @@ class TofProfile:
         peak = max((abs(v) for v in self.y if math.isfinite(v)), default=0.0)
         return abs(self.reference) <= REFERENCE_ROOM * peak
 
+    @property
+    def floor(self) -> float | None:
+        """What a plot of the bins need not show anything below: 0 when every count is >= 0, else None."""
+        return 0.0 if self.y and min(self.y) >= 0 else None
+
 
 @dataclass(frozen=True)
 class LineProfile:

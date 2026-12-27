@@ -7,8 +7,6 @@ pyqtgraph's "A" (auto-range) button act on the y-axis (counts) only.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-
 import pyqtgraph as pg
 from PySide6 import QtCore
 
@@ -68,6 +66,6 @@ class TofViewBox(pg.ViewBox):
         self.setLimits(xMin=lo, xMax=hi)
         self.setXRange(lo, hi, padding=0)
 
-    def set_counts(self, counts: Sequence[float]) -> None:
-        """Keep y from being panned below 0 when every count is ≥ 0 (lifted again for other data)."""
-        self.setLimits(yMin=0.0 if counts and min(counts) >= 0 else None)
+    def set_floor(self, floor: float | None) -> None:
+        """Keep y from being panned below ``floor`` (None: no limit)."""
+        self.setLimits(yMin=floor)

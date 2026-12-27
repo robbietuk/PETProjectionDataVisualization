@@ -899,7 +899,7 @@ def test_the_reference_fits_unless_it_would_flatten_the_profile(counts, referenc
     assert TofProfile(tuple(range(len(counts))), counts, "", reference=reference).reference_fits is fits
 
 
-@pytest.mark.parametrize("bad", [float("nan"), float("inf")])
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf")])
 def test_a_collapsed_value_that_is_not_a_number_is_no_reference(bad):
     data = np.tile(np.array([1.0, bad, 2.0], dtype=np.float32)[:, None, None, None], (1, 6, 4, 7))
     pane, _ = _pane(ArraySource({0: data}))
@@ -907,3 +907,11 @@ def test_a_collapsed_value_that_is_not_a_number_is_no_reference(bad):
     pane.hover_at(*_centre(pane)[0])
     prof = need(pane.tof_profile)
     assert prof.reference is None and prof.context == f"TOF bins at this LOR (the image shows their Sum: {bad:g})"
+
+
+@pytest.mark.parametrize(
+    ("counts", "floor"),
+    [((0.0, 2.0), 0.0), ((3.0, 2.0), 0.0), ((-1.0, 2.0), None), ((float("nan"),), None), ((), None)],
+)
+def test_the_floor_of_a_profile_is_0_unless_a_count_is_negative(counts, floor):
+    assert TofProfile(tuple(range(len(counts))), counts, "").floor == floor
