@@ -155,7 +155,7 @@ def test_a_file_whose_first_slice_fails_keeps_the_old_scanner(vm, monkeypatch):
     def fail(*_args):
         raise OSError("disk went away")
 
-    monkeypatch.setattr(source, "get_segment", fail)
+    monkeypatch.setattr(source, "get_sinogram", fail)
     with pytest.raises(OSError, match="disk went away"):
         pane_with(source, vm)
     assert vm.scanner_boxes is boxes and vm.scanner_scene is not None

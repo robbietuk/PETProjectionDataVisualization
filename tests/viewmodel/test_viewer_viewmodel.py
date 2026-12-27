@@ -552,9 +552,9 @@ def test_cache_budget_is_passed_to_each_loaded_dataset():
         assert vm.load(small_demo()) and need(vm.pane._dataset).cache_bytes == budget
         vm.pane.set_tof_mode(TofDisplay.SUM)
         vm.pane.step("segment", 1)
-        assert budget is None or need(vm.pane._dataset).cached_bytes <= max(
-            budget, need(vm.pane._dataset)._reduced.nbytes
-        )
+        dataset = need(vm.pane._dataset)
+        in_use = dataset._slices.nbytes + dataset._planes.nbytes  # the slice on screen and its TOF bins
+        assert budget is None or (dataset.cached_bytes <= max(budget, in_use) and len(dataset._raw) == 0)
 
 
 def test_negative_cache_budget_is_rejected():

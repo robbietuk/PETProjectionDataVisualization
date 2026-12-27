@@ -308,6 +308,9 @@ These came out of two independent code reviews, before the split from STIR:
   per TOF bin, once for the whole image, instead of one sinogram per TOF bin for every row. In a tangential slice it
   reads viewgrams too, one set for each view under the mouse. A source of your own can offer `get_viewgram` for
   this; without it nothing changes (#109).
+- The first sinogram or viewgram of a segment, TOF bin or Sum/Mean/Max is read on its own instead of as a whole
+  segment, which takes much less time and memory. So do opening a file, choosing another segment or TOF reduction, and
+  playing the TOF bins or segments. Moving on to another slice of the same segment reads the whole segment, as before (#108).
 - **Breaking:** for code that drives the view model: everything about the data set on screen
   (selection, levels, display, hover, TOF profile, playback) moved from `ViewerViewModel` to its
   projection data pane, `ViewerViewModel.pane` (a `ProjectionPaneViewModel`); for example
