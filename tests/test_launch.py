@@ -100,6 +100,19 @@ def test_launch_frees_the_window_the_view_model_and_the_data(opened):
         gc.enable()
 
 
+def test_launch_with_demo_shows_the_demo_data(opened, gave_up):
+    shown = []
+
+    def close():
+        window = _shown_window()
+        shown.append(window.vm.source_label)
+        window.close()
+
+    QtCore.QTimer.singleShot(20, close)
+    assert app_module.launch(demo=True) == 0
+    assert shown == ["demo phantom (synthetic)"] and not gave_up
+
+
 SCRIPT = """
 import os, sys, tracemalloc, weakref
 import numpy as np
