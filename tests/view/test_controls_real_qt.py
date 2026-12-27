@@ -377,6 +377,14 @@ def test_the_display_flyout_changes_the_colours(win: ViewerWindow):
 
 
 # ---- profiles and animation ------------------------------------------------------------------------------------
+def test_the_speed_box_has_the_limits_of_the_view_model(win: ViewerWindow):
+    pane, box = win.vm.pane, win.fps_spin
+    pane.set_fps(box.maximum() + 1000)
+    assert pane.fps == box.maximum()
+    pane.set_fps(box.minimum() - 1000)
+    assert pane.fps == box.minimum()
+
+
 def test_the_settings_flyout_changes_the_profiles_and_the_animation(win: ViewerWindow):
     pane = win.vm.pane
     _click(win.rail.buttons["settings"])

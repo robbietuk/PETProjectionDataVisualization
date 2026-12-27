@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from pet_projection_data_visualization import _library_path
 from pet_projection_data_visualization.cli import build_parser
 
 
@@ -179,6 +180,40 @@ def test_the_restart_helpers_need_only_the_standard_library():
         "import sys\nsys.modules['numpy'] = sys.modules['PySide6'] = None\nimport pet_projection_data_visualization.cli"
     )
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def _run_as_module(folder: Path, **env: str) -> subprocess.CompletedProcess[str]:
+    clean = {k: v for k, v in os.environ.items() if k not in ("PYTHONSAFEPATH", "PYTHONPATH")}
+    return subprocess.run(
+        [sys.executable, "-m", "pet_projection_data_visualization", "--version"],
+        check=False,
+        capture_output=True,
+        text=True,
+        cwd=folder,
+        env=clean | env,
+    )
+
+
+def test_python_m_ignores_python_files_in_the_current_folder(tmp_path):
+    """As the installed command does: a stir.py beside the data must not be run. --version ends before STIR is
+    imported, so argparse, which the command line imports, stands in for it."""
+    (tmp_path / "argparse.py").write_text("raise SystemExit('ran a file from the current folder')\n", encoding="utf-8")
+    out = _run_as_module(tmp_path)
+    assert out.returncode == 0 and "current folder" not in out.stdout + out.stderr
+
+
+def test_python_m_keeps_a_current_folder_that_the_user_put_on_the_path(tmp_path):
+    (tmp_path / "argparse.py").write_text("raise SystemExit('ran the file')\n", encoding="utf-8")
+    assert "ran the file" in _run_as_module(tmp_path, PYTHONPATH=str(tmp_path)).stderr
+
+
+def test_python_m_from_the_source_folder_keeps_it_on_the_path(monkeypatch):
+    source = Path(_library_path.__file__).resolve().parents[1]
+    assert _run_as_module(source).returncode == 0
+    monkeypatch.chdir(source)
+    monkeypatch.setattr(sys, "path", [str(source), "rest"])
+    _library_path.drop_current_folder()
+    assert sys.path == [str(source), "rest"]
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows cannot send Ctrl-C to one child process only")
