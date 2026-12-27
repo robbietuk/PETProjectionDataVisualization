@@ -25,6 +25,10 @@ class CompressedDataError(HeaderMismatchError):
     """The data file is compressed, so its bytes are not the values that the header describes."""
 
 
+class PathTooLongError(OSError):
+    """The path of the data file is longer than the library that reads it can handle."""
+
+
 @dataclass(frozen=True)
 class HeaderGuess:
     """A header line that is missing (``found`` is empty) or not understood, and what is used instead."""

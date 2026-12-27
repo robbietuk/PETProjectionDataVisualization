@@ -18,9 +18,16 @@ import pytest
 stir = pytest.importorskip("stir")
 
 from helpers import load_script, need  # noqa: E402 - only where stir is there
-from pet_projection_data_visualization.model import ProjDataset, Selection, SliceMode, TofMode  # noqa: E402
+from pet_projection_data_visualization.model import (  # noqa: E402 - only where stir is there
+    PathTooLongError,
+    ProjDataset,
+    Selection,
+    SliceMode,
+    TofMode,
+)
 from pet_projection_data_visualization.sources import ArraySource  # noqa: E402 - only where stir is there
 from pet_projection_data_visualization.stir_interface import open_stir_source  # noqa: E402
+from pet_projection_data_visualization.stir_interface.interfile_header import MAX_PATH_BYTES  # noqa: E402 - for stir
 from pet_projection_data_visualization.stir_interface.swig_gateway import SwigStirGateway  # noqa: E402
 from pet_projection_data_visualization.viewmodel import ViewerViewModel  # noqa: E402
 from test_gateway_contract import check_handle_contract  # noqa: E402
@@ -248,6 +255,18 @@ def test_a_wrong_number_size_is_noticed(tof_file, tmp_path):
     data.write_bytes(data.read_bytes()[: data.stat().st_size // 2])
     with pytest.raises(OSError, match="too short"):
         open_stir_source(path)
+
+
+def test_the_longest_path_that_is_let_through_does_not_end_the_program(tof_file, tmp_path):
+    """One byte more is refused before STIR sees it: STIR would write beyond its buffer."""
+    name = pathlib.Path(tof_file[0]).with_suffix(".s").name
+    room = MAX_PATH_BYTES - len(os.fsencode(tmp_path)) - 1
+    path = _edited(tof_file, tmp_path, name, "x" * room)
+    with pytest.raises(OSError, match=r"does not exist|too long") as caught:  # no file has such a name
+        open_stir_source(path)
+    assert not isinstance(caught.value, PathTooLongError)
+    with pytest.raises(PathTooLongError):
+        open_stir_source(_edited(tof_file, tmp_path, name, "x" * (room + 1)))
 
 
 def test_small_mismatches_open_and_show_the_message(tof_file, tmp_path):

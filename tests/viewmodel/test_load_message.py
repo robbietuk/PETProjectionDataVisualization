@@ -15,6 +15,7 @@ from pet_projection_data_visualization.model import (
     HeaderGuess,
     HeaderMismatchError,
     HeaderReport,
+    PathTooLongError,
     TofTooLargeError,
 )
 from pet_projection_data_visualization.sources import ArraySource
@@ -93,6 +94,19 @@ def test_too_large_tof_data_is_named_on_screen_and_explained_in_the_log(
     assert vm.load_message == LoadMessage("Error loading data", path, log_path, short)
     assert vm.error == f"Could not load scan.hs. {short if log_path else 'STIR 6.5 reads the wrong values'}"
     assert "STIR 6.5 reads the wrong values" in caplog.text
+
+
+@pytest.mark.parametrize("log_path", ["/logs/viewer.log", ""])
+def test_a_too_long_path_is_named_on_screen_and_explained_in_the_log(caplog: pytest.LogCaptureFixture, log_path: str):
+    def refuse(_path: object) -> ArraySource:
+        raise PathTooLongError("move the files")
+
+    vm = ViewerViewModel(refuse, log_path=log_path)
+    assert not vm.load("scan.hs") and not vm.loaded
+    short = "The path of the data file is too long for STIR."
+    assert need(vm.load_message).detail == short
+    assert vm.error == f"Could not load scan.hs. {short if log_path else 'move the files'}"
+    assert "move the files" in caplog.text
 
 
 def test_a_refused_object_is_named_by_its_type():
