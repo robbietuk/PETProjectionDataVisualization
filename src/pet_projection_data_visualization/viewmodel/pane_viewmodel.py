@@ -254,6 +254,7 @@ class ProjectionPaneViewModel(ObservableObject):
         self._profile_lor: Lor | None = None  # the LOR the profiles on screen read
         self._tof_profile_of: tuple[Lor, Selection | None] | None = None  # what ``tof_profile`` was worked out for
         self._tof_profile_failed = False  # the TOF profile of that LOR could not be read: the next hover tries again
+        self._logged_profile_errors: set[str] = set()  # of the data on screen
         self._bin_images: tuple[SliceImage, ...] | None = None  # the image in every TOF bin, once the overlay needed it
         self._free_line_axes: tuple[str, str] | None = None  # the image axes the free line was drawn on
         self._free_line_drawn: FreeLine | None = None  # the free line as drawn, before a smaller image cut it
@@ -383,6 +384,7 @@ class ProjectionPaneViewModel(ObservableObject):
         self._free_line_axes = None
         self.free_line = None
         self._load_scanner(dataset.info)
+        self._logged_profile_errors.clear()
         self._commit(dataset, selection, rendered)
         if self.scanner_scene is None:  # the same data set again: for _commit nothing has changed
             self._update_scanner_scene()
@@ -950,9 +952,13 @@ class ProjectionPaneViewModel(ObservableObject):
             self._profile_failed(f"Line profile unavailable: {exc}", exc)
 
     def _profile_failed(self, message: str, exc: Exception) -> None:
-        """The image can be read but a profile cannot: report it, once. Playback would repeat it at each step."""
+        """The image can be read but a profile cannot: report it, once. Playback would repeat it at each step.
+        The log has it once for each data set: a moving mouse tries again all the time."""
         self._set_play_axis(None)
-        self._report_error(message, exc)
+        if message not in self._logged_profile_errors:
+            self._logged_profile_errors.add(message)
+            log_error(_log, message, exc)
+        self._on_error(message)
 
     def _read_bin_images(self, dataset: ProjDataset, sel: Selection, image: SliceImage) -> tuple[SliceImage, ...]:
         """The image in every TOF bin; none (so the profile is drawn without them) if one cannot be read."""

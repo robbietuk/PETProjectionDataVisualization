@@ -14,8 +14,7 @@ pytest.importorskip("pyqtgraph")
 
 from fakes import small_demo
 from pet_projection_data_visualization.app import start_log
-from pet_projection_data_visualization.cli import _errors_are_logged
-from pet_projection_data_visualization.viewmodel import ViewerViewModel
+from pet_projection_data_visualization.viewmodel import ViewerViewModel, pane_viewmodel
 
 LOGGER = logging.getLogger("pet_projection_data_visualization")
 
@@ -138,7 +137,37 @@ def test_the_command_line_logs_unexpected_errors(tmp_path: Path):
     assert text.count("KeyError: 'in a slot'") == 1 and text.count("KeyError: 'at the start'") == 1
 
 
-def test_an_error_before_the_log_starts_is_printed_once(capsys: pytest.CaptureFixture[str]):
-    with pytest.raises(KeyError), _errors_are_logged():
-        raise KeyError("early")
-    assert capsys.readouterr().err == ""  # Python prints it when it leaves the command line
+def test_an_error_before_the_log_starts_is_printed_once(tmp_path: Path):
+    code = """
+from pet_projection_data_visualization import app, cli
+
+def launch(*args, **options):
+    raise KeyError("early")
+
+app.launch = launch
+cli.main(["--demo"])
+"""
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PET_PDV_CONFIG_DIR=str(tmp_path))
+    run = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=60, check=False)
+    assert run.returncode == 1 and run.stderr.count("KeyError: 'early'") == 1, run.stderr
+
+
+def test_a_profile_that_cannot_be_read_is_logged_once_for_each_data_set(tmp_path, monkeypatch):
+    path = _started_log(tmp_path)
+    monkeypatch.setattr(pane_viewmodel, "tof_profile", _fail(RuntimeError("no profile")))
+    vm = ViewerViewModel(lambda _: small_demo())
+    for count in (1, 2):
+        assert vm.load("scan.hs")
+        for _ in range(3):
+            vm.clear_error()
+            vm.pane.hover_at(1, 1)
+            assert vm.error == "TOF profile unavailable: no profile"  # on screen every time
+        assert path.read_text("utf-8").count("ERROR TOF profile unavailable") == count
+
+
+def test_an_unexpected_error_that_the_view_reports_has_its_traceback(tmp_path: Path):
+    path = _started_log(tmp_path)
+    error = KeyError("x")
+    ViewerViewModel(lambda _: small_demo()).report_error(f"Could not save the image: {error}", error)
+    text = path.read_text("utf-8")
+    assert text.count("Could not save the image: 'x'") == 1 and "KeyError: 'x'" in text
