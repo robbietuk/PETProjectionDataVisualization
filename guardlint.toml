@@ -8,10 +8,13 @@ paths = ["lint/rules.py", "lint/mvvm_rules.py", "lint/view_data_rules.py", "lint
 
 # ---- who may import whom
 [rules."python/no-upward-import"]
-only-in = [
-    "src/pet_projection_data_visualization/model/**",
-    "src/pet_projection_data_visualization/sources/**",
-    "src/pet_projection_data_visualization/stir_interface/**",
+only-in = ["src/**"]  # so also in a new folder
+allow-in = [
+    "src/pet_projection_data_visualization/view/**",
+    "src/pet_projection_data_visualization/viewmodel/**",
+    "src/pet_projection_data_visualization/app.py",
+    "src/pet_projection_data_visualization/cli.py",
+    "src/pet_projection_data_visualization/__main__.py",
 ]
 [rules."python/no-data-source-in-model"]
 only-in = ["src/pet_projection_data_visualization/model/**"]
@@ -31,8 +34,12 @@ only-in = ["src/**"]
 allow-in = ["src/pet_projection_data_visualization/stir_interface/swig_gateway.py"]
 [rules."python/stir-import-is-lazy"]
 only-in = ["src/pet_projection_data_visualization/stir_interface/swig_gateway.py"]
-[rules."python/only-stdlib-and-numpy"]
-only-in = ["src/pet_projection_data_visualization/model/**", "src/pet_projection_data_visualization/viewmodel/**"]
+[rules."python/only-listed-imports-in-model"]
+only-in = ["src/pet_projection_data_visualization/model/**"]
+[rules."python/only-listed-imports-in-viewmodel"]
+only-in = ["src/pet_projection_data_visualization/viewmodel/**"]
+[rules."python/only-listed-imports-in-view"]
+only-in = ["src/pet_projection_data_visualization/view/**"]
 
 # ---- the view and its view model
 [rules."python/no-model-member-in-view"]
@@ -55,6 +62,8 @@ only-in = ["src/pet_projection_data_visualization/view/**"]
 only-in = ["src/pet_projection_data_visualization/view/**"]
 [rules."python/no-number-format-in-view"]
 only-in = ["src/pet_projection_data_visualization/view/**"]
+[rules."python/no-io-in-model"]
+only-in = ["src/pet_projection_data_visualization/model/**"]
 [rules."python/no-io-in-viewmodel"]
 only-in = ["src/pet_projection_data_visualization/viewmodel/**"]
 [rules."python/no-look-in-viewmodel"]

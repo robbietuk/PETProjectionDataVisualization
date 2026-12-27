@@ -10,7 +10,7 @@ from collections.abc import Iterator
 from itertools import pairwise
 
 from guardlint import File, Use, file_rule, rule
-from mvvm_names import PKG, VM, LocalValues, is_reached_from_view_model, public_names, view_models
+from mvvm_names import PKG, VM, LocalValues, is_reached_from_view_model, names_below, public_names, view_models
 
 # numpy calls with which a view only hands an array on to Qt
 _HAND_OVER = frozenset({"ascontiguousarray", "asarray"})
@@ -45,26 +45,11 @@ _NUMPY_TYPE = re.compile(
 )
 def no_numpy_maths_in_view(file: File) -> Iterator[tuple[ast.AST, str]]:
     """Bans computing with numpy in the view. One finding for each statement, which names what it uses."""
-    names = dict[str, str]()  # in this file -> below numpy
-    for node in ast.walk(file.tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                if alias.name.partition(".")[0] == "numpy" and alias.name != "numpy.typing":
-                    names[alias.asname or "numpy"] = alias.name.partition(".")[2] if alias.asname else ""
-        elif isinstance(node, ast.ImportFrom) and re.match(r"numpy(\.(?!typing$)|$)", node.module or ""):
-            below = (node.module or "").partition(".")[2]
-            names.update({a.asname or a.name: f"{below}.{a.name}".strip(".") for a in node.names})
     used = dict[ast.AST, list[str]]()
-    for node in ast.walk(file.tree):
-        if not isinstance(node, (ast.Name, ast.Attribute)) or isinstance(next(file.parents(node)), ast.Attribute):
-            continue  # the longest name only: `np.linalg.norm`, not the `np.linalg` in it
-        root, _, rest = ast.unparse(node).partition(".")
-        if root not in names or not re.fullmatch(r"[\w.]*", rest):
-            continue
-        name = f"{names[root]}.{rest}".strip(".")
+    for node, name in names_below(file, "numpy"):
         around = next(file.parents(node))
         is_called = isinstance(around, ast.Call) and around.func is node
-        if name and name not in _HAND_OVER and (is_called or not _NUMPY_TYPE.fullmatch(name)):
+        if name not in _HAND_OVER and (is_called or not _NUMPY_TYPE.fullmatch(name)):
             where = next(p for p in (node, *file.parents(node)) if isinstance(p, ast.stmt))
             if any(isinstance(inside, ast.stmt) for inside in ast.iter_child_nodes(where)):
                 where = node  # in the head of a function or a loop, which holds many statements

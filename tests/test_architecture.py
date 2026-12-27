@@ -64,9 +64,13 @@ def test_there_are_files_to_check():
     assert len(FILES) > 15 and {layer_of(f) for f in FILES} >= set(ALLOWED_INTERNAL)
 
 
-@pytest.mark.parametrize(
-    "path", [f for f in FILES if layer_of(f) in ALLOWED_INTERNAL], ids=lambda p: str(p.relative_to(ROOT))
-)
+def test_every_folder_is_a_known_layer():
+    """The other tests and the guardlint rules go by folder, so a new one would be free to import everything."""
+    unknown = {layer_of(f) for f in FILES} - set(ALLOWED_INTERNAL) - {None}
+    assert not unknown, f"say in ALLOWED_INTERNAL and in guardlint.toml what {sorted(map(str, unknown))} may import"
+
+
+@pytest.mark.parametrize("path", [f for f in FILES if layer_of(f) is not None], ids=lambda p: str(p.relative_to(ROOT)))
 def test_internal_imports_respect_layers(path):
     layer = need(layer_of(path))
     for name, line in imports_of(path):
@@ -74,8 +78,8 @@ def test_internal_imports_respect_layers(path):
             continue
         parts = name.split(".")
         target = parts[1] if len(parts) > 1 else None
-        if target in ALLOWED_INTERNAL:
-            assert target in ALLOWED_INTERNAL[layer], (
+        if target in ALLOWED_INTERNAL or target in {"app", "cli", "__main__"}:
+            assert target in ALLOWED_INTERNAL.get(layer, set()), (
                 f"{path.relative_to(ROOT)}:{line} imports {name}: layer '{layer}' may not depend on '{target}'"
             )
 
