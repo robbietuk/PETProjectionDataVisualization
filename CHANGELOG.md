@@ -284,6 +284,8 @@ These came out of two independent code reviews, before the split from STIR:
   its `apt-get` line names only the packages for libraries that are missing.
 - The Linux installer leaves a `pet-projection-data-visualization` command from pipx or uv as it is, and says so,
   both when it installs and when it uninstalls the app; it used to replace or delete it (#194).
+- Installed as root on Linux, for example with `--prefix /usr/local`, the program belongs to root. It used to belong
+  to user number 1001, who could be anybody on that computer and could replace it. Install again to correct it (#145).
 - The path box shows the loaded file again when the file already open is opened after another path failed to load.
 - The STIR setup window gives the real reason when STIR does not load: a version mismatch of another library, such as
   HDF5, is no longer called a Python mismatch, the first error is kept when the second test, with STIR's library

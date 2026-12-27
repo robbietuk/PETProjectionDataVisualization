@@ -4,6 +4,7 @@
 import os
 import subprocess
 import sys
+import tarfile
 import xml.etree.ElementTree as ET
 
 import pytest
@@ -13,6 +14,7 @@ from helpers import load_script, need
 mi = load_script("make_installer", "packaging")
 
 linux_only = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="the Linux installer")
+AS_ROOT = sys.platform.startswith("linux") and os.geteuid() == 0
 
 
 @pytest.mark.parametrize(
@@ -63,6 +65,9 @@ def make(tmp_path):
         exe = bundle / mi.NAME
         exe.write_text(f"#!/bin/sh\necho {version}\n", encoding="utf-8")
         exe.chmod(0o755)
+        if AS_ROOT:  # as built by somebody else, which any other user already is
+            for path in (bundle, *bundle.rglob("*")):
+                os.chown(path, 1001, 1001)
         out = tmp_path / f"{version}.run"
         mi.build_linux(bundle, version, out)
         return out
@@ -98,6 +103,35 @@ def test_linux_install_update_and_uninstall(tmp_path, make):
     assert r.returncode == 0, r.stderr
     assert not app.exists() and not command.is_symlink() and not desktop.exists()
     assert _sh(tmp_path / "2026.12.1.run", "--uninstall", home=home).returncode == 1
+
+
+@linux_only
+def test_linux_archive_belongs_to_root(make):
+    """Issue #145: the build machine's user is a stranger on the computer it is installed on."""
+    with make("2026.12.0").open("rb") as f:
+        for _ in range(mi.linux_header("", "").count("\n")):
+            f.readline()
+        with tarfile.open(fileobj=f, mode="r|gz") as tar:
+            owners = {(m.uid, m.gid, m.uname, m.gname) for m in tar}
+    assert owners == {(0, 0, "root", "root")}
+
+
+@linux_only
+@pytest.mark.skipif(not AS_ROOT, reason="only root can give files away")
+def test_linux_install_as_root_belongs_to_root(tmp_path, make, monkeypatch):
+    """Issue #145: also when the archive names another owner."""
+    pack = mi.shutil.make_archive
+
+    def pack_with_builder(*args, **kwargs):
+        return pack(*args, **{**kwargs, "owner": None, "group": None})
+
+    monkeypatch.setattr(mi.shutil, "make_archive", pack_with_builder)
+    prefix = tmp_path / "usr"
+    r = _sh(make("2026.12.0"), "--prefix", prefix, home=tmp_path)
+    assert r.returncode == 0, r.stderr
+    installed = [prefix, *prefix.rglob("*")]
+    assert prefix / "opt" / mi.NAME / "_internal" / "2026.12.0" in installed
+    assert {(p.lstat().st_uid, p.lstat().st_gid) for p in installed} == {(0, 0)}
 
 
 @linux_only
