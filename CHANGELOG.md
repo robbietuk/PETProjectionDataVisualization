@@ -142,6 +142,8 @@ These came out of two independent code reviews, before the split from STIR:
   hovered sinograms none. Sum/Mean/Max and *Lock to global range* pushed every TOF bin they read through
   the cache, evicting the segment on screen; now they keep bins and results only while there is room.
   On 33-bin synthetic data the peak went from about 2.4 GiB to 1.3 GiB.
+- When STIR cannot open a file because its name or folder has a comma, the message says so. It used to name a
+  file that nobody asked for, because STIR cuts the path at the first comma (#174).
 - The caches are no longer limited to a fixed number of segments, so data that fits in `--cache-size`
   is read only once.
 - A level typed with thousands separators, such as `1,000`, is read as 1000 instead of 1. A decimal comma still
@@ -180,6 +182,8 @@ These came out of two independent code reviews, before the split from STIR:
   size difference, when STIR had to guess the number format or the byte order, or when the values are impossible for
   projection data, noisy or not, it opens with a warning. A pop-up names the file, and its *Open log* button opens the
   new log file (`viewer.log` in the config folder), which explains what is wrong.
+- Closing the window stops playback. In a program that goes on after the close, the hidden window kept reading and
+  drawing slices (#180).
 - *Locked* on an empty slice, or any slice where every bin has the same value, no longer freezes a tiny colour
   range that showed every later slice saturated. The levels stay adaptive and the status bar says why.
 - Empty slices are drawn with the levels 0 to 1, and no longer fill the console with overflow warnings.
