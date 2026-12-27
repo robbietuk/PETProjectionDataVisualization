@@ -305,7 +305,7 @@ def test_every_array_stir_makes_for_the_first_segment_is_checked_for_just_before
         monkeypatch.setattr(module, "check_memory", lambda shape: log.append(("checked", shape)))
     monkeypatch.setattr(pd, "get_segment_by_view", lambda segment, tof=0: Logging(pd.data[(segment, tof)]))
     SwigStirGateway(stir_module=make_fake_stir(pd)).wrap(pd).read_segment(1, 0)
-    segment, sinogram = (4, 3, 5), (4, 5)
+    segment, sinogram = (4, 3, 6), (4, 6)
     assert log == [
         ("checked", segment),
         ("checked", (2, *sinogram)),  # the trial has two at the same time

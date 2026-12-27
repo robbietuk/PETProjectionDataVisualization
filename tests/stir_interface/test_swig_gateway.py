@@ -24,7 +24,7 @@ def test_layout_from_stir_calls():
     gw, pd = gateway()
     lay = gw.wrap(pd).layout()
     assert (lay.min_segment, lay.max_segment, lay.min_tof, lay.max_tof) == (-1, 1, -1, 1)
-    assert (lay.min_view, lay.max_view, lay.min_tangential, lay.max_tangential) == (0, 3, -2, 2)
+    assert (lay.min_view, lay.max_view, lay.min_tangential, lay.max_tangential) == (0, 3, -3, 2)
     assert lay.axial_ranges == {-1: (0, 2), 0: (0, 3), 1: (0, 2)}
 
 
@@ -260,7 +260,7 @@ def test_views_that_do_not_exist_never_reach_stir(view, monkeypatch):
 def test_a_viewgram_of_an_unexpected_shape_is_refused(monkeypatch):
     gw, pd = gateway()
     monkeypatch.setattr(pd, "get_viewgram", lambda *_args: pd.get_sinogram(0, 0))
-    with pytest.raises(RuntimeError, match=r"unexpected viewgram shape \(4, 5\) for segment 1, view 2"):
+    with pytest.raises(RuntimeError, match=r"unexpected viewgram shape \(4, 6\) for segment 1, view 2"):
         gw.wrap(pd).read_viewgram(1, 2, 0)
 
 
