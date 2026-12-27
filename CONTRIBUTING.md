@@ -8,8 +8,13 @@ cd PETProjectionDataVisualization
 python -m venv .venv && . .venv/bin/activate      # Python 3.11 or newer
 pip install -e ".[test]" pre-commit
 pre-commit install                                  # runs the checks below on every git commit
-QT_QPA_PLATFORM=offscreen pytest                    # the same command CI runs
+QT_QPA_PLATFORM=offscreen pytest                    # the same tests CI runs
+QT_QPA_PLATFORM=offscreen pytest -n auto --dist loadfile --max-worker-restart=0      # in parallel, as CI does
 ```
+
+Pull requests and pushes to `main` test every supported Python once, on Linux or Windows, and run one Mac test, in
+the **real STIR** workflow. Every Python on every system is tested before a release, and on demand with **Actions** ›
+**tests** or **real STIR** › **Run workflow**.
 
 The real-STIR tests run only where `import stir` works. Use a conda environment with conda-forge
 `stir` and point the tests at a file with `STIR_TEST_PROJDATA=/path/to/file.hs`.
