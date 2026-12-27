@@ -237,6 +237,9 @@ Two `.npz` layouts are accepted, plus `.npy`:
   positions and TOF bins; the axial size may differ.
 * `.npy`: a single array with the same shape rules, shown as segment 0.
 
+Values are shown as 32-bit floats, like STIR's own data. When that rounds a count above 16,777,216 (2^24), the
+*Data set* panel says so.
+
 ```python
 import numpy as np
 np.savez("data.npz", segment_0=seg0, **{"segment_-1": seg_m1, "segment_1": seg_p1})
