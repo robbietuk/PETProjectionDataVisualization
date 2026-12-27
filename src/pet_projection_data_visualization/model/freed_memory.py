@@ -14,7 +14,7 @@ import sys
 
 
 def return_freed_memory() -> bool:
-    """Give the memory that nothing uses back to the system, a few milliseconds at most. Returns whether this C
+    """Give the memory that nothing uses back to the system, usually in a few milliseconds. Returns whether this C
     library can (only the GNU one, on Linux)."""
     if sys.platform != "linux":
         return False

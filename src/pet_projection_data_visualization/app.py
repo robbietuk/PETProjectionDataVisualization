@@ -111,7 +111,8 @@ def build(
 
 def _after_load(changed: frozenset[str]) -> None:
     """Give the memory of the previous data set back, once nothing on screen refers to it any more."""
-    if "source_path" in changed:  # after every load that worked
+    # source_path: a load that worked. error: one that did not may have freed the cache first
+    if not changed.isdisjoint({"source_path", "error"}):
         QtCore.QTimer.singleShot(0, return_freed_memory)
 
 

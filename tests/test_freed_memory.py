@@ -37,6 +37,11 @@ class Source:
         return out
 
 
+class Broken(Source):
+    def get_segment(self, segment, tof_bin):
+        raise OSError("cannot be read")
+
+
 def mib():
     line = next(li for li in Path("/proc/self/status").read_text().splitlines() if li.startswith("VmRSS:"))
     return int(line.split()[1]) / 1024
@@ -52,15 +57,17 @@ def play(vm):
 app = QtWidgets.QApplication([])
 np.ones(SHAPE, dtype=np.float32)  # from the first freed block of this size on, the C library keeps such blocks
 small = np.ones((2, 3, 4), dtype=np.float32)
-if sys.argv[1] == "load":
+how = sys.argv[1]
+if how != "close":
     np.save(sys.argv[2], small)
     vm, window = build()
     window.show()
     app.processEvents()
     start = mib()
     assert vm.load(Source()), vm.error
+    app.processEvents()
     play(vm)
-    assert vm.load(sys.argv[2]), vm.error
+    assert vm.load(sys.argv[2] if how == "load" else Broken()) == (how == "load"), vm.error
     app.processEvents()
 else:
     def play_and_close():
@@ -76,7 +83,7 @@ os._exit(0)  # PySide6 can crash while Python shuts down (see conftest.py), whic
 """
 
 
-@pytest.mark.parametrize("how", ["load", "close"])
+@pytest.mark.parametrize("how", ["load", "failed load", "close"])
 def test_the_memory_of_large_data_goes_back_to_linux(how, tmp_path):
     if not return_freed_memory():
         pytest.skip("only the GNU C library keeps such memory and can give it back")
@@ -92,7 +99,7 @@ def test_the_memory_of_large_data_goes_back_to_linux(how, tmp_path):
     )
     assert done.returncode == 0, done.stderr
     kept = int(done.stdout.split("kept")[1])
-    assert kept < 60, f"{kept} MiB stay with the process"  # without giving it back: 290 (load) and 95 (close)
+    assert kept < 60, f"{kept} MiB stay with the process"  # without giving it back: 290, or 95 for close
 
 
 def test_a_c_library_that_cannot_give_memory_back_is_no_error(monkeypatch):
