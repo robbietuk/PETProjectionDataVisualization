@@ -152,7 +152,7 @@ def test_a_failing_probe_is_a_status_not_a_crash():
     assert vm.stir_available is False and "boom" in vm.stir_status and vm.error is None
 
 
-# ---- the Data set peek ----
+# ---- the Data set, Display and Settings peeks ----
 def test_info_summary_describes_the_data_set_once_there_is_one():
     vm = make_vm()
     assert vm.info_summary == "No data loaded"

@@ -165,6 +165,7 @@ class ViewerViewModel(ObservableObject):
         self.refresh_stir_status()
 
     # ---- read access ------------------------------------------------------------------
+    # the rail's summaries are not observable themselves: they change with the pane's state and ``loaded``
     @property
     def info_summary(self) -> str:
         """The Data set rail button's hover peek."""
