@@ -418,22 +418,29 @@ class CopyableLabel(QtWidgets.QLabel):
             QtGui.QGuiApplication.clipboard().setText(text, mode)
 
     def _select_all(self) -> None:
-        self.setSelection(0, len(self.text().encode("utf-16-le")) // 2)  # Qt counts UTF-16 units
+        key, control = QtCore.Qt.Key.Key_A, QtCore.Qt.KeyboardModifier.ControlModifier
+        self.keyPressEvent(QtGui.QKeyEvent(QtCore.QEvent.Type.KeyPress, key, control))
+
+    def _share_selection(self) -> None:
+        """Linux: what is selected can be pasted with a middle click."""
+        if QtGui.QGuiApplication.clipboard().supportsSelection():
+            self._copy(QtGui.QClipboard.Mode.Selection)
 
     @override
     def keyPressEvent(self, event: QtGui.QKeyEvent) -> None:
         if event.matches(QtGui.QKeySequence.StandardKey.Copy):
             self._copy()
             event.accept()
-        else:
-            super().keyPressEvent(event)
+            return
+        super().keyPressEvent(event)
+        if event.matches(QtGui.QKeySequence.StandardKey.SelectAll):
+            self._share_selection()
 
     @override
     def mouseReleaseEvent(self, event: QtGui.QMouseEvent) -> None:
         super().mouseReleaseEvent(event)
-        # Linux: a middle click pastes the selection
-        if event.button() == QtCore.Qt.MouseButton.LeftButton and QtGui.QGuiApplication.clipboard().supportsSelection():
-            self._copy(QtGui.QClipboard.Mode.Selection)
+        if event.button() == QtCore.Qt.MouseButton.LeftButton:
+            self._share_selection()
 
     @override
     def contextMenuEvent(self, event: QtGui.QContextMenuEvent) -> None:

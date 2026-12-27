@@ -277,14 +277,14 @@ def _copy_with_menu(label: QtWidgets.QLabel) -> None:
 
 
 def test_select_all_and_copy_take_the_whole_text_with_emoji_and_line_breaks(win: ViewerWindow):
-    status = "Could not check for STIR:\nC:\\data\\\U0001f600\U0001f600\\miniforge3\\envs\\stir"
+    status = "Could not check for STIR:\r\nC:\\data\\\U0001f600\U0001f600\\miniforge3\\envs\\stir"
     win.vm._stir_probe = lambda: (True, status)
     win.rail.open("data")
     _copy_with_menu(win.stir_label)
-    assert QtWidgets.QApplication.clipboard().text() == status
+    assert QtWidgets.QApplication.clipboard().text() == status.replace("\r\n", "\n")
 
 
-def test_only_a_left_click_sets_the_text_that_a_middle_click_pastes(win: ViewerWindow, monkeypatch):
+def test_only_a_left_click_and_select_all_set_the_text_that_a_middle_click_pastes(win: ViewerWindow, monkeypatch):
     class LinuxClipboard:
         texts: ClassVar[list[tuple[str, QtGui.QClipboard.Mode]]] = []
 
@@ -304,6 +304,8 @@ def test_only_a_left_click_sets_the_text_that_a_middle_click_pastes(win: ViewerW
     assert LinuxClipboard.texts == []
     QtTest.QTest.mouseClick(label, QtCore.Qt.MouseButton.LeftButton)
     assert LinuxClipboard.texts == [(WINDOWS_STATUS, QtGui.QClipboard.Mode.Selection)]
+    QtTest.QTest.keySequence(label, QtGui.QKeySequence(QtGui.QKeySequence.StandardKey.SelectAll))
+    assert LinuxClipboard.texts == [(WINDOWS_STATUS, QtGui.QClipboard.Mode.Selection)] * 2
 
 
 @pytest.mark.parametrize("copy", [_copy_with_keys, _copy_with_menu], ids=["keys", "menu"])
