@@ -79,7 +79,8 @@ def test_a_skipped_line_that_changes_nothing_opens(tmp_path: Path, line: str):
 
 # ---- the scaling factors --------------------------------------------------------------------------
 @pytest.mark.parametrize(
-    "value", ["{1,10,100}", "{ 1.0, 1e1 }", "{2,2,.5}", "{1 10 100}", "1,10,100", "{1,10", "{0,0,1}", "{-1,1}", "{1,1.00001}"]
+    "value",
+    ["{1,10,100}", "{ 1.0, 1e1 }", "{2,2,.5}", "{1 10 100}", "1,10,100", "{1,10", "{0,0,1}", "{-1,1}", "{1,1.00001}"],
 )
 def test_different_scaling_factors_are_refused(tmp_path: Path, value: str):
     path = write(tmp_path, f"!Image_Scaling factor [1] := {value}")

@@ -28,6 +28,7 @@ from ..model import (
     ProjDataSource,
     ScalingFactorsError,
     SkippedOffsetError,
+    StirInUse,
     StirNotFoundError,
     TofTooLargeError,
 )
@@ -140,6 +141,7 @@ class ViewerViewModel(ObservableObject):
         self._stir_service = stir_setup
         self._stir_setup: StirSetupViewModel | None = None
         self._stir_problem: str | None = None
+        self._stir_not_used: tuple[str, ...] = ()  # what the user has been told about another STIR being used
         self.pane = ProjectionPaneViewModel(on_status=self._set_status, on_error=self._report_error)
         self.refresh_stir_status()
 
@@ -189,6 +191,7 @@ class ViewerViewModel(ObservableObject):
         except Exception as exc:  # noqa: BLE001 - any loader failure is reported, not raised
             shown = path or type(obj).__name__
             _log.error("Could not load %s: %s", shown, exc)
+            self.refresh_stir_status()  # another STIR than expected may have been loaded for it
             detail = next((reason for kind, reason in _REFUSALS if isinstance(exc, kind)), None)
             if detail is not None:
                 self._show_load_message("Error loading data", shown, detail)
@@ -225,13 +228,16 @@ class ViewerViewModel(ObservableObject):
             self.status += f"  (data set {data_set})"
         if size := formatting.describe_size_difference(dataset.info.header):
             self.status += f"  (the data file is {size})"
+        other_stir = self._note_stir(dataset.info.stir)
         misread = self.pane.looks_misread()
         _log.info("Loaded %s", path or dataset.info.name)
         if notes := formatting.describe_header_check(dataset.info.header, misread):
             _log.warning("%s may be shown wrongly.\n%s", path or dataset.info.name, notes)
-            if formatting.needs_attention(dataset.info.header, misread):
-                detail = f"The data file is {size}." if size else ""
-                self._show_load_message("Data opened with warnings", path, detail)
+        header_warning = formatting.needs_attention(dataset.info.header, misread)
+        if header_warning or other_stir:
+            details = (f"The data file is {size}." if size else "", other_stir)
+            shown = path or dataset.info.name
+            self._show_load_message("Data opened with warnings", shown, " ".join(d for d in details if d))
         return True
 
     @_command
@@ -314,6 +320,21 @@ class ViewerViewModel(ObservableObject):
         self._report_error(message)
 
     # ---- internals ---------------------------------------------------------------------
+    def _note_stir(self, stir: StirInUse | None) -> str:
+        """Say which STIR read the data, if it is not the one that is set to be used first. The status line says so for every
+        file, and the log and the pop-up, whose line this returns, only when there is something new to say."""
+        if stir is None:
+            return ""
+        self.refresh_stir_status()  # it named the STIR that was expected
+        if stir.not_used:
+            self.status += "  (read with another STIR than the one set to be used first)"
+        known, self._stir_not_used = self._stir_not_used, stir.not_used
+        if not stir.not_used or stir.not_used == known:
+            return ""
+        reasons = "".join(f"\n- {why}" for why in stir.not_used)
+        _log.warning("The data was read with another STIR (%s).%s", formatting.describe_stir(stir), reasons)
+        return "It was read with another STIR than the one set to be used first."
+
     def _show_load_message(self, text: str, path: str, detail: str = "") -> None:
         self.load_message = LoadMessage(text, path, self._log_path, detail)
         self._mark_changed("load_message")  # show it again when the same file is opened again

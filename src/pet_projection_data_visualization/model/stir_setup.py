@@ -23,3 +23,14 @@ class StirCheck:
     message: str
     version_mismatch: bool = False  # the folder's STIR was built for another Python version
     needs_library_path: bool = False  # it imports only with its library folder on LD_/DYLD_LIBRARY_PATH
+
+
+@dataclass(frozen=True)
+class StirInUse:
+    """The STIR that read the data."""
+
+    folder: str  # "" when it is not known
+    version: tuple[int, int] | None
+    # why each place that the user chose (the command line, the environment variable, the saved setting) and that
+    # comes before this STIR is not used; empty when this is the STIR to expect
+    not_used: tuple[str, ...] = ()
