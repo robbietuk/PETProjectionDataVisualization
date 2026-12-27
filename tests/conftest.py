@@ -45,6 +45,27 @@ def _private_config_dir(tmp_path_factory, monkeypatch):
     monkeypatch.delenv("PET_PDV_STIR_RESTARTED", raising=False)
 
 
+def _encodable(value):
+    """``value`` with each half of a surrogate pair written out (``\\udce9``), in nested lists and dicts too."""
+    if isinstance(value, str):
+        return value.encode("utf-8", "backslashreplace").decode("utf-8")
+    if isinstance(value, dict):
+        return {_encodable(k): _encodable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_encodable(v) for v in value)
+    return value
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_report_to_serializable():
+    """pytest-xdist cannot send such text, which file names that are not UTF-8 have.
+
+    It then stops the run, and sometimes reports success without the failed test.
+    """
+    outcome = yield
+    outcome.force_result(_encodable(outcome.get_result()))
+
+
 def pytest_sessionfinish(session, exitstatus):
     global _exit_status
     _exit_status = int(exitstatus)

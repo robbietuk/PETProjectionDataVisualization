@@ -45,10 +45,10 @@ stir module -> SwigStirGateway -> StirProjDataSource -> model.ProjDataset -> Vie
   (`source_factory`), so the view model never imports STIR.
 * **View** (`view/`): `ViewerWindow` forwards user input to commands and redraws from properties. Loop
   guards (`blockSignals`, `_applying_levels`) stop programmatic updates echoing back. It does not import
-  `sources` or `stir_interface`.
+  `model`, `sources` or `stir_interface`.
 * **Composition root** (`app.py`, top level): the only module that wires loader, demo data, view model and window.
 
-Dependency rules are enforced by `tests/test_architecture.py` (static import analysis plus a clean-interpreter
+Dependency rules are enforced by the guardlint rules in `lint/mvvm_rules.py` and by `tests/test_architecture.py` (static import analysis plus a clean-interpreter
 check that the Qt-free layers load no Qt/STIR/matplotlib).
 
 Display: pyqtgraph `ImageItem` + `HistogramLUTItem` replace matplotlib `imshow` + colorbar. A slider

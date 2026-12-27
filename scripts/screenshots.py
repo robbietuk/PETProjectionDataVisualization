@@ -81,11 +81,11 @@ def frozen_sinogram(window: ViewerWindow) -> None:
 
 def viewgram(window: ViewerWindow) -> None:
     """A viewgram summed over TOF in another colour map, with the profile of every TOF bin."""
-    from pet_projection_data_visualization.model import SliceMode, TofMode
+    from pet_projection_data_visualization.viewmodel import ImageType, TofDisplay
 
     pane = window.vm.pane
-    pane.set_slice_mode(SliceMode.VIEWGRAM)
-    pane.set_tof_mode(TofMode.SUM)
+    pane.set_slice_mode(ImageType.VIEWGRAM)
+    pane.set_tof_mode(TofDisplay.SUM)
     pane.set_colormap("inferno")
     pane.set_show_tof_overlay(True)
     if (image := pane.image) is not None:

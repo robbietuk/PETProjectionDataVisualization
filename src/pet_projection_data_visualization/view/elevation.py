@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import math
 
+# guardlint: ignore[python/no-numpy-maths-in-view] draws the shadows, and touches no projection data
 import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 
