@@ -14,7 +14,7 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from fakes import small_demo
-from helpers import as_is
+from helpers import as_is, need
 from pet_projection_data_visualization import app as app_module
 from pet_projection_data_visualization.view.theme import DARK, LIGHT, PALETTES
 from pet_projection_data_visualization.view.window import ViewerWindow
@@ -116,6 +116,42 @@ def test_the_viewer_looks_the_same_in_a_program_with_another_look(app: QtWidgets
     finally:
         app.setStyle(old[1])
         app.setPalette(old[0])
+
+
+@pytest.mark.parametrize("theme", [DARK, LIGHT])
+def test_the_colour_map_list_has_no_colours_of_the_caller(app: QtWidgets.QApplication, open_viewer, theme):
+    old = app.palette()
+    app.setPalette(QtGui.QPalette(QtGui.QColor("#ff0000")))
+    try:
+        window = open_viewer(theme)
+        window.rail.open("display")
+        combo = need(window.findChild(QtWidgets.QComboBox))
+        combo.showPopup()
+        app.processEvents()
+        picture = combo.view().window().grab().toImage()
+        combo.hidePopup()
+    finally:
+        app.setPalette(old)
+    beside_the_list = QtGui.QColor(picture.pixelColor(picture.width() // 2, 2))
+    assert beside_the_list.hsvSaturation() < 60  # not red
+    assert abs(beside_the_list.lightness() - QtGui.QColor(theme.surface).lightness()) < 30
+
+
+@pytest.mark.parametrize("sheet", ["QWidget { background: white; color: black; }", "* { background: #102030; }"])
+def test_a_stylesheet_of_the_caller_does_not_hide_the_viewers_texts(app: QtWidgets.QApplication, open_viewer, sheet):
+    def picture() -> QtGui.QImage:
+        window = open_viewer()
+        window.rail.open("info")
+        for _ in range(5):
+            app.processEvents()
+        return window.grab().toImage()
+
+    alone, old = picture(), app.styleSheet()
+    app.setStyleSheet(sheet)
+    try:
+        assert picture() == alone
+    finally:
+        app.setStyleSheet(old)
 
 
 def test_two_viewers_can_have_different_themes(open_viewer):

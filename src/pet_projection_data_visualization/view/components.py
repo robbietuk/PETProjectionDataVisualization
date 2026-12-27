@@ -22,6 +22,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from ..viewmodel.formatting import format_number, parse_number
 from ..viewmodel.options import ChoiceOptions
 from ._compat import override
+from .styling import theme_colours
 from .theme import CHIP_HEIGHT, GAP, PAD
 
 T = TypeVar("T", bound=Hashable)
@@ -173,10 +174,20 @@ class SegmentedControl(ChoiceControl[T]):
             b.setProperty("compact", "segment")
 
 
+class ComboBox(QtWidgets.QComboBox):
+    """A combo box whose list has the colours of the viewer's theme all round: its frame is a window of its own that no
+    stylesheet reaches, so it would show the colours of the application."""
+
+    @override
+    def showPopup(self) -> None:
+        self.view().window().setPalette(theme_colours(self))
+        super().showPopup()
+
+
 class ChoiceCombo(ChoiceControl[T]):
     def __init__(self, options: ChoiceOptions[T], parent: QtWidgets.QWidget | None = None) -> None:
         super().__init__(options, parent)
-        self._combo = QtWidgets.QComboBox()
+        self._combo = ComboBox()
         self._combo.addItems(list(options.labels))
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)

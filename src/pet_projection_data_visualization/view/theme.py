@@ -186,10 +186,14 @@ def build_stylesheet(p: Palette) -> str:
 
     Depth comes from stacked surfaces: window, sheet, cards, each lighter than the one behind it, with the
     shadows that ``elevation.Shadows`` paints under them (a Qt stylesheet has none). The accent is the only
-    saturated colour (selection, primary action, focus, checked state)."""
+    saturated colour (selection, primary action, focus, checked state).
+
+    The first rule gives every widget a background, so that one from the stylesheet of the caller's program does not
+    get between the viewer's texts and their surfaces."""
     return f"""
-* {{ font-family: {FONT_FAMILY}; font-size: {FONT_SIZE}px; color: {p.text};
+* {{ font-family: {FONT_FAMILY}; font-size: {FONT_SIZE}px; color: {p.text}; background: transparent;
     selection-background-color: {p.accent}; selection-color: {p.on_accent}; }}
+QSizeGrip {{ background: none; }}
 QMainWindow, QDialog {{ background: {p.canvas}; }}
 QWidget#Root, QWidget#Content, QWidget#TopBar {{ background: {p.canvas}; }}
 QFrame#Sheet {{ background: {p.sheet}; border: 1px solid {p.edge}; border-radius: {RADIUS_SHEET}px; }}
@@ -278,7 +282,8 @@ QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QComboBox:disabl
 QAbstractItemView {{ background: {p.raised}; alternate-background-color: {p.surface}; }}
 QHeaderView::section {{ background: {p.surface}; color: {p.text}; border: none; border-right: 1px solid {p.border}; padding: 4px 6px; }}
 QFileDialog QToolButton {{ background: transparent; border: 1px solid transparent; border-radius: {RADIUS_SMALL}px; padding: 3px; }}
-QFileDialog QToolButton:hover, QFileDialog QToolButton:checked {{ background: {p.raised}; border-color: {p.border}; }}
+QFileDialog QToolButton:hover, QFileDialog QToolButton:checked, QFileDialog QToolButton:pressed {{ background: {p.raised}; border-color: {p.border}; }}
+QFileDialog QComboBox {{ combobox-popup: 0; }}
 QComboBox QAbstractItemView {{ background: {p.surface}; border: 1px solid {p.border}; selection-background-color: {p.accent_subtle}; selection-color: {p.text}; }}
 
 QSlider::groove:horizontal {{ height: 4px; background: {p.border}; border-radius: 2px; }}
