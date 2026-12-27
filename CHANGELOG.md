@@ -131,7 +131,8 @@ first release, everything under Unreleased below is the work since the viewer wa
 
 - The number boxes for the segment, axial position, view, tangential position and TOF bin show their number
   again with PySide6 6.11.3 and 6.12.0, where they were empty (#214).
-- Switching the theme could crash the viewer when widgets of a closed window had not been freed yet (#242).
+- Switching the theme could crash Python when a script that opened the viewer had closed windows of its own that
+  were not freed yet (#242).
 - An array with an axis of length 0 is refused with a message that names the axis (#171).
 - `launch` with an object that it cannot show, such as a numpy array, says what it accepts, instead of naming a
   missing STIR method or asking for STIR (#172).
