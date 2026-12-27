@@ -3,6 +3,7 @@ import os
 import signal
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -108,6 +109,30 @@ def test_build_wires_the_stir_setup_into_the_view_model(monkeypatch):
         assert isinstance(service, StirSetupActions)
         assert service.stir_path == "/cli/stir" and service._restartable and service.initial_path() == "/cli/stir"
         assert service._cache_mib == 5 and vm._cache_bytes == 5 << 20
+    finally:
+        win.close()
+
+
+def test_build_takes_the_stir_path_as_a_path_object_too(monkeypatch, tmp_path: Path):
+    """The loader and the STIR status in the window strip the path as text (#185)."""
+    pytest.importorskip("PySide6")
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.delitem(sys.modules, "stir", raising=False)  # a loaded STIR is used whatever the path
+    from PySide6 import QtWidgets
+
+    from pet_projection_data_visualization.app import build
+    from pet_projection_data_visualization.stir_interface import StirNotFoundError
+
+    _ = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    missing, file = tmp_path / "no_stir", tmp_path / "a.hs"
+    file.touch()
+    vm, win = build(missing)
+    try:
+        assert vm._stir_service is not None and vm._stir_service.initial_path() == str(missing)
+        with pytest.raises(StirNotFoundError, match="does not exist"):
+            vm._factory(str(file))
+        vm.refresh_stir_status()
+        assert "does not exist" in vm.stir_status
     finally:
         win.close()
 
