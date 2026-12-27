@@ -7,7 +7,7 @@ import pytest
 
 from fakes import non_tof_source, shifted_tof_source, small_demo
 from helpers import need
-from pet_projection_data_visualization.model import GeometryNote
+from pet_projection_data_visualization.model import GeometryNote, ProjDataset, Selection
 from pet_projection_data_visualization.sources import ArraySource, make_demo_source
 
 
@@ -100,6 +100,48 @@ def test_array_source_returns_float32_and_respects_tof_offset():
     src = ArraySource({0: arr})
     np.testing.assert_array_equal(src.get_segment(0, 1), arr[1].astype(np.float32))
     assert src.get_segment(0, 0).dtype == np.float32
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+@pytest.mark.parametrize("shape", [(4, 3, 5), (2, 4, 3, 5)])
+def test_changing_the_array_later_does_not_change_the_data(shape, dtype):
+    arr = np.ones(shape, dtype=dtype)
+    for src in (ArraySource({0: arr}), ArraySource.from_stir_as_array(arr, [shape[-3]])):
+        arr[...] = 7
+        assert np.all(src.get_segment(0, 0) == 1)
+        arr[...] = 1
+
+
+def test_the_picture_agrees_with_its_statistics_after_the_array_is_changed():
+    arr = np.ones((4, 3, 5), dtype=np.float32)
+    dataset = ProjDataset(ArraySource({0: arr}))
+    image = dataset.slice(Selection.initial(dataset.info))
+    stats = dataset.stats(image)
+    arr[...] = 7
+    assert stats.maximum == image.data.max() == 1
+
+
+def test_an_array_can_be_used_without_a_copy():
+    arr = np.ones((4, 3, 5), dtype=np.float32)
+    assert np.shares_memory(ArraySource({0: arr}, copy=False).get_segment(0, 0), arr)
+
+
+def test_files_are_not_held_in_memory_twice(tmp_path, monkeypatch):
+    arr = np.ones((2, 4, 3, 5), dtype=np.float32)
+    np.save(tmp_path / "a.npy", arr)
+    np.savez(tmp_path / "b.npz", segment_0=arr)
+    np.savez(tmp_path / "c.npz", as_array=arr, axial_counts=[4])
+    read = []
+    read_array = np.lib.format.read_array
+
+    def remember(*args, **kwargs):
+        read.append(read_array(*args, **kwargs))
+        return read[-1]
+
+    monkeypatch.setattr(np.lib.format, "read_array", remember)
+    for name in ("a.npy", "b.npz", "c.npz"):
+        data = ArraySource.from_file(tmp_path / name).get_segment(0, 0)
+        assert any(np.shares_memory(data, a) for a in read), name
 
 
 @pytest.mark.parametrize(("bins", "numbers"), [(1, [0]), (2, [-1, 0]), (4, [-2, -1, 0, 1]), (5, [-2, -1, 0, 1, 2])])
