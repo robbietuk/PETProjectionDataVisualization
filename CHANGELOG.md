@@ -170,6 +170,8 @@ These came out of two independent code reviews, before the split from STIR:
   *Colour map* list, and the name in the list was the one saved for the next session (#124).
 - The caches are no longer limited to a fixed number of segments, so data that fits in `--cache-size`
   is read only once.
+- Holding Page Up, Page Down, Left or Right on large data no longer keeps the viewer stepping for seconds after the
+  key is released. The key presses that wait while a slice is read are now drawn as one step (#126).
 - A level typed with thousands separators, such as `1,000`, is read as 1000 instead of 1. A decimal comma still
   works, `1,5` is 1.5 and `0,125` is 0.125, except before exactly three digits: type `2.125`, because `2,125` is 2125.
 - A colour level too large to show, such as 1000 typed as Max with the log display on, is ignored, and the status bar
@@ -179,9 +181,9 @@ These came out of two independent code reviews, before the split from STIR:
   the close (#218). The same goes for the STIR setup window (#227).
 - Ctrl-C in the terminal ends a viewer started from the command line; it printed `KeyboardInterrupt` and went on.
   As when a program is killed, the window's settings are not saved; close the window to keep them.
-- The STIR setup window gives the real reason when STIR does not load: a version mismatch of another library, such as
-  HDF5, is no longer called a Python mismatch, the first error is kept when the second test, with STIR's library
-  folder, cannot run, and an error of several lines is shown from its start, not only its last line (#133).
+- A slice with NaN or infinite values says how many it has, in a label above the image and in the slice information.
+  The statistics leave them out, and used to do so without a word. *Non-zero* leaves them out too; it counted them
+  as zeros (#122).
 - A TOF profile that could not be read is read again at the next mouse movement, also on the same pixel. It used to
   stay empty until the mouse moved to another pixel (#173).
 - The Windows app shows the text of `--help`, `--version` and a wrong option, in the terminal that started it or
@@ -227,6 +229,9 @@ These came out of two independent code reviews, before the split from STIR:
 - The Linux installer leaves a `pet-projection-data-visualization` command from pipx or uv as it is, and says so,
   both when it installs and when it uninstalls the app; it used to replace or delete it (#194).
 - The path box shows the loaded file again when the file already open is opened after another path failed to load.
+- The STIR setup window gives the real reason when STIR does not load: a version mismatch of another library, such as
+  HDF5, is no longer called a Python mismatch, the first error is kept when the second test, with STIR's library
+  folder, cannot run, and an error of several lines is shown from its start, not only its last line (#133).
 - The STIR setup window shows a message for a path that is too long or a folder that may not be read; *Test* and
   *Save and open* used to do nothing (#251).
 - Data compressed by a Siemens scanner is refused with a message that says so, and no longer shows as noise. STIR

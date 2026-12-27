@@ -739,12 +739,17 @@ class ProjectionPaneViewModel(ObservableObject):
             self._cursor = same_place(self._cursor, old, new)  # the mouse rests while the axes change
         self.levels = rendered.levels
         self.metrics = formatting.format_metrics(rendered.stats)
-        self.context = formatting.context_chips(info, sel) + (
+        levels_chips = (
             (formatting.format_level_lock(*rendered.levels, self.log_display),)
             if self._lock is not None
             else (formatting.LOG_CHIP,)
             if self.log_display
             else ()
+        )
+        self.context = (
+            *formatting.context_chips(info, sel),
+            *levels_chips,
+            *formatting.nonfinite_chips(rendered.stats),
         )
         self.info_text = (
             formatting.describe_dataset(info) + "\n\n" + formatting.describe_slice(new.title, image, rendered.stats)
