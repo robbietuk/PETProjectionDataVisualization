@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from fakes import FakeProjData, FakeStreamProjData, make_fake_stir
+from fakes import FakeGeProjData, FakeProjData, FakeStreamProjData, make_fake_stir
 from pet_projection_data_visualization.stir_interface.swig_gateway import SwigProjData, SwigStirGateway
 
 
@@ -74,6 +74,27 @@ def test_the_file_is_opened_again_only_after_a_failure_and_once():
     with pytest.raises(RuntimeError):
         handle.read_segment(1, 1)
     assert len(file.opened) == 2
+
+
+def test_a_file_without_single_sinograms_is_not_opened_again_for_them():
+    """Opening GE raw data reads all of it."""
+    file = FakeFile()
+    file.next = pd = FakeGeProjData()
+    np.testing.assert_array_equal(file.open().read_sinogram(1, 2, 0), pd.data[(1, 0)][:, 1])
+    assert len(file.opened) == 1
+
+
+def test_the_error_is_that_of_the_segment_if_it_cannot_be_read_either(monkeypatch: pytest.MonkeyPatch):
+    file = FakeFile()
+    file.next = pd = FakeGeProjData()
+    handle = file.open()
+
+    def broken(*_: object) -> None:
+        raise RuntimeError("error reading data")
+
+    monkeypatch.setattr(pd, "get_segment_by_view", broken)
+    with pytest.raises(RuntimeError, match=r"^axial position 2 of segment 1 .*\(error reading data\)"):
+        handle.read_sinogram(1, 2, 0)
 
 
 def test_the_error_names_the_part_and_the_file_and_keeps_stirs_reason():

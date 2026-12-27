@@ -404,3 +404,31 @@ class FakeStreamProjData(FakeProjData):
     def get_viewgram(self, view, segment, make_num_tangential_poss_odd=False, timing_pos=0):
         self._seek(segment, timing_pos)
         return super().get_viewgram(view, segment, make_num_tangential_poss_odd, timing_pos)
+
+
+class FakeGeProjData(FakeProjData):
+    """Like STIR's class for GE raw data (RDF9), which has viewgrams and segments but no single sinograms.
+    Without TOF, unless asked for. The first axial position is 1."""
+
+    def __init__(self, tof: bool = False) -> None:
+        super().__init__()
+        self.sinograms_asked = self.segments_read = 0
+        if not tof:
+            # pyrefly: ignore[bad-override]  # the type of the parent's lambdas is their one number
+            self.get_min_tof_pos_num = self.get_max_tof_pos_num = lambda: 0
+            self.data = {(segment, k): a for (segment, k), a in self.data.items() if k == 0}
+
+    def get_min_axial_pos_num(self, segment):
+        return 1
+
+    def get_max_axial_pos_num(self, segment):
+        return super().get_max_axial_pos_num(segment) + 1
+
+    def get_segment_by_view(self, seg_or_idx, tof=0):
+        self.segments_read += 1
+        a = self.data[(seg_or_idx, tof)]
+        return FakeSegment(a, truth=np.pad(a, ((0, 0), (1, 0), (0, 0))))  # numbered from 1
+
+    def get_sinogram(self, axial, segment, make_num_tangential_poss_odd=False, timing_pos=0):
+        self.sinograms_asked += 1
+        raise RuntimeError("ProjDataGEHDF5::get_sinogram not implemented yet")
