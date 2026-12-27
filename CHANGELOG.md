@@ -170,6 +170,9 @@ These came out of two independent code reviews, before the split from STIR:
   is read only once.
 - A level typed with thousands separators, such as `1,000`, is read as 1000 instead of 1. A decimal comma still
   works, `1,5` is 1.5 and `0,125` is 0.125, except before exactly three digits: type `2.125`, because `2,125` is 2125.
+- A colour level too large to show, such as 1000 typed as Max with the log display on, is ignored, and the status bar
+  says why. Switching the log display off made such a level infinite and stopped the redraw. With the log display
+  on, the Max and Min boxes are now labelled `log(1 + x)` (#123).
 - The pop-up about a file no longer opens, or stays open, after its window is closed, in a program that goes on after
   the close (#218). The same goes for the STIR setup window (#227).
 - Ctrl-C in the terminal ends a viewer started from the command line; it printed `KeyboardInterrupt` and went on.

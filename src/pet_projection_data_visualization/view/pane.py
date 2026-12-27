@@ -28,6 +28,7 @@ from ..viewmodel import (
     LevelMode,
     LineMode,
     ProjectionPaneViewModel,
+    level_caption,
 )
 from . import components as ui
 from ._compat import override
@@ -275,17 +276,16 @@ class ProjectionDataPane(QtWidgets.QWidget):
             "Lock Min/Max at the range of the whole data set in the current TOF mode (reads every segment once)."
         )
         self.global_button.clicked.connect(lambda _=False: self._run(self.vm.lock_global_range))
-        caption = QtWidgets.QLabel("Max")
-        caption.setObjectName("Section")
-        col.addWidget(caption)
+        self.level_captions = {"high": QtWidgets.QLabel("Max"), "low": QtWidgets.QLabel("Min")}
+        for caption in self.level_captions.values():
+            caption.setObjectName("Section")
+        col.addWidget(self.level_captions["high"])
         col.addWidget(self.level_edits["high"])
         col.addStretch(1)
         col.addWidget(self.level_control)
         col.addWidget(self.global_button)
         col.addStretch(1)
-        caption = QtWidgets.QLabel("Min")
-        caption.setObjectName("Section")
-        col.addWidget(caption)
+        col.addWidget(self.level_captions["low"])
         col.addWidget(self.level_edits["low"])
         return self.level_panel
 
@@ -504,6 +504,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         b(("levels", "level_mode"), self._paint_levels)  # after the image, as before
         b("level_mode", lambda: self.level_control.set_choice(self.vm.level_mode))
         b(("levels", "level_mode"), self._paint_level_edits)  # a failed read announces the mode: drop the typed value
+        b("log_display", self._paint_level_captions)
         b("readout", self._paint_readout)
         b(
             "pixel_text", lambda: self.readout.setAccessibleDescription(self.vm.pixel_text)
@@ -531,6 +532,12 @@ class ProjectionDataPane(QtWidgets.QWidget):
             return
         for key, value in zip(("low", "high"), levels, strict=True):
             self.level_edits[key].set_value(value)
+
+    def _paint_level_captions(self) -> None:
+        for key, name in (("high", "Max"), ("low", "Min")):
+            caption = level_caption(name, self.vm.log_display)
+            self.level_captions[key].setText(caption)
+            self.level_edits[key].setAccessibleDescription(caption)  # for screen readers
 
     def _paint_readout(self) -> None:
         lines = self.vm.readout
