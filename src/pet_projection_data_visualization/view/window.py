@@ -18,8 +18,9 @@ logic, no data access, no formatting; colours come from the active ``Palette``.
 from __future__ import annotations
 
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
-from typing import ParamSpec, TypeVar, cast
+from typing import NamedTuple, ParamSpec, TypeVar, cast
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -96,17 +97,32 @@ def _section(title: str) -> QtWidgets.QLabel:
 
 
 class _PressWatcher(QtCore.QObject):
-    """An application-wide event filter, on while steps wait (``ViewerWindow._step_later``). ``pressed`` comes before
-    the click or the turn of the wheel does anything, so that it acts on the slice the keys before it lead to."""
+    """An application-wide event filter, on while steps wait (``ViewerWindow._wait_with``). ``pressed`` comes before
+    the click or the turn of the wheel does anything, so that it acts on the slice the keys before it lead to. It
+    also comes when the focus moves: the next key may change another row, which must first show its value."""
 
     pressed = QtCore.Signal()
 
     @override
     def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
         Type = QtCore.QEvent.Type
-        if event.type() in (Type.MouseButtonPress, Type.MouseButtonRelease, Type.MouseButtonDblClick, Type.Wheel):
+        if event.type() in (
+            Type.MouseButtonPress,
+            Type.MouseButtonRelease,
+            Type.MouseButtonDblClick,
+            Type.Wheel,
+            Type.FocusIn,
+        ):
             self.pressed.emit()
         return False
+
+
+class _Waiting(NamedTuple):
+    """Key presses not drawn yet: step ``dim`` (None: the active dimension) by ``n``, or set it to ``n``."""
+
+    dim: str | None
+    n: int
+    is_value: bool = False
 
 
 class ViewerWindow(QtWidgets.QMainWindow):
@@ -128,7 +144,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self._build_layout()
         self._timer = QtCore.QTimer(self)
         self._timer.timeout.connect(self._on_timer)
-        self._waiting_steps: tuple[str | None, int] | None = None  # see _step_later
+        self._waiting_steps: _Waiting | None = None  # see _step_later and _set_later
         self._step_timer = QtCore.QTimer(self)
         self._step_timer.setSingleShot(True)
         self._step_timer.timeout.connect(self._run_waiting_steps)
@@ -432,7 +448,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.dim_controls: dict[str, ui.AxisRowControl] = {}
         for dim in TOOLBAR_DIMENSIONS:  # shown in this order; _paint_rows hides the image's axes
             ctrl = ui.AxisRowControl(self.tof_mode_control if dim == "tof" else None)
-            ctrl.userChanged.connect(self._axis_slot(dim, lambda: self.vm.pane.set_value))
+            ctrl.userChanged.connect(partial(self._set_later, dim))
             ctrl.stepRequested.connect(self._axis_slot(dim, lambda: self.vm.pane.step))
             ctrl.playClicked.connect(lambda d=dim: self._run(self.vm.pane.toggle_play_axis, d))
             ctrl.setVisible(False)
@@ -443,7 +459,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         return self.toolbar
 
     def _axis_slot(self, dim: str, command: Callable[[], Callable[[str, int], object]]) -> Callable[[int], None]:
-        """A slot for a row's ``userChanged(value)`` or ``stepRequested(delta)``: ``command()(dim, n)``."""
+        """A slot for a row's ``stepRequested(delta)``: ``command()(dim, delta)``."""
         return lambda n: self._run(command(), dim, n)
 
     def _install_shortcuts(self) -> None:
@@ -474,15 +490,32 @@ class ViewerWindow(QtWidgets.QMainWindow):
         ``STEP_WAIT_MS`` are run as one step, with one picture. When a step takes longer than the key's repeat
         interval, the repeats queue up behind it, and one picture for each would go on long after the release."""
         waiting = self._waiting_steps
-        if waiting is not None and waiting[0] == dim and (waiting[1] > 0) == (delta > 0):
-            self._waiting_steps = (dim, waiting[1] + delta)
+        if waiting is not None and waiting.dim == dim and not waiting.is_value and (waiting.n > 0) == (delta > 0):
+            self._waiting_steps = _Waiting(dim, waiting.n + delta)
             return  # the timer is not restarted: a fast repeat must not put the picture off for ever
         self._run_waiting_steps()  # another key: not added up, because a step past the end of an axis does nothing
-        self._waiting_steps = (dim, delta)
+        self._wait_with(_Waiting(dim, delta))
+
+    def _set_later(self, dim: str, value: int) -> None:
+        """The slider or number box of ``dim`` moved to ``value``. It moves at once; of the values of ``STEP_WAIT_MS``
+        only the last is drawn, for the same reason as in ``_step_later``: an arrow key can be held on it too."""
+        if self._waits_for_row(dim):
+            self._waiting_steps = _Waiting(dim, value, is_value=True)
+            return
+        self._run_waiting_steps()
+        self._wait_with(_Waiting(dim, value, is_value=True))
+
+    def _waits_for_row(self, dim: str) -> bool:
+        """Does a value of the slider or number box of ``dim`` wait?"""
+        waiting = self._waiting_steps
+        return waiting is not None and waiting.is_value and waiting.dim == dim
+
+    def _wait_with(self, waiting: _Waiting) -> None:
+        self._waiting_steps = waiting
         self._step_timer.start(STEP_WAIT_MS)
         self._app().installEventFilter(self._press_watcher)  # only while steps wait: a Python filter sees every event
 
-    def _take_waiting_steps(self) -> tuple[str | None, int] | None:
+    def _take_waiting_steps(self) -> _Waiting | None:
         waiting, self._waiting_steps = self._waiting_steps, None
         if waiting is not None:
             self._step_timer.stop()
@@ -498,11 +531,12 @@ class ViewerWindow(QtWidgets.QMainWindow):
         waiting = self._take_waiting_steps()
         if waiting is None:
             return
-        dim, delta = waiting
-        if dim is None:
-            self._run(self.vm.pane.step_active, delta)
+        if waiting.dim is None:
+            self._run(self.vm.pane.step_active, waiting.n)
+        elif waiting.is_value:
+            self._run(self.vm.pane.set_value, waiting.dim, waiting.n)
         else:
-            self._run(self.vm.pane.step, dim, delta)
+            self._run(self.vm.pane.step, waiting.dim, waiting.n)
 
     def _on_escape(self) -> None:
         """Esc closes the open flyout (giving the focus back to its rail button); otherwise it releases
@@ -517,7 +551,8 @@ class ViewerWindow(QtWidgets.QMainWindow):
     def _on_shortcut(self, key: QtCore.Qt.Key) -> None:
         focus = self.focusWidget()  # this window's focus child (also right when the window is not active)
         if focus is not None and _uses_key(focus, key):
-            self._run_waiting_steps()  # keys pressed before this one
+            if not any(self._waits_for_row(dim) and row.isAncestorOf(focus) for dim, row in self.dim_controls.items()):
+                self._run_waiting_steps()  # keys pressed before this one; a repeat on the same row replaces its value
             sc = self._shortcuts[key]
             sc.setEnabled(False)  # or the re-sent key would trigger this shortcut again
             code = int(getattr(key, "value", key))
@@ -691,6 +726,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         dialog.open()
 
     def _on_timer(self) -> None:
+        self._run_waiting_steps()  # or the tick would put a slider that was just moved back
         self.vm.pane.tick()
 
     # ------------------------------------------------------------------ view-model -> widgets

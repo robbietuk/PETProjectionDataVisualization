@@ -185,7 +185,8 @@ These came out of two independent code reviews, before the split from STIR:
 - The caches are no longer limited to a fixed number of segments, so data that fits in `--cache-size`
   is read only once.
 - Holding Page Up, Page Down, Left or Right on large data no longer keeps the viewer stepping for seconds after the
-  key is released. The key presses that wait while a slice is read are now drawn as one step (#126).
+  key is released. The key presses that wait while a slice is read are now drawn as one step (#126). The same goes for
+  an arrow key held on a slider or in its number box (#277).
 - A level typed with thousands separators, such as `1,000`, is read as 1000 instead of 1. A decimal comma still
   works, `1,5` is 1.5 and `0,125` is 0.125, except before exactly three digits: type `2.125`, because `2,125` is 2125.
 - A colour level too large to show, such as 1000 typed as Max with the log display on, is ignored, and the status bar

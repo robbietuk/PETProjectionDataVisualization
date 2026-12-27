@@ -397,6 +397,72 @@ def test_a_key_of_a_focused_control_acts_after_the_steps_pressed_before_it(win: 
     assert win.vm.pane.level_mode is LevelMode.LOCKED and at_lock == [1]
 
 
+def _row_part(win: ViewerWindow, dim: str, part: str) -> QtWidgets.QSlider | QtWidgets.QSpinBox:
+    """The slider or the number box of a row, focused."""
+    row = win.dim_controls[dim]
+    widget = row._slider if part == "slider" else row._spin
+    widget.setFocus()
+    return widget
+
+
+@pytest.mark.parametrize(
+    ("part", "key"),
+    [
+        ("slider", QtCore.Qt.Key.Key_Right),  # goes through the window's shortcut
+        ("slider", QtCore.Qt.Key.Key_Up),  # goes straight to the slider
+        ("spin", QtCore.Qt.Key.Key_Up),
+    ],
+)
+def test_waiting_repeats_of_a_key_on_a_slider_or_number_box_are_drawn_once(win: ViewerWindow, steps, part, key):
+    from PySide6 import QtTest
+
+    widget = _row_part(win, "segment", part)
+    for n in range(1, 7):
+        QtTest.QTest.keyClick(widget, key)
+        assert widget.value() == n and steps == []  # the control itself moves at once
+    _wait_for_steps(win)
+    assert [segment for segment, _ in steps] == [widget.value()]
+    QtTest.QTest.keyClick(widget, QtCore.Qt.Key.Key_Down)  # a single press is one step, as before
+    _wait_for_steps(win)
+    assert [segment for segment, _ in steps[1:]] == [widget.value()] and len(steps) == 2
+
+
+def test_the_rows_keep_their_own_waiting_values(win: ViewerWindow, steps):
+    """The focus moves on to another row while a value waits: both are drawn, and no press is lost."""
+    from PySide6 import QtTest
+
+    Key = QtCore.Qt.Key
+    axial = need(win.vm.pane._selection).axial
+    QtTest.QTest.keyClick(win, Key.Key_Right)  # a waiting step of the row that gets the focus next
+    slider = _row_part(win, "axial", "slider")
+    QtTest.QTest.keyClick(slider, Key.Key_Down)
+    QtTest.QTest.keyClick(slider, Key.Key_Down)
+    segment = _row_part(win, "segment", "slider")
+    QtTest.QTest.keyClick(segment, Key.Key_Up)
+    _wait_for_steps(win)
+    assert steps == [(0, axial + 1), (0, axial - 1), (1, axial - 1)]
+
+
+def test_a_step_button_acts_after_the_value_that_waits(win: ViewerWindow, steps):
+    from PySide6 import QtTest
+
+    QtTest.QTest.keyClick(_row_part(win, "segment", "slider"), QtCore.Qt.Key.Key_Right)
+    win.dim_controls["segment"]._next.click()
+    assert [segment for segment, _ in steps] == [1, 2] and not win._step_timer.isActive()
+
+
+def test_playback_does_not_put_a_moved_slider_back(win: ViewerWindow, steps):
+    from PySide6 import QtTest
+
+    win.vm.pane.toggle_play_axis("tof")
+    win._timer.stop()  # the ticks come from the test
+    slider = _row_part(win, "segment", "slider")
+    for _ in range(3):
+        QtTest.QTest.keyClick(slider, QtCore.Qt.Key.Key_Right)
+        win._on_timer()
+    assert slider.value() == 3 and need(win.vm.pane._selection).segment == 3
+
+
 def test_a_step_waiting_when_the_window_closes_is_dropped(win: ViewerWindow, steps):
     from PySide6 import QtTest
 

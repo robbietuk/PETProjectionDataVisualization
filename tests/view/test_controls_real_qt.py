@@ -280,6 +280,8 @@ def test_the_step_buttons_and_the_value_box_change_the_value_and_the_slice(win: 
     _assert_shows_the_selected_slice(win)
     assert need(pane._selection).get(dim) == start.value
     _type(need(row.findChild(QtWidgets.QSpinBox)), str(start.hi))
+    while win._step_timer.isActive():  # the picture is drawn a moment after the value (STEP_WAIT_MS)
+        QTest.qWait(5)
     assert need(pane._selection).get(dim) == start.hi
     _assert_shows_the_selected_slice(win)
 
