@@ -212,6 +212,27 @@ def test_a_folder_is_no_data_file(tmp_path: Path):
     assert isinstance(why, UnreadableDataFileError) and why.short == "The data file scan.s is not a file."
 
 
+@pytest.mark.parametrize(
+    ("name", "short"),
+    [
+        (None, "The header does not name a data file."),
+        ("", "The header does not name a data file."),
+        ("${PET_TEST_UNSET}", "The header does not name a data file."),
+        ("folder", "The data file folder is not a file."),
+    ],
+)
+def test_a_header_that_leads_to_a_folder_is_refused_before_stir_opens_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str | None, short: str
+):
+    """STIR opens a folder on Linux, and says "error reading data" for each slice."""
+    monkeypatch.delenv("PET_TEST_UNSET", raising=False)
+    (tmp_path / "folder").mkdir()
+    gateway = FakeGateway()
+    with pytest.raises(UnreadableDataFileError) as refused:
+        open_stir_source(write(tmp_path, name_of_data_file=name), gateway=gateway)
+    assert refused.value.short == short and gateway.opened == []
+
+
 def test_a_long_data_file_name_is_shortened_for_the_window(tmp_path: Path):
     name = "a" * 100 + "z.s"
     why = need(header(write(tmp_path, size=None, name_of_data_file=name)).why_not_opened())
