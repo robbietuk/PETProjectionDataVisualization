@@ -850,6 +850,24 @@ def test_an_overlay_too_large_for_the_cache_keeps_what_is_on_screen(slice_mode, 
         np.testing.assert_array_equal(plane.data, expected)
 
 
+@pytest.mark.parametrize(
+    ("slice_mode", "tof_mode"),
+    [(SliceMode.VIEWGRAM, TofMode.BIN), (SliceMode.VIEWGRAM, TofMode.SUM), (SliceMode.SINOGRAM, TofMode.SUM)],
+)
+def test_stepping_with_the_overlay_and_the_mouse_on_the_image_reads_nothing_the_second_time(slice_mode, tof_mode):
+    source = SinogramCountingSource(small_demo(num_views=40, axial_base=40))  # more than the profiles kept
+    pane = _pane_with_overlay(source, slice_mode, tof_mode, None)
+    pane.hover_at(*_centre(pane)[0])
+    lo, hi = need(pane._selection).range(source.info, slice_mode.fixed_dimension)
+    seen = []
+    for _ in range(2):
+        for value in range(lo, hi + 1):
+            pane.set_value(slice_mode.fixed_dimension, value)
+            assert len(need(pane.line_profile).overlay) == source.info.num_tof_bins
+        seen.append((source.reads, source.sinogram_reads, source.viewgram_reads))
+    assert seen[0] == seen[1] and seen[0][0] <= source.info.num_tof_bins
+
+
 def test_a_replaced_dataset_is_freed_while_the_overlay_and_a_profile_are_shown():
     pane = _pane_with_overlay(small_demo(), SliceMode.SINOGRAM, TofMode.SUM, None)
     pane.hover_at(*_centre(pane)[0])

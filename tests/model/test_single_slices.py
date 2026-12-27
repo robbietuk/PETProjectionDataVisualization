@@ -129,18 +129,52 @@ def test_a_kept_slice_does_not_keep_the_segment_it_was_cut_from(slice_mode):
     assert ProjDataset(src).slice(initial(src, slice_mode)).data.base is None
 
 
-def test_the_check_for_misread_values_reads_no_segment_unless_the_slice_is_nearly_empty():
-    data = np.random.default_rng(0).random((40, 6, 50), np.float32) + 1
-    for empty in (False, True):
-        values = data.byteswap()  # as if read in the wrong byte order
-        if empty:
-            values[:, 2] = 0  # the sinogram shown first
-        src = SinogramCountingSource(ArraySource({0: values}))
-        src.info = replace(src.info, header=HeaderReport())
-        ds, sel = ProjDataset(src), initial(src, SliceMode.SINOGRAM)
-        assert sel.axial == 2
-        ds.slice(sel)
-        assert ds.looks_misread(sel) and src.reads == empty
+def with_header(values: np.ndarray, integer_bytes: int | None = None) -> SinogramCountingSource:
+    src = SinogramCountingSource(ArraySource({0: values}))
+    src.info = replace(src.info, header=HeaderReport(integer_bytes=integer_bytes))
+    return src
+
+
+COUNTS = np.random.default_rng(0).integers(1, 200, (40, 6, 50))
+
+
+def test_the_check_for_misread_values_reads_no_segment_if_the_slice_looks_right():
+    src = with_header(COUNTS)
+    ds, sel = ProjDataset(src), initial(src, SliceMode.SINOGRAM)
+    ds.slice(sel)
+    assert not ds.looks_misread(sel) and src.reads == 0
+
+
+@pytest.mark.parametrize("shown", [None, 0, 1], ids=["like the rest", "empty", "one value"])
+def test_misread_values_are_found_whatever_the_slice_shown_first_holds(shown):
+    values = COUNTS * 256  # small 2-byte counts in the wrong byte order
+    if shown is not None:
+        values[:, 2] = shown * 256
+    src = with_header(values, integer_bytes=2)
+    sel = initial(src, SliceMode.SINOGRAM)
+    assert sel.axial == 2 and ProjDataset(src).looks_misread(sel)
+
+
+def test_one_odd_slice_is_no_reason_to_call_the_values_misread():
+    values = COUNTS.copy()
+    values[:, 2] *= 256
+    src = with_header(values, integer_bytes=2)
+    assert not ProjDataset(src).looks_misread(initial(src, SliceMode.SINOGRAM))
+
+
+@pytest.mark.parametrize("cache_bytes", [0, None])
+def test_the_check_for_misread_values_does_not_fail_if_only_the_slice_can_be_read(cache_bytes, monkeypatch):
+    values = COUNTS.copy()
+    values[:, 2] = 0
+    src = with_header(values)
+    ds, sel = ProjDataset(src, cache_bytes), initial(src, SliceMode.SINOGRAM)
+    shown = ds.slice(sel).data
+
+    def truncated(*_args):
+        raise RuntimeError("error reading data")
+
+    monkeypatch.setattr(src, "get_segment", truncated)
+    assert not ds.looks_misread(sel) and ds.slice(sel).data is shown
 
 
 def test_a_tangential_slice_still_reads_its_segment():

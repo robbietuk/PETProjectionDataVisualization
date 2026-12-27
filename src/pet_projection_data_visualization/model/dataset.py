@@ -7,6 +7,7 @@ Holds no UI state; the same dataset can answer any number of different selection
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Iterable
 from dataclasses import replace
 
@@ -18,6 +19,8 @@ from .header import values_look_misread
 from .info import ProjDataInfo, ProjDataSource
 from .selection import Selection, SliceMode, TofMode
 from .slices import SliceImage, SliceStats, compute_stats, finite_range
+
+_log = logging.getLogger(__name__)
 
 _PlaneReader = Callable[[int, int, int], npt.ArrayLike]  # (segment, axial or view, TOF bin) -> values
 _PlaneKey = tuple[int, bool, int]  # (segment, False, axial) for sinograms, (segment, True, view) for viewgrams
@@ -103,13 +106,21 @@ class ProjDataset:
         return start
 
     def looks_misread(self, selection: Selection) -> bool:
-        """Does the header give a wrong number format or byte order, judging by the values of the selected
-        slice, or of its whole segment if the slice is nearly empty? Always False for data without a header."""
+        """Does the header give a wrong number format or byte order, judging by the values of the selected slice?
+        If they are few, all the same or look misread, its whole segment decides, unless that cannot be read.
+        Always False for data without a header."""
         if self.info.header is None:
             return False
         values = self.slice(selection).data
-        if np.count_nonzero(np.isfinite(values) & (values != 0)) < _ENOUGH_COUNTS:
+        misread = values_look_misread(values, self.info.header.integer_bytes)
+        counts = values[np.isfinite(values) & (values != 0)]
+        if not misread and counts.size >= _ENOUGH_COUNTS and counts.min() < counts.max():
+            return False
+        try:
             values = self.segment_array(selection.segment, selection.tof_mode, selection.tof)
+        except Exception:  # noqa: BLE001 - the slice on screen is fine; the first step to another one says why
+            _log.warning("Segment %s cannot be read whole to check its values", selection.segment, exc_info=True)
+            return misread
         return values_look_misread(values, self.info.header.integer_bytes)
 
     def segment_array(
@@ -261,12 +272,14 @@ class ProjDataset:
 
     def tof_slices(self, sel: Selection, image: SliceImage) -> tuple[SliceImage, ...]:
         """``image`` (the slice of ``sel``) in every TOF bin. Keeping them keeps no segment in memory.
-        Sinograms are read one at a time where the source can, not as whole segments. The segment on
-        screen stays the one in use."""
+        Sinograms are read one at a time where the source can, not as whole segments. Viewgrams come from whole
+        segments, which are kept for the next slice if all fit, unless the slice of a reduction was read on its
+        own: then its TOF bins are in memory. The segment on screen stays the one in use."""
         keep = self.tof_slices_are_cheap(sel)
         planes = None
         if sel.slice_mode is SliceMode.VIEWGRAM:
-            planes = self._known_planes((sel.segment, True, sel.view))
+            if not keep or (sel.tof_mode is not TofMode.BIN and (sel.segment, sel.tof_mode) not in self._reduced):
+                planes = self._known_planes((sel.segment, True, sel.view))
         elif sel.slice_mode is SliceMode.SINOGRAM and not (keep and self._sinogram_reader() is None):
             planes = self._profile_planes(sel.segment, False, sel.axial)
         if planes is not None:
