@@ -325,6 +325,61 @@ def test_a_header_without_a_matrix_size_is_refused_and_does_not_end_the_program(
     assert open_stir_source(respelled).info.num_views == whole.num_views
 
 
+def _numbered(path: str, in_front: int = 0) -> None:
+    """Replaces the data by 0, 1, 2, ..., with ``in_front`` other bytes before it."""
+    data = next(pathlib.Path(path).parent.glob("*.s"))
+    data.write_bytes(b"\xff" * in_front + np.arange(data.stat().st_size // 4, dtype="<f4").tobytes())
+
+
+def test_a_data_offset_is_used_below_the_type_of_data_and_reported_above(tof_file, tmp_path):
+    kind, offset = "!type of data := PET\n", "data offset in bytes[1] := 32\n"
+    plain = _edited(tof_file, tmp_path, kind, kind)
+    _numbered(plain)
+    expected = open_stir_source(plain).get_segment(0, 0)
+    below = _edited(tof_file, tmp_path, kind, kind + offset)
+    _numbered(below, in_front=32)
+    np.testing.assert_array_equal(open_stir_source(below).get_segment(0, 0), expected)
+    above = _edited(tof_file, tmp_path, kind, offset + kind)
+    _numbered(above, in_front=32)
+    skipped = open_stir_source(above)
+    assert need(skipped.info.header).skipped_offset == 32
+    # if this fails, STIR has learned to use the line, and the viewer must not warn any more
+    assert not np.array_equal(skipped.get_segment(0, 0), expected)
+
+
+def test_one_scaling_factor_is_used_and_different_ones_are_reported(tof_file, tmp_path):
+    plain = _edited(tof_file, tmp_path, "!END OF", "!END OF")
+    _numbered(plain)
+    expected = open_stir_source(plain).get_segment(0, 1)
+
+    def scaled(factors: str) -> str:
+        path = _edited(tof_file, tmp_path, "!END OF", f"image scaling factor[1] := {factors}\n!END OF")
+        _numbered(path)
+        return path
+
+    for factors in ("2", "{2,2,2,2,2}"):
+        np.testing.assert_array_equal(open_stir_source(scaled(factors)).get_segment(0, 1), 2 * expected)
+    different = open_stir_source(scaled("{1,2,3,4,5}"))
+    assert need(different.info.header).scaling_factors == (1, 2)
+    # if this fails, STIR has learned to use them all, and the viewer must not warn any more
+    np.testing.assert_array_equal(different.get_segment(0, 1), expected)
+
+
+def test_the_first_of_two_time_frames_is_shown_with_its_own_factor(tof_file, tmp_path):
+    lines = "number of time frames := 2\nimage scaling factor[1] := 2\nimage scaling factor[2] := 3\n"
+    plain = _edited(tof_file, tmp_path, "!END OF", "!END OF")
+    _numbered(plain)
+    expected = 2 * open_stir_source(plain).get_segment(0, 0)
+    path = _edited(tof_file, tmp_path, "!END OF", f"{lines}!END OF")
+    _numbered(path)
+    vm = ViewerViewModel(open_stir_source)
+    assert vm.load(path) and "data set" not in vm.status  # the file has only one frame
+    with next(tmp_path.glob("*.s")).open("r+b") as data:
+        data.write(data.read())  # at the end, so the data is there twice
+    assert vm.load(path) and "data set 1 of 2" in vm.status
+    np.testing.assert_array_equal(open_stir_source(path).get_segment(0, 0), expected)
+
+
 def test_small_mismatches_open_and_show_the_message(tof_file, tmp_path):
     """The commonest slips are far below 5%: a header one column off, a forgotten offset, an interrupted copy."""
     columns = open_stir_source(tof_file[0]).info.num_tangential

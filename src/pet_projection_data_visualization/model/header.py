@@ -54,6 +54,10 @@ class HeaderReport:
     # (actual - expected) / expected size of the data; None when the size could not be checked
     size_difference: float | None = 0.0
     integer_bytes: int | None = None  # bytes per value if the header says integers
+    data_sets: int = 1  # in the file, such as time frames; only the first one is read
+    # Lines that the library reading the file does not follow, so that its values are wrong:
+    skipped_offset: int = 0  # the data offset in the header, if it was read from the start of the file instead
+    scaling_factors: tuple[float, float] | None = None  # the one used for all of the data, and another in the header
 
 
 def values_look_misread(values: npt.NDArray[np.float32], integer_bytes: int | None = None) -> bool:
