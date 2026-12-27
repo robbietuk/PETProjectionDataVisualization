@@ -47,7 +47,7 @@ def open_settings() -> QtCore.QSettings:
 
 
 def build(
-    stir_path: str | None = None,
+    stir_path: str | os.PathLike[str] | None = None,
     theme: str = DEFAULT_PALETTE.name,
     settings: QtCore.QSettings | None = None,
     restart_on_save: bool = False,
@@ -63,7 +63,7 @@ def build(
     protect_singletons()  # also here for callers that build their own window (idempotent)
     # with settings, a restarted viewer finds the theme in use there; it may have changed since the start
     stir_setup = StirSetupActions(
-        cli_path=stir_path,
+        cli_path=None if stir_path is None else os.fspath(stir_path),
         theme=theme if settings is None else None,
         restartable=restart_on_save,
         cache_mib=None if cache_bytes is None else cache_bytes >> 20,
@@ -212,7 +212,7 @@ def _show_viewer(
 
 def launch(
     projdata: object = None,
-    stir_path: str | None = None,
+    stir_path: str | os.PathLike[str] | None = None,
     demo: bool = False,
     theme: str | None = None,
     restart_on_save: bool = False,
