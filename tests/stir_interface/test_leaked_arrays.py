@@ -165,6 +165,30 @@ def test_a_trial_that_is_not_stirs_is_not_used(given_back):
     assert not given_back
 
 
+@pytest.mark.parametrize("leaks", [False, True])
+def test_the_first_segment_is_copied_only_once(monkeypatch, leaks):
+    """The trial at the first read copies a sinogram twice, not the whole segment, which can be very large."""
+    pd, copies = FakeProjData(), []
+
+    class Counting(FakeArray):
+        def as_array(self):
+            copies.append(self._a.ndim)
+            out = self._a.copy()
+            if leaks:
+                ctypes.pythonapi.Py_IncRef(ctypes.py_object(out))
+            return out
+
+        as_array.__module__ = "stir"
+
+        def get_sinogram(self, axial):
+            return Counting(self._a[:, axial, :])
+
+    monkeypatch.setattr(pd, "get_segment_by_view", lambda segment, tof=0: Counting(pd.data[(segment, tof)]))
+    handle = SwigStirGateway(stir_module=make_fake_stir(pd)).wrap(pd)
+    np.testing.assert_array_equal(handle.read_segment(0, 0), pd.data[(0, 0)])
+    assert copies.count(3) == 1
+
+
 def test_the_gateway_frees_segments_and_sinograms(monkeypatch):
     pd, freed = FakeProjData(), []
 
