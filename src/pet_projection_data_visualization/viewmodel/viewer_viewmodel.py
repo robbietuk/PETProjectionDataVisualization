@@ -23,6 +23,7 @@ from typing import Concatenate, ParamSpec, TypeVar, cast
 from ..model import (
     CompressedDataError,
     HeaderMismatchError,
+    PathTooLongError,
     ProjDataset,
     ProjDataSource,
     StirNotFoundError,
@@ -51,6 +52,7 @@ StirProbe = Callable[[], tuple[bool, str]]
 _REFUSALS: tuple[tuple[type[Exception], str], ...] = (
     (CompressedDataError, "The data is compressed."),
     (TofTooLargeError, "The TOF data is too large for this version of STIR."),
+    (PathTooLongError, "The path of the data file is too long for STIR."),
     (HeaderMismatchError, ""),
 )
 

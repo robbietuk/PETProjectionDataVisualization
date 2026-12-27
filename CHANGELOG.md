@@ -146,6 +146,8 @@ These came out of two independent code reviews, before the split from STIR:
 - The saved STIR folder is read when an editor added a UTF-8 byte order mark to `config.json`; the file used
   to be ignored, and the next save lost its other settings. If `config.json` is a link, saving
   writes to the file it points to instead of replacing the link (#186).
+- A STIR file whose folder and data file name are 1,000 bytes or longer together is refused with a message that says so.
+  STIR cannot handle such a path, and it ended the viewer (#129).
 - Two viewers that save the STIR folder at the same moment no longer share one temporary file, which could make a
   save fail or damage `config.json` (#184).
 - An `.npz` file that has the same segment twice, such as `segment_1` and `segment_01` or a repeated number in

@@ -17,9 +17,10 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..model.header import CompressedDataError, HeaderGuess, HeaderMismatchError, HeaderReport
+from ..model.header import CompressedDataError, HeaderGuess, HeaderMismatchError, HeaderReport, PathTooLongError
 
 SIZE_TOLERANCE = 0.05  # a data file this much shorter than expected still opens, with a warning
+MAX_PATH_BYTES = 999  # STIR copies paths, with a zero at the end, into 1,000 bytes without a check
 _MAX_HEADER_BYTES = 4 << 20  # real headers are a few kB
 
 _DATA_FILE = "name of data file"
@@ -61,14 +62,14 @@ def _lines(text: str) -> list[str]:
             continued = line[:-1]
             continue
         continued = ""
-        lines.append(re.sub(r"\$\{([^}]*)\}", lambda match: os.environ.get(match[1], ""), line))
-    return lines
+        lines.append(line)
+    lines.append(continued)  # the file ends in a continued line
+    return [re.sub(r"\$\{([^}]*)\}", lambda match: os.environ.get(match[1], ""), line) for line in lines]
 
 
-def _parse(text: str) -> dict[str, str] | None:
+def _parse(lines: list[str]) -> dict[str, str] | None:
     """The header's ``keyword := value`` lines, or None if it is not Interfile. The last line of a keyword
     counts, and a line without a value does not."""
-    lines = _lines(text)
     if _standard(lines[0].partition(":")[0]) != "interfile":
         return None
     values: dict[str, str] = {}
@@ -82,6 +83,13 @@ def _parse(text: str) -> dict[str, str] | None:
     return values
 
 
+def _data_file_names(lines: list[str]) -> tuple[str, ...]:
+    """Every data file name that STIR might take from the header, also from a line with an index or one after the
+    end: for a check that must not miss any."""
+    found = (line for line in lines if _standard(re.split(r":=|\[", line, maxsplit=1)[0]) == _DATA_FILE)
+    return tuple(line.partition("=")[2].strip(" \t") for line in found)
+
+
 def _int(text: str | None) -> int | None:
     """The number that ``text`` starts with, as C++ reads it: whatever follows is ignored."""
     match = re.match(r"[+-]?\d+", text or "")
@@ -92,6 +100,8 @@ def _int(text: str | None) -> int | None:
 class InterfileHeader:
     path: Path
     values: dict[str, str]
+    filename: str  # as STIR gets it: ``path`` leaves out repeated slashes
+    data_file_names: tuple[str, ...]
 
     @classmethod
     def read(cls, filename: str) -> InterfileHeader | None:
@@ -100,8 +110,9 @@ class InterfileHeader:
         if not path.is_file():
             return None  # STIR reports it
         with path.open("rb") as file:
-            values = _parse(_text(file.read(_MAX_HEADER_BYTES)))
-        return None if values is None else cls(path, values)
+            lines = _lines(_text(file.read(_MAX_HEADER_BYTES)))
+        values = _parse(lines)
+        return None if values is None else cls(path, values, filename, _data_file_names(lines))
 
     @property
     def _data_path(self) -> Path:
@@ -129,6 +140,19 @@ class InterfileHeader:
         """Several data sets in one file (Siemens prompts and randoms, time frames, energy windows): STIR
         shows the first."""
         return self._offset(2) is not None or any((_int(self.values.get(count)) or 1) > 1 for count in _COUNTS)
+
+    def refuse_too_long_path(self) -> None:
+        """Raises ``PathTooLongError`` for a path that does not fit in STIR's buffer: STIR writes beyond it, which
+        ends the program. It copies the folder, and the data file's name with the folder in front."""
+        folder = self.filename.removesuffix(os.path.basename(self.filename))  # noqa: PTH119 - Path changes the slashes
+        paths = [folder, *(name if Path(name).is_absolute() else folder + name for name in self.data_file_names)]
+        size = max(len(os.fsencode(path)) for path in paths)
+        if size > MAX_PATH_BYTES:
+            raise PathTooLongError(
+                f"the path of the data file of {_shown(self.path.name)} is {size:,} bytes long, and STIR can only read "
+                f"up to {MAX_PATH_BYTES}. Move the files to a folder with a shorter path, or give the data file a "
+                f"shorter name, also in the '{_DATA_FILE}' line of the header"
+            )
 
     def refuse_compressed(self) -> None:
         """Raises ``CompressedDataError`` for compressed data: STIR opens it with only a warning on the console,
