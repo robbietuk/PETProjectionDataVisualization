@@ -14,7 +14,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
 from fakes import non_tof_source, small_demo
-from helpers import as_is, need
+from helpers import as_is, lock_global_range, need
 from pet_projection_data_visualization.app import write_file
 from pet_projection_data_visualization.model import GeometryNote
 from pet_projection_data_visualization.view.theme import LIGHT
@@ -78,6 +78,7 @@ def test_the_level_controls_drive_the_pane(win: ViewerWindow, app: QtWidgets.QAp
     pane.level_edits["high"].editingFinished.emit()
     assert need(win.vm.pane.levels)[1] == 42.0
     pane.global_button.click()
+    lock_global_range(win.vm.pane)  # the rest of it, without the timer
     assert win.vm.pane.level_mode is LevelMode.LOCKED
     pane.level_control._buttons[0].click()
     assert win.vm.pane.level_mode is LevelMode.ADAPTIVE

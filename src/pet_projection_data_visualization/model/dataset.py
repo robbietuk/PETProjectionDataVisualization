@@ -8,7 +8,7 @@ Holds no UI state; the same dataset can answer any number of different selection
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Generator, Iterable
 from dataclasses import replace
 
 import numpy as np
@@ -34,6 +34,27 @@ _ENOUGH_COUNTS = 1000  # non-zero values in a slice that show whether the header
 def _stored(sel: Selection) -> Selection:
     """The selection whose values are read and kept for ``sel``: Mean is worked out from Sum when it is shown."""
     return sel.with_tof_mode(TofMode.SUM) if sel.tof_mode is TofMode.MEAN else sel
+
+
+class _Reduction:
+    """Sum or max over TOF bins, added one at a time. The Sum is kept in float64, so 30+ bins add up without
+    float32 rounding."""
+
+    def __init__(self, tof_mode: TofMode) -> None:
+        self._is_max = tof_mode is TofMode.MAX
+        self._acc: npt.NDArray[np.floating] | None = None
+
+    def add(self, part: npt.NDArray[np.float32]) -> None:
+        if self._acc is None:
+            self._acc = part.astype(np.float32 if self._is_max else np.float64, copy=True)
+        elif self._is_max:
+            np.maximum(self._acc, part, out=self._acc)
+        else:
+            self._acc += part
+
+    def result(self) -> npt.NDArray[np.float32]:
+        assert self._acc is not None
+        return self._acc.astype(np.float32, copy=False)  # no copy for Max, already float32
 
 
 class ProjDataset:
@@ -185,19 +206,12 @@ class ProjDataset:
         return self._combine((self._stream_segment(segment, k, before) for k in self.info.tof_bins), tof_mode)
 
     def _combine(self, bins: Iterable[npt.NDArray[np.float32]], tof_mode: TofMode) -> npt.NDArray[np.float32]:
-        """Sum or max of ``bins``, one array per TOF bin. Only the accumulator (float64 for Sum, so
-        30+ bins add up without float32 rounding) and one bin are alive at a time."""
-        acc = None
+        """Sum or max of ``bins``, one array per TOF bin. Only the result so far and one bin are alive at a time."""
+        reduction = _Reduction(tof_mode)
         for part in bins:
-            if acc is None:
-                acc = part.astype(np.float32 if tof_mode is TofMode.MAX else np.float64, copy=True)
-            elif tof_mode is TofMode.MAX:
-                np.maximum(acc, part, out=acc)
-            else:
-                acc += part
+            reduction.add(part)
             del part
-        assert acc is not None
-        return acc.astype(np.float32, copy=False)  # no copy for Max, already float32
+        return reduction.result()
 
     # ---- slices -----------------------------------------------------------------
     def slice(self, sel: Selection) -> SliceImage:
@@ -328,23 +342,9 @@ class ProjDataset:
         for single TOF bins over all segments *and all TOF bins* (so the colour scale stays put while
         stepping or playing through bins); for Sum/Mean/Max over all reduced segments.
         Reads everything once and keeps the result; (0, 1) if there are no finite values."""
-        key = _stored(sel).tof_mode
-        if key not in self._global:
-            lo, hi = np.inf, -np.inf
-            for s in self.info.segments:
-                # streamed, one segment at a time. What is displayed is kept while there is room, so stepping
-                # afterwards is cheap; the segment in use stays cached.
-                parts = (
-                    (self._stream_segment(s, k) for k in self.info.tof_bins)
-                    if key is TofMode.BIN
-                    else iter([self._stream_reduction(s, key)])
-                )
-                for part in parts:
-                    r = finite_range(part)
-                    if r is not None:
-                        lo, hi = min(lo, r[0]), max(hi, r[1])
-            self._global[key] = lo, hi
-        lo, hi = self._global[key]
+        for _ in self.global_range_steps(sel):
+            pass
+        lo, hi = self._global[_stored(sel).tof_mode]
         if lo > hi:
             return 0.0, 1.0
         if sel.tof_mode is TofMode.MEAN:  # rounded like the values of a slice, so that they lie within the range
@@ -352,14 +352,50 @@ class ProjDataset:
             return float(np.float32(lo / n)), float(np.float32(hi / n))
         return lo, hi
 
-    def _stream_reduction(self, segment: int, tof_mode: TofMode) -> npt.NDArray[np.float32]:
+    def global_range_steps(self, sel: Selection) -> Generator[float, None, None]:
+        """The work of ``global_range``, for a caller with other things to do in between: each step reads at most
+        one segment in one TOF bin and yields the part done, up to 1. After the last one ``global_range`` returns
+        at once. Steps left unfinished keep no result; other slices may be read between them."""
+        key = _stored(sel).tof_mode
+        if key in self._global:
+            return
+        lo, hi = np.inf, -np.inf
+        i = self.info
+        done, total = 0, sum(i.num_axial(s) for s in i.segments) * i.num_tof_bins
+        for s in i.segments:
+            end = done + i.num_axial(s) * i.num_tof_bins
+            for values in self._displayed_steps(s, key):
+                r = None if values is None else finite_range(values)
+                if r is not None:
+                    lo, hi = min(lo, r[0]), max(hi, r[1])
+                del values
+                done += i.num_axial(s)
+                yield done / total
+            done = end  # a reduction in memory was one step
+        self._global[key] = lo, hi
+
+    def _displayed_steps(
+        self, segment: int, tof_mode: TofMode
+    ) -> Generator[npt.NDArray[np.float32] | None, None, None]:
+        """What is displayed of ``segment``: every TOF bin, or their reduction, and None after each bin before it is
+        complete. Streamed: kept while there is room, so stepping afterwards is cheap; the segment in use stays cached."""
+        if tof_mode is TofMode.BIN:
+            for k in self.info.tof_bins:
+                yield self._stream_segment(segment, k)
+            return
         key = (segment, tof_mode)
         arr = self._reduced.peek(key)
         if arr is None:
-            arr = self._reduce(segment, tof_mode)
+            reduction = _Reduction(tof_mode)
+            for k in self.info.tof_bins:
+                reduction.add(self._stream_segment(segment, k))
+                if k < self.info.max_tof:
+                    yield None
+            arr = reduction.result()
+            del reduction
             self.budget.make_room(arr.nbytes, self._raw)
             self._reduced.keep_spare(key, arr)
-        return arr
+        yield arr
 
     def _profile_planes(self, segment: int, by_view: bool, index: int) -> npt.NDArray[np.float32]:
         """The sinograms at axial position ``index`` or, ``by_view``, the viewgrams of view ``index`` of all TOF

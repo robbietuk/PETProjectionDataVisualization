@@ -360,6 +360,7 @@ def test_the_level_controls_change_the_levels(win: ViewerWindow):
     _click_button(win.level_control, "Locked")
     assert pane.level_mode is LevelMode.LOCKED
     _click(win.global_button)
+    assert _wait_for(lambda: pane.global_range_progress is None)
     source = small_demo()
     bins = [source.get_segment(s, k) for s in source.info.segments for k in source.info.tof_bins]
     assert need(pane.levels) == pytest.approx((min(b.min() for b in bins), max(b.max() for b in bins)))

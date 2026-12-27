@@ -629,6 +629,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
                 self._paint_rows()  # the box shows the slice on screen again, for a window that is shown again
             self.pages.setFocus()  # and Space plays there, instead of pressing a button
         self.vm.pane.stop_playing()  # a closed window is only hidden: its timer would go on reading slices
+        self.vm.pane.cancel_global_range()  # the same
         self._was_closed = True
         if self.load_message_dialog is not None:
             self.load_message_dialog.close()

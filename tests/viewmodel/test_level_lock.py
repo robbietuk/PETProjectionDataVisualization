@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from fakes import CountingSource, non_tof_source, one_value_at_axial_0, small_demo
-from helpers import as_is, need
+from helpers import as_is, lock_global_range, need
 from pet_projection_data_visualization.sources import ArraySource
 from pet_projection_data_visualization.viewmodel import (
     LEVEL_MODE_OPTIONS,
@@ -143,7 +143,7 @@ def test_lock_commands_are_harmless_before_anything_is_loaded():
     vm.subscribe(notes.append)
     vm.pane.set_level_mode(LevelMode.LOCKED)
     vm.pane.toggle_level_lock()
-    vm.pane.lock_global_range()
+    lock_global_range(vm.pane)
     vm.pane.set_manual_levels(1.0, 2.0)
     assert vm.pane.level_mode is LevelMode.ADAPTIVE and vm.pane.levels is None and vm.error is None
 
@@ -181,7 +181,7 @@ def test_rejected_edit_while_locked_keeps_lock_and_values():
 
 def test_lock_to_global_range_locks_and_stays_put_across_tof_modes():
     vm = make_vm()
-    vm.pane.lock_global_range()
+    lock_global_range(vm.pane)
     lo, hi = need(vm.pane._dataset).global_range(need(vm.pane._selection))
     assert vm.pane.level_mode is LevelMode.LOCKED and vm.pane.levels == (lo, hi)
     for name, cmd in every_navigation(vm):  # includes Sum, whose own global range is larger
@@ -192,17 +192,152 @@ def test_lock_to_global_range_locks_and_stays_put_across_tof_modes():
 def test_global_range_while_locked_replaces_the_lock():
     vm = make_vm()
     vm.pane.set_manual_levels(1.0, 2.0)
-    vm.pane.lock_global_range()
+    lock_global_range(vm.pane)
     assert (
         vm.pane.levels == need(vm.pane._dataset).global_range(need(vm.pane._selection))
         and vm.pane.level_mode is LevelMode.LOCKED
     )
 
 
+# ---- the global range, one step at a time (#125) -------------------------------------------------------
+def start_global_range(vm: ViewerViewModel, steps: int = 3):
+    """Press *Global range* and let a few steps run (0 seconds: one step per call)."""
+    vm.pane.lock_global_range()
+    for _ in range(steps):
+        vm.pane.advance_global_range(0)
+    assert 0 < need(vm.pane.global_range_progress) < 1
+
+
+def test_global_range_reads_nothing_until_it_is_advanced_and_then_a_step_at_a_time():
+    src = CountingSource(small_demo())
+    vm = make_vm(src)
+    before, reads = vm.pane.levels, src.reads
+    vm.pane.lock_global_range()
+    assert vm.pane.global_range_progress == 0.0 and src.reads == reads
+    seen = []
+    while (progress := vm.pane.global_range_progress) is not None:
+        seen.append(progress)
+        assert vm.pane.levels == before and vm.pane.level_mode is LevelMode.ADAPTIVE
+        reads = src.reads
+        vm.pane.advance_global_range(0)
+        assert src.reads - reads <= 1
+    assert len(seen) > 10 and seen == sorted(seen)
+    assert vm.pane.level_mode is LevelMode.LOCKED
+    assert vm.pane.levels == need(vm.pane._dataset).global_range(need(vm.pane._selection))
+
+
+def test_one_advance_does_as_many_steps_as_fit_in_its_time():
+    vm = make_vm()
+    vm.pane.lock_global_range()
+    vm.pane.advance_global_range(60)
+    assert vm.pane.global_range_progress is None and vm.pane.level_mode is LevelMode.LOCKED
+
+
+@pytest.mark.parametrize("locked", [False, True], ids=["adaptive", "locked"])
+def test_cancelling_the_global_range_keeps_the_levels(locked):
+    vm = make_vm()
+    if locked:
+        vm.pane.set_manual_levels(1.0, 2.0)
+    before = vm.pane.level_mode, vm.pane.levels
+    start_global_range(vm)
+    vm.pane.cancel_global_range()
+    assert vm.pane.global_range_progress is None and "cancelled" in vm.status
+    vm.pane.advance_global_range(60)  # a timer event that was already waiting
+    assert (vm.pane.level_mode, vm.pane.levels) == before and vm.error is None
+    lock_global_range(vm.pane)  # and again, to the end
+    assert vm.pane.levels == need(vm.pane._dataset).global_range(need(vm.pane._selection))
+
+
+def test_cancelling_without_a_global_range_says_nothing():
+    vm = make_vm()
+    status = vm.status
+    vm.pane.cancel_global_range()
+    assert vm.status == status
+
+
+def test_the_button_cancels_a_global_range_that_runs():
+    vm = make_vm()
+    vm.pane.toggle_global_range()
+    assert vm.pane.global_range_progress == 0.0
+    vm.pane.toggle_global_range()
+    assert vm.pane.global_range_progress is None and vm.pane.level_mode is LevelMode.ADAPTIVE
+
+
+def test_asking_for_the_global_range_again_does_not_start_over():
+    vm = make_vm()
+    start_global_range(vm)
+    progress = vm.pane.global_range_progress
+    vm.pane.lock_global_range()
+    assert vm.pane.global_range_progress == progress
+
+
+def test_looking_at_other_slices_does_not_disturb_the_global_range():
+    vm = make_vm()
+    expected = need(vm.pane._dataset).global_range(need(vm.pane._selection))
+    vm = make_vm()
+    start_global_range(vm)
+    vm.pane.set_value("axial", 0)
+    vm.pane.set_value("segment", 1)
+    vm.pane.set_slice_mode(ImageType.VIEWGRAM)
+    vm.pane.set_value("tof", 0)
+    vm.pane.set_log_display(True)
+    vm.pane.set_log_display(False)
+    lock_global_range(vm.pane)
+    assert vm.pane.levels == expected and vm.pane.level_mode is LevelMode.LOCKED
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda pane: pane.set_manual_levels(1.0, 2.0),
+        lambda pane: pane.toggle_level_lock(),
+        lambda pane: pane.set_tof_mode(TofDisplay.SUM),
+    ],
+    ids=["typed levels", "lock", "TOF mode"],
+)
+def test_a_choice_that_makes_the_global_range_out_of_date_ends_it(change):
+    vm = make_vm()
+    start_global_range(vm)
+    change(vm.pane)
+    assert vm.pane.global_range_progress is None
+    after = vm.pane.level_mode, vm.pane.levels
+    vm.pane.advance_global_range(60)
+    assert (vm.pane.level_mode, vm.pane.levels) == after
+
+
+def test_another_data_set_ends_the_global_range_but_a_failed_load_does_not():
+    def factory(obj):
+        if obj == "bad":
+            raise OSError("no such file")
+        return obj
+
+    vm = ViewerViewModel(factory)
+    vm.load(small_demo())
+    start_global_range(vm)
+    assert vm.load("bad") is False
+    assert vm.pane.global_range_progress is not None
+    assert vm.load(non_tof_source())
+    assert vm.pane.global_range_progress is None
+    vm.pane.advance_global_range(60)
+    assert vm.pane.level_mode is LevelMode.ADAPTIVE
+
+
+def test_a_read_that_fails_half_way_ends_the_global_range_and_keeps_the_lock():
+    src = CountingSource(small_demo())
+    vm = make_vm(src)
+    vm.pane.set_manual_levels(1.0, 2.0)
+    start_global_range(vm)
+    src.fail = True
+    while vm.pane.global_range_progress is not None:
+        vm.pane.advance_global_range(0)
+    assert "global range" in need(vm.error)
+    assert vm.pane.level_mode is LevelMode.LOCKED and vm.pane.levels == (1.0, 2.0)
+
+
 # ---- log display -------------------------------------------------------------------------------------
 def test_log_toggle_maps_locked_levels_through_the_pixel_transform():
     vm = make_vm()
-    vm.pane.lock_global_range()
+    lock_global_range(vm.pane)
     lo, hi = need(vm.pane.levels)
     vm.pane.set_log_display(True)
     assert vm.pane.level_mode is LevelMode.LOCKED
@@ -317,7 +452,7 @@ def test_levels_can_still_be_typed_on_an_empty_slice_and_a_lock_survives_it():
 
 def test_global_range_of_empty_data_is_0_to_1():
     vm = make_vm(one_value_at_axial_0(0.0, others=0.0))
-    vm.pane.lock_global_range()
+    lock_global_range(vm.pane)
     assert vm.pane.level_mode is LevelMode.LOCKED and vm.pane.levels == (0.0, 1.0)
 
 
@@ -355,7 +490,6 @@ def test_lock_and_unlock_notify_once_each():
     for cmd in (
         lambda: vm.pane.set_level_mode(LevelMode.LOCKED),
         vm.pane.toggle_level_lock,
-        vm.pane.lock_global_range,
         lambda: vm.pane.set_manual_levels(1, 2),
     ):
         notes.clear()
@@ -395,7 +529,7 @@ def test_failed_global_range_keeps_the_previous_lock():
     vm = make_vm(src)
     vm.pane.set_manual_levels(1.0, 2.0)
     src.fail = True  # the global range must read segments that are not cached
-    vm.pane.lock_global_range()
+    lock_global_range(vm.pane)
     assert "global range" in need(vm.error) and vm.pane.level_mode is LevelMode.LOCKED and vm.pane.levels == (1.0, 2.0)
 
 

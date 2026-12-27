@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 from fakes import CountingSource, SinogramCountingSource, non_tof_source, small_demo
-from helpers import need
+from helpers import lock_global_range, need
 from pet_projection_data_visualization.model import ProjDataset, SliceMode, TofMode
 from pet_projection_data_visualization.viewmodel import (
     ImageType,
@@ -711,7 +711,7 @@ def test_the_log_display_is_named_on_screen_with_and_without_locked_levels():
         lambda pane: pane.set_log_display(True),
         lambda pane: pane.toggle_level_lock(),
         lambda pane: pane.set_manual_levels(0.0, 1.0),
-        lambda pane: pane.lock_global_range(),
+        lambda pane: lock_global_range(pane),
     ],
 )
 def test_changing_only_the_display_keeps_the_profiles(change):

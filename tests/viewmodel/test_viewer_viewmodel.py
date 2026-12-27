@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 from fakes import CountingSource, non_tof_source, shifted_tof_source, small_demo
-from helpers import as_is, need
+from helpers import as_is, lock_global_range, need
 from pet_projection_data_visualization.model import TofMode
 from pet_projection_data_visualization.viewmodel import COLORMAPS, ImageType, LevelMode, TofDisplay, ViewerViewModel
 from pet_projection_data_visualization.viewmodel.pane_viewmodel import MAX_FPS, MIN_FPS
@@ -288,7 +288,7 @@ def test_auto_levels_follow_the_slice():
 
 def test_fixed_levels_are_the_global_range_and_do_not_move_between_slices():
     vm, _ = make_vm()
-    vm.pane.lock_global_range()
+    lock_global_range(vm.pane)
     lo, hi = need(vm.pane._dataset).global_range(need(vm.pane._selection))
     assert vm.pane.levels == (lo, hi)
     vm.pane.set_value("axial", 0)
@@ -302,7 +302,7 @@ def test_log_display_transforms_values_and_levels():
     raw = need(vm.pane._dataset).slice(need(vm.pane._selection)).data
     vm.pane.set_log_display(True)
     np.testing.assert_allclose(need(vm.pane.image).data, np.log1p(raw), rtol=1e-6)
-    vm.pane.lock_global_range()
+    lock_global_range(vm.pane)
     lo, hi = need(vm.pane._dataset).global_range(need(vm.pane._selection))
     assert vm.pane.levels == pytest.approx((np.log1p(lo), np.log1p(hi)))
 
@@ -488,6 +488,10 @@ def test_every_command_notifies_at_most_once():
         lambda: vm.pane.hover_at(0, 0),
         lambda: vm.pane.set_manual_levels(0, 1),
         lambda: vm.pane.lock_global_range(),
+        lambda: vm.pane.advance_global_range(0),
+        lambda: vm.pane.cancel_global_range(),
+        lambda: vm.pane.lock_global_range(),
+        lambda: vm.pane.advance_global_range(60),
     ]
     for cmd in commands:
         notes.clear()

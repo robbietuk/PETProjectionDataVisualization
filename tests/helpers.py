@@ -12,6 +12,7 @@ from types import ModuleType
 from typing import TypeVar, cast
 
 from pet_projection_data_visualization.model import ProjDataSource
+from pet_projection_data_visualization.viewmodel import ProjectionPaneViewModel
 
 T = TypeVar("T")
 
@@ -28,6 +29,13 @@ def need(value: T | None) -> T:
 def as_is(source: object) -> ProjDataSource:
     """A view model's ``source_factory`` for tests that load a ready-made source: hands it back unchanged."""
     return cast(ProjDataSource, source)
+
+
+def lock_global_range(pane: ProjectionPaneViewModel) -> None:
+    """The *Global range* button, and the wait until it is done: the work the view's timer does."""
+    pane.lock_global_range()
+    while pane.global_range_progress is not None:
+        pane.advance_global_range()
 
 
 def load_script(name: str, folder: str = "scripts") -> ModuleType:

@@ -338,7 +338,7 @@ Colour levels (beside the colour bar, *Adaptive | Locked*):
 | Step view / axial / tangential / segment / TOF bin, play | follow the new slice | unchanged |
 | Sinogram / viewgram / tangential, Bin / Sum / Mean / Max | follow the new slice | unchanged |
 | Type Min or Max, drag the histogram | locks at the new values | stays locked at the new values |
-| *Global range* | locks at the range of the whole data set (current TOF mode) | same, replaces the lock |
+| *Global range* | locks at the range of the whole data set (current TOF mode), once it is read; the button cancels until then | same, replaces the lock |
 | log(1 + x) display | recomputed in the new scale | the same data values, mapped through log(1 + x) |
 | Load another data set | adaptive | back to adaptive (old limits may mean nothing there) |
 | A read or load fails | unchanged | stays locked at the same values |
@@ -428,7 +428,9 @@ accepted). The old tool is still part of STIR as `stir.projdata_visualisation` a
 * Everything runs on the UI thread. The first sinogram or viewgram of a segment, TOF bin or Sum/Mean/Max is read on
   its own. Moving on to another one there reads the whole segment, for Sum/Mean/Max in every TOF bin, and so does
   every tangential slice; the slices after that come from memory. *Global range* reads the whole data set once
-  (every segment and, for single bins, every TOF bin). On large TOF data this takes a while (a wait cursor is shown).
+  (every segment and, for single bins, every TOF bin). On large TOF data this takes a while. A wait cursor is shown,
+  except for *Global range*: it reads one segment and TOF bin at a time, so the window stays usable, and its button
+  shows the progress and cancels.
 * Memory: segments, Sum/Mean/Max results, single slices and the sinograms or viewgrams of hovered TOF profiles share one cache
   of about 1 GiB (`--cache-size`); beyond that the least recently used ones are dropped and read again when needed. The segment or slice on screen and the
   sinograms or viewgrams under the cursor (one per TOF bin) are always kept, even if they are larger. Sum/Mean/Max and *Lock to

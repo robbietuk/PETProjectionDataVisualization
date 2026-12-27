@@ -298,6 +298,9 @@ These came out of two independent code reviews, before the split from STIR:
 
 ### Changed
 
+- **Global range.** The window no longer freezes while the whole data set is read. The *Global range* button shows
+  how far it is and cancels, which leaves the levels as they were, and other slices can be looked at meanwhile.
+  Choosing other levels, another TOF mode or data set, or closing the window ends it (#125).
 - **Layered look.** The viewer has depth: the image lies on one sheet, and the profile plots and the slice
   toolbar are raised above it with soft shadows, in new neutral gray (dark) and blue-gray (light) palettes
   with a teal accent. The image and the slice metrics lost their boxes, the check boxes are drawn as switches

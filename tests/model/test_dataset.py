@@ -183,6 +183,30 @@ def test_global_range_bounds_every_slice_and_is_cached(demo: ArraySource):
     assert ds.global_range(sel(ds, tof_mode=TofMode.SUM))[1] > hi  # collapsed data is brighter
 
 
+@pytest.mark.parametrize("tof_mode", list(TofMode))
+def test_global_range_steps_read_one_segment_and_tof_bin_at_a_time(demo: ArraySource, tof_mode):
+    src = CountingSource(demo)
+    ds = ProjDataset(src, cache_bytes=0)
+    s = sel(ds, tof_mode=tof_mode)
+    progress, reads = [], [0]
+    for done in ds.global_range_steps(s):
+        progress.append(done)
+        reads.append(src.reads)
+    assert np.diff(reads).max() == 1 and src.reads == demo.info.num_segments * demo.info.num_tof_bins
+    assert progress == sorted(set(progress)) and progress[0] > 0 and progress[-1] == 1.0
+    assert ds.global_range(s) == ProjDataset(demo).global_range(s) and src.reads == reads[-1]
+    assert list(ds.global_range_steps(s)) == []  # known by now
+
+
+def test_global_range_steps_left_unfinished_keep_no_result(demo: ArraySource):
+    ds = ProjDataset(demo)
+    s = sel(ds)
+    steps = ds.global_range_steps(s)
+    next(steps)
+    steps.close()
+    assert ds.global_range(s) == ProjDataset(demo).global_range(s)
+
+
 def test_tof_profile_peaks_where_the_phantom_says():
     # View 0 has theta=0: the hot spot at (x, y) = (8, -10) sits at tangential 8 and TOF position
     # u = y = -10; with 5 bins centred at (k-2)*5 that is bin 0. Axial centre 0.6*(8-1)=4.2 -> axial 4.

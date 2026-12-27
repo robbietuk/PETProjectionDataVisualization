@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from fakes import non_tof_source, small_demo
-from helpers import as_is, need
+from helpers import as_is, lock_global_range, need
 from pet_projection_data_visualization.model import DIMENSIONS, TofMode
 from pet_projection_data_visualization.sources import ArraySource
 from pet_projection_data_visualization.viewmodel import (
@@ -43,7 +43,10 @@ def named_random_command(vm: ViewerViewModel, rng: random.Random):
             ("set_manual_levels", lambda: vm.pane.set_manual_levels(rng.uniform(-1, 3), rng.uniform(-1, 3))),
             ("set_level_bounds", lambda: vm.pane.set_level_bounds(**{rng.choice(["low", "high"]): rng.uniform(-1, 3)})),
             ("toggle_level_lock", lambda: vm.pane.toggle_level_lock()),
-            ("lock_global_range", lambda: vm.pane.lock_global_range()),
+            ("lock_global_range", lambda: lock_global_range(vm.pane)),
+            ("start_global_range", lambda: vm.pane.lock_global_range()),
+            ("advance_global_range", lambda: vm.pane.advance_global_range(0)),
+            ("cancel_global_range", lambda: vm.pane.cancel_global_range()),
             ("hover_at", lambda: vm.pane.hover_at(rng.uniform(-20, 20), rng.uniform(-5, 20))),
             ("hover_leave", lambda: vm.pane.hover_leave()),
         ]
@@ -91,7 +94,14 @@ def test_invariants_hold_under_random_commands(seed, source: Callable[[], ArrayS
         check_invariants(vm)
 
 
-LEVEL_EDITS = ("set_level_mode", "toggle_level_lock", "lock_global_range", "set_manual_levels", "set_level_bounds")
+LEVEL_EDITS = (
+    "set_level_mode",
+    "toggle_level_lock",
+    "lock_global_range",
+    "advance_global_range",  # its last step locks
+    "set_manual_levels",
+    "set_level_bounds",
+)
 
 
 @pytest.mark.parametrize("seed", range(8))
