@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 from fakes import FakeProjData, small_demo
+from pet_projection_data_visualization.model import ARRAY_FILE_TYPES
 from pet_projection_data_visualization.sources.loader import make_source
 from pet_projection_data_visualization.stir_interface import StirNotFoundError
 
@@ -12,6 +13,19 @@ from pet_projection_data_visualization.stir_interface import StirNotFoundError
 def test_npy_path(tmp_path):
     np.save(tmp_path / "x.npy", np.zeros((4, 3, 5), dtype=np.float32))
     assert make_source(str(tmp_path / "x.npy")).info.num_tangential == 5
+
+
+@pytest.mark.parametrize("file_type", ARRAY_FILE_TYPES, ids=lambda t: t.suffix)
+def test_every_array_file_type_opens_without_stir(monkeypatch, tmp_path, file_type):
+    monkeypatch.setitem(sys.modules, "stir", None)
+    path = tmp_path / f"x{file_type.suffix}"
+    segment = np.zeros((4, 3, 5), dtype=np.float32)
+    with path.open("wb") as f:
+        if file_type.suffix == ".npz":
+            np.savez(f, segment_0=segment)
+        else:
+            np.save(f, segment)
+    assert make_source(path).info.extra["format"].startswith(file_type.description)
 
 
 def test_suffix_check_is_case_insensitive(tmp_path):
