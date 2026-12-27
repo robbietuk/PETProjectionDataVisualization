@@ -87,6 +87,36 @@ def test_config_dir_checks_xdg_with_posix_rules_on_any_host(tmp_path):
     )
 
 
+@pytest.fixture
+def no_home(monkeypatch):
+    """A user without a home folder, such as an unknown user in a container without ``$HOME``."""
+
+    def fail(*_args):
+        raise RuntimeError("Could not determine home directory.")
+
+    monkeypatch.setattr(Path, "home", fail)
+    monkeypatch.setattr(Path, "expanduser", fail)
+    for name in (CONFIG_DIR_ENV_VAR, "XDG_CONFIG_HOME", "APPDATA"):
+        monkeypatch.delenv(name, raising=False)
+
+
+@pytest.mark.usefixtures("no_home")
+def test_the_config_folder_without_a_home_folder():
+    assert config_dir({"XDG_CONFIG_HOME": "/x/cfg"}, "linux") == Path("/x/cfg/PETProjectionDataVisualization")
+    assert config_dir({"APPDATA": "/roam"}, "win32") == Path("/roam/PETProjectionDataVisualization")
+    for platform in ("linux", "darwin", "win32"):
+        assert config_dir({}, platform) is None
+    assert config_dir({CONFIG_DIR_ENV_VAR: "~/settings"}, "linux") is None
+
+
+@pytest.mark.usefixtures("no_home")
+def test_without_a_home_folder_nothing_is_saved():
+    assert load_saved_path() is None
+    assert not saved_path_needs_library_path()
+    with pytest.raises(OSError, match="no home folder; set PET_PDV_CONFIG_DIR"):  # the setup window shows OSErrors
+        save_path("/opt/stir")
+
+
 def test_tests_use_a_private_config_folder(tmp_path):
     assert os.environ[CONFIG_DIR_ENV_VAR] in str(config_file_path())  # conftest: never the user's real file
 
@@ -123,6 +153,37 @@ def test_a_broken_config_file_is_ignored_with_a_warning(tmp_path, text, match):
     with pytest.warns(RuntimeWarning):
         save_path("/opt/stir", file)  # overwritten with a valid file
     assert load_saved_path(file) == str(Path("/opt/stir").absolute())
+
+
+def test_a_config_file_with_a_byte_order_mark_is_read(tmp_path):
+    file = tmp_path / "config.json"
+    file.write_text(json.dumps({"stir_path": "/opt/stír", "other": 1}, ensure_ascii=False), encoding="utf-8-sig")
+    assert load_saved_path(file) == "/opt/stír"
+    save_path("/opt/new", file)
+    assert json.loads(file.read_text(encoding="utf-8"))["other"] == 1
+
+
+def symlink(link: Path, target: Path) -> None:
+    try:
+        link.symlink_to(target)
+    except OSError as exc:  # Windows without the right to make links
+        pytest.skip(f"cannot make a symbolic link: {exc}")
+
+
+@pytest.mark.parametrize("exists", [True, False])
+def test_saving_through_a_link_writes_the_file_it_points_to(tmp_path, exists):
+    target = tmp_path / "dotfiles" / "viewer.json"
+    if exists:
+        target.parent.mkdir()
+        target.write_text(json.dumps({"other": 1}), encoding="utf-8")
+    link = tmp_path / "config.json"
+    symlink(link, Path("dotfiles") / "viewer.json")
+    assert save_path("/opt/stir", link) == link
+    assert link.is_symlink()
+    saved = json.loads(target.read_text(encoding="utf-8"))
+    assert saved["stir_path"] == str(Path("/opt/stir").absolute())
+    assert saved.get("other") == (1 if exists else None)
+    assert not list(tmp_path.rglob("*.tmp"))
 
 
 def test_non_string_saved_value_is_ignored(tmp_path):
@@ -371,7 +432,7 @@ def test_the_packaged_app_ignores_the_saved_path(tmp_path, clean_stir, monkeypat
 
 
 def test_a_config_file_that_is_not_utf8_is_ignored(tmp_path, clean_stir):
-    config_file_path().write_bytes(json.dumps({"stir_path": "x"}).encode("utf-16"))
+    need(config_file_path()).write_bytes(json.dumps({"stir_path": "x"}).encode("utf-16"))
     sys.path.insert(0, str(fake_stir(tmp_path / "site", "MARK = 'environment'\n")))
     with pytest.warns(RuntimeWarning, match="cannot read the settings file"):
         assert swig_gateway.import_stir().MARK == "environment"

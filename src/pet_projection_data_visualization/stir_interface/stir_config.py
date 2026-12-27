@@ -50,6 +50,7 @@ ENV_VAR: Final = "STIR_PYTHON_PATH"
 CONFIG_DIR_ENV_VAR: Final = "PET_PDV_CONFIG_DIR"  # overrides the config folder (tests, portable setups)
 STIR_CONFIG_ENV_VAR: Final = "STIR_CONFIG_DIR"  # read by STIR itself: the folder with its tables
 _STIR_CONFIG_TABLE: Final = "radionuclide_info.json"  # STIR cannot open a .hs file without it
+NO_CONFIG_DIR: Final = f"there is no home folder; set {CONFIG_DIR_ENV_VAR} to the full path of a folder"
 APP_DIR_NAME: Final = "PETProjectionDataVisualization"
 CONFIG_FILE_NAME: Final = "config.json"
 _STIR_PATH_KEY: Final = "stir_path"
@@ -105,31 +106,53 @@ def is_frozen() -> bool:
 
 
 # ---- the config file -------------------------------------------------------------------------
-def config_dir(environ: Mapping[str, str] | None = None, platform: str | None = None, home: Path | None = None) -> Path:
-    """The per-user config folder of the platform (what ``QStandardPaths.AppConfigLocation`` gives)."""
+def _home_dir() -> Path | None:
+    try:
+        return Path.home()
+    # guardlint: ignore[exceptions/no-silent-fallback] the callers say what does not work without one
+    except RuntimeError:  # e.g. a container that runs as an unknown user, without $HOME
+        return None
+
+
+def config_dir(
+    environ: Mapping[str, str] | None = None, platform: str | None = None, home: Path | None = None
+) -> Path | None:
+    """The per-user config folder of the platform (what ``QStandardPaths.AppConfigLocation`` gives). None if it
+    would be in the home folder and the user has none."""
     env = os.environ if environ is None else environ
     plat = sys.platform if platform is None else platform
     if env.get(CONFIG_DIR_ENV_VAR):
-        return Path(env[CONFIG_DIR_ENV_VAR]).expanduser()
-    home = Path.home() if home is None else home
+        try:
+            return Path(env[CONFIG_DIR_ENV_VAR]).expanduser()
+        # guardlint: ignore[exceptions/no-silent-fallback] the callers say what does not work without a folder
+        except RuntimeError:  # "~" without a home folder
+            return None
+    xdg = env.get("XDG_CONFIG_HOME", "")
+    if plat.startswith("win") and env.get("APPDATA"):
+        return Path(env["APPDATA"]) / APP_DIR_NAME
+    # XDG: relative values are invalid; POSIX rules, not the host's: ntpath.isabs("/x") is False since Python 3.13
+    if not plat.startswith("win") and plat != "darwin" and posixpath.isabs(xdg):
+        return Path(xdg) / APP_DIR_NAME
+    home = _home_dir() if home is None else home  # only now: the user may have none
+    if home is None:
+        return None
     if plat.startswith("win"):
-        base = Path(env["APPDATA"]) if env.get("APPDATA") else home / "AppData" / "Roaming"
-    elif plat == "darwin":
-        base = home / "Library" / "Application Support"
-    else:
-        xdg = env.get("XDG_CONFIG_HOME", "")
-        base = Path(xdg) if xdg and posixpath.isabs(xdg) else home / ".config"  # XDG: relative values are invalid;
-        # POSIX rules, not the host's: ntpath.isabs("/x") is False since Python 3.13
-    return base / APP_DIR_NAME
+        return home / "AppData" / "Roaming" / APP_DIR_NAME
+    if plat == "darwin":
+        return home / "Library" / "Application Support" / APP_DIR_NAME
+    return home / ".config" / APP_DIR_NAME
 
 
-def config_file_path(environ: Mapping[str, str] | None = None, platform: str | None = None) -> Path:
-    return config_dir(environ, platform) / CONFIG_FILE_NAME
+def config_file_path(environ: Mapping[str, str] | None = None, platform: str | None = None) -> Path | None:
+    folder = config_dir(environ, platform)
+    return None if folder is None else folder / CONFIG_FILE_NAME
 
 
-def _read_config(file: Path) -> dict[str, object]:
+def _read_config(file: Path | None) -> dict[str, object]:
+    if file is None:  # no config folder, so nothing was saved
+        return {}
     try:
-        text = file.read_text(encoding="utf-8")
+        text = file.read_text(encoding="utf-8-sig")  # some Windows editors add a byte order mark
     # guardlint: ignore[exceptions/no-silent-fallback] nothing has been saved yet, which is normal
     except FileNotFoundError:
         return {}
@@ -162,13 +185,17 @@ def saved_path_needs_library_path(file: Path | None = None) -> bool:
 def save_path(stir_path: str, file: Path | None = None, needs_library_path: bool = False) -> Path:
     """Store ``stir_path`` (made absolute) in the config file, keeping any other settings. Returns the file."""
     file = config_file_path() if file is None else file
+    if file is None:
+        raise FileNotFoundError(NO_CONFIG_DIR)
     data = _read_config(file)
     data[_STIR_PATH_KEY] = absolute_path(stir_path)
     data[_NEEDS_LIBRARY_PATH_KEY] = needs_library_path
-    file.parent.mkdir(parents=True, exist_ok=True)
-    tmp = file.with_name(file.name + ".tmp")
+    # write to the file that a link points to; replacing the link would cut it off from, say, a dotfiles folder
+    target = Path(os.path.realpath(file))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(target.name + ".tmp")
     tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    tmp.replace(file)  # atomic: a crash never leaves half a file
+    tmp.replace(target)  # atomic: a crash never leaves half a file
     return file
 
 

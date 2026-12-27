@@ -141,6 +141,9 @@ These came out of two independent code reviews, before the split from STIR:
 - The global level range covers every TOF bin, so levels locked to it do not change during playback.
 - The `(segment, tof)` overload of `get_segment_by_view` is used, which every `ProjData` subclass
   has.
+- The saved STIR folder is read when an editor added a UTF-8 byte order mark to `config.json`; the file used
+  to be ignored, and the next save lost its other settings. If `config.json` is a link, saving
+  writes to the file it points to instead of replacing the link (#186).
 - An `.npz` file that has the same segment twice, such as `segment_1` and `segment_01` or a repeated number in
   `segment_numbers`, is refused with a message that names the segment. One of the two used to be dropped (#168).
 - Hovering reads single sinograms instead of whole segments, and the segment cache is capped at
@@ -151,6 +154,8 @@ These came out of two independent code reviews, before the split from STIR:
   On 33-bin synthetic data the peak went from about 2.4 GiB to 1.3 GiB.
 - When STIR cannot open a file because its name or folder has a comma, the message says so. It used to name a
   file that nobody asked for, because STIR cuts the path at the first comma (#174).
+- The viewer starts for a user without a home folder, as in some containers. Without `PET_PDV_CONFIG_DIR` (or
+  `XDG_CONFIG_HOME`), it then runs without a log file and without saved settings (#183).
 - When another Python module called `stir` is already imported, opening a STIR file says that it is not the STIR
   library and which folder it came from. The message used to be "module 'stir' has no attribute 'ProjData'" (#187).
 - `python -m pet_projection_data_visualization` no longer runs a `stir.py` that lies in the current folder, such as
