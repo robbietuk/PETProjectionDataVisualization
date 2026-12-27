@@ -2,6 +2,7 @@
 """packaging/make_installer.py: installer names and versions, and the Linux installer with a stand-in app."""
 
 import os
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -104,6 +105,32 @@ def test_linux_install_update_and_uninstall(tmp_path, make):
     assert r.returncode == 0, r.stderr
     assert not app.exists() and not command.is_symlink() and not desktop.exists()
     assert _sh(tmp_path / "2026.12.1.run", "--uninstall", home=home).returncode == 1
+
+
+@linux_only
+@pytest.mark.parametrize(
+    ("folder", "command"),
+    [
+        ("my apps", '"{}/my apps/opt/{}" %f'),
+        ("a%fb", 'env "{}/a%%fb/opt/{}" %f'),
+        ('$a`b"c\\d', r'"{}/\\$a\\`b\\"c\\\\d/opt/{}" %f'),
+        (r"50%\$x", r'env "{}/50%%\\\\\\$x/opt/{}" %f'),
+    ],
+)
+def test_the_linux_menu_entry_starts_the_app_in_a_folder_with_special_characters(tmp_path, make, folder, command):
+    """Issue #340."""
+    r = _sh(make("2026.12.0"), "--prefix", tmp_path / folder, home=tmp_path)
+    assert r.returncode == 0, r.stderr
+    desktop = tmp_path / folder / "share" / "applications" / f"{mi.APP_ID}.desktop"
+    exe = f"{mi.NAME}/{mi.NAME}"
+    assert f"Exec={command.format(tmp_path, exe)}\n" in desktop.read_text(encoding="utf-8")
+    if gio := shutil.which("gio"):  # GLib starts it, as GNOME does
+        (tmp_path / folder / "opt" / exe).write_text('#!/bin/sh\necho "$1" > "$OUT"\n', encoding="utf-8")
+        out = tmp_path / "out"
+        os.mkfifo(out)
+        env = {**os.environ, "OUT": str(out)}
+        subprocess.run([gio, "launch", desktop, tmp_path / "scan %f.hs"], check=True, env=env, timeout=30)
+        assert out.read_text(encoding="utf-8") == f"{tmp_path / 'scan %f.hs'}\n"
 
 
 @linux_only

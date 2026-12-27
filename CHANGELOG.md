@@ -286,6 +286,8 @@ These came out of two independent code reviews, before the split from STIR:
 - Empty slices are drawn with the levels 0 to 1, and no longer fill the console with overflow warnings.
 - The Linux installer no longer asks for system libraries that are inside the app, such as `libxcb-cursor`, and
   its `apt-get` line names only the packages for libraries that are missing.
+- The menu entry of the Linux app also works when the app is installed in a folder with `%`, `$`, a backslash, a
+  backtick or a double quote in its name.
 - An interrupted update of the Linux app no longer leaves a broken app that can be neither updated nor uninstalled:
   the installer deletes the old version only once the new one is in place, and an interrupted `--uninstall` can be
   repeated.
