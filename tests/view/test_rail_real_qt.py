@@ -4,6 +4,7 @@ access, and the four flyouts' content. Real PySide6 + pyqtgraph, offscreen."""
 
 import os
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
@@ -11,7 +12,7 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6 import QtCore, QtTest, QtWidgets
+from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
 from fakes import non_tof_source, small_demo
 from helpers import need
@@ -229,6 +230,93 @@ def test_data_flyout_shows_the_stir_status_and_checks_it_again_when_opened(win: 
     win.vm._stir_probe = lambda: (True, "STIR found in /opt/stir")
     win.rail.open("data")
     assert win.stir_state.text() == "Available" and win.stir_label.text() == "STIR found in /opt/stir"
+
+
+WINDOWS_STATUS = (
+    r"STIR found in C:\Users\maria.gonzalez\AppData\Local\miniforge3\envs\stir-6.5\Lib\site-packages"
+    " (saved setting); loaded when a file needs it"
+)
+
+
+@pytest.mark.parametrize(
+    "status",
+    [WINDOWS_STATUS, "STIR loaded from C:\\" + "a_folder_name_that_is_wider_than_the_flyout_" * 2 + "\\stir"],
+    ids=["windows-path", "long-folder-name"],
+)
+def test_the_whole_path_of_the_stir_in_use_fits_in_the_data_flyout(win: ViewerWindow, status: str):
+    win.vm._stir_probe = lambda: (True, status)
+    win.rail.open("data")
+    QtWidgets.QApplication.processEvents()
+    label = win.stir_label
+    assert label.text().replace("\u200b", "") == status
+    needed = label.fontMetrics().boundingRect(0, 0, label.width(), 2000, QtCore.Qt.TextFlag.TextWordWrap, label.text())
+    assert needed.width() <= label.width() and needed.height() <= label.height()
+
+
+def _copy_with_keys(label: QtWidgets.QLabel) -> None:
+    label.setSelection(0, len(label.text()))
+    QtTest.QTest.keySequence(label, QtGui.QKeySequence(QtGui.QKeySequence.StandardKey.Copy))
+
+
+def _choose_in_menu(label: QtWidgets.QLabel, text: str, can_copy: bool) -> None:
+    where = label.rect().center()
+    event = QtGui.QContextMenuEvent(QtGui.QContextMenuEvent.Reason.Mouse, where, label.mapToGlobal(where))
+    QtWidgets.QApplication.sendEvent(label, event)
+    menu = label.findChild(QtWidgets.QMenu)
+    assert isinstance(menu, QtWidgets.QMenu)
+    actions = {action.text(): action for action in menu.actions()}
+    assert actions["Copy"].isEnabled() is can_copy  # only with something selected
+    actions[text].trigger()
+    menu.close()
+    QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+
+
+def _copy_with_menu(label: QtWidgets.QLabel) -> None:
+    _choose_in_menu(label, "Select All", False)
+    _choose_in_menu(label, "Copy", True)
+
+
+def test_select_all_and_copy_take_the_whole_text_with_emoji_and_line_breaks(win: ViewerWindow):
+    status = "Could not check for STIR:\r\nC:\\data\\\U0001f600\U0001f600\\miniforge3\\envs\\stir"
+    win.vm._stir_probe = lambda: (True, status)
+    win.rail.open("data")
+    _copy_with_menu(win.stir_label)
+    assert QtWidgets.QApplication.clipboard().text() == status.replace("\r\n", "\n")
+
+
+def test_only_a_left_click_and_select_all_set_the_text_that_a_middle_click_pastes(win: ViewerWindow, monkeypatch):
+    class LinuxClipboard:
+        texts: ClassVar[list[tuple[str, QtGui.QClipboard.Mode]]] = []
+
+        def supportsSelection(self) -> bool:
+            return True
+
+        def setText(self, text: str, mode: QtGui.QClipboard.Mode) -> None:
+            self.texts.append((text, mode))
+
+    win.vm._stir_probe = lambda: (True, WINDOWS_STATUS)
+    win.rail.open("data")
+    label = win.stir_label
+    monkeypatch.setattr(QtGui.QGuiApplication, "clipboard", LinuxClipboard)
+    monkeypatch.setattr(label, "selectedText", lambda: label.text())
+    monkeypatch.setattr(label, "hasSelectedText", lambda: True)
+    QtTest.QTest.mouseClick(label, QtCore.Qt.MouseButton.MiddleButton)
+    assert LinuxClipboard.texts == []
+    QtTest.QTest.mouseClick(label, QtCore.Qt.MouseButton.LeftButton)
+    assert LinuxClipboard.texts == [(WINDOWS_STATUS, QtGui.QClipboard.Mode.Selection)]
+    QtTest.QTest.keySequence(label, QtGui.QKeySequence(QtGui.QKeySequence.StandardKey.SelectAll))
+    assert LinuxClipboard.texts == [(WINDOWS_STATUS, QtGui.QClipboard.Mode.Selection)] * 2
+
+
+@pytest.mark.parametrize("copy", [_copy_with_keys, _copy_with_menu], ids=["keys", "menu"])
+def test_the_copied_path_of_the_stir_in_use_has_no_invisible_characters(win: ViewerWindow, copy):
+    win.vm._stir_probe = lambda: (True, WINDOWS_STATUS)
+    win.rail.open("data")
+    clipboard = QtWidgets.QApplication.clipboard()
+    clipboard.clear()
+    win.stir_label.setFocus()
+    copy(win.stir_label)
+    assert clipboard.text() == WINDOWS_STATUS
 
 
 def test_display_flyout_has_colour_map_and_log_display(win: ViewerWindow):

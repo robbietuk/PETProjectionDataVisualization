@@ -26,15 +26,22 @@ _PlaneReader = Callable[[int, int, int], npt.ArrayLike]  # (segment, axial or vi
 _PlaneKey = tuple[int, bool, int]  # (segment, False, axial) for sinograms, (segment, True, view) for viewgrams
 _SliceKey = tuple[_PlaneKey, int | TofMode]  # a sinogram or viewgram in one TOF bin or reduction
 
-DEFAULT_CACHE_BYTES = 1 << 30  # 1 GiB in total for segments, Sum/Mean/Max results, slices and TOF profiles
+DEFAULT_CACHE_BYTES = 1 << 30  # 1 GiB in total for segments, Sum/Max results, slices and TOF profiles
 
 _ENOUGH_COUNTS = 1000  # non-zero values in a slice that show whether the header describes them
+
+
+def _stored(sel: Selection) -> Selection:
+    """The selection whose values are read and kept for ``sel``: Mean is worked out from Sum when it is shown."""
+    return sel.with_tof_mode(TofMode.SUM) if sel.tof_mode is TofMode.MEAN else sel
 
 
 class ProjDataset:
     """Slices of a ``ProjDataSource``, with caches.
 
-    ``cache_bytes`` bounds the bytes held by all caches together (raw segments, Sum/Mean/Max results,
+    Mean is Sum divided by the number of TOF bins, so only Sum is read and kept for both.
+
+    ``cache_bytes`` bounds the bytes held by all caches together (raw segments, Sum/Max results,
     slices read on their own and the planes, sinograms or viewgrams, of hovered TOF profiles); the least recently
     used entries are dropped first and read again when needed. The segment or slice used last and the planes of
     the last TOF profile in it are always kept, even if they are larger. ``None`` means no limit: everything read may stay in memory.
@@ -44,7 +51,7 @@ class ProjDataset:
         self.source = source
         self.info: ProjDataInfo = source.info
         self.budget = ByteBudget(cache_bytes)
-        # (segment, tof_bin) -> array and (segment, tof_mode) -> array; only the bytes are bounded
+        # (segment, tof_bin) -> array and (segment, Sum or Max) -> array; only the bytes are bounded
         self._raw: LRUCache[npt.NDArray[np.float32]] = LRUCache(budget=self.budget)
         self._reduced: LRUCache[npt.NDArray[np.float32]] = LRUCache(budget=self.budget)
         # The sinograms (tof, views, tangential) or viewgrams (tof, axial, tangential) of all bins, for cheap per-LOR
@@ -56,7 +63,7 @@ class ProjDataset:
         self._slices: LRUCache[npt.NDArray[np.float32]] = LRUCache(budget=self.budget)  # _SliceKey -> 2D array
         self._last_slice: _SliceKey | None = None  # the sinogram or viewgram shown last
         self._partial: tuple[_PlaneKey, int] | None = None  # (key, bins read) of an incomplete profile
-        self._global: dict[TofMode, tuple[float, float]] = {}
+        self._global: dict[TofMode, tuple[float, float]] = {}  # not for Mean; (inf, -inf) without finite values
 
     @property
     def cache_bytes(self) -> int | None:
@@ -128,7 +135,11 @@ class ProjDataset:
     ) -> npt.NDArray[np.float32]:
         """One segment, shape (views, axial, tangential), after TOF selection or reduction.
 
-        It is the one in use from now on: it stays cached until another one is asked for."""
+        It is the one in use from now on: it stays cached until another one is asked for. For Mean that is
+        the Sum, and the result is a new array each time."""
+        if tof_mode is TofMode.MEAN:
+            total = self.segment_array(segment, TofMode.SUM)
+            return np.divide(total, self.info.num_tof_bins, dtype=np.float32)
         if tof_bin is None:
             tof_bin = self.info.min_tof
         cache, key = (
@@ -167,14 +178,14 @@ class ProjDataset:
         self.budget.enforce()  # what was in use before may not fit now
 
     def _reduce(self, segment: int, tof_mode: TofMode, before: int | None = None) -> npt.NDArray[np.float32]:
-        """Sum, mean or max over the TOF bins of one segment, not cached.
+        """Sum or max over the TOF bins of one segment, not cached.
 
         The bins are streamed: bins already cached are used, the others are read, accumulated and, unless
         there is room for them in the cache, dropped (``before``: see ``_stream_segment``)."""
         return self._combine((self._stream_segment(segment, k, before) for k in self.info.tof_bins), tof_mode)
 
     def _combine(self, bins: Iterable[npt.NDArray[np.float32]], tof_mode: TofMode) -> npt.NDArray[np.float32]:
-        """Sum, mean or max of ``bins``, one array per TOF bin. Only the accumulator (float64 for Sum and Mean, so
+        """Sum or max of ``bins``, one array per TOF bin. Only the accumulator (float64 for Sum, so
         30+ bins add up without float32 rounding) and one bin are alive at a time."""
         acc = None
         for part in bins:
@@ -186,16 +197,16 @@ class ProjDataset:
                 acc += part
             del part
         assert acc is not None
-        if tof_mode is TofMode.MEAN:
-            acc /= self.info.num_tof_bins
         return acc.astype(np.float32, copy=False)  # no copy for Max, already float32
 
     # ---- slices -----------------------------------------------------------------
     def slice(self, sel: Selection) -> SliceImage:
         if not sel.is_valid_for(self.info):
             raise ValueError(f"selection {sel} is outside the data ranges")
-        plane = self._slice_values(sel)
+        plane = self._slice_values(_stored(sel))
         i = self.info
+        if sel.tof_mode is TofMode.MEAN:
+            plane = np.divide(plane, i.num_tof_bins, dtype=np.float32)
         a_lo, _ = i.axial_range(sel.segment)
         if sel.slice_mode is SliceMode.SINOGRAM:
             return SliceImage(
@@ -222,7 +233,7 @@ class ProjDataset:
         )
 
     def _slice_values(self, sel: Selection) -> npt.NDArray[np.float32]:
-        """The values of ``sel``, read on their own if the source can and nothing larger is cached.
+        """The values of ``sel`` (not Mean, see ``_stored``), read on their own if the source can and nothing larger is cached.
 
         Only the first slice of a segment is: whoever moves on to another one in the same TOF bin or reduction
         gets the whole segment. All its slices one by one can take many times as long, depending on the
@@ -275,6 +286,7 @@ class ProjDataset:
         Sinograms are read one at a time where the source can, not as whole segments. Viewgrams come from whole
         segments, which are kept for the next slice if all fit, unless the slice of a reduction was read on its
         own: then its TOF bins are in memory. The segment on screen stays the one in use."""
+        sel = _stored(sel)
         keep = self.tof_slices_are_cheap(sel)
         planes = None
         if sel.slice_mode is SliceMode.VIEWGRAM:
@@ -316,7 +328,7 @@ class ProjDataset:
         for single TOF bins over all segments *and all TOF bins* (so the colour scale stays put while
         stepping or playing through bins); for Sum/Mean/Max over all reduced segments.
         Reads everything once and keeps the result; (0, 1) if there are no finite values."""
-        key = sel.tof_mode
+        key = _stored(sel).tof_mode
         if key not in self._global:
             lo, hi = np.inf, -np.inf
             for s in self.info.segments:
@@ -324,15 +336,21 @@ class ProjDataset:
                 # afterwards is cheap; the segment in use stays cached.
                 parts = (
                     (self._stream_segment(s, k) for k in self.info.tof_bins)
-                    if sel.tof_mode is TofMode.BIN
-                    else iter([self._stream_reduction(s, sel.tof_mode)])
+                    if key is TofMode.BIN
+                    else iter([self._stream_reduction(s, key)])
                 )
                 for part in parts:
                     r = finite_range(part)
                     if r is not None:
                         lo, hi = min(lo, r[0]), max(hi, r[1])
-            self._global[key] = (lo, hi) if lo <= hi else (0.0, 1.0)
-        return self._global[key]
+            self._global[key] = lo, hi
+        lo, hi = self._global[key]
+        if lo > hi:
+            return 0.0, 1.0
+        if sel.tof_mode is TofMode.MEAN:  # rounded like the values of a slice, so that they lie within the range
+            n = self.info.num_tof_bins
+            return float(np.float32(lo / n)), float(np.float32(hi / n))
+        return lo, hi
 
     def _stream_reduction(self, segment: int, tof_mode: TofMode) -> npt.NDArray[np.float32]:
         key = (segment, tof_mode)

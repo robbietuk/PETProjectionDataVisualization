@@ -27,6 +27,7 @@ from .theme import CHIP_HEIGHT, GAP, PAD, RADIUS_SMALL
 
 T = TypeVar("T", bound=Hashable)
 LONGEST_WORD = 25  # characters; a longer word may not fit in a flyout or a peek
+ZERO_WIDTH_SPACE = "\u200b"  # invisible; a line may break there
 
 
 @contextlib.contextmanager
@@ -469,8 +470,69 @@ class ElidedButton(QtWidgets.QPushButton):
 
 
 def breakable(text: str) -> str:
-    """``text`` for a wrapping label: long words, such as file names, may break anywhere instead of being cut off."""
-    return re.sub(rf"\S{{{LONGEST_WORD},}}", lambda word: "\u200b".join(word[0]), text)
+    """``text`` for a wrapping label: a long path may break after each ``/`` and ``\\``, and other long words, such as
+    file names, anywhere, instead of being cut off. Qt itself never breaks after ``\\``."""
+
+    def with_breaks(word: re.Match[str]) -> str:
+        parts: list[str] = re.findall(r"[^/\\]*[/\\]|[^/\\]+", word[0])
+        return ZERO_WIDTH_SPACE.join(ZERO_WIDTH_SPACE.join(p) if len(p) >= LONGEST_WORD else p for p in parts)
+
+    return re.sub(rf"\S{{{LONGEST_WORD},}}", with_breaks, text)
+
+
+class CopyableLabel(QtWidgets.QLabel):
+    """A wrapping label for a message with a path, which can be selected and copied. The text is ``breakable``;
+    what is copied is the text without the invisible break characters, so that a copied path works."""
+
+    def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWordWrap(True)
+        self.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
+
+    def set_message(self, text: str) -> None:
+        self.setText(breakable(text))
+
+    def _copy(self, mode: QtGui.QClipboard.Mode = QtGui.QClipboard.Mode.Clipboard) -> None:
+        if self.hasSelectedText():
+            text = self.selectedText().replace(ZERO_WIDTH_SPACE, "").replace("\u2029", "\n")  # Qt's line break
+            QtGui.QGuiApplication.clipboard().setText(text, mode)
+
+    def _select_all(self) -> None:
+        key, control = QtCore.Qt.Key.Key_A, QtCore.Qt.KeyboardModifier.ControlModifier
+        self.keyPressEvent(QtGui.QKeyEvent(QtCore.QEvent.Type.KeyPress, key, control))
+
+    def _share_selection(self) -> None:
+        """Linux: what is selected can be pasted with a middle click."""
+        if QtGui.QGuiApplication.clipboard().supportsSelection():
+            self._copy(QtGui.QClipboard.Mode.Selection)
+
+    @override
+    def keyPressEvent(self, event: QtGui.QKeyEvent) -> None:
+        if event.matches(QtGui.QKeySequence.StandardKey.Copy):
+            self._copy()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+        if event.matches(QtGui.QKeySequence.StandardKey.SelectAll):
+            self._share_selection()
+
+    @override
+    def mouseReleaseEvent(self, event: QtGui.QMouseEvent) -> None:
+        super().mouseReleaseEvent(event)
+        if event.button() == QtCore.Qt.MouseButton.LeftButton:
+            self._share_selection()
+
+    @override
+    def contextMenuEvent(self, event: QtGui.QContextMenuEvent) -> None:
+        """The label's own menu, with a Copy that leaves out the break characters."""
+        menu = QtWidgets.QMenu(self)
+        menu.setAttribute(QtCore.Qt.WidgetAttribute.WA_DeleteOnClose)
+        copy = menu.addAction("Copy")
+        copy.setEnabled(self.hasSelectedText())
+        copy.triggered.connect(lambda: self._copy())
+        menu.addAction("Select All").triggered.connect(lambda: self._select_all())
+        menu.popup(event.globalPos())
+        event.accept()
 
 
 class Chip(QtWidgets.QFrame):

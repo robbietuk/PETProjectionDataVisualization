@@ -335,9 +335,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.stir_state = QtWidgets.QLabel("")
         self.stir_state.setObjectName("StirState")
         card.body.addWidget(self.stir_state)
-        self.stir_label = QtWidgets.QLabel("")
-        self.stir_label.setWordWrap(True)
-        self.stir_label.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.stir_label = ui.CopyableLabel()
         card.body.addWidget(self.stir_label)
 
     def _build_info_flyout(self, card: ui.Card) -> None:
@@ -768,7 +766,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         b("loaded", self._enable_controls)
         b("error", lambda: self.banner.show_message(self.vm.error))
         b("recent_files", self._paint_recent_files)
-        b("stir_status", lambda: self.stir_label.setText(self.vm.stir_status))
+        b("stir_status", lambda: self.stir_label.set_message(self.vm.stir_status))
         b("stir_available", self._paint_stir_available)
         b("stir_setup_file", self._on_stir_setup_requested)
         b("load_message", self._on_load_message)

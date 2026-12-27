@@ -199,6 +199,8 @@ These came out of two independent code reviews, before the split from STIR:
   *Colour map* list, and the name in the list was the one saved for the next session (#124).
 - The control reached with Tab shows that it has the keyboard focus also when it is a switch, a slider, an option such as
   *Row | Column | Free*, the close button of an error message or, in the light theme, a filled button (#298).
+- The *Data* flyout shows the whole path of the STIR in use on Windows. A path without spaces was cut off at the
+  right edge (#300).
 - The Linux app uses the system's font settings. It showed another font, often one with serifs, on every computer
   except the one that built it (#141).
 - After a part of a STIR file could not be read, because the file is cut short or was out of reach for a moment, the
@@ -322,6 +324,9 @@ These came out of two independent code reviews, before the split from STIR:
 - The first sinogram or viewgram of a segment, TOF bin or Sum/Mean/Max is read on its own instead of as a whole
   segment, which takes much less time and memory. So do opening a file, choosing another segment or TOF reduction, and
   playing the TOF bins or segments. Moving on to another slice of the same segment reads the whole segment, as before (#108).
+- Choosing Mean after Sum, or Sum after Mean, no longer reads the data again, whatever the `--cache-size`. The same goes
+  for *Global range*. The two share one result in memory. Mean can differ from before in the last digit of its 32-bit
+  values (#139).
 - **Breaking:** for code that drives the view model: everything about the data set on screen
   (selection, levels, display, hover, TOF profile, playback) moved from `ViewerViewModel` to its
   projection data pane, `ViewerViewModel.pane` (a `ProjectionPaneViewModel`); for example
