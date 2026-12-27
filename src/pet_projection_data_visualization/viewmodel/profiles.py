@@ -154,7 +154,7 @@ def collapsed_value(values: npt.NDArray[np.float64], mode: TofMode) -> float | N
 def tof_profile(dataset: ProjDataset, sel: Selection, lor: Lor) -> TofProfile:
     """The counts in every TOF bin of ``lor`` (raises if it cannot be read). While ``sel`` collapses TOF it
     says so (``context``) and gives the collapsed value the image shows (``reference``)."""
-    values = dataset.tof_profile(lor["segment"], lor["view"], lor["axial"], lor["tangential"])
+    values = dataset.tof_profile(lor["segment"], lor["view"], lor["axial"], lor["tangential"], sel.slice_mode)
     title = formatting.format_profile_title(
         lor["segment"], lor["view"], lor["axial"], lor["tangential"], float(values.sum())
     )

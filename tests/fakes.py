@@ -54,11 +54,11 @@ class CountingSource:
 
 
 class SinogramCountingSource(CountingSource):
-    """Also offers ``get_sinogram`` (like the STIR adapter) and counts those reads separately."""
+    """Also offers ``get_sinogram`` and ``get_viewgram`` (like the STIR adapter) and counts those reads separately."""
 
     def __init__(self, inner):
         super().__init__(inner)
-        self.sinogram_reads = 0
+        self.sinogram_reads = self.viewgram_reads = 0
 
     def get_sinogram(self, segment, axial, tof_bin):
         self.sinogram_reads += 1
@@ -66,12 +66,18 @@ class SinogramCountingSource(CountingSource):
             raise OSError("disk went away")
         return self.inner.get_sinogram(segment, axial, tof_bin)
 
+    def get_viewgram(self, segment, view, tof_bin):
+        self.viewgram_reads += 1
+        if self.fail:
+            raise OSError("disk went away")
+        return self.inner.get_viewgram(segment, view, tof_bin)
+
 
 class LazyTofSource:
     """Large-shaped TOF data made on demand, one (segment, TOF bin) at a time, and never kept (like a file).
 
-    Values depend on segment, bin and position, so reductions can be checked. Counts ``get_segment`` and
-    ``get_sinogram`` calls."""
+    Values depend on segment, bin and position, so reductions can be checked. Counts ``get_segment``,
+    ``get_sinogram`` and ``get_viewgram`` calls."""
 
     def __init__(
         self, tof_bins: int = 31, views: int = 48, tangential: int = 65, rings: int = 24, max_segment: int = 3
@@ -89,7 +95,7 @@ class LazyTofSource:
             max_tof=tof_bins - 1 - tof_bins // 2,
         )
         self.reads = 0
-        self.sinogram_reads = 0
+        self.sinogram_reads = self.viewgram_reads = 0
 
     def get_segment(self, segment, tof_bin):
         self.reads += 1
@@ -107,6 +113,11 @@ class LazyTofSource:
         self.reads -= 1  # counted as a sinogram read only
         # a copy: a view would keep the whole segment alive behind a sinogram-sized ``nbytes``
         return self.get_segment(segment, tof_bin)[:, axial - self.info.axial_range(segment)[0], :].copy()
+
+    def get_viewgram(self, segment, view, tof_bin):
+        self.viewgram_reads += 1
+        self.reads -= 1  # counted as a viewgram read only
+        return self.get_segment(segment, tof_bin)[view - self.info.min_view].copy()
 
 
 def huge_source(bins_per_tof_bin: int, tof_bins: int = 3) -> ArraySource:
@@ -161,6 +172,9 @@ class FakeHandle:
     def read_sinogram(self, segment, axial, tof_bin):
         self.sinogram_reads = getattr(self, "sinogram_reads", 0) + 1
         return self._src.get_sinogram(segment, axial, tof_bin)
+
+    def read_viewgram(self, segment, view, tof_bin):
+        return self._src.get_viewgram(segment, view, tof_bin)
 
     def geometry(self):
         return self._src.info.geometry or self._src.info.geometry_note
@@ -324,6 +338,9 @@ class FakeProjData:
     def get_sinogram(self, axial, segment, make_num_tangential_poss_odd=False, timing_pos=0):
         return FakeArray(self.data[(segment, timing_pos)][:, axial - self.get_min_axial_pos_num(segment), :])
 
+    def get_viewgram(self, view, segment, make_num_tangential_poss_odd=False, timing_pos=0):
+        return FakeArray(self.data[(segment, timing_pos)][view])
+
 
 class FakeProjDataIndicesOnly(FakeProjData):
     """Only the SegmentIndices overload (exercises the gateway's fallback)."""
@@ -382,3 +399,7 @@ class FakeStreamProjData(FakeProjData):
     def get_sinogram(self, axial, segment, make_num_tangential_poss_odd=False, timing_pos=0):
         self._seek(segment, timing_pos)
         return super().get_sinogram(axial, segment, make_num_tangential_poss_odd, timing_pos)
+
+    def get_viewgram(self, view, segment, make_num_tangential_poss_odd=False, timing_pos=0):
+        self._seek(segment, timing_pos)
+        return super().get_viewgram(view, segment, make_num_tangential_poss_odd, timing_pos)
