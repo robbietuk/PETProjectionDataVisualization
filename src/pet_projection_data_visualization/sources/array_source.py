@@ -12,6 +12,7 @@ from pathlib import Path
 import numpy as np
 import numpy.typing as npt
 
+from ..model.file_types import NUMPY_ARCHIVE, NUMPY_ARRAY
 from ..model.geometry import ScannerGeometry
 from ..model.info import ProjDataInfo
 
@@ -210,9 +211,10 @@ class ArraySource:
         """Load ``.npy`` (one segment, 3D or 4D) or ``.npz`` (keys ``segment_<n>``)."""
         path = Path(path)
         suffix = path.suffix.lower()
-        if suffix == ".npy":
-            return cls({0: np.load(path)}, name=path.name, extra={"format": "numpy .npy (treated as segment 0)"})
-        if suffix == ".npz":
+        if suffix == NUMPY_ARRAY.suffix:
+            extra = {"format": f"{NUMPY_ARRAY.description} (treated as segment 0)"}
+            return cls({0: np.load(path)}, name=path.name, extra=extra)
+        if suffix == NUMPY_ARCHIVE.suffix:
             with np.load(path) as z:
                 if "as_array" in z.files:
                     if "axial_counts" not in z.files:
@@ -228,7 +230,7 @@ class ArraySource:
                         z["axial_counts"],
                         z["segment_numbers"] if "segment_numbers" in z.files else None,
                         name=path.name,
-                        extra={"format": "numpy .npz (STIR ProjData.as_array layout)"},
+                        extra={"format": f"{NUMPY_ARCHIVE.description} (STIR ProjData.as_array layout)"},
                     )
                 segs: dict[int, npt.NDArray[np.generic]] = {}
                 key_of: dict[int, str] = {}
@@ -244,5 +246,5 @@ class ArraySource:
                         raise ValueError(f"{path.name} has segment {seg} more than once ({key_of[seg]!r} and {key!r})")
                     key_of[seg] = key
                     segs[seg] = z[key]
-            return cls(segs, name=path.name, extra={"format": "numpy .npz"})
+            return cls(segs, name=path.name, extra={"format": NUMPY_ARCHIVE.description})
         raise ValueError(f"unsupported array file type: {path.suffix}")

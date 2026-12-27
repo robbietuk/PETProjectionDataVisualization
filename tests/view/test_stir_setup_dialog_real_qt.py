@@ -83,6 +83,45 @@ def test_typing_and_test_show_the_result(dialog: DialogAndService):
     assert "imports correctly" in d.result_label.text()
 
 
+@pytest.mark.parametrize("save", [False, True])
+def test_testing_is_shown_while_stir_is_tested(dialog: DialogAndService, monkeypatch: pytest.MonkeyPatch, save: bool):
+    d, svc = dialog
+    d.show()
+    QtWidgets.QApplication.processEvents()
+    d.setup.set_path("/bad")
+    painted: list[str] = []
+    during: list[list[str]] = []
+
+    class PaintSpy(QtCore.QObject):
+        def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
+            if event.type() == QtCore.QEvent.Type.Paint:
+                painted.append(d.result_label.text())
+            return False
+
+    spy = PaintSpy()
+    d.result_label.installEventFilter(spy)
+    real_test = svc.test
+
+    def test(path: str) -> StirCheck:
+        during.append(list(painted))
+        return real_test(path)
+
+    monkeypatch.setattr(svc, "test", test)
+    for _ in range(2):  # the second time the result does not change, and has to come back
+        painted.clear()
+        (d.save_button if save else d.test_button).click()
+        assert "built for Python 3.9" in d.result_label.text()
+    assert len(during) == 2 and all(texts[-1] == "Testing..." for texts in during)  # on screen before the test runs
+
+
+def test_the_window_shows_testing_from_the_view_model_alone(dialog: DialogAndService):
+    d, _ = dialog
+    d.setup.testing = True
+    assert d.result_label.text() == "Testing..."
+    d.setup.testing = False
+    assert d.result_label.text() == ""
+
+
 def test_save_with_a_bad_path_keeps_the_window_open(dialog: DialogAndService):
     d, svc = dialog
     d.show()

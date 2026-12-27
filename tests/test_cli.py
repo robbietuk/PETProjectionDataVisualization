@@ -30,6 +30,13 @@ def test_help_works_without_qt(capsys):
     assert e.value.code == 0 and "pet-projection-data-visualization" in capsys.readouterr().out
 
 
+def test_help_names_every_file_type():
+    from pet_projection_data_visualization.model import FILE_TYPES
+
+    text = build_parser().format_help()
+    assert [t.suffix for t in FILE_TYPES if t.suffix not in text] == []
+
+
 def test_theme_option():
     p = build_parser()
     assert p.parse_args([]).theme is None  # the theme of the last session (dark the first time)

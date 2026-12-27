@@ -34,6 +34,9 @@ from pet_projection_data_visualization.view.styling import apply_theme
 from pet_projection_data_visualization.view.theme import DARK
 from pet_projection_data_visualization.view.window import ViewerWindow
 from pet_projection_data_visualization.viewmodel import (
+    EMPTY_PAGE_HINT,
+    FILE_DIALOG_FILTER,
+    PATH_PLACEHOLDER,
     ImageType,
     LevelMode,
     LineMode,
@@ -448,6 +451,15 @@ def test_the_data_flyout_opens_the_typed_path_and_the_demo(win: ViewerWindow, fi
     files.opened.clear()
     _click_button(data, "Load demo data")
     assert files.opened == ["demo"]
+
+
+def test_the_window_names_the_file_types_it_opens(empty_win: ViewerWindow, monkeypatch):
+    asked: list[str] = []
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getOpenFileName", lambda *args: (asked.append(args[-1]), ("", ""))[1])
+    _click_button(empty_win.empty, "Open file...")
+    assert asked == [FILE_DIALOG_FILTER]
+    assert empty_win.path_edit.placeholderText() == PATH_PLACEHOLDER
+    assert EMPTY_PAGE_HINT in [label.text() for label in empty_win.empty.findChildren(QtWidgets.QLabel)]
 
 
 @pytest.mark.parametrize("control", ["Browse...", "File > Open", "empty page"])

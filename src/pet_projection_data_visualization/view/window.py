@@ -25,9 +25,12 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..viewmodel import (
     COLORMAP_OPTIONS,
+    EMPTY_PAGE_HINT,
+    FILE_DIALOG_FILTER,
     KEYBOARD_SHORTCUTS,
     MAX_FPS,
     MIN_FPS,
+    PATH_PLACEHOLDER,
     PLAY_MODE_OPTIONS,
     SLICE_MODE_OPTIONS,
     TOF_MODE_OPTIONS,
@@ -154,10 +157,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         row.setSpacing(GAP)
         row.addWidget(self._build_rail())
         self.pages = QtWidgets.QStackedWidget()
-        self.empty = ui.EmptyState(
-            "No projection data loaded",
-            "Open an Interfile header (.hs), a .npy/.npz array, or try the synthetic TOF demo.",
-        )
+        self.empty = ui.EmptyState("No projection data loaded", EMPTY_PAGE_HINT)
         self.empty.add_action("Open file...", self._open_file, primary=True)
         self.empty.add_action("Load demo data", lambda: self._run(self.vm.load_demo))
         self.pages.addWidget(self.empty)
@@ -255,7 +255,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.loaded_label.setWordWrap(True)
         card.body.addWidget(self.loaded_label)
         self.path_edit = QtWidgets.QLineEdit()
-        self.path_edit.setPlaceholderText("path to .hs / .npy / .npz")
+        self.path_edit.setPlaceholderText(PATH_PLACEHOLDER)
         self.path_edit.returnPressed.connect(self._load_typed_path)
         buttons = QtWidgets.QHBoxLayout()
         browse = QtWidgets.QPushButton("Browse...")
@@ -555,9 +555,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.pane.ignore_press_on(widget)
 
     def _open_file(self) -> None:
-        path, _ = QtWidgets.QFileDialog.getOpenFileName(
-            self, "Open projection data", "", "Projection data (*.hs *.npy *.npz);;All files (*)"
-        )
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Open projection data", "", FILE_DIALOG_FILTER)
         if path:
             self._run(self.vm.load, path)
 

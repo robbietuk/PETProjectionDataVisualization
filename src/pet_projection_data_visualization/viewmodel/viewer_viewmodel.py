@@ -15,7 +15,7 @@ import functools
 import json
 import logging
 import os
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Concatenate, ParamSpec, TypeVar, cast
@@ -230,6 +230,17 @@ class ViewerViewModel(ObservableObject):
         if not path:
             return False
         return self.load(self._expand_home(path))
+
+    @_command
+    def open_documents(self, paths: Sequence[str]) -> bool:
+        """Load what the operating system asked to open together. The window shows one data set, so only the
+        last file is read. Returns whether it loaded."""
+        return bool(paths) and self.load(paths[-1])
+
+    @_command
+    def refuse_remote_document(self, address: str) -> None:
+        """Say that a document the operating system asked to open is not a local file."""
+        self._report_error(f"Cannot open {address or 'the document'}: only local files are supported")
 
     @_command
     def load_demo(self) -> bool:
