@@ -95,8 +95,8 @@ class TestVSCodeLauncher:
 
 @pytest.mark.skipif(not (ROOT / "recipe").is_dir(), reason="the sdist does not ship recipe/")
 def test_conda_recipe_asks_for_the_same_versions_as_pyproject():
-    """The recipe has one list for all Python versions, so it needs every limit that pyproject.toml sets on any of
-    them. Otherwise conda installs a version that the recipe's own ``pip check`` refuses."""
+    """The recipe has one list for all Python versions, so it needs every limit that pyproject.toml sets on a
+    dependency for any of them (the Python version itself is not compared). Otherwise conda installs a version that the recipe's own ``pip check`` refuses."""
     import tomllib
 
     from packaging.requirements import Requirement
