@@ -54,7 +54,8 @@ def find_tof_scanner(stir: ModuleType, names: tuple[str, ...]) -> StirObject:
 def tof_mash_factor(max_bins: int, wanted_bins: int) -> int:
     """TOF mashing factor that leaves the number of bins nearest to ``wanted_bins`` (at least 2) out of ``max_bins``.
 
-    STIR only takes a factor that divides ``max_bins``. Of two equally near numbers, the smaller one is chosen.
+    STIR 6.5 only takes a factor that divides ``max_bins``. STIR 6.2 also needs an odd number of bins, which is not
+    checked here. Of two equally near numbers, the smaller one is chosen.
     """
     if max_bins < 2:
         raise ValueError("the scanner has no TOF bins")
