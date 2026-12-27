@@ -8,6 +8,7 @@ import gc
 import logging
 import os
 import sys
+import threading
 import warnings
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -185,7 +186,14 @@ def launch(
     loop was already running, it waits for those instead: of several viewers, the last one opened returns, and is
     freed, first.
     ``restart_on_save`` is for the command line, see ``build``.
+
+    Raises ``RuntimeError`` when called from a thread other than the main one, where Qt's windows can crash Python.
     """
+    if threading.current_thread() is not threading.main_thread():
+        raise RuntimeError(
+            "launch() must be called from the main thread: Qt cannot show windows from another one. To keep the Python "
+            "prompt while the viewer is open, start the viewer from a terminal instead."
+        )
     protect_singletons()  # Python 3.11 + PySide6 6.12 would otherwise abort mid-session (see the module)
     # an existing instance is the GUI application of the caller (e.g. an IPython Qt event loop)
     app = cast(QtWidgets.QApplication, QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv[:1]))
