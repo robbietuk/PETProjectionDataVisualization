@@ -23,7 +23,7 @@ from ..viewmodel.formatting import format_number, parse_number
 from ..viewmodel.options import ChoiceOptions
 from ._compat import override
 from .styling import theme_colours
-from .theme import CHIP_HEIGHT, GAP, PAD
+from .theme import CHIP_HEIGHT, GAP, PAD, RADIUS_SMALL
 
 T = TypeVar("T", bound=Hashable)
 LONGEST_WORD = 25  # characters; a longer word may not fit in a flyout or a peek
@@ -75,6 +75,33 @@ class ChoiceControl(QtWidgets.QWidget, Generic[T]):
         raise NotImplementedError
 
 
+def draw_focus_line(button: QtWidgets.QPushButton, inset: float = 2.5) -> None:
+    """Show the keyboard focus on a button filled with the accent colour: a line inside the fill, in the colour of
+    the label. The stylesheet's focus border alone has the colour of the fill in the light theme."""
+    painter = QtGui.QPainter(button)
+    try:
+        painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        painter.setPen(QtGui.QPen(theme_colours(button).color(QtGui.QPalette.ColorRole.HighlightedText), 1))
+        radius = RADIUS_SMALL - inset  # follows the corners of the fill
+        painter.drawRoundedRect(QtCore.QRectF(button.rect()).adjusted(inset, inset, -inset, -inset), radius, radius)
+    finally:
+        painter.end()
+
+
+class PrimaryButton(QtWidgets.QPushButton):
+    """The main action of a page or window, filled with the accent colour."""
+
+    def __init__(self, text: str, parent: QtWidgets.QWidget | None = None) -> None:
+        super().__init__(text, parent)
+        self.setProperty("variant", "primary")
+
+    @override
+    def paintEvent(self, event: QtGui.QPaintEvent) -> None:
+        super().paintEvent(event)
+        if self.hasFocus():
+            draw_focus_line(self)
+
+
 COMPACT_BUTTON_PAD = 10  # each side of a compact button's text, frame included
 
 
@@ -101,6 +128,12 @@ class CompactButton(QtWidgets.QPushButton):
     def minimumSizeHint(self) -> QtCore.QSize:
         hint = super().minimumSizeHint()
         return QtCore.QSize(min(hint.width(), self.text_width()), hint.height())
+
+    @override
+    def paintEvent(self, event: QtGui.QPaintEvent) -> None:
+        super().paintEvent(event)
+        if self.hasFocus() and self.isChecked():
+            draw_focus_line(self, inset=1.5)  # the label nearly fills the height
 
 
 class _SegmentButton(CompactButton):
@@ -691,9 +724,7 @@ class EmptyState(QtWidgets.QWidget):
         lay.addLayout(self.action_row)
 
     def add_action(self, text: str, slot: Callable[[], object], primary: bool = False) -> QtWidgets.QPushButton:
-        b = QtWidgets.QPushButton(text)
-        if primary:
-            b.setProperty("variant", "primary")
+        b = PrimaryButton(text) if primary else QtWidgets.QPushButton(text)
         b.clicked.connect(lambda _=False: slot())
         self.action_row.addWidget(b)
         return b

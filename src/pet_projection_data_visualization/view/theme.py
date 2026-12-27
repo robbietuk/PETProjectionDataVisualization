@@ -188,6 +188,9 @@ def build_stylesheet(p: Palette) -> str:
     shadows that ``elevation.Shadows`` paints under them (a Qt stylesheet has none). The accent is the only
     saturated colour (selection, primary action, focus, checked state).
 
+    The control with the keyboard focus has a line in the ``ring`` colour, or a filled handle (slider). In the
+    light theme an accent fill has that same colour, so ``components.draw_focus_line`` adds a line inside it.
+
     The first rule gives every widget a background, so that one from the stylesheet of the caller's program does not
     get between the viewer's texts and their surfaces."""
     return f"""
@@ -235,7 +238,8 @@ QLabel#TileValue {{ font-size: {FONT_SIZE_LARGE}px; font-weight: 600; }}
 
 QFrame#Banner {{ background: {p.danger}; border-radius: {RADIUS_SMALL + 2}px; }}
 QFrame#Banner QLabel {{ background: transparent; color: {p.on_danger}; font-weight: 600; }}
-QFrame#Banner QPushButton {{ background: transparent; color: {p.on_danger}; border: none; font-weight: 700; padding: 2px 8px; }}
+QFrame#Banner QPushButton {{ background: transparent; color: {p.on_danger}; border: 2px solid transparent; font-weight: 700; padding: 0 6px; }}
+QFrame#Banner QPushButton:focus {{ border-color: {p.on_danger}; }}
 
 QWidget#EmptyState {{ background: transparent; }}
 QLabel#EmptyTitle {{ font-size: {FONT_SIZE_DISPLAY}px; font-weight: 600; }}
@@ -253,10 +257,11 @@ QPushButton[variant="ghost"] {{ background: transparent; border-color: transpare
 QPushButton[variant="ghost"]:hover {{ background: {p.raised}; }}
 QPushButton:focus {{ border-color: {p.ring}; }}
 
-QPushButton[segment="true"] {{ background: transparent; border: none; border-radius: {RADIUS_SMALL - 2}px; padding: 5px 8px; min-height: 16px; color: {p.text_muted}; }}
-QPushButton[segment="true"]:hover {{ color: {p.text}; background: {p.surface}; }}
-QPushButton[segment="true"]:checked {{ background: {p.accent}; color: {p.on_accent}; }}
-QPushButton[segment="true"]:disabled {{ color: {p.border}; background: transparent; }}
+QPushButton[segment="true"] {{ background: transparent; border: 1px solid transparent; border-radius: {RADIUS_SMALL - 2}px; padding: 4px 7px; min-height: 16px; color: {p.text_muted}; }}
+QPushButton[segment="true"]:hover {{ color: {p.text}; background: {p.surface}; border-color: {p.surface}; }}
+QPushButton[segment="true"]:checked {{ background: {p.accent}; color: {p.on_accent}; border-color: {p.accent}; }}
+QPushButton[segment="true"]:disabled {{ color: {p.border}; background: transparent; border-color: transparent; }}
+QPushButton[segment="true"]:focus {{ border-color: {p.ring}; }}
 QFrame#Segmented {{ background: {p.raised}; border: 1px solid {p.border_subtle}; border-radius: {RADIUS_SMALL + 1}px; }}
 QPushButton[rail="true"] {{ background: transparent; border-color: transparent; border-radius: {RADIUS_SMALL + 2}px; padding: 12px 2px; }}
 QPushButton[rail="true"]:hover {{ background: {p.sheet}; }}
@@ -264,7 +269,7 @@ QPushButton[rail="true"]:checked {{ background: {p.surface}; color: {p.text}; bo
 QPushButton[rail="true"]:focus {{ border-color: {p.ring}; }}
 QPushButton[align="left"] {{ text-align: left; padding: 4px 8px; }}
 QPushButton[compact="true"] {{ padding: 2px 8px; min-width: 12px; min-height: 16px; }}
-QPushButton[segment="true"][compact="segment"] {{ padding: 2px 8px; min-height: 14px; }}
+QPushButton[segment="true"][compact="segment"] {{ padding: 1px 7px; min-height: 14px; }}
 QLabel#Peek {{ background: {p.surface}; color: {p.text}; border: 1px solid {p.edge}; border-radius: {RADIUS}px;
     padding: 12px 14px; }}
 QLabel#Section {{ color: {p.text_muted}; font-size: {FONT_SIZE_SMALL}px; font-weight: 600; padding-top: 6px; }}
@@ -293,10 +298,12 @@ QSlider::groove:horizontal {{ height: 4px; background: {p.border}; border-radius
 QSlider::sub-page:horizontal {{ background: {p.ring}; border-radius: 2px; }}
 QSlider::handle:horizontal {{ background: {p.surface}; width: 12px; height: 12px; margin: -6px 0; border-radius: 8px; border: 2px solid {p.ring}; }}
 QSlider::handle:horizontal:hover {{ background: {p.accent_subtle}; }}
+QSlider::handle:horizontal:focus {{ background: {p.ring}; }}
 QSlider::sub-page:horizontal:disabled {{ background: {p.border}; }}
 QSlider::handle:horizontal:disabled {{ background: {p.surface}; border-color: {p.border}; }}
 
 QCheckBox {{ spacing: 10px; background: transparent; }}
+QCheckBox:focus {{ outline: 1px solid {p.ring}; outline-radius: 4px; }}
 QCheckBox::indicator {{ width: 32px; height: 18px; border-radius: 10px; background: {p.raised}; border: 1px solid {p.border}; }}
 QCheckBox::indicator:hover {{ border-color: {p.text_muted}; }}
 QCheckBox::indicator:checked {{ background: {p.accent}; border-color: {p.accent}; }}
