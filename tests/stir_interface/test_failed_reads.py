@@ -184,3 +184,16 @@ def test_too_little_memory_is_not_blamed_on_the_file(monkeypatch: pytest.MonkeyP
     with pytest.raises(RuntimeError, match=f"^{message}$"):
         handle.read_segment(0, 0)
     assert len(file.opened) == 1
+
+
+@pytest.mark.parametrize("message", ["std::bad_alloc", "bad allocation"])
+def test_too_little_memory_after_opening_again_is_not_blamed_on_the_file(message: str):
+    class NoMemory(FakeProjData):
+        def get_segment_by_view(self, seg_or_idx, tof=0):
+            raise RuntimeError(message)
+
+    file = FakeFile((1, 1))
+    handle = file.open()
+    file.next = NoMemory()
+    with pytest.raises(RuntimeError, match=f"^{message}$"):
+        handle.read_segment(1, 1)

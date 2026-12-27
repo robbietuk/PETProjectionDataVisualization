@@ -237,7 +237,7 @@ class InterfileHeader:
 
 
 def file_identity(filename: str) -> tuple[InterfileHeader | None, int]:
-    """Equal as long as ``filename`` is the same scan: the same header text that matters to STIR, and the
-    same data file on the disk (or the same ``filename``, if it is of another kind). Raises ``OSError`` if a file is gone."""
+    """Equal as long as ``filename`` is the same scan: the header says the same, and the data file (or
+    ``filename``, if it is of another kind) is the same one on the disk. Raises ``OSError`` if a file is gone."""
     header = InterfileHeader.read(filename)
     return header, Path(filename).stat().st_ino if header is None else header.data_file_id

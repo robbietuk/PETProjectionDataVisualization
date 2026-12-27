@@ -286,6 +286,11 @@ def _axial_positions(
     return result
 
 
+def _is_out_of_memory(exc: Exception) -> bool:
+    """STIR passes on C++'s own message, which differs between compilers, in a ``RuntimeError``."""
+    return re.search("bad.alloc", str(exc)) is not None
+
+
 class SwigProjData:
     """Handle for one ``stir.ProjData``. ``reopen`` gives a new one for the same file, if there is a file."""
 
@@ -436,7 +441,7 @@ class SwigProjData:
         try:
             return read()
         except RuntimeError as exc:
-            if re.search("bad.alloc", str(exc)):  # C++'s message for too little memory: the file is fine
+            if _is_out_of_memory(exc):  # the file is fine
                 raise
             if self._reopen is None:
                 raise self._unreadable(exc, segment, tof_bin, axial) from exc
@@ -447,6 +452,8 @@ class SwigProjData:
             self._pd = pd
             return read()
         except (RuntimeError, OSError) as exc:
+            if _is_out_of_memory(exc):
+                raise
             raise self._unreadable(exc, segment, tof_bin, axial) from exc
 
     def _unreadable(self, reason: Exception, segment: int, tof_bin: int, axial: int | None) -> RuntimeError:
