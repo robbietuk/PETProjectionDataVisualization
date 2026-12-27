@@ -136,6 +136,8 @@ first release, everything under Unreleased below is the work since the viewer wa
   missing STIR method or asking for STIR (#172).
 - The *Data set* panel says when counts above 16,777,216 (2^24) in a numpy file or array are rounded because the
   viewer shows 32-bit values; they used to be rounded without a word (#170).
+- GE raw data (RDF9) opens again with STIR 6.5, which reads it without TOF. STIR's development version after 6.5
+  keeps the TOF bins but crashes when it reads them, so such data is refused there with a message (#292).
 
 These came out of two independent code reviews, before the split from STIR:
 
