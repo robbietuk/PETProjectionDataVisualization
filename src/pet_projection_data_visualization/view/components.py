@@ -103,7 +103,10 @@ class CompactButton(QtWidgets.QPushButton):
 
 class _SegmentButton(CompactButton):
     """A segment of a ``SegmentedControl``. The checked one is drawn bold (stylesheet), so the size hints
-    leave room for the bold label: choosing a segment never clips its text."""
+    leave room for the bold label: choosing a segment never clips its text. They also leave room between the
+    label and the line that shows the keyboard focus, which the stylesheet draws inside its padding."""
+
+    _LABEL_PAD = 5  # each side
 
     def _bold_extra(self) -> int:
         bold = QtGui.QFont(self.font())
@@ -114,12 +117,12 @@ class _SegmentButton(CompactButton):
     @override
     def sizeHint(self) -> QtCore.QSize:
         hint = super().sizeHint()
-        return QtCore.QSize(hint.width() + self._bold_extra(), hint.height())
+        width = min(hint.width() + 2 * self._LABEL_PAD, self.text_width())  # text_width: without the stylesheet
+        return QtCore.QSize(width + self._bold_extra(), hint.height())
 
     @override
     def minimumSizeHint(self) -> QtCore.QSize:
-        hint = super().minimumSizeHint()
-        return QtCore.QSize(hint.width() + self._bold_extra(), hint.height())
+        return self.sizeHint()
 
 
 class SegmentedControl(ChoiceControl[T]):

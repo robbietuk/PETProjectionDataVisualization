@@ -185,6 +185,8 @@ These came out of two independent code reviews, before the split from STIR:
   beside downloaded data. The `pet-projection-data-visualization` command never did (#182).
 - A right-click on the colour bar no longer opens a second menu of colour maps. It changed the picture but not the
   *Colour map* list, and the name in the list was the one saved for the next session (#124).
+- The control reached with Tab shows that it has the keyboard focus also when it is a switch, a slider, an option such as
+  *Row | Column | Free*, the close button of an error message or, in the light theme, a filled button (#298).
 - The Linux app uses the system's font settings. It showed another font, often one with serifs, on every computer
   except the one that built it (#141).
 - After a part of a STIR file could not be read, because the file is cut short or was out of reach for a moment, the
