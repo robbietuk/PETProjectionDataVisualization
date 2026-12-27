@@ -139,6 +139,8 @@ first release, everything under Unreleased below is the work since the viewer wa
   missing STIR method or asking for STIR (#172).
 - The *Data set* panel says when counts above 16,777,216 (2^24) in a numpy file or array are rounded because the
   viewer shows 32-bit values; they used to be rounded without a word (#170).
+- GE raw data (RDF9) opens again with STIR 6.5, which reads it without TOF. STIR's development version after 6.5
+  keeps the TOF bins but crashes when it reads them, so such data is refused there with a message (#292).
 
 These came out of two independent code reviews, before the split from STIR:
 
@@ -147,6 +149,8 @@ These came out of two independent code reviews, before the split from STIR:
 - Whole-number counts up to 16,777,216 (2^24) are shown with every digit in the cursor readout, the slice
   information and the profile titles; they used to be rounded to 6 digits, so neighbouring pixels could show
   the same number. The tiles under the image stay short.
+- `ArraySource` shows the masked bins of a numpy masked array as NaN, and the *Data set* panel says how many there
+  are. The mask used to be dropped without a word, so the hidden values set the levels, statistics and Sum (#307).
 - numpy data that cannot be shown as it is gets refused with a message that says why: complex numbers (they lost
   their imaginary part), dates, text, Python objects, and values beyond ±3.4e38 (they became infinite) (#169).
 - Changing a numpy array after passing it to `ArraySource` no longer changes the picture, which then disagreed with its
