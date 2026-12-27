@@ -269,6 +269,15 @@ def test_the_longest_path_that_is_let_through_does_not_end_the_program(tof_file,
         open_stir_source(_edited(tof_file, tmp_path, name, "x" * (room + 1)))
 
 
+def test_a_header_without_a_matrix_size_is_refused_and_does_not_end_the_program(tof_file, tmp_path):
+    for axis in range(1, 6):
+        with pytest.raises(OSError, match=rf"does not give '!matrix size \[{axis}\]'"):
+            open_stir_source(_edited(tof_file, tmp_path, f"!matrix size [{axis}] :=", "; :="))
+    whole = open_stir_source(tof_file[0]).info
+    respelled = _edited(tof_file, tmp_path, "!matrix size [3] := ", "Matrix_size[ 03 ]=+")  # STIR reads this one
+    assert open_stir_source(respelled).info.num_views == whole.num_views
+
+
 def test_small_mismatches_open_and_show_the_message(tof_file, tmp_path):
     """The commonest slips are far below 5%: a header one column off, a forgotten offset, an interrupted copy."""
     columns = open_stir_source(tof_file[0]).info.num_tangential
