@@ -200,10 +200,10 @@ QFrame#Sheet {{ background: {p.sheet}; border: 1px solid {p.edge}; border-radius
 QToolTip {{ background: {p.surface}; color: {p.text}; border: 1px solid {p.border}; border-radius: {RADIUS_SMALL}px; padding: 6px 8px; }}
 
 QMenuBar {{ background: {p.canvas}; color: {p.text}; padding: 4px 8px; }}
-QMenuBar::item {{ background: transparent; padding: 5px 10px; border-radius: {RADIUS_SMALL}px; }}
-QMenuBar::item:selected {{ background: {p.sheet}; }}
+QMenuBar::item {{ background: transparent; color: {p.text}; padding: 5px 10px; border-radius: {RADIUS_SMALL}px; }}
+QMenuBar::item:selected, QMenuBar::item:pressed {{ background: {p.sheet}; color: {p.text}; }}
 QMenu {{ background: {p.surface}; border: 1px solid {p.border}; border-radius: {RADIUS_SMALL + 2}px; padding: 6px; }}
-QMenu::item {{ padding: 6px 24px 6px 14px; border-radius: {RADIUS_SMALL}px; }}
+QMenu::item {{ background: transparent; color: {p.text}; padding: 6px 24px 6px 14px; border-radius: {RADIUS_SMALL}px; }}
 QMenu::item:selected {{ background: {p.accent_subtle}; color: {p.text}; }}
 QMenu::separator {{ height: 1px; background: {p.border_subtle}; margin: 6px 8px; }}
 
@@ -284,7 +284,10 @@ QHeaderView::section {{ background: {p.surface}; color: {p.text}; border: none; 
 QFileDialog QToolButton {{ background: transparent; border: 1px solid transparent; border-radius: {RADIUS_SMALL}px; padding: 3px; }}
 QFileDialog QToolButton:hover, QFileDialog QToolButton:checked, QFileDialog QToolButton:pressed {{ background: {p.raised}; border-color: {p.border}; }}
 QFileDialog QComboBox {{ combobox-popup: 0; }}
-QComboBox QAbstractItemView {{ background: {p.surface}; border: 1px solid {p.border}; selection-background-color: {p.accent_subtle}; selection-color: {p.text}; }}
+QAbstractItemView::item {{ background: transparent; color: {p.text}; selection-color: {p.on_accent}; }}
+QAbstractItemView::item:selected {{ background: {p.accent}; color: {p.on_accent}; selection-color: {p.on_accent}; }}
+QComboBox QAbstractItemView {{ background: {p.surface}; border: 1px solid {p.border}; outline: 0; }}
+QComboBox QAbstractItemView::item {{ border: none; padding: 4px; }}
 
 QSlider::groove:horizontal {{ height: 4px; background: {p.border}; border-radius: 2px; }}
 QSlider::sub-page:horizontal {{ background: {p.ring}; border-radius: 2px; }}

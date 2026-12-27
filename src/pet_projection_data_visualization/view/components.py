@@ -178,6 +178,11 @@ class ComboBox(QtWidgets.QComboBox):
     """A combo box whose list has the colours of the viewer's theme all round: its frame is a window of its own that no
     stylesheet reaches, so it would show the colours of the application."""
 
+    def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
+        super().__init__(parent)
+        # Qt's own delegate draws the entries like a menu, with the ``QComboBox::item`` rules of the caller's stylesheet
+        self.setItemDelegate(QtWidgets.QStyledItemDelegate(self))
+
     @override
     def showPopup(self) -> None:
         self.view().window().setPalette(theme_colours(self))

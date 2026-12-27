@@ -137,21 +137,49 @@ def test_the_colour_map_list_has_no_colours_of_the_caller(app: QtWidgets.QApplic
     assert abs(beside_the_list.lightness() - QtGui.QColor(theme.surface).lightness()) < 30
 
 
-@pytest.mark.parametrize("sheet", ["QWidget { background: white; color: black; }", "* { background: #102030; }"])
-def test_a_stylesheet_of_the_caller_does_not_hide_the_viewers_texts(app: QtWidgets.QApplication, open_viewer, sheet):
-    def picture() -> QtGui.QImage:
-        window = open_viewer()
+ITEMS = "QMenuBar::item, QMenu::item, QComboBox::item, QListView::item"
+SELECTED = ", ".join(f"{item}:selected" for item in ITEMS.split(", "))
+
+
+@pytest.mark.parametrize(
+    "sheet",
+    [
+        "QWidget { background: white; color: black; }",
+        "* { background: #102030; }",
+        f"{ITEMS}, {SELECTED} {{ background-color: white; color: white; selection-color: white; }}",
+    ],
+)
+@pytest.mark.parametrize("theme", [DARK, LIGHT])
+def test_a_stylesheet_of_the_caller_does_not_hide_the_viewers_texts(
+    app: QtWidgets.QApplication, open_viewer, sheet: str, theme
+):
+    def pictures() -> dict[str, QtGui.QImage]:
+        window = open_viewer(theme)
+        window.rail.open("display")
+        menu = need(window.menu_bar.actions()[0].menu())
+        assert isinstance(menu, QtWidgets.QMenu)
+        menu.popup(QtCore.QPoint(0, 0))
+        menu.setActiveAction(menu.actions()[0])
+        app.processEvents()
+        shown = {"menu": menu.grab().toImage()}
+        menu.close()
+        combo = need(window.findChild(QtWidgets.QComboBox))
+        combo.showPopup()
+        app.processEvents()
+        shown["list"] = combo.view().window().grab().toImage()
+        combo.hidePopup()
         window.rail.open("info")
         for _ in range(5):
             app.processEvents()
-        return window.grab().toImage()
+        return shown | {"window": window.grab().toImage()}
 
-    alone, old = picture(), app.styleSheet()
+    alone, old = pictures(), app.styleSheet()
     app.setStyleSheet(sheet)
     try:
-        assert picture() == alone
+        among = pictures()
     finally:
         app.setStyleSheet(old)
+    assert [name for name in alone if among[name] != alone[name]] == []
 
 
 def test_two_viewers_can_have_different_themes(open_viewer):
