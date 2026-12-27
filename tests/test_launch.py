@@ -22,7 +22,7 @@ from PySide6 import QtCore, QtWidgets
 from fakes import small_demo
 from pet_projection_data_visualization import app as app_module
 from pet_projection_data_visualization.view.window import ViewerWindow
-from pet_projection_data_visualization.viewmodel import LoadMessage
+from pet_projection_data_visualization.viewmodel import LoadMessage, ViewerViewModel
 
 GIVE_UP_MS = 30_000  # a launch that does not return by itself is ended, so that the test fails instead of hanging
 
@@ -390,7 +390,7 @@ def test_an_error_in_the_callers_own_code_does_not_keep_the_viewer(opened, monke
 
 
 CTRL_C_SCRIPT = """
-import signal, sys
+import os, signal, sys
 signal.signal(signal.SIGINT, signal.default_int_handler)  # as in a terminal, also if the test run ignores Ctrl-C
 from PySide6 import QtCore, QtWidgets
 from pet_projection_data_visualization.app import launch
@@ -414,7 +414,8 @@ if sys.argv[1] == "nested":
 else:
     run()
 open_windows = [w for w in app.topLevelWidgets() if w.isVisible()]
-print(result, open_windows, signal.getsignal(signal.SIGINT) is signal.default_int_handler)
+print(result, open_windows, signal.getsignal(signal.SIGINT) is signal.default_int_handler, flush=True)
+os._exit(0)  # PySide6 can crash while Python shuts down
 """
 
 
@@ -432,6 +433,49 @@ def test_ctrl_c_closes_the_window_and_interrupts_the_script(tmp_path: Path, wher
             script.kill()
     assert out == "['interrupted'] [] True\n"
     assert (tmp_path / "viewer.ini").exists()  # closed as by hand: the settings are saved
+
+
+@pytest.fixture
+def pythons_ctrl_c():
+    """Python's own handler, also if the test run ignores Ctrl-C."""
+    before = signal.signal(signal.SIGINT, signal.default_int_handler)
+    yield
+    signal.signal(signal.SIGINT, before)
+
+
+def test_ctrl_c_frees_everything_too(opened, pythons_ctrl_c):
+    QtCore.QTimer.singleShot(0, lambda: signal.raise_signal(signal.SIGINT))
+    with pytest.raises(KeyboardInterrupt) as caught:
+        app_module.launch(small_demo())
+    assert _all_freed(opened)
+    assert caught.value.__traceback__ is not None  # held until here, with its frames
+
+
+def test_ctrl_c_while_loading_is_not_lost(monkeypatch, pythons_ctrl_c, gave_up):
+    def load(self: ViewerViewModel, obj: object, load=ViewerViewModel.load) -> bool:
+        signal.raise_signal(signal.SIGINT)
+        return load(self, obj)
+
+    monkeypatch.setattr(ViewerViewModel, "load", load)
+    with pytest.raises(KeyboardInterrupt):
+        app_module.launch(small_demo())  # no one closes the window
+    assert not gave_up
+
+
+def test_a_second_ctrl_c_interrupts_code_that_does_not_end(opened, pythons_ctrl_c):
+    interrupted: list[bool] = []
+
+    def busy() -> None:
+        signal.raise_signal(signal.SIGINT)
+        try:
+            signal.raise_signal(signal.SIGINT)
+        except KeyboardInterrupt:
+            interrupted.append(True)
+
+    QtCore.QTimer.singleShot(0, busy)
+    with pytest.raises(KeyboardInterrupt):
+        app_module.launch(small_demo())
+    assert interrupted == [True]
 
 
 def _own_handler(_signal: int, _frame: object) -> None:

@@ -172,8 +172,8 @@ def _run_until_closed(app: QtWidgets.QApplication, window: ViewerWindow) -> int:
 @contextmanager
 def _ctrl_c_closes(window: ViewerWindow) -> Generator[None, None, None]:
     """Close ``window`` at Ctrl-C, and raise the ``KeyboardInterrupt`` once its event loop has ended. Python's own
-    handler would raise it in whichever Qt slot runs next, where PySide prints it and goes on. Another handler than
-    Python's own is the caller's, and stays."""
+    handler would raise it in whichever Qt slot runs next, where PySide prints it and goes on. A second Ctrl-C does
+    that, to interrupt a slot that does not end. Another handler than Python's own is the caller's, and stays."""
     if signal.getsignal(signal.SIGINT) is not signal.default_int_handler:
         yield
         return
@@ -183,6 +183,8 @@ def _ctrl_c_closes(window: ViewerWindow) -> Generator[None, None, None]:
 
     def on_ctrl_c(_signal: int, _frame: object) -> None:
         nonlocal pressed
+        if pressed:  # the window has not closed yet: get out of whatever keeps Python busy
+            raise KeyboardInterrupt
         pressed = True  # no more here: this runs in the middle of any Python code, such as a paint event
 
     def close_if_pressed() -> None:
@@ -215,12 +217,12 @@ def _show_viewer(
     # only macOS sends QFileOpenEvent
     handler = install_file_open_handler(app, vm, window) if sys.platform == "darwin" else None
     try:
-        if demo:
-            vm.load_demo()
-        elif projdata is not None:
-            vm.load(projdata)
-        window.show()
-        with _ctrl_c_closes(window):
+        with _ctrl_c_closes(window):  # also while loading, which runs Qt slots too
+            if demo:
+                vm.load_demo()
+            elif projdata is not None:
+                vm.load(projdata)
+            window.show()
             return _run_until_closed(app, window)
     finally:
         if handler is not None:
@@ -269,7 +271,8 @@ def launch(
     freed, first.
     ``restart_on_save`` is for the command line, see ``build``.
 
-    Ctrl-C closes the window and raises ``KeyboardInterrupt``, unless the caller has replaced Python's handler for it.
+    Ctrl-C closes the window and raises ``KeyboardInterrupt``, unless the caller has replaced Python's handler for it
+    (as ``asyncio.run`` does). While the viewer or the caller's own code is busy, a second Ctrl-C interrupts that.
 
     Raises ``RuntimeError`` when called from a thread other than the main one, where Qt's windows can crash Python,
     and on Linux when there is no display, where Qt would end Python.

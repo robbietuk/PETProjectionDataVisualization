@@ -227,7 +227,8 @@ Import and call `launch` in the main thread. Called from another one, such as a 
 prompt, it raises a `RuntimeError`, because Qt's windows only work in the main thread. To keep the prompt, start the
 viewer from a terminal.
 
-Ctrl-C closes the window and raises a `KeyboardInterrupt`, unless your program handles Ctrl-C itself.
+Ctrl-C closes the window and raises a `KeyboardInterrupt`, unless your program handles Ctrl-C itself, as `asyncio.run`
+does. While a file is being read, the window closes after that; press Ctrl-C again to stop sooner.
 
 On Linux without a display, such as over SSH or in a notebook on a server, `launch` raises a `RuntimeError` too.
 
