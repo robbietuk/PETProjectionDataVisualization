@@ -97,10 +97,20 @@ class _Types:
         for part in _parts(annotation) if annotation is not None else ():
             if isinstance(part, ast.Name) and part.id in self._aliases:
                 found += self.given_to_callback(self._aliases[part.id])
-            elif isinstance(part, ast.Subscript) and re.search(r"\bCallable$", ast.unparse(part.value)):
-                if isinstance(part.slice, ast.Tuple):
-                    found += self.in_type(part.slice.elts[0])
+            elif (
+                isinstance(part, ast.Subscript)
+                and isinstance(part.slice, ast.Tuple)
+                and re.search(r"\bCallable$", ast.unparse(part.value))
+            ):
+                found += self.in_type(part.slice.elts[0])
         return sorted(set(found))
+
+
+def _annotated_attributes(method: ast.AST) -> Iterator[tuple[ast.AnnAssign, str]]:
+    """``self.data: ProjDataset = data``."""
+    for node in ast.walk(method):
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Attribute):
+            yield node, node.target.attr
 
 
 def _public_members(owner: ast.ClassDef) -> Iterator[tuple[ast.stmt, str, ast.AST | None]]:
@@ -112,10 +122,9 @@ def _public_members(owner: ast.ClassDef) -> Iterator[tuple[ast.stmt, str, ast.AS
         elif isinstance(member, _Function):
             if not member.name.startswith("_"):
                 yield member, member.name, member.returns
-            for inner in ast.walk(member):  # self.data: ProjDataset = data
-                if isinstance(inner, ast.AnnAssign) and isinstance(inner.target, ast.Attribute):
-                    if not inner.target.attr.startswith("_"):
-                        yield inner, inner.target.attr, inner.annotation
+            for inner, name in _annotated_attributes(member):
+                if not name.startswith("_"):
+                    yield inner, name, inner.annotation
 
 
 def _pairs(target: ast.expr, value: ast.expr) -> list[tuple[ast.expr, ast.expr]]:
@@ -165,10 +174,11 @@ def _givers(classes: frozenset[str]) -> tuple[set[str], set[str]]:
                     if types.in_type(node.returns) and not node.name.startswith("__"):
                         is_property = any(ast.unparse(d).endswith("property") for d in node.decorator_list)
                         (values if is_property else functions).add(f"{scope}.{node.name}")
-                    for inner in ast.walk(node):
-                        if isinstance(inner, ast.AnnAssign) and isinstance(inner.target, ast.Attribute):
-                            if types.in_type(inner.annotation):
-                                values.add(f"{scope}.{inner.target.attr}")
+                    values.update(
+                        f"{scope}.{name}"
+                        for inner, name in _annotated_attributes(node)
+                        if types.in_type(inner.annotation)
+                    )
                 elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
                     if types.in_type(node.annotation):
                         values.add(f"{scope}.{node.target.id}")
@@ -283,27 +293,43 @@ class _ModelObjects(LocalValues):
             "from .model.dataset import ProjDataset as D\n"
             "class V:\n    def __init__(self, d: 'D') -> None:\n        self.data: D = d"
         ),
-        f"from {PKG}.model import ProjDataset\nclass V:\n    def __init__(self):\n"
-        "        self._dataset: ProjDataset | None = None\n    def show(self):\n        self.dataset = self._dataset",
-        f"from {PKG}.model import ProjDataset\nclass V:\n    def show(self, data: ProjDataset):\n"
-        "        self.name, self.data = data.info.name, data",
+        (
+            f"from {PKG}.model import ProjDataset\nclass V:\n    def __init__(self):\n"
+            "        self._dataset: ProjDataset | None = None\n    def show(self):\n        self.dataset = self._dataset"
+        ),
+        (
+            f"from {PKG}.model import ProjDataset\nclass V:\n    def show(self, data: ProjDataset):\n"
+            "        self.name, self.data = data.info.name, data"
+        ),
         f"from {PKG} import model\nclass V:\n    @property\n    def selection(self) -> model.Selection: ...",
         f"import {PKG}.model as m\nclass V:\n    selection: m.Selection | None = None",
         f"from {PKG}.model import Selection\nCurrent = Selection | None\nclass V:\n    def current(self) -> Current: ...",
         f"from {PKG}.model import Selection\ntype Current = Selection | None\nclass V:\n    def current(self) -> Current: ...",
-        f"from {PKG}.model import Selection\nfrom collections.abc import Callable\n"
-        "class V:\n    def __init__(self, on_change: Callable[[Selection], None]) -> None: ...",
-        f"from {PKG}.model import Selection\nfrom collections.abc import Callable\nSink = Callable[[Selection], None]\n"
-        "class V:\n    def subscribe(self, sink: Sink | None) -> None: ...",
+        (
+            f"from {PKG}.model import Selection\nfrom collections.abc import Callable\n"
+            "class V:\n    def __init__(self, on_change: Callable[[Selection], None]) -> None: ..."
+        ),
+        (
+            f"from {PKG}.model import Selection\nfrom collections.abc import Callable\nSink = Callable[[Selection], None]\n"
+            "class V:\n    def subscribe(self, sink: Sink | None) -> None: ..."
+        ),
         f"from {PKG}.model import Selection\ndef current() -> Selection: ...",
-        f"from {PKG}.model import SliceImage\nclass _Rendered:\n    image: SliceImage\n"
-        "class V:\n    rendered: Observed[_Rendered | None] = Observed(None)",
-        f"from {PKG}.model import ProjDataset\nclass V:\n    def show(self, data: ProjDataset):\n"
-        "        sel = data.info\n        self.info = sel",
-        f"from {PKG}.model import Selection\nclass V:\n    def show(self, all: list[Selection]):\n"
-        "        for one in all:\n            self.last = one",
-        f"from {PKG}.model import ProjDataInfo, Selection\nclass V:\n    def show(self, info: ProjDataInfo):\n"
-        "        self.current = Selection.initial(info)",
+        (
+            f"from {PKG}.model import SliceImage\nclass _Rendered:\n    image: SliceImage\n"
+            "class V:\n    rendered: Observed[_Rendered | None] = Observed(None)"
+        ),
+        (
+            f"from {PKG}.model import ProjDataset\nclass V:\n    def show(self, data: ProjDataset):\n"
+            "        sel = data.info\n        self.info = sel"
+        ),
+        (
+            f"from {PKG}.model import Selection\nclass V:\n    def show(self, all: list[Selection]):\n"
+            "        for one in all:\n            self.last = one"
+        ),
+        (
+            f"from {PKG}.model import ProjDataInfo, Selection\nclass V:\n    def show(self, info: ProjDataInfo):\n"
+            "        self.current = Selection.initial(info)"
+        ),
         f"from {PKG}.model import Selection\nclass Shown(Selection): ...",
     ],
     good=[
@@ -314,16 +340,26 @@ class _ModelObjects(LocalValues):
         f"from {PKG}.model import SliceImage\ndef describe(image: SliceImage) -> str: ...",
         f"from {PKG}.model import SliceImage\nclass _Rendered:\n    image: SliceImage",
         f"from {PKG}.model import StirCheck\nclass Service(Protocol):\n    def test(self) -> StirCheck: ...",
-        f"from {PKG}.model import ProjDataset\nclass V:\n    def show(self, data: ProjDataset):\n"
-        "        self.name, self._data = data.info.name, data\n        self.lo = data.info.min_tof",
-        f"from {PKG}.model import ProjDataset\nfrom collections.abc import Callable\n"
-        "class V:\n    def __init__(self, open_file: Callable[[str], ProjDataset]) -> None:\n        self._open = open_file",
-        f"from {PKG}.model import Selection, SliceMode\nclass V:\n    def show(self, sel: Selection):\n"
-        "        self.is_sinogram = sel.slice_mode is SliceMode.SINOGRAM\n        self.mode = sel.slice_mode.name",
-        f"from {PKG}.model import Selection\nclass V:\n    def show(self, sel: Selection):\n"
-        "        self.text = describe(sel)\n        self.all = [describe(one) for one in (sel, sel)]",
-        f"from {PKG}.model import Selection\nclass _Helper:\n    def current(self) -> Selection: ...\n"
-        "class V:\n    def __init__(self) -> None:\n        self._helper = _Helper()",
+        (
+            f"from {PKG}.model import ProjDataset\nclass V:\n    def show(self, data: ProjDataset):\n"
+            "        self.name, self._data = data.info.name, data\n        self.lo = data.info.min_tof"
+        ),
+        (
+            f"from {PKG}.model import ProjDataset\nfrom collections.abc import Callable\n"
+            "class V:\n    def __init__(self, open_file: Callable[[str], ProjDataset]) -> None:\n        self._open = open_file"
+        ),
+        (
+            f"from {PKG}.model import Selection, SliceMode\nclass V:\n    def show(self, sel: Selection):\n"
+            "        self.is_sinogram = sel.slice_mode is SliceMode.SINOGRAM\n        self.mode = sel.slice_mode.name"
+        ),
+        (
+            f"from {PKG}.model import Selection\nclass V:\n    def show(self, sel: Selection):\n"
+            "        self.text = describe(sel)\n        self.all = [describe(one) for one in (sel, sel)]"
+        ),
+        (
+            f"from {PKG}.model import Selection\nclass _Helper:\n    def current(self) -> Selection: ...\n"
+            "class V:\n    def __init__(self) -> None:\n        self._helper = _Helper()"
+        ),
         f"from {PKG}.model import Selection\ndef _current() -> Selection: ...",
     ],
 )
