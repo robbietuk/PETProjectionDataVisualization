@@ -7,7 +7,9 @@ The real-STIR variant lives in test_real_stir_integration.py and reuses ``check_
 import numpy as np
 import pytest
 
-from fakes import FakeHandle, FakeProjData, FakeProjDataIndicesOnly, make_fake_stir, small_demo
+from fakes import FakeHandle, FakeProjData, FakeProjDataIndicesOnly, FakeScanner, make_fake_stir, small_demo
+from helpers import need
+from pet_projection_data_visualization.model import GeometryNote, ScannerGeometry
 from pet_projection_data_visualization.stir_interface import ProjDataLayout, StirProjDataHandle
 from pet_projection_data_visualization.stir_interface.swig_gateway import SwigStirGateway
 
@@ -23,6 +25,18 @@ def check_handle_contract(h: StirProjDataHandle) -> None:
     assert all(lo <= hi for lo, hi in lay.axial_ranges.values())
     meta = h.metadata()
     assert all(isinstance(k, str) and isinstance(v, str) for k, v in meta.items())
+
+    geometry = h.geometry()  # the geometry, for every bin, or a note saying why there is none
+    if isinstance(geometry, ScannerGeometry):
+        for seg, (lo, hi) in lay.axial_ranges.items():
+            for view, axial, tangential in (
+                (lay.min_view, lo, lay.min_tangential),
+                (lay.max_view, hi, lay.max_tangential),
+            ):
+                assert need(geometry.lor_ends(seg, view, axial, tangential)).shape == (2, 3)
+        assert (geometry.k is not None) == (lay.max_tof > lay.min_tof)
+    else:
+        assert isinstance(geometry, GeometryNote)
 
     n_view = lay.max_view - lay.min_view + 1
     n_tang = lay.max_tangential - lay.min_tangential + 1
@@ -54,6 +68,11 @@ def _swig_over_fake_stir():
     return SwigStirGateway(stir_module=make_fake_stir(pd)).wrap(pd)
 
 
+def _swig_over_fake_stir_with_geometry():
+    pd = FakeProjData(scanner=FakeScanner())
+    return SwigStirGateway(stir_module=make_fake_stir(pd)).wrap(pd)
+
+
 def _swig_over_fake_stir_indices_only():
     pd = FakeProjDataIndicesOnly()
     return SwigStirGateway(stir_module=make_fake_stir(pd)).wrap(pd)
@@ -61,8 +80,8 @@ def _swig_over_fake_stir_indices_only():
 
 @pytest.mark.parametrize(
     "make",
-    [_fake_handle, _swig_over_fake_stir, _swig_over_fake_stir_indices_only],
-    ids=["fake-handle", "swig-gateway-fake-stir", "swig-gateway-segment-indices-only"],
+    [_fake_handle, _swig_over_fake_stir, _swig_over_fake_stir_with_geometry, _swig_over_fake_stir_indices_only],
+    ids=["fake-handle", "swig-gateway-fake-stir", "swig-gateway-with-geometry", "swig-gateway-segment-indices-only"],
 )
 def test_handle_contract(make):
     check_handle_contract(make())

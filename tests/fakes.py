@@ -4,10 +4,12 @@
 from __future__ import annotations
 
 import dataclasses
+import math
 import types
 
 import numpy as np
 
+from helpers import need
 from pet_projection_data_visualization.model import ProjDataInfo
 from pet_projection_data_visualization.sources import ArraySource, make_demo_source
 from pet_projection_data_visualization.stir_interface import ProjDataLayout
@@ -28,7 +30,13 @@ def shifted_tof_source(min_tof: int, **kw) -> ArraySource:
     """A small TOF demo whose TOF bins start at ``min_tof`` (STIR numbers them around zero)."""
     src = small_demo(**kw)
     n = src.info.num_tof_bins
-    src.info = dataclasses.replace(src.info, min_tof=min_tof, max_tof=min_tof + n - 1, name=f"tof from {min_tof}")
+    src.info = dataclasses.replace(
+        src.info,
+        min_tof=min_tof,
+        max_tof=min_tof + n - 1,
+        name=f"tof from {min_tof}",
+        geometry=dataclasses.replace(need(src.info.geometry), min_tof=min_tof),
+    )
     return src
 
 
@@ -136,6 +144,9 @@ class FakeHandle:
         self.sinogram_reads = getattr(self, "sinogram_reads", 0) + 1
         return self._src.get_sinogram(segment, axial, tof_bin)
 
+    def geometry(self):
+        return self._src.info.geometry or self._src.info.geometry_note
+
 
 class FakeGateway:
     def __init__(self, source: ArraySource | None = None):
@@ -174,17 +185,102 @@ class FakeSegment(FakeArray):
         return FakeArray(self._truth[:, axial, :])
 
 
-class FakeProjData:
-    """Segments -1..1, 4 views, 5 tangential (-2..2), TOF bins -1..1; axial 3 + (1 - |s|)."""
+class FakeScanner:
+    """What the gateway asks a ``stir.Scanner``. ``kind=None``: a STIR without ``get_scanner_geometry``."""
 
-    def __init__(self, transpose: bool = False):
+    def __init__(self, radius=100.0, rings=4, detectors=32, spacing=5.0, kind="Cylindrical", crystals=(4, 2)):
+        self._radius, self._rings, self._detectors, self._spacing = radius, rings, detectors, spacing
+        self._kind, self._crystals = kind, crystals
+
+    def get_name(self):
+        return "Fake"
+
+    def get_effective_ring_radius(self):
+        return self._radius
+
+    def get_num_rings(self):
+        return self._rings
+
+    def get_ring_spacing(self):
+        return self._spacing
+
+    def get_num_detectors_per_ring(self):
+        return self._detectors
+
+    def get_intrinsic_azimuthal_tilt(self):
+        return 0.1
+
+    def get_scanner_geometry(self):
+        if self._kind is None:
+            raise AttributeError("get_scanner_geometry")
+        return self._kind
+
+    def _crystals_per_block(self):
+        if self._crystals is None:
+            raise AttributeError("get_num_..._crystals_per_block")
+        return self._crystals
+
+    def get_num_transaxial_crystals_per_block(self):
+        return self._crystals_per_block()[0]
+
+    def get_num_axial_crystals_per_block(self):
+        return self._crystals_per_block()[1]
+
+    def get_num_transaxial_blocks(self):
+        raise AssertionError("crashes the whole process on an unknown scanner: must not be called")
+
+
+class FakeProjDataInfo:
+    """Where the bins of ``FakeProjData`` lie. s0 is not 0, as with an even number of tangential positions."""
+
+    PHI0, S0, HALF_DISTANCE, SAMPLING = 0.1, 3.0, 10.0, 5.0
+
+    def __init__(self, scanner: FakeScanner):
+        self.scanner = scanner
+
+    def get_scanner(self):
+        return self.scanner
+
+    def get_phi(self, b):
+        return self.PHI0 + b.view * math.pi / 4
+
+    def get_s(self, b):
+        return self.S0 + 20.0 * b.tangential
+
+    def get_sampling_in_m(self, b):
+        return self.SAMPLING
+
+    def get_m(self, b):
+        raise AssertionError("ends the whole process for some trimmed data: must not be called")
+
+    def get_tantheta(self, b):
+        return self.HALF_DISTANCE * b.segment / math.sqrt(100.0**2 - self.get_s(b) ** 2)
+
+    def get_k(self, b):
+        return 40.0 * b.tof
+
+    def get_min_ring_difference(self, segment):
+        return 2 * segment
+
+    get_max_ring_difference = get_min_ring_difference
+
+
+class FakeProjData:
+    """Segments -1..1, 4 views, 5 tangential (-2..2), TOF bins -1..1; axial 3 + (1 - |s|).
+    With a ``scanner`` it also knows where its bins lie."""
+
+    def __init__(self, transpose: bool = False, scanner: FakeScanner | None = None):
+        if scanner is not None:
+            self.get_proj_data_info = lambda: FakeProjDataInfo(scanner)
         rng = np.random.default_rng(0)
         self.data = {
             (s, t): rng.random((4, 3 + (1 - abs(s)), 5)).astype(np.float32) for s in (-1, 0, 1) for t in (-1, 0, 1)
         }
         self.transpose = transpose
 
-    get_min_segment_num = lambda self: -1  # noqa: E731
+    def get_min_segment_num(self) -> int:
+        return -1
+
     get_max_segment_num = lambda self: 1  # noqa: E731
     get_min_view_num = lambda self: 0  # noqa: E731
     get_max_view_num = lambda self: 3  # noqa: E731
@@ -193,10 +289,10 @@ class FakeProjData:
     get_min_tof_pos_num = lambda self: -1  # noqa: E731
     get_max_tof_pos_num = lambda self: 1  # noqa: E731
 
-    def get_min_axial_pos_num(self, segment):
+    def get_min_axial_pos_num(self, segment) -> int:
         return 0
 
-    def get_max_axial_pos_num(self, segment):
+    def get_max_axial_pos_num(self, segment) -> int:
         return 3 + (1 - abs(segment)) - 1
 
     def get_segment_by_view(self, seg_or_idx, tof=0):
@@ -223,6 +319,10 @@ def make_fake_stir(pd: FakeProjData):
         def __init__(self, seg, tof):
             self.seg, self.tof = seg, tof
 
+    class Bin:
+        def __init__(self, segment, view, axial, tangential, tof=0):
+            self.segment, self.view, self.axial, self.tangential, self.tof = segment, view, axial, tangential, tof
+
     class ProjData:
         @staticmethod
         def read_from_file(name):
@@ -230,7 +330,7 @@ def make_fake_stir(pd: FakeProjData):
                 raise RuntimeError("no such file")
             return pd
 
-    return types.SimpleNamespace(SegmentIndices=SegmentIndices, ProjData=ProjData)
+    return types.SimpleNamespace(SegmentIndices=SegmentIndices, ProjData=ProjData, Bin=Bin)
 
 
 def one_value_at_axial_0(value: float, others: float = 200.0) -> ArraySource:
