@@ -92,6 +92,17 @@ def test_axis_order_matches_stirs_own_accessors(projdata: str):
             )
 
 
+def test_each_sinogram_is_that_axial_position_of_the_segment(projdata: str):
+    """The hover profile reads single sinograms, the slices whole segments."""
+    src = open_stir_source(projdata, gateway=SwigStirGateway(stir_module=stir))
+    for s in src.info.segments:
+        first, last = src.info.axial_range(s)
+        for k in src.info.tof_bins:
+            segment = src.get_segment(s, k)
+            for axial in {first, (first + last) // 2, last}:
+                np.testing.assert_array_equal(src.get_sinogram(s, axial, k), segment[:, axial - first])
+
+
 def test_viewer_stack_on_real_data(projdata: str):
     src = open_stir_source(projdata, gateway=SwigStirGateway(stir_module=stir))
     ds = ProjDataset(src)
@@ -192,6 +203,17 @@ def test_tof_sum_is_the_sum_over_bins_and_the_profile_has_one_value_per_bin(tof_
     if generated:
         fill_value = load_script("make_tof_projdata").fill_value
         np.testing.assert_array_equal(prof, [fill_value(0, k) for k in i.tof_bins])
+
+
+def test_tof_profile_read_by_sinogram_equals_the_one_from_whole_segments(tof_file: tuple[str, bool]):
+    src = open_stir_source(tof_file[0], gateway=SwigStirGateway(stir_module=stir))
+    i = src.info
+    view, tang = (i.min_view + i.max_view) // 2, (i.min_tangential + i.max_tangential) // 2
+    for s in i.segments:
+        axial = i.axial_range(s)[1]
+        from_segments = [src.get_segment(s, k)[view - i.min_view, -1, tang - i.min_tangential] for k in i.tof_bins]
+        fresh = ProjDataset(src)  # nothing cached: a data set that has read the segments takes the profile from them
+        np.testing.assert_array_equal(fresh.tof_profile(s, view, axial, tang), from_segments)
 
 
 def test_the_rest_of_a_cut_file_can_be_read_after_a_failed_read(tof_file: tuple[str, bool], tmp_path: pathlib.Path):
