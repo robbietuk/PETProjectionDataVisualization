@@ -56,8 +56,6 @@ from .styling import (
 from .theme import DARK, GAP, GUTTER, Palette
 from .tof_plot import TofViewBox
 
-pg.setConfigOptions(imageAxisOrder="row-major", antialias=True)  # numpy rows -> screen rows
-
 COLOUR_STEPS = 512  # in the colour table; what pyqtgraph takes for an image of floats
 PLOT_COLUMN_WIDTH = (
     300 + 2 * GUTTER
@@ -231,9 +229,11 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.plot.setMouseEnabled(x=False, y=False)
         self.plot.setMenuEnabled(False)
         self.plot.hideButtons()
-        self.img = pg.ImageItem()
+        self.img = pg.ImageItem(axisOrder="row-major")  # numpy rows -> screen rows, whatever pyqtgraph's default is
         self.plot.addItem(self.img)
         self.hist = pg.HistogramLUTItem()  # the colour bar
+        for curve in self.hist.plots:
+            curve.setData(antialias=True)
         self.hist.setImageItem(self.img)
         disable_gradient_menu(self.hist)
         self.glw.addItem(self.hist, row=0, col=1)
@@ -244,7 +244,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.glw.left.connect(self.vm.hover_leave)
         self.plot.scene().sigMouseClicked.connect(self._on_mouse_clicked)
         # the frozen LOR (a click) and the free line of the line profile, drawn on the image
-        self.freeze_marker = pg.ScatterPlotItem(symbol="+", size=22)
+        self.freeze_marker = pg.ScatterPlotItem(symbol="+", size=22, antialias=True)
         self.freeze_marker.setZValue(10)
         self.plot.addItem(self.freeze_marker)
         self.free_roi = pg.LineSegmentROI([(0.0, 0.0), (1.0, 1.0)], movable=True, rotatable=False, resizable=False)
@@ -253,7 +253,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.free_roi.sigRegionChangeFinished.connect(self._on_free_line_moved)
         self.plot.addItem(self.free_roi)
         # the row or column the line profile reads, drawn on the image; it follows the cursor (or the frozen LOR)
-        self.line_path = pg.PlotDataItem()
+        self.line_path = pg.PlotDataItem(antialias=True)
         self.line_path.setZValue(9)
         self.line_path.setVisible(False)
         self.plot.addItem(self.line_path)
@@ -412,7 +412,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.tof_title = self._caption(NO_PROFILE)
         self.tof_context = self._caption("")  # while TOF is collapsed: the plot is context
         self.tof_context.setVisible(False)
-        self.tof_curve = self.tof_plot.plot([], [], symbol="o", symbolSize=7)
+        self.tof_curve = self.tof_plot.plot([], [], antialias=True, symbol="o", symbolSize=7)
         self.tof_marker_line = pg.InfiniteLine(angle=90, movable=False)
         self.tof_plot.addItem(self.tof_marker_line)
         self.tof_reference_line = pg.InfiniteLine(angle=0, movable=False)  # the Sum/Mean/Max the image shows
@@ -449,7 +449,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.line_plot.getPlotItem().setMenuEnabled(False)
         self.line_plot.setLabel("left", "value")
         self.line_plot.setMinimumHeight(150)
-        self.line_curve = self.line_plot.plot([], [], connect="finite")
+        self.line_curve = self.line_plot.plot([], [], antialias=True, connect="finite")
         self.line_curve.setZValue(5)  # above the per-TOF-bin curves
         self.overlay_curves: list[pg.PlotDataItem] = []
         self.line_dock.body.addWidget(self.line_plot, 1)
@@ -803,7 +803,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         while len(self.overlay_curves) > len(curves):
             self.line_plot.removeItem(self.overlay_curves.pop())
         while len(self.overlay_curves) < len(curves):
-            curve = self.line_plot.plot([], [], connect="finite", pen=self._overlay_pen())
+            curve = self.line_plot.plot([], [], antialias=True, connect="finite", pen=self._overlay_pen())
             self.overlay_curves.append(curve)
         for curve, (x, y) in zip(self.overlay_curves, curves, strict=True):
             curve.setData(list(x), list(y))

@@ -31,8 +31,6 @@ from helpers import need
 from pet_projection_data_visualization.app import write_file
 from pet_projection_data_visualization.model import SliceMode
 from pet_projection_data_visualization.sources import ArraySource
-from pet_projection_data_visualization.view.styling import apply_theme
-from pet_projection_data_visualization.view.theme import DARK
 from pet_projection_data_visualization.view.window import ViewerWindow
 from pet_projection_data_visualization.viewmodel import (
     EMPTY_PAGE_HINT,
@@ -82,7 +80,6 @@ def files():
 @pytest.fixture
 def empty_win(app: QtWidgets.QApplication, files: Files):
     """The window before any data is loaded, in the theme the viewer starts with."""
-    apply_theme(app, DARK)
     w = ViewerWindow(ViewerViewModel(files.as_source, demo_factory=files.demo, write_file=write_file))
     w.resize(1320, 840)
     w.show()
