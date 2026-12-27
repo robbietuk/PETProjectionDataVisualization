@@ -55,9 +55,10 @@ def test_macos_distribution_offers_a_per_user_install_for_one_processor():
 
 @pytest.fixture
 def make(tmp_path):
-    """make(version, libraries): an installer for a stand-in app that prints its version and holds these libraries."""
+    """make(version, libraries): an installer for a stand-in app that prints its version and holds these libraries.
+    With ``foreign`` root builds it from files of user 1001; any other user is already a stranger to root."""
 
-    def build(version, libraries=()):
+    def build(version, libraries=(), *, foreign=False):
         bundle = tmp_path / version / mi.NAME
         (bundle / "_internal").mkdir(parents=True)
         for name in (version, *libraries):
@@ -65,7 +66,7 @@ def make(tmp_path):
         exe = bundle / mi.NAME
         exe.write_text(f"#!/bin/sh\necho {version}\n", encoding="utf-8")
         exe.chmod(0o755)
-        if AS_ROOT:  # as built by somebody else, which any other user already is
+        if foreign and AS_ROOT:
             for path in (bundle, *bundle.rglob("*")):
                 os.chown(path, 1001, 1001)
         out = tmp_path / f"{version}.run"
@@ -108,7 +109,7 @@ def test_linux_install_update_and_uninstall(tmp_path, make):
 @linux_only
 def test_linux_archive_belongs_to_root(make):
     """Issue #145: the build machine's user is a stranger on the computer it is installed on."""
-    with make("2026.12.0").open("rb") as f:
+    with make("2026.12.0", foreign=True).open("rb") as f:
         for _ in range(mi.linux_header("", "").count("\n")):
             f.readline()
         with tarfile.open(fileobj=f, mode="r|gz") as tar:
@@ -127,7 +128,7 @@ def test_linux_install_as_root_belongs_to_root(tmp_path, make, monkeypatch):
 
     monkeypatch.setattr(mi.shutil, "make_archive", pack_with_builder)
     prefix = tmp_path / "usr"
-    r = _sh(make("2026.12.0"), "--prefix", prefix, home=tmp_path)
+    r = _sh(make("2026.12.0", foreign=True), "--prefix", prefix, home=tmp_path)
     assert r.returncode == 0, r.stderr
     installed = [prefix, *prefix.rglob("*")]
     assert prefix / "opt" / mi.NAME / "_internal" / "2026.12.0" in installed
