@@ -329,6 +329,58 @@ def test_frozen_profiles_follow_the_slice_with_the_cursor_on_the_image():
     assert np.allclose(need(pane.line_profile).y, need(pane._dataset).slice(need(pane._selection)).data[row, :])
 
 
+def _fail_tof_profiles(monkeypatch, failures):
+    """The next ``failures`` TOF profile reads fail; returns the list of all reads."""
+    reads: list[tuple] = []
+    read = ProjDataset.tof_profile
+
+    def flaky(self, *lor):
+        reads.append(lor)
+        if len(reads) <= failures:
+            raise OSError("disk went away")
+        return read(self, *lor)
+
+    monkeypatch.setattr(ProjDataset, "tof_profile", flaky)
+    return reads
+
+
+def test_a_tof_profile_that_failed_is_read_again_on_the_same_pixel(monkeypatch):
+    pane, _ = _pane()
+    reads = _fail_tof_profiles(monkeypatch, failures=1)
+    (x, y), _ = _centre(pane)
+    pane.hover_at(x, y)
+    assert pane.tof_profile is None
+    pane.hover_at(x + 0.1, y)  # still the same pixel
+    assert pane.tof_profile is not None and len(reads) == 2 and reads[0] == reads[1]
+    pane.hover_at(x, y)  # it is there now: not read again
+    assert len(reads) == 2
+
+
+def test_a_tof_profile_that_failed_for_a_new_slice_is_reported_once_and_read_again_on_hover(monkeypatch):
+    errors: list[str] = []
+    pane = ProjectionPaneViewModel(on_error=errors.append)
+    pane.show_dataset(ProjDataset(small_demo()))
+    (x, y), _ = _centre(pane)
+    pane.hover_at(x, y)
+    reads = _fail_tof_profiles(monkeypatch, failures=1)
+    pane.set_value("axial", need(pane._selection).axial + 1)  # the cursor rests on the image
+    assert pane.tof_profile is None and len(reads) == 1 and len(errors) == 1
+    pane.hover_at(x, y)
+    assert pane.tof_profile is not None and len(reads) == 2 and len(errors) == 1
+
+
+def test_hovering_does_not_read_a_failed_tof_profile_again_while_frozen(monkeypatch):
+    pane, _ = _pane()
+    reads = _fail_tof_profiles(monkeypatch, failures=1)
+    (x, y), _ = _centre(pane)
+    pane.click_at(x, y)
+    pane.hover_at(x, y)
+    pane.hover_at(x, y)
+    assert len(reads) == 1 and pane.tof_profile is None
+    pane.release_freeze()  # reads them again itself
+    assert pane.tof_profile is not None
+
+
 # ---- the plot's controls are off the image: the cursor has left it when they are used -------------------------
 def test_changing_the_line_or_overlay_after_the_cursor_left_keeps_the_lor():
     pane, _ = _pane()

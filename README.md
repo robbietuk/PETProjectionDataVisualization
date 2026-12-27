@@ -237,6 +237,9 @@ Two `.npz` layouts are accepted, plus `.npy`:
   positions and TOF bins; the axial size may differ.
 * `.npy`: a single array with the same shape rules, shown as segment 0.
 
+Values are shown as 32-bit floats, like STIR's own data. When that rounds a count above 16,777,216 (2^24), the
+*Data set* panel says so.
+
 ```python
 import numpy as np
 np.savez("data.npz", segment_0=seg0, **{"segment_-1": seg_m1, "segment_1": seg_p1})
@@ -317,7 +320,9 @@ Colour levels (beside the colour bar, *Adaptive | Locked*):
 
 Locking freezes what is on screen, including the colour bar's axis (locking by dragging the histogram does not
 rescale it under the mouse; typed levels and *Global range* fit the axis to the new limits). While locked
-the header shows a chip such as *Levels locked 0 – 3.86*.
+the header shows a chip such as *Levels locked 0 – 3.86*. A slice where every bin is shown with the same value,
+such as an empty one, has no range to lock, so the switch stays on *Adaptive* there: lock on a slice with counts, or
+use *Global range*.
 
 ## Architecture (MVVM)
 

@@ -27,7 +27,6 @@ import numpy as np
 import numpy.typing as npt
 
 from ..model import (
-    GeometryNote,
     ProjDataInfo,
     ProjDataset,
     Selection,
@@ -57,7 +56,8 @@ from .profiles import (
     tof_profile,
 )
 from .readout import DEFAULT_CORNER, Corner, near_for, readout_corner
-from .scanner_boxes import DetectorBoxes, build_boxes
+from .scanner_boxes import DetectorBoxes
+from .scanner_card import NO_CARD, SCANNER_TITLE, scanner_card
 from .scanner_scene import ScannerScene, build_slice, with_lor
 
 _log = logging.getLogger(__name__)
@@ -72,7 +72,6 @@ DIM_LABELS = {
 TOOLBAR_DIMENSIONS: Final = tuple(DIM_LABELS)  # every axis that can have a toolbar row, from top to bottom
 DIM_NOUNS = {dim: label if label.startswith("TOF") else label.lower() for dim, label in DIM_LABELS.items()}
 MIN_FPS, MAX_FPS = 1, 30
-SCANNER_TITLE = "Scanner view"
 
 MessageSink = Callable[[str], None]
 
@@ -166,7 +165,15 @@ def _read_only(data: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:
 
 def _min_span(value: float) -> float:
     """Smallest usable width of a level range starting at ``value`` (for constant data)."""
-    return max(abs(value) * 1e-6, float(np.finfo(np.float32).tiny))
+    if value == 0:
+        return 1.0  # an empty slice
+    return max(abs(value) * 1e-6, 1e-30)  # a narrower range overflows float32 when it is drawn
+
+
+def _has_range(data: npt.NDArray[np.float32]) -> bool:
+    """Do the finite values in ``data`` differ?"""
+    lo, hi = finite_range(data) or (0.0, 0.0)
+    return lo < hi
 
 
 def same_place(cursor: tuple[float, float], old: DisplayImage, new: DisplayImage) -> tuple[float, float]:
@@ -251,6 +258,7 @@ class ProjectionPaneViewModel(ObservableObject):
         self.readout_share = (0.0, 0.0)  # see set_readout_share
         self.data_number = 0  # counts the data sets shown: tells the view one from the next
         self._profile_lor: Lor | None = None  # the LOR the profiles on screen read
+        self._tof_profile_failed = False  # the TOF profile of that LOR could not be read: the next hover tries again
         self._bin_images: tuple[SliceImage, ...] | None = None  # the image in every TOF bin, once the overlay needed it
         self._free_line_axes: tuple[str, str] | None = None  # the image axes the free line was drawn on
         self._free_line_drawn: FreeLine | None = None  # the free line as drawn, before a smaller image cut it
@@ -570,11 +578,19 @@ class ProjectionPaneViewModel(ObservableObject):
     def set_level_mode(self, mode: LevelMode) -> None:
         """ADAPTIVE: levels follow every slice. LOCKED: freeze the levels shown now, so they stay constant
         across every navigation (index, slice mode, TOF bin or reduction, playback, log toggle) until
-        edited or unlocked. Ignored while nothing is loaded."""
+        edited or unlocked. Ignored while nothing is loaded, and refused on a slice of one value (an empty
+        one, say): it has no range, and any made-up one would show the other slices saturated or black."""
         mode = LevelMode(mode)
         if not self._ready() or mode is self.level_mode:
             return
         if mode is LevelMode.LOCKED:
+            if self.image is None or not _has_range(self.image.data):
+                self._on_status(
+                    "Colour levels not locked: every bin was shown with the same value. "
+                    "Lock on a slice with counts, or use Global range"
+                )
+                self._mark_changed("level_mode")  # snap the switch back
+                return
             lo, hi = self._shown_levels()
             self._lock_at(_LevelLock(lo, hi, self.log_display))
         else:
@@ -674,7 +690,7 @@ class ProjectionPaneViewModel(ObservableObject):
             return
         self.pixel_text = formatting.format_pixel(image, row, col, value)
         self.readout = formatting.format_readout(dataset.info, sel, image, row, col, value)
-        if (row, col) != self._last_pixel:
+        if (row, col) != self._last_pixel or self._tof_profile_failed:
             self._last_pixel = (row, col)
             if self._frozen is None:  # frozen profiles keep their LOR while the cursor moves
                 self._update_profiles()
@@ -869,6 +885,7 @@ class ProjectionPaneViewModel(ObservableObject):
     def _update_tof_profile(self) -> None:
         dataset, sel = self._loaded()
         lor = self._profile_lor
+        self._tof_profile_failed = False
         if not dataset.info.is_tof or lor is None or not self.show_tof_profile:
             self.tof_profile = None
         else:
@@ -876,29 +893,13 @@ class ProjectionPaneViewModel(ObservableObject):
                 self.tof_profile = tof_profile(dataset, sel, lor)
             except Exception as exc:  # noqa: BLE001 - the image stays, tell the user why
                 self.tof_profile = None  # not the previous LOR's counts
+                self._tof_profile_failed = True
                 self._profile_failed(f"TOF profile unavailable: {exc}")
 
     def _load_scanner(self, info: ProjDataInfo) -> None:
-        """The scanner of a new data set. A problem with it only costs the 3D view (see ``scanner_note``)."""
         self._scanner_slice = None
         self.scanner_scene = None
-        self.scanner_boxes = None
-        self.scanner_title = SCANNER_TITLE
-        self.scanner_note = formatting.describe_geometry_note(info.geometry_note)
-        if (geometry := info.geometry) is None:
-            return
-        self.scanner_note = formatting.describe_geometry_note(GeometryNote.UNREADABLE)
-        if not info.geometry_fits():
-            _log.warning("%s: the scanner geometry is not that of the data's bins", info.name)
-            return
-        try:
-            self.scanner_boxes = build_boxes(geometry)
-        except Exception:  # noqa: BLE001 - the slices do not need the 3D view
-            _log.warning("%s: no 3D view", info.name, exc_info=True)
-            return
-        self.scanner_note = ""
-        if geometry.invented:
-            self.scanner_title = f"{SCANNER_TITLE} (invented scanner)"
+        self.scanner_boxes, self.scanner_title, self.scanner_note = scanner_card(info)
 
     def _update_scanner_scene(self) -> None:
         dataset, sel = self._loaded()
@@ -914,10 +915,8 @@ class ProjectionPaneViewModel(ObservableObject):
             self.scanner_scene = with_lor(self._scanner_slice[1], geometry, sel, self._profile_lor)
         except Exception:  # noqa: BLE001 - as in _load_scanner; not an error banner for every slice
             _log.warning("%s: no 3D view", dataset.info.name, exc_info=True)
-            self.scanner_boxes = None
             self.scanner_scene = None
-            self.scanner_title = SCANNER_TITLE
-            self.scanner_note = formatting.describe_geometry_note(GeometryNote.UNREADABLE)
+            self.scanner_boxes, self.scanner_title, self.scanner_note = NO_CARD
 
     def _update_line_profile(self) -> None:
         if not self.show_line_profile:

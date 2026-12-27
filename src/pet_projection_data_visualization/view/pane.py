@@ -36,7 +36,7 @@ from ..viewmodel import (
     ProjectionPaneViewModel,
     facing_view,
 )
-from ..viewmodel.pane_viewmodel import SCANNER_TITLE
+from ..viewmodel.scanner_card import SCANNER_TITLE
 from ..viewmodel.scanner_picture import colour_image
 from . import components as ui
 from ._compat import override

@@ -18,6 +18,7 @@ from pet_projection_data_visualization.viewmodel import (
     Role,
     TofDisplay,
     pane_viewmodel,
+    scanner_card,
 )
 from pet_projection_data_visualization.viewmodel.formatting import describe_geometry_note
 
@@ -103,14 +104,14 @@ def test_data_without_geometry_shows_its_note(vm):
     assert vm.scanner_note == "" and vm.scanner_scene is not None
 
 
-def counting(monkeypatch, name, real):
+def counting(monkeypatch, module, name, real):
     calls = []
-    monkeypatch.setattr(pane_viewmodel, name, lambda *args: calls.append(1) or real(*args))
+    monkeypatch.setattr(module, name, lambda *args: calls.append(1) or real(*args))
     return calls
 
 
 def test_hidden_view_builds_nothing(vm, monkeypatch):
-    calls = counting(monkeypatch, "build_slice", pane_viewmodel.build_slice)
+    calls = counting(monkeypatch, pane_viewmodel, "build_slice", pane_viewmodel.build_slice)
     vm.set_show_scanner_view(False)
     vm.step("axial", 1)
     vm.hover_at(2, 4)
@@ -119,8 +120,8 @@ def test_hidden_view_builds_nothing(vm, monkeypatch):
 
 def test_boxes_are_built_once_per_data_set_and_the_slice_once_per_slice(monkeypatch):
     boxes, slices = (
-        counting(monkeypatch, "build_boxes", pane_viewmodel.build_boxes),
-        counting(monkeypatch, "build_slice", pane_viewmodel.build_slice),
+        counting(monkeypatch, scanner_card, "build_boxes", scanner_card.build_boxes),
+        counting(monkeypatch, pane_viewmodel, "build_slice", pane_viewmodel.build_slice),
     )
     vm = pane_with(small_demo())
     for view in range(10):
@@ -139,7 +140,7 @@ def test_a_failing_scene_does_not_stop_the_slice_and_is_logged(monkeypatch, capl
     def fail(*_args):
         raise ValueError("no")
 
-    monkeypatch.setattr(pane_viewmodel, name, fail)
+    monkeypatch.setattr(scanner_card if name == "build_boxes" else pane_viewmodel, name, fail)
     errors = []
     vm = pane_with(small_demo(), ProjectionPaneViewModel(on_error=errors.append))
     vm.step("axial", 1)

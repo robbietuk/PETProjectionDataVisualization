@@ -331,3 +331,10 @@ def make_fake_stir(pd: FakeProjData):
             return pd
 
     return types.SimpleNamespace(SegmentIndices=SegmentIndices, ProjData=ProjData, Bin=Bin)
+
+
+def one_value_at_axial_0(value: float, others: float = 200.0) -> ArraySource:
+    """Counts up to ``others``, except at axial position 0, where every bin holds ``value``."""
+    data = np.random.default_rng(0).random((8, 4, 10), np.float32) * others
+    data[:, 0] = value
+    return ArraySource({0: data})
