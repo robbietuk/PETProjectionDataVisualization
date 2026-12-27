@@ -19,16 +19,19 @@ from .info import ProjDataInfo, ProjDataSource
 from .selection import Selection, SliceMode, TofMode
 from .slices import SliceImage, SliceStats, compute_stats, finite_range
 
-DEFAULT_CACHE_BYTES = 1 << 30  # 1 GiB in total for raw segments, Sum/Mean/Max results and sinograms
+_PlaneReader = Callable[[int, int, int], npt.ArrayLike]  # (segment, axial or view, TOF bin) -> values
+_PlaneKey = tuple[int, bool, int]  # (segment, False, axial) for sinograms, (segment, True, view) for viewgrams
+
+DEFAULT_CACHE_BYTES = 1 << 30  # 1 GiB in total for raw segments, Sum/Mean/Max results and planes of TOF profiles
 
 
 class ProjDataset:
     """Slices of a ``ProjDataSource``, with caches.
 
     ``cache_bytes`` bounds the bytes held by all caches together (raw segments, Sum/Mean/Max results and
-    the sinograms of hovered TOF profiles); the least recently used entries are dropped first and read
-    again when needed. The segment used last and the sinograms of the last TOF profile in it are always
-    kept, even if they are larger. ``None`` means no limit: everything read may stay in memory.
+    the planes, sinograms or viewgrams, of hovered TOF profiles); the least recently used entries are dropped
+    first and read again when needed. The segment used last and the planes of the last TOF profile in it are
+    always kept, even if they are larger. ``None`` means no limit: everything read may stay in memory.
     """
 
     def __init__(self, source: ProjDataSource, cache_bytes: int | None = DEFAULT_CACHE_BYTES) -> None:
@@ -38,12 +41,13 @@ class ProjDataset:
         # (segment, tof_bin) -> array and (segment, tof_mode) -> array; only the bytes are bounded
         self._raw: LRUCache[npt.NDArray[np.float32]] = LRUCache(budget=self.budget)
         self._reduced: LRUCache[npt.NDArray[np.float32]] = LRUCache(budget=self.budget)
-        # (segment, axial) -> sinograms of all bins (tof, views, tangential), for cheap per-LOR TOF profiles.
-        # One entry, because a profile needs all of them: single ones would evict each other in a small budget.
-        self._sinograms: LRUCache[npt.NDArray[np.float32]] = LRUCache(
+        # The sinograms (tof, views, tangential) or viewgrams (tof, axial, tangential) of all bins, for cheap per-LOR
+        # TOF profiles. One entry, because a profile needs all of them: single ones would evict each other in a
+        # small budget.
+        self._planes: LRUCache[npt.NDArray[np.float32]] = LRUCache(
             max(4, 64 // self.info.num_tof_bins), budget=self.budget
         )
-        self._partial: tuple[tuple[int, int], int] | None = None  # (key, bins read) of an incomplete profile
+        self._partial: tuple[_PlaneKey, int] | None = None  # (key, bins read) of an incomplete profile
         self._global: dict[TofMode, tuple[float, float]] = {}
 
     @property
@@ -57,7 +61,7 @@ class ProjDataset:
         return self.budget.nbytes
 
     def drop_unused(self) -> None:
-        """Free the caches except for what is in use: the segment asked for last and the sinograms of the
+        """Free the caches except for what is in use: the segment asked for last and the planes of the
         TOF profile hovered in it. The rest is read again when needed."""
         self.budget.drop_unpinned()
 
@@ -130,9 +134,9 @@ class ProjDataset:
 
     def _pin(self, cache: LRUCache[npt.NDArray[np.float32]], key: tuple[int, int | TofMode]) -> None:
         """Make ``key`` the segment in use. If it was not, let go of the one before and of the TOF profile
-        hovered in it (pinned during playback, its sinograms could push out the bins being played)."""
+        hovered in it (pinned during playback, its planes could push out the bins being played)."""
         if cache.pinned != key:
-            self._raw.pinned = self._reduced.pinned = self._sinograms.pinned = None
+            self._raw.pinned = self._reduced.pinned = self._planes.pinned = None
             cache.pinned = key
         self.budget.enforce()  # what was in use before may not fit now
 
@@ -203,7 +207,7 @@ class ProjDataset:
         screen stays the one in use."""
         keep = self.tof_slices_are_cheap(sel)
         if sel.slice_mode is SliceMode.SINOGRAM and not (keep and self._sinogram_reader() is None):
-            return tuple(replace(image, data=plane) for plane in self._profile_sinograms(sel.segment, sel.axial))
+            return tuple(replace(image, data=plane) for plane in self._profile_planes(sel.segment, False, sel.axial))
         before = self._start_streaming(sel.segment)
         slices: list[SliceImage] = []
         for k in self.info.tof_bins:
@@ -218,15 +222,14 @@ class ProjDataset:
     def tof_slices_are_cheap(self, sel: Selection, all_segments: bool = False) -> bool:
         """Can ``tof_slices`` be asked for one slice after another (of every segment: ``all_segments``) without
         reading a lot again and again? Not if the TOF bins are too large for the cache together, next to
-        what else is in use: the reduction on screen and the sinograms of a TOF profile."""
+        what else is in use: the reduction on screen and the planes of a TOF profile."""
         if self.cache_bytes is None or (sel.slice_mode is SliceMode.SINOGRAM and self._sinogram_reader() is not None):
             return True
         i = self.info
         arrays = i.num_tof_bins + (sel.tof_mode is not TofMode.BIN)
-        values = (
-            sum(int(np.prod(i.expected_shape(s))) for s in (i.segments if all_segments else [sel.segment])) * arrays
-        )
-        values += i.num_tof_bins * i.num_views * i.num_tangential
+        segments = i.segments if all_segments else [sel.segment]
+        values = sum(int(np.prod(i.expected_shape(s))) for s in segments) * arrays
+        values += i.num_tof_bins * max(i.num_views, *(i.num_axial(s) for s in segments)) * i.num_tangential
         return values * np.dtype(np.float32).itemsize <= self.cache_bytes
 
     def stats(self, image: SliceImage) -> SliceStats:
@@ -264,51 +267,69 @@ class ProjDataset:
             self._reduced.keep_spare(key, arr)
         return arr
 
-    def _profile_sinograms(self, segment: int, axial: int) -> npt.NDArray[np.float32]:
-        """The sinograms of all TOF bins at one axial position, shape (tof, views, tangential).
+    def _profile_planes(self, segment: int, by_view: bool, index: int) -> npt.NDArray[np.float32]:
+        """The sinograms at axial position ``index`` or, ``by_view``, the viewgrams of view ``index`` of all TOF
+        bins, shape (tof, views or axial, tangential).
 
         If a read fails, the bins read so far are kept, so trying again does not read them again."""
-        i, key = self.info, (segment, axial)
+        i, key = self.info, (segment, by_view, index)
         if self._partial is not None and self._partial[0] != key:
-            self._sinograms.drop(self._partial[0])
+            self._planes.drop(self._partial[0])
             self._partial = None
-        stack = self._sinograms.get(key)
+        stack = self._planes.get(key)
         done = 0 if stack is None else i.num_tof_bins if self._partial is None else self._partial[1]
         if stack is None:
-            stack = np.empty((i.num_tof_bins, i.num_views, i.num_tangential), dtype=np.float32)
-            self._sinograms.pinned = None  # the one hovered before may go
-            self._sinograms.put(key, stack)
-        self._sinograms.pinned = key  # not evicted while hovering in this sinogram
+            rows = i.num_axial(segment) if by_view else i.num_views
+            stack = np.empty((i.num_tof_bins, rows, i.num_tangential), dtype=np.float32)
+            self._planes.pinned = None  # the one hovered before may go
+            self._planes.put(key, stack)
+        self._planes.pinned = key  # not evicted while hovering in this plane
         self.budget.enforce()
         if done < i.num_tof_bins:
-            before = self._start_streaming(segment) if self._sinogram_reader() is None else None
+            reader = self._viewgram_reader() if by_view else self._sinogram_reader()
+            before = self._start_streaming(segment) if reader is None else None
             for n in range(done, i.num_tof_bins):
                 self._partial = (key, n)
-                stack[n] = self._sinogram(segment, axial, i.min_tof + n, before)
+                stack[n] = self._profile_plane(reader, key, i.min_tof + n, before)
             self._partial = None
         return stack
 
-    def _sinogram_reader(self) -> Callable[[int, int, int], npt.ArrayLike] | None:
+    def _sinogram_reader(self) -> _PlaneReader | None:
         # guardlint: ignore[attributes/no-dynamic-access] optional for a source, see ProjDataSource.get_segment
         return getattr(self.source, "get_sinogram", None)
 
-    def _sinogram(self, segment: int, axial: int, tof_bin: int, before: int | None) -> npt.NDArray[np.float32]:
-        """One sinogram (views, tangential). Taken from a cached segment if there is one, else read on its
-        own when the source can (``get_sinogram``), which is much cheaper than a whole segment."""
-        a_lo, _ = self.info.axial_range(segment)
-        reader = self._sinogram_reader()
-        if reader is None or (segment, tof_bin) in self._raw:
-            return self._stream_segment(segment, tof_bin, before)[:, axial - a_lo, :]
-        sino = np.asarray(reader(segment, axial, tof_bin), dtype=np.float32)
-        expected = (self.info.num_views, self.info.num_tangential)
-        if sino.shape != expected:
-            raise ValueError(
-                f"source returned sinogram shape {sino.shape} for segment {segment}, axial {axial}, expected {expected}"
-            )
-        return sino
+    def _viewgram_reader(self) -> _PlaneReader | None:
+        # guardlint: ignore[attributes/no-dynamic-access] optional for a source, see ProjDataSource.get_segment
+        return getattr(self.source, "get_viewgram", None)
 
-    def tof_profile(self, segment: int, view: int, axial: int, tangential: int) -> npt.NDArray[np.float64]:
-        """Counts versus TOF bin for one LOR; length = number of TOF bins."""
+    def _profile_plane(
+        self, reader: _PlaneReader | None, key: _PlaneKey, tof_bin: int, before: int | None
+    ) -> npt.NDArray[np.float32]:
+        """One sinogram (views, tangential) or viewgram (axial, tangential). Taken from a cached segment if there
+        is one, else read on its own with ``reader``, which is much cheaper than a whole segment."""
+        segment, by_view, index = key
+        i = self.info
+        if reader is None or (segment, tof_bin) in self._raw:
+            arr = self._stream_segment(segment, tof_bin, before)
+            return arr[index - i.min_view] if by_view else arr[:, index - i.axial_range(segment)[0]]
+        plane = np.asarray(reader(segment, index, tof_bin), dtype=np.float32)
+        expected = (i.num_axial(segment) if by_view else i.num_views, i.num_tangential)
+        if plane.shape != expected:
+            what, axis = ("viewgram", "view") if by_view else ("sinogram", "axial")
+            raise ValueError(
+                f"source returned {what} shape {plane.shape} for segment {segment}, {axis} {index}, expected {expected}"
+            )
+        return plane
+
+    def tof_profile(
+        self, segment: int, view: int, axial: int, tangential: int, slice_mode: SliceMode = SliceMode.SINOGRAM
+    ) -> npt.NDArray[np.float64]:
+        """Counts versus TOF bin for one LOR; length = number of TOF bins.
+
+        ``slice_mode`` is that of the image the LOR is picked in. It only decides what is read and kept for the
+        next LOR: the sinograms of all bins, or for the other two images the viewgrams if the source can read them. In a viewgram those hold
+        every LOR of the image. A tangential slice has one row per view, and a viewgram is a quicker read than a
+        sinogram for the usual order of the values in a file."""
         i = self.info
         if segment not in i.axial_ranges:
             raise ValueError(f"segment {segment} is outside {i.min_segment}..{i.max_segment}")
@@ -324,6 +345,8 @@ class ProjDataset:
         v, t = view - i.min_view, tangential - i.min_tangential
         bins = [self._raw.peek((segment, k)) for k in i.tof_bins]
         cached = [b for b in bins if b is not None]
-        if len(cached) == len(bins):  # nothing to read: no need for a copy of the sinograms
+        if len(cached) == len(bins):  # nothing to read: no need for a copy of the planes
             return np.array([b[v, axial - a_lo, t] for b in cached], dtype=np.float64)
-        return self._profile_sinograms(segment, axial)[:, v, t].astype(np.float64)
+        by_view = slice_mode is not SliceMode.SINOGRAM and self._viewgram_reader() is not None
+        planes = self._profile_planes(segment, by_view, view if by_view else axial)
+        return planes[:, axial - a_lo if by_view else v, t].astype(np.float64)
