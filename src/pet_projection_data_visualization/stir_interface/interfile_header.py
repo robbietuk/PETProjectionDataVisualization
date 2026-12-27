@@ -10,18 +10,28 @@ header, or that this reader does not understand, is left to STIR.
 
 from __future__ import annotations
 
+import errno
 import locale
 import os
 import re
+import stat
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..model.header import CompressedDataError, HeaderGuess, HeaderMismatchError, HeaderReport, PathTooLongError
+from ..model.header import (
+    CompressedDataError,
+    HeaderGuess,
+    HeaderMismatchError,
+    HeaderReport,
+    PathTooLongError,
+    UnreadableDataFileError,
+)
 
 SIZE_TOLERANCE = 0.05  # a data file this much shorter than expected still opens, with a warning
 MAX_PATH_BYTES = 999  # STIR copies paths, with a zero at the end, into 1,000 bytes without a check
 _MAX_HEADER_BYTES = 4 << 20  # real headers are a few kB
+_MAX_SHOWN_NAME = 60
 _MAX_VARIABLES = 1000  # in one line; more means a variable that contains itself
 
 FILE_CHANGED = "the file has changed since it was opened; open it again when it is completely written"
@@ -36,6 +46,7 @@ _MATRIX_SIZE = "matrix size"
 _RING_DIFFERENCES = ("minimum ring difference per segment", "maximum ring difference per segment")
 _BLANKS = " \t\n\v\f\r"  # in C++; Python has more, such as the no-break space
 _COUNTS = ("number of time frames", "number of scan data types", "number of energy windows")  # of data sets
+_NO_SUCH_FILE = (errno.ENOENT, errno.ENOTDIR, errno.EINVAL, errno.ENAMETOOLONG)  # also names that cannot exist
 _BYTE_ORDERS = ("littleendian", "bigendian")
 # what STIR uses when the line is missing (``MinimalInterfileHeader`` and ``InterfileHeader`` constructors)
 _DEFAULT_NUMBER_FORMAT = "unsigned integer"
@@ -56,6 +67,11 @@ def _text(data: bytes) -> str:
 def _shown(name: object) -> str:
     """A file name for a message: bytes that are no text cannot be shown."""
     return str(name).encode("utf-8", "replace").decode("utf-8")
+
+
+def _short(name: str) -> str:
+    """A file name that fits in the window."""
+    return name if len(name) <= _MAX_SHOWN_NAME else f"{name[: _MAX_SHOWN_NAME // 2]}…{name[-_MAX_SHOWN_NAME // 2 :]}"
 
 
 def _expand(line: str) -> str:
@@ -251,15 +267,30 @@ class InterfileHeader:
                 "differences, where STIR needs it. Add the number of bins along each axis to the header"
             )
 
-    def why_not_opened(self) -> str | None:
+    def why_not_opened(self) -> HeaderMismatchError | None:
         """What STIR refused the file for, where it says no more than "unsupported file format"."""
         header = _shown(self.path.name)
         for keyword in (_DATA_FILE, _BYTES_PER_VALUE):
             if keyword not in self.values:
-                return f"the header {header} has no '{keyword}' line"
-        if not self.data_path.is_file():
-            return f"the header {header} names the data file '{_shown(self.data_path)}', which does not exist"
-        return None
+                return HeaderMismatchError(f"the header {header} has no '{keyword}' line")
+        data = self.data_path
+        try:
+            if stat.S_ISREG(data.stat().st_mode):
+                with data.open("rb"):
+                    return None
+            problem, why = "is not a file", "is not a file"
+        # guardlint: ignore[exceptions/no-silent-fallback] the result says so
+        except ValueError:  # a zero byte in the name
+            problem, why = "is missing", "does not exist"
+        except OSError as exc:
+            if exc.errno in _NO_SUCH_FILE:
+                problem, why = "is missing", "does not exist"
+            else:
+                problem, why = "cannot be read", f"cannot be read ({exc.strerror})"
+        return UnreadableDataFileError(
+            f"the header {header} names the data file '{_shown(data)}', which {why}",
+            f"The data file {_short(_shown(data.name))} {problem}.",
+        )
 
     def check(self, total_bins: int) -> HeaderReport:
         """Compare with the data file, for data of ``total_bins`` values. Raises ``HeaderMismatchError`` when

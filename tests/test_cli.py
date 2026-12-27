@@ -135,6 +135,9 @@ def test_build_wires_the_stir_setup_and_the_home_folder_into_the_view_model(monk
         monkeypatch.setenv("USERPROFILE", str(tmp_path))  # Windows
         np.save(tmp_path / "a.npy", np.zeros((4, 3, 5), dtype=np.float32))
         assert vm.load_path("~/a.npy") and Path(vm.source_path) == tmp_path / "a.npy"
+        assert vm.picture_file(str(tmp_path / "b"), {"png"}).question == ""
+        (tmp_path / "b.png").touch()
+        assert "b.png already exists" in vm.picture_file(str(tmp_path / "b"), {"png"}).question
     finally:
         win.close()
 
