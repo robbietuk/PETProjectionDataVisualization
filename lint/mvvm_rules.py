@@ -29,6 +29,7 @@ _READS_FILES = [
     "os.makedirs",
     "os.remove",
     "os.path.exists",
+    "os.path.expanduser",
     "os.path.getmtime",
     "os.path.getsize",
     "os.path.isdir",
@@ -43,6 +44,7 @@ _READS_FILES = [
     "numpy.savez",
     "pathlib.Path.cwd",
     "pathlib.Path.exists",
+    "pathlib.Path.expanduser",
     "pathlib.Path.glob",
     "pathlib.Path.home",
     "pathlib.Path.is_dir",
@@ -530,11 +532,16 @@ def no_io_in_view(use: Use) -> Iterator[str]:
 
 
 @rule(
-    uses=_READS_FILES,
+    uses=[*_READS_FILES, "sys.version_info"],
     unknown=False,
     help="Take a callable or a service (a Protocol, as `StirSetupService`) in the constructor, and let app.py pass the "
     "real one. Then the view model can be tested without a disk.",
-    bad=["from pathlib import Path\nPath('a').exists()", "import subprocess", "import os\nos.getenv('HOME')"],
+    bad=[
+        "from pathlib import Path\nPath('a').exists()",
+        "import subprocess",
+        "import os\nos.getenv('HOME')",
+        "import sys\nsys.version_info",
+    ],
     good=[
         "from pathlib import Path\nPath('a/b').name",
         "import os\nos.fspath('a')",
