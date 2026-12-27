@@ -166,10 +166,15 @@ These came out of two independent code reviews, before the split from STIR:
   library and which folder it came from. The message used to be "module 'stir' has no attribute 'ProjData'" (#187).
 - `python -m pet_projection_data_visualization` no longer runs a `stir.py` that lies in the current folder, such as
   beside downloaded data. The `pet-projection-data-visualization` command never did (#182).
+- A right-click on the colour bar no longer opens a second menu of colour maps. It changed the picture but not the
+  *Colour map* list, and the name in the list was the one saved for the next session (#124).
 - The caches are no longer limited to a fixed number of segments, so data that fits in `--cache-size`
   is read only once.
 - A level typed with thousands separators, such as `1,000`, is read as 1000 instead of 1. A decimal comma still
   works, `1,5` is 1.5 and `0,125` is 0.125, except before exactly three digits: type `2.125`, because `2,125` is 2125.
+- A colour level too large to show, such as 1000 typed as Max with the log display on, is ignored, and the status bar
+  says why. Switching the log display off made such a level infinite and stopped the redraw. With the log display
+  on, the Max and Min boxes are now labelled `log(1 + x)` (#123).
 - The pop-up about a file no longer opens, or stays open, after its window is closed, in a program that goes on after
   the close (#218). The same goes for the STIR setup window (#227).
 - Ctrl-C in the terminal ends a viewer started from the command line; it printed `KeyboardInterrupt` and went on.

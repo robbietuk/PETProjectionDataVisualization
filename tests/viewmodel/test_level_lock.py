@@ -6,6 +6,7 @@ import pytest
 
 from fakes import CountingSource, non_tof_source, one_value_at_axial_0, small_demo
 from helpers import as_is, need
+from pet_projection_data_visualization.sources import ArraySource
 from pet_projection_data_visualization.viewmodel import (
     LEVEL_MODE_OPTIONS,
     ImageType,
@@ -219,6 +220,57 @@ def test_levels_locked_in_log_scale_come_back_exactly():
     assert vm.pane.levels == pytest.approx((np.expm1(0.2), np.expm1(1.1)))
     vm.pane.set_log_display(True)
     assert vm.pane.levels == (0.2, 1.1)
+
+
+@pytest.mark.parametrize(
+    ("log_display", "low", "high"),
+    [
+        (True, 0.0, 88.73),  # just beyond float32 in counts
+        (True, 0.0, 1000.0),  # beyond float64 too
+        (True, -1e308, 1.0),
+        (False, 0.0, 1e39),
+        (False, -1e39, 1.0),
+    ],
+)
+def test_levels_beyond_any_pixel_value_are_refused(log_display: bool, low: float, high: float):
+    vm = make_vm()
+    vm.pane.set_log_display(log_display)
+    before = vm.pane.levels
+    announced: list[frozenset[str]] = []
+    vm.pane.subscribe(announced.append)
+    vm.pane.set_manual_levels(low, high)
+    assert vm.pane.levels == before and vm.pane.level_mode is LevelMode.ADAPTIVE
+    assert frozenset({"levels"}) in announced  # the box drops the typed value
+    assert vm.status.startswith("Ignored level range") and ("log(1 + x)" in vm.status) is log_display
+
+
+@pytest.mark.parametrize("log_display", [False, True])
+def test_the_largest_levels_stay_finite_and_editable_in_both_scales(log_display: bool):
+    largest = float(np.finfo(np.float32).max)
+    vm = make_vm()
+    vm.pane.set_log_display(log_display)
+    vm.pane.set_manual_levels(0.0, float(np.log1p(largest)) if log_display else largest)
+    assert vm.pane.level_mode is LevelMode.LOCKED
+    for shown in (not log_display, log_display):
+        vm.pane.set_log_display(shown)
+        assert np.isfinite(np.asarray(need(vm.pane.levels), dtype=np.float32)).all()
+    vm.pane.set_log_display(True)
+    vm.pane.set_level_bounds(low=0.5)  # the other level is still accepted
+    assert need(vm.pane.levels)[0] == 0.5
+
+
+@pytest.mark.parametrize("constant", [False, True])
+@pytest.mark.parametrize("log_display", [False, True])
+def test_min_can_be_typed_when_the_data_reaches_the_largest_value(log_display: bool, constant: bool):
+    data = np.full((4, 3, 5), np.finfo(np.float32).max if constant else 1.0, dtype=np.float32)
+    data[:, 0, 0] = np.finfo(np.float32).max
+    vm = make_vm(ArraySource({0: data}))
+    vm.pane.set_log_display(log_display)
+    vm.pane.set_level_bounds(low=0.5)
+    assert need(vm.pane.levels)[0] == 0.5 and vm.pane.level_mode is LevelMode.LOCKED
+    vm.pane.set_log_display(not log_display)
+    vm.pane.set_level_bounds(low=0.25)  # the other level was mapped, and rounded
+    assert need(vm.pane.levels)[0] == 0.25
 
 
 def test_negative_locked_levels_still_give_a_valid_log_range():

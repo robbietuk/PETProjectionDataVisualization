@@ -3,7 +3,7 @@
 """VIEWMODEL layer: presentation state and commands. No Qt, no pyqtgraph, no STIR."""
 
 from .bindings import BindingRegistry, observed_names
-from .formatting import EMPTY_PAGE_HINT, FILE_DIALOG_FILTER, PATH_PLACEHOLDER
+from .formatting import EMPTY_PAGE_HINT, FILE_DIALOG_FILTER, PATH_PLACEHOLDER, level_caption
 from .observable import ObservableObject, Observed
 from .options import (
     COLORMAP_OPTIONS,
@@ -68,6 +68,7 @@ __all__ = [
     "TofDisplay",
     "TofProfile",
     "ViewerViewModel",
+    "level_caption",
     "next_play_value",
     "observed_names",
     "play_blocker",
