@@ -106,6 +106,7 @@ def test_command_line_from_pull_request_to_release(tmp_path, monkeypatch, capsys
     before = tmp_path / "before.md"
     before.write_text(log.read_text(encoding="utf-8"), encoding="utf-8")
     _git(tmp_path, "init", "-q")
+    _git(tmp_path, "commit", "-q", "--allow-empty", "-m", "start")  # so that there is a HEAD
     monkeypatch.chdir(tmp_path)
     if not plan.has_entries(log.read_text(encoding="utf-8")):
         pytest.skip("just released: nothing is unreleased")
@@ -128,3 +129,77 @@ def test_a_pushed_tag_is_released_as_it_is(capsys):
     assert plan.main([*args, "v2026.12.0rc1"]) == 0
     assert capsys.readouterr().out == "action=release\nversion=2026.12.0rc1\nprerelease=true\n"
     assert plan.main([*args, "v2026.12"]) == 1
+
+
+def _commit(cwd, text, message):
+    (cwd / "CHANGELOG.md").write_text(text, encoding="utf-8")
+    _git(cwd, "add", "CHANGELOG.md")
+    _git(cwd, "commit", "-q", "-m", message)
+
+
+@pytest.fixture
+def released(tmp_path, monkeypatch):
+    """A repository on `main` that has just released 2026.12.0, and a branch `fix` from before the release that adds
+    a line under Unreleased."""
+    monkeypatch.chdir(tmp_path)
+    _git(tmp_path, "init", "-q", "-b", "main")
+    _commit(tmp_path, PENDING, "a bug")
+    _git(tmp_path, "switch", "-q", "-c", "fix")
+    _commit(tmp_path, PENDING.replace("- a bug\n", "- a bug\n- a lâte fix\n"), "a late fix")
+    _git(tmp_path, "switch", "-q", "main")
+    _commit(tmp_path, plan.cut(PENDING, "2026.12.0", DAY), "Release 2026.12.0")
+    _git(tmp_path, "tag", "v2026.12.0")
+    return tmp_path
+
+
+def test_a_line_that_git_merges_into_a_released_version_is_found(released, capsys):
+    assert plan.changed_releases(released) == []
+    _git(released, "merge", "-q", "--no-edit", "fix")  # no conflict
+    text = (released / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert "- a lâte fix" in (release_notes.changelog_section(text, "2026.12.0") or "")
+    assert plan.changed_releases(released) == ["2026.12.0"]
+
+    assert plan.main(["decide", "--today", "2026-12-27"]) == 0
+    out, err = capsys.readouterr()
+    assert out == "action=none\nversion=\nprerelease=false\n"
+    assert "::warning::The CHANGELOG section of 2026.12.0 is not the one that was released" in err
+
+
+def test_a_line_under_unreleased_changes_no_released_version(released, capsys):
+    text = (released / "CHANGELOG.md").read_text(encoding="utf-8")
+    _commit(released, text.replace("## [Unreleased]\n", "## [Unreleased]\n\n### Fixed\n\n- a late fix\n"), "late")
+    assert plan.changed_releases(released) == []
+    assert plan.main(["decide", "--today", "2026-12-27"]) == 0
+    out, err = capsys.readouterr()
+    assert out == "action=pr\nversion=2026.12.1\nprerelease=false\n"
+    assert err == ""
+
+
+def test_a_removed_released_version_is_found(released):
+    _commit(released, PENDING, "undo")
+    assert plan.changed_releases(released) == ["2026.12.0"]
+
+
+def test_a_branch_from_before_the_release_is_left_alone(released):
+    _git(released, "switch", "-q", "fix")
+    assert plan.changed_releases(released) == []
+
+
+def test_tags_without_their_own_section_are_left_alone(released):
+    """A pre-release takes its notes from Unreleased, and other tags release nothing."""
+    text = (released / "CHANGELOG.md").read_text(encoding="utf-8")
+    _git(released, "tag", "v2026.12.1rc1")
+    _git(released, "tag", "other")
+    _git(released, "rm", "-q", "CHANGELOG.md")
+    _git(released, "commit", "-q", "-m", "no changelog")
+    _git(released, "tag", "v2026.12.1")
+    _commit(released, text, "back")
+    assert plan.changed_releases(released) == []
+
+
+def test_released_versions_in_the_changelog_are_as_they_were_released():
+    """Fails when a pull request from before a release is merged after it: git then puts its line, without a conflict,
+    under the released version. Move the line to Unreleased."""
+    if not (ROOT / ".git").exists():
+        pytest.skip("not a git checkout")
+    assert plan.changed_releases(ROOT) == []
