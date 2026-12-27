@@ -37,6 +37,8 @@ _MAX_HEADER_BYTES = 4 << 20  # real headers are a few kB
 _MAX_SHOWN_NAME = 60
 _MAX_VARIABLES = 1000  # in one line; more means a variable that contains itself
 
+FILE_CHANGED = "the file has changed since it was opened; open it again when it is completely written"
+
 _DATA_FILE = "name of data file"
 _NUMBER_FORMAT = "number format"
 _BYTES_PER_VALUE = "number of bytes per pixel"
@@ -255,10 +257,10 @@ class InterfileHeader:
     @property
     def data_file_id(self) -> int:
         """Tells the data file from another one of the same name; writing to it keeps the number. ``OSError`` if it is gone."""
-        return self._data_path.stat().st_ino
+        return self.data_path.stat().st_ino
 
     @property
-    def _data_path(self) -> Path:
+    def data_path(self) -> Path:
         return self.path.parent / self.values.get(_DATA_FILE, "")
 
     @property
@@ -333,7 +335,7 @@ class InterfileHeader:
         for keyword in (_DATA_FILE, _BYTES_PER_VALUE):
             if keyword not in self.values:
                 return HeaderMismatchError(f"the header {header} has no '{keyword}' line")
-        data = self._data_path
+        data = self.data_path
         try:
             if stat.S_ISREG(data.stat().st_mode):
                 with data.open("rb"):
@@ -379,11 +381,11 @@ class InterfileHeader:
 
     def _starts_at_zero(self, total_bins: int) -> bool:
         """Is the data file exactly as long as the data, so that there is no room for an offset?"""
-        return self._data_path.is_file() and self._data_path.stat().st_size == total_bins * (self._bytes_per_value or 0)
+        return self.data_path.is_file() and self.data_path.stat().st_size == total_bins * (self._bytes_per_value or 0)
 
     def _size_difference(self, total_bins: int) -> float | None:
         """See ``HeaderReport.size_difference``."""
-        data, bytes_per_value = self._data_path, self._bytes_per_value
+        data, bytes_per_value = self.data_path, self._bytes_per_value
         start = self._offset(1)
         if start is None:
             start = _int(self.values.get(_OFFSET, "0"))
@@ -411,3 +413,24 @@ def file_identity(filename: str) -> tuple[InterfileHeader | None, int]:
     ``filename``, if it is of another kind) is the same one on the disk. Raises ``OSError`` if a file is gone."""
     header = InterfileHeader.read(filename)
     return header, Path(filename).stat().st_ino if header is None else header.data_file_id
+
+
+class FileWatch:
+    """Notices that a scan was written to: STIR reads it part by part, so the parts would be of two scans."""
+
+    def __init__(self, filename: str) -> None:
+        """Raises ``OSError`` if there is no such file."""
+        header = InterfileHeader.read(filename)
+        paths = [Path(filename)] if header is None else [Path(filename), header.data_path]
+        self._stamps = {path.absolute(): self._stamp(path) for path in paths}
+
+    @staticmethod
+    def _stamp(path: Path) -> tuple[int, int]:
+        """Not the file's number: it changes by itself on some network drives."""
+        found = path.stat()
+        return found.st_size, found.st_mtime_ns
+
+    def refuse_changed(self) -> None:
+        """Raises ``OSError`` if a file is not as it was at the start, or is gone."""
+        if any(self._stamp(path) != stamp for path, stamp in self._stamps.items()):
+            raise OSError(FILE_CHANGED)
