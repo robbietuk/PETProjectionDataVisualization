@@ -9,7 +9,8 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6 import QtCore, QtTest, QtWidgets
+import pyqtgraph as pg
+from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
 from fakes import one_value_at_axial_0, small_demo
 from helpers import as_is, need
@@ -270,3 +271,58 @@ def test_typed_levels_fit_the_axis_to_the_new_lock(win: ViewerWindow):
     lo, hi = _axis(win)
     assert need(win.vm.pane.levels)[1] == 40.0 and lo <= need(win.vm.pane.levels)[0] and hi >= 40.0
     assert hi - lo < 1.5 * (40.0 - need(win.vm.pane.levels)[0])  # fitted to the lock, not left at the old axis
+
+
+def _drag_on_the_plot(win: ViewerWindow, start: QtCore.QPoint, stop: QtCore.QPoint) -> None:
+    """Press, move and release the left button. pyqtgraph starts a drag only after the mouse has moved some way."""
+    port = win.pane.glw.viewport()
+    left, none = QtCore.Qt.MouseButton.LeftButton, QtCore.Qt.KeyboardModifier.NoModifier
+    QtTest.QTest.mouseMove(port, start)
+    QtTest.QTest.mousePress(port, left, none, start)
+    for step in range(1, 11):
+        at = QtCore.QPointF(start + (stop - start) * step / 10)
+        move = QtCore.QEvent.Type.MouseMove
+        event = QtGui.QMouseEvent(move, at, port.mapToGlobal(at), QtCore.Qt.MouseButton.NoButton, left, none)
+        QtWidgets.QApplication.sendEvent(port, event)
+    QtTest.QTest.mouseRelease(port, left, none, stop)
+    QtWidgets.QApplication.processEvents()
+
+
+def test_the_mouse_on_the_colour_bar_leaves_the_colour_map_alone(win: ViewerWindow, monkeypatch: pytest.MonkeyPatch):
+    """The list is the only place to choose a colour map: pyqtgraph's own menu went past the view model (#124)."""
+    monkeypatch.setitem(pg.CONFIG_OPTIONS, "mouseRateLimit", -1)  # else it drops moves that come quickly
+    gradient, port = win.pane.hist.gradient, win.pane.glw.viewport()
+    opened = []
+    monkeypatch.setattr(gradient.menu, "popup", lambda *args: opened.append(args))
+    before = gradient.saveState()
+    bar = win.pane.glw.mapFromScene(gradient.mapToScene(gradient.boundingRect())).boundingRect()
+    assert bar.height() > 100
+    for x in (bar.left() + 3, bar.center().x(), bar.right() - 3):
+        for y in (bar.top() + 6, bar.center().y(), bar.bottom() - 6):
+            at = QtCore.QPoint(x, y)
+            assert port.rect().contains(at)
+            QtTest.QTest.mouseMove(port, at)
+            for button in (QtCore.Qt.MouseButton.RightButton, QtCore.Qt.MouseButton.LeftButton):
+                QtTest.QTest.mouseClick(port, button, pos=at)
+            QtTest.QTest.mouseDClick(port, QtCore.Qt.MouseButton.LeftButton, pos=at)
+            _drag_on_the_plot(win, at, QtCore.QPoint(x, bar.center().y() + 40))
+            assert QtWidgets.QApplication.activePopupWidget() is None and not gradient.colorDialog.isVisible()
+    assert not opened
+    assert gradient.saveState() == before
+    assert win.vm.pane.level_mode is LevelMode.ADAPTIVE
+
+
+def test_dragging_a_level_handle_with_the_mouse_still_locks_the_levels(
+    win: ViewerWindow, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setitem(pg.CONFIG_OPTIONS, "mouseRateLimit", -1)
+    lo, hi = need(win.vm.pane.levels)
+    vb = win.pane.hist.vb
+    middle = vb.viewRect().center().x()
+    start, stop = (
+        win.pane.glw.mapFromScene(vb.mapViewToScene(QtCore.QPointF(middle, level))) for level in (hi, (lo + hi) / 2)
+    )
+    _drag_on_the_plot(win, start, stop)
+    new_lo, new_hi = need(win.vm.pane.levels)
+    assert win.vm.pane.level_mode is LevelMode.LOCKED
+    assert new_lo == pytest.approx(lo) and new_hi == pytest.approx((lo + hi) / 2, abs=0.05 * (hi - lo))

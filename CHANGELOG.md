@@ -164,6 +164,8 @@ These came out of two independent code reviews, before the split from STIR:
   library and which folder it came from. The message used to be "module 'stir' has no attribute 'ProjData'" (#187).
 - `python -m pet_projection_data_visualization` no longer runs a `stir.py` that lies in the current folder, such as
   beside downloaded data. The `pet-projection-data-visualization` command never did (#182).
+- A right-click on the colour bar no longer opens a second menu of colour maps. It changed the picture but not the
+  *Colour map* list, and the name in the list was the one saved for the next session (#124).
 - The caches are no longer limited to a fixed number of segments, so data that fits in `--cache-size`
   is read only once.
 - A level typed with thousands separators, such as `1,000`, is read as 1000 instead of 1. A decimal comma still

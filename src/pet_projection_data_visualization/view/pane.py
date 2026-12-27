@@ -35,6 +35,7 @@ from .elevation import ShadowedSplitter
 from .folding import FoldingPanel
 from .readout import DEFAULT_CORNER, near_for, readout_corner
 from .styling import (
+    disable_gradient_menu,
     fit_graphics_width,
     let_title_shrink,
     set_elided_title,
@@ -209,6 +210,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.plot.addItem(self.img)
         self.hist = pg.HistogramLUTItem()  # the colour bar
         self.hist.setImageItem(self.img)
+        disable_gradient_menu(self.hist)
         self.glw.addItem(self.hist, row=0, col=1)
         self.hist.sigLevelChangeFinished.connect(self._on_user_levels)
         self.plot.scene().sigMouseMoved.connect(self._on_mouse_moved)
