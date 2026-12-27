@@ -43,8 +43,8 @@ _MAX_LOG_BYTES = 1_000_000
 
 def open_settings() -> QtCore.QSettings:
     """Where the viewer remembers its settings between sessions: an INI file in the user's configuration
-    folder (e.g. ``~/.config/PETProjectionDataVisualization/viewer.ini`` on Linux), or in
-    ``$PET_PDV_CONFIG_DIR``, next to the saved STIR path."""
+    folder (``~/.config/PETProjectionDataVisualization/viewer.ini`` on Linux, and on macOS too, where Qt does not
+    use ``~/Library`` for INI files), or in ``$PET_PDV_CONFIG_DIR``, next to the saved STIR path."""
     folder = config_dir() if os.environ.get(CONFIG_DIR_ENV_VAR) else None
     if folder is not None:
         return QtCore.QSettings(str(folder / f"{SETTINGS_APPLICATION}.ini"), QtCore.QSettings.Format.IniFormat)
