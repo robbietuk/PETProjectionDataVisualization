@@ -100,14 +100,18 @@ def test_arrays_that_someone_else_holds_are_left_alone():
     assert after == before
 
 
-def test_the_first_segment_is_copied_only_once(monkeypatch):
+@pytest.mark.parametrize("leaks", [False, True])
+def test_the_first_segment_is_copied_only_once(monkeypatch, leaks):
     """The trial at the first read copies a sinogram twice, not the whole segment, which can be very large."""
     pd, copies = FakeProjData(), []
 
     class Counting(FakeArray):
         def as_array(self):
             copies.append(self._a.ndim)
-            return self._a.copy()
+            out = self._a.copy()
+            if leaks:
+                ctypes.pythonapi.Py_IncRef(ctypes.py_object(out))
+            return out
 
         def get_sinogram(self, axial):
             return Counting(self._a[:, axial, :])

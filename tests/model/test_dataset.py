@@ -144,13 +144,14 @@ def test_source_returning_wrong_shape_is_rejected(demo: ArraySource):
         ProjDataset(Bad()).segment_array(0, TofMode.BIN, 0)
 
 
-def test_source_returning_a_sinogram_of_the_wrong_shape_is_rejected(demo: ArraySource):
-    class OneView(SinogramCountingSource):
+@pytest.mark.parametrize("part", [np.s_[:1], np.s_[:, :1]], ids=["one view", "one tangential position"])
+def test_source_returning_a_sinogram_of_the_wrong_shape_is_rejected(demo: ArraySource, part):
+    class Part(SinogramCountingSource):
         def get_sinogram(self, segment, axial, tof_bin):
-            return super().get_sinogram(segment, axial, tof_bin)[:1]  # numpy would repeat it for every view
+            return super().get_sinogram(segment, axial, tof_bin)[part]  # numpy would repeat it to fill the sinogram
 
     with pytest.raises(ValueError, match="source returned sinogram shape"):
-        ProjDataset(OneView(demo)).tof_profile(0, view=3, axial=4, tangential=2)
+        ProjDataset(Part(demo)).tof_profile(0, view=3, axial=4, tangential=2)
 
 
 @pytest.mark.parametrize("tof_mode", list(TofMode))
