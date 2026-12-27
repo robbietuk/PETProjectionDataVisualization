@@ -603,6 +603,35 @@ def test_the_scanner_view_shows_the_viewgram_in_the_images_colours(win):
     assert view._image is None
 
 
+@pytest.mark.parametrize("change", ["hsv", "cyclic"])
+def test_colours_that_are_no_colour_map_reach_the_scanner_view_and_do_not_stop_the_slices(win, app, change):
+    """The colour bar's own menu offers HSV, of which pyqtgraph makes no ``ColorMap``."""
+    vm, view, gradient = win.vm.pane, win.pane.scanner_view, win.pane.hist.gradient
+    vm.set_slice_mode(ImageType.VIEWGRAM)
+    before = need(view._image)
+    if change == "hsv":
+        gradient.hsvAction.trigger()
+    else:
+        gradient.loadPreset(change)
+        assert not np.array_equal(need(view._image), before)
+    vm.step("view", 1)
+    app.processEvents()
+    np.testing.assert_array_equal(win.pane.img.image, need(vm.image).data)
+    assert win.pane.plot.titleLabel.text == need(vm.image).title
+
+
+def test_the_scanner_view_has_exactly_the_images_colours(win, app):
+    vm = win.vm.pane
+    vm.set_slice_mode(ImageType.VIEWGRAM)
+    app.processEvents()
+    win.pane.img.render()
+    drawn = win.pane.img.qimage.convertToFormat(QtGui.QImage.Format.Format_RGBA8888)
+    rows, columns = need(vm.image).data.shape
+    pixels = np.frombuffer(drawn.constBits(), np.uint8).reshape(rows, drawn.bytesPerLine())[:, : 4 * columns]
+    difference = pixels.reshape(rows, columns, 4).astype(int) - need(win.pane.scanner_view._image)
+    assert np.abs(difference).max() <= 1
+
+
 def test_theme_reaches_the_scanner_view(win):
     win.set_palette(LIGHT)
     assert win.pane.scanner_view._palette is LIGHT

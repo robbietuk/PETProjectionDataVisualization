@@ -228,6 +228,24 @@ def test_every_box_a_merged_ring_pair_ends_on_is_lit(mode, segment):
         assert set(np.flatnonzero(rows)) == expected
 
 
+@pytest.mark.parametrize("segment", [-1, 0, 1])
+@pytest.mark.parametrize("mode", list(SliceMode))
+def test_every_box_a_merged_view_ends_on_is_lit(mode, segment):
+    single = np.pi / 32
+    boxes_of_one_detector = {"crystals": (1, 2)}
+    every, merged = (
+        geometry(**boxes_of_one_detector),
+        geometry(**boxes_of_one_detector, views=4, phi0=3.5 * single),  # each the average of 8
+    )
+    if mode is SliceMode.VIEWGRAM:
+        for view in range(4):
+            parts = [scene_of(every, select(mode, segment, view=8 * view + i)).lit for i in range(8)]
+            np.testing.assert_array_equal(scene_of(merged, select(mode, segment, view=view)).lit, np.any(parts, axis=0))
+    else:
+        lit = scene_of(merged, select(mode, segment, view=0)).lit
+        np.testing.assert_array_equal(lit, scene_of(every, select(mode, segment)).lit)
+
+
 def test_a_position_between_two_rings_lights_both():
     g = dataclasses.replace(geometry(rings=2, crystals=(4, 1), segments=0), m={0: (0.0,)}, min_axial={0: 0})
     boxes = build_boxes(g)

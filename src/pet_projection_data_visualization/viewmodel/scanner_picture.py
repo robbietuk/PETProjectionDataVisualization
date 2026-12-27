@@ -123,12 +123,14 @@ def draw_scanner(
     )
 
 
-def colour_image(data: npt.NDArray[np.float32], levels: tuple[float, float], table: Rgba) -> Rgba:
-    """``data`` as RGBA pixels: ``levels`` are the ends of the colour ``table`` (256 x RGBA). NaN is transparent."""
+def colour_image(data: npt.NDArray[np.float32], levels: tuple[float, float], table: npt.NDArray[np.uint8]) -> Rgba:
+    """``data`` as RGBA pixels: ``levels`` are the ends of the colour ``table``, which has a row of RGB or RGBA
+    per colour. NaN is transparent."""
     lo, hi = levels
     valid = ~np.isnan(data)
-    step = np.where(valid, (np.where(valid, data, lo).astype(np.float64) - lo) / (hi - lo) * 255, 0)
-    pixels: Rgba = table[np.clip(step, 0, 255).astype(np.intp)]
+    step = np.where(valid, (np.where(valid, data, lo).astype(np.float64) - lo) / (hi - lo) * len(table), 0)
+    pixels = np.full((*data.shape, 4), 255, dtype=np.uint8)
+    pixels[..., : table.shape[1]] = table[np.clip(step, 0, len(table) - 1).astype(np.intp)]
     pixels[~valid] = 0
     return pixels
 

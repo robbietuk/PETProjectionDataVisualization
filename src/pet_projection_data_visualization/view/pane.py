@@ -19,7 +19,6 @@ from dataclasses import replace
 from typing import ParamSpec
 
 import numpy as np
-import numpy.typing as npt
 import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -57,6 +56,7 @@ from .tof_plot import TofViewBox
 
 pg.setConfigOptions(imageAxisOrder="row-major", antialias=True)  # numpy rows -> screen rows
 
+COLOUR_STEPS = 512  # in the colour table; what pyqtgraph takes for an image of floats
 PLOT_COLUMN_WIDTH = (
     300 + 2 * GUTTER
 )  # fixed width of the profile plot column, with room for the shadows of its cards: what the plots show never resizes the image
@@ -89,11 +89,6 @@ def colormap(name: str) -> pg.ColorMap:
         except Exception:  # noqa: BLE001 - fall through to grey
             pass
     return pg.ColorMap([0.0, 1.0], [(0, 0, 0), (255, 255, 255)])
-
-
-def coloured(data: npt.NDArray[np.float32], levels: tuple[float, float], cmap: pg.ColorMap) -> npt.NDArray[np.uint8]:
-    """``data`` as RGBA pixels, the way the image shows it."""
-    return colour_image(data, levels, cmap.getLookupTable(0.0, 1.0, 256, alpha=True))
 
 
 class _ImageArea(pg.GraphicsLayoutWidget):
@@ -577,7 +572,6 @@ class ProjectionDataPane(QtWidgets.QWidget):
         b("scanner_boxes", lambda: self.scanner_view.set_scanner(self.vm.scanner_boxes))
         b("scanner_scene", lambda: self.scanner_view.set_scene(self.vm.scanner_scene))
         b(("scanner_scene", "scanner_note", "slice_mode", "frozen_at"), self._paint_face_view)
-        b(("image", "levels", "slice_mode", "show_scanner_view", "scanner_note"), self._paint_scanner_image)
         b(("tof_available", "show_tof_profile"), self._paint_tof_available)
         b("colormap", self._paint_colormap)
         b("image", self._draw_image)
@@ -604,6 +598,8 @@ class ProjectionDataPane(QtWidgets.QWidget):
         b("tof_marker", self._paint_tof_marker)
         b("metrics", lambda: self.metrics.set_metrics(self.vm.metrics))
         b("context", lambda: self.chips.set_chips(self.vm.context))
+        # last: after an error in one binding the later ones do not run, and the slice does not need this picture
+        b(("image", "levels", "slice_mode", "show_scanner_view", "scanner_note"), self._paint_scanner_image)
 
     def _paint_level_edits(self) -> None:
         levels = self.vm.levels
@@ -706,7 +702,8 @@ class ProjectionDataPane(QtWidgets.QWidget):
         if im is None or levels is None:
             self.scanner_view.set_image(None)
         else:
-            self.scanner_view.set_image(coloured(im.data, levels, self.hist.gradient.colorMap()))
+            # the colour bar's own table, which the image uses too: the bar may hold colours that are no ``ColorMap``
+            self.scanner_view.set_image(colour_image(im.data, levels, self.hist.getLookupTable(n=COLOUR_STEPS)))
 
     def _on_image_resized(self) -> None:
         self._place_readout()

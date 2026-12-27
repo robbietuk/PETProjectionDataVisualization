@@ -11,8 +11,8 @@ filled polygons, the plane that carries a viewgram, and the detector boxes to hi
   directions: positions +t and -t touch opposite halves.
 
 Bins outside the detector ring, which arc-corrected data often has in its corners, have no LOR: they are left
-out. With axial compression the lines are the average of the LORs a bin merges, but the highlighted boxes are
-those that any of them ends on.
+out. With axial compression or mashed views the lines are the average of the LORs a bin merges, but the
+highlighted boxes are those that any of them ends on (as far as the merged rings are known).
 
 See ``ScannerGeometry`` for the axes and the formula of an LOR.
 """
@@ -108,7 +108,7 @@ def build_slice(geometry: ScannerGeometry, boxes: DetectorBoxes, sel: Selection)
 def _sinogram(g: ScannerGeometry, boxes: DetectorBoxes, sel: Selection) -> ScannerScene:
     m, h = g.m[sel.segment][sel.axial - g.min_axial[sel.segment]], g.h[sel.segment]
     phi, s = np.array(g.phi), _inside_ring(g)
-    lit = _lit(g, boxes, phi[:, None], s[None, :], sel.segment, np.array([m]))
+    lit = _lit(g, boxes, phi, s, sel.segment, np.array([m]))
     if abs(h) < 0.01 * g.ring_spacing:
         widest = float(np.abs(s).max())
         circles = tuple(_arc(r, 0.0, 2 * math.pi, m) for r in (g.radius, widest) if r > 0)
@@ -162,10 +162,7 @@ def _tangential(g: ScannerGeometry, boxes: DetectorBoxes, sel: Selection) -> Sca
         lines += [SceneLine(_lor(g, angle, s, float(z), h), Role.LOR) for angle in _fan(phi, TANGENTIAL_FAN)]
         if s != 0:  # at s = 0 every LOR crosses the axis: no cylinder to touch
             lines.append(SceneLine(_arc(abs(s), first + turn, last + turn, float(z)), Role.OUTLINE))
-    # every degree: the few views of heavily mashed data must not leave gaps between them
-    low, high = float(phi.min()), float(phi.max())
-    views = np.concatenate([phi, np.linspace(low, high, math.ceil(math.degrees(high - low)) + 1)])
-    return ScannerScene(tuple(lines), (), None, _lit(g, boxes, views, np.array([s]), sel.segment, m))
+    return ScannerScene(tuple(lines), (), None, _lit(g, boxes, phi, np.array([s]), sel.segment, m))
 
 
 # ---- parts -------------------------------------------------------------------------------------------------
@@ -183,20 +180,32 @@ def _on_scanner(g: ScannerGeometry, points: Points) -> Points:
 def _lit(
     g: ScannerGeometry, boxes: DetectorBoxes, phi: Floats, s: Floats, segment: int, m: Floats
 ) -> npt.NDArray[np.bool_]:
-    """The boxes at the ends of every LOR with an angle ``phi`` and position ``s`` (broadcast together) and
-    any of the axial positions ``m`` of ``segment``."""
+    """The boxes at the ends of every LOR of the views at ``phi``, with any of the positions ``s`` and any of
+    the axial positions ``m`` of ``segment``."""
     lit = np.zeros((boxes.sectors, boxes.cells), dtype=np.bool_)
     opening = np.arccos(s / g.radius)
     reach = RING_REACH * g.ring_spacing  # a position between two rings lights the boxes of both
     rings = g.ring_z(segment, m)
     for end in (-1, 1):
         sectors = np.zeros(boxes.sectors, dtype=np.bool_)
-        sectors[boxes.sector_of(phi + end * opening).ravel()] = True
+        sectors[boxes.sector_of(_unmashed(g, phi)[:, None] + end * opening).ravel()] = True
         cells = np.zeros(boxes.cells, dtype=np.bool_)
         z = np.concatenate([m + end * g.h[segment] + by for by in (-reach, reach)]) if rings is None else rings[end > 0]
         cells[boxes.cell_of(z)] = True
         lit |= sectors[:, None] & cells[None, :]
     return lit.ravel()
+
+
+def _unmashed(g: ScannerGeometry, phi: Floats) -> Floats:
+    """The angles of the views that were merged (mashed) into those at ``phi``. Unmashed views are half as many
+    as the detectors of a ring."""
+    if len(g.phi) < 2:
+        return phi
+    view, single = abs(g.phi[-1] - g.phi[0]) / (len(g.phi) - 1), 2 * math.pi / g.detectors_per_ring
+    merged = max(1, round(view / single))
+    spread = (merged - 1) / 2 * single
+    # boxes are much wider than a degree, so there is no need for more angles than that
+    return (phi[:, None] + np.linspace(-spread, spread, min(merged, 1 + math.ceil(math.degrees(2 * spread))))).ravel()
 
 
 def _lor(g: ScannerGeometry, phi: float, s: float, m: float, h: float) -> Points:

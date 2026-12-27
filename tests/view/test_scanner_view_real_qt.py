@@ -17,7 +17,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from fakes import small_demo
 from pet_projection_data_visualization.model import ProjDataset
-from pet_projection_data_visualization.view.pane import colormap, coloured
+from pet_projection_data_visualization.view.pane import colormap
 from pet_projection_data_visualization.view.scanner_view import ScannerView
 from pet_projection_data_visualization.view.theme import DARK, LIGHT
 from pet_projection_data_visualization.viewmodel import (
@@ -30,6 +30,7 @@ from pet_projection_data_visualization.viewmodel import (
     ScannerScene,
     facing_view,
 )
+from pet_projection_data_visualization.viewmodel.scanner_picture import colour_image
 
 
 @pytest.fixture(scope="module")
@@ -52,6 +53,10 @@ def vm():
     vm.show_dataset(ProjDataset(small_demo()))
     vm.hover_at(3, 2)
     return vm
+
+
+def coloured(data, levels, cmap):
+    return colour_image(data, levels, cmap.getLookupTable(0.0, 1.0, 512, alpha=True))
 
 
 def view_of(vm, palette=DARK, size=(300, 260)):

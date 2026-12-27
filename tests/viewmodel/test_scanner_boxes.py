@@ -16,6 +16,7 @@ from scanner_geometries import geometry
         (592, 280, (8, 8), 389.0, 3.9655, (25, 12)),  # total body: 2,590 blocks become 300
         (594, 280, (8, 8), 389.0, 3.9655, None),  # does not divide: fallback, still at most 400
         (672, 55, (14, 14), 428.0, 4.054, (48, 4)),  # mCT: a missing ring after the last block
+        (672, 55, (14, 14), 60.0, 4.054, (48, 4)),  # ... whatever the size of the ring
         (576, 25, (9, 6), 414.5, 6.54, (64, 4)),  # only the blocks along the axis are unknown
         (577, 24, (9, 6), 414.5, 6.54, (32, 4)),  # only those around the ring are
         (576, 24, (0, 0), 414.5, 1e12, None),  # absurd ring spacing: must not take forever

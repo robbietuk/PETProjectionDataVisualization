@@ -83,7 +83,12 @@ def test_without_a_slice_only_the_scanner_is_drawn(vm):
 
 def test_colours_run_from_the_lower_to_the_upper_level():
     data = np.array([[np.nan, -1, 0, 5, 10, 99]], np.float32)
-    assert colour_image(data, (0.0, 10.0), GREY)[0, :, 0].tolist() == [0, 0, 0, 127, 255, 255]
+    assert colour_image(data, (0.0, 10.0), GREY)[0, :, 0].tolist() == [0, 0, 0, 128, 255, 255]
+
+
+def test_a_colour_table_without_transparency_is_opaque():
+    pixels = colour_image(np.array([[1, np.nan]], np.float32), (0.0, 1.0), GREY[::64, :3])
+    assert pixels[0].tolist() == [[192, 192, 192, 255], [0, 0, 0, 0]]
 
 
 def test_panel_pixels_need_the_image_of_the_same_slice(vm):
