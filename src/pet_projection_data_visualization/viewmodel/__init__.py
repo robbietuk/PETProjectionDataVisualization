@@ -31,7 +31,6 @@ from .pane_viewmodel import (
 )
 from .playback import PlayMode, next_play_value
 from .profiles import LineMode, LineProfile, TofProfile
-from .readout import Corner, readout_corner
 from .stir_setup import StirSetupResult, StirSetupService, StirSetupViewModel
 from .viewer_viewmodel import LoadMessage, ViewerViewModel
 
@@ -53,7 +52,6 @@ __all__ = [
     "AxisRow",
     "BindingRegistry",
     "ChoiceOptions",
-    "Corner",
     "DisplayImage",
     "ImageType",
     "LevelMode",
@@ -73,6 +71,5 @@ __all__ = [
     "next_play_value",
     "observed_names",
     "play_blocker",
-    "readout_corner",
     "toolbar_axes",
 ]
