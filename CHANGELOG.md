@@ -183,6 +183,10 @@ These came out of two independent code reviews, before the split from STIR:
   Python used to crash if there was memory for STIR's copy of the segment but not for the viewer's (#128).
 - `python -m pet_projection_data_visualization` no longer runs a `stir.py` that lies in the current folder, such as
   beside downloaded data. The `pet-projection-data-visualization` command never did (#182).
+- A colour level that is being typed is no longer overwritten during playback, which could lock a wrong value. The same
+  goes for the number boxes of the axes, where a typed `-` disappeared (#293).
+- A number typed into the box of an axis, or into *Speed*, counts at Enter or when the focus leaves the box. Typing 12
+  used to load slice 1 and then slice 12 (#299).
 - A right-click on the colour bar no longer opens a second menu of colour maps. It changed the picture but not the
   *Colour map* list, and the name in the list was the one saved for the next session (#124).
 - The Linux app uses the system's font settings. It showed another font, often one with serifs, on every computer

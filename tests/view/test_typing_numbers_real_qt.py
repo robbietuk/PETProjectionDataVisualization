@@ -1,0 +1,200 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Typing into the number boxes, key by key, also while the slices play (PySide6, offscreen)."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("PySide6")
+pytest.importorskip("pyqtgraph")
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6 import QtCore, QtWidgets
+from PySide6.QtTest import QTest
+
+from fakes import small_demo
+from helpers import as_is, need
+from pet_projection_data_visualization.view.window import KEY_STATE, ViewerWindow
+from pet_projection_data_visualization.viewmodel import ImageType, LevelMode, ViewerViewModel
+
+Key = QtCore.Qt.Key
+
+
+@pytest.fixture(scope="module")
+def app():
+    return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+
+
+@pytest.fixture
+def settings(tmp_path: Path):
+    return QtCore.QSettings(str(tmp_path / "settings.ini"), QtCore.QSettings.Format.IniFormat)
+
+
+@pytest.fixture
+def win(app: QtWidgets.QApplication, settings: QtCore.QSettings):
+    w = ViewerWindow(ViewerViewModel(as_is), settings=settings)
+    w.resize(1320, 840)
+    w.show()
+    assert w.vm.load(small_demo())
+    app.processEvents()
+    yield w
+    w._timer.stop()
+    w.close()
+    w.deleteLater()  # gone now, not at some later test's processEvents()
+    QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+
+
+def _start_typing(box: QtWidgets.QWidget, text: str) -> None:
+    """Select what is in the box and type over it, without Enter."""
+    box.setFocus()
+    assert box.hasFocus()
+    QTest.keyClick(box, Key.Key_A, QtCore.Qt.KeyboardModifier.ControlModifier)
+    QTest.keyClicks(box, text)
+
+
+def _enter(win: ViewerWindow, box: QtWidgets.QWidget) -> None:
+    QTest.keyClick(box, Key.Key_Return)
+    win._run_waiting_steps()
+
+
+def _play(win: ViewerWindow, dim: str) -> None:
+    win.vm.pane.toggle_play_axis(dim)
+    win._timer.stop()  # the test makes the steps
+
+
+def _selected(win: ViewerWindow, dim: str) -> int:
+    return need(win.vm.pane._selection).get(dim)
+
+
+@pytest.fixture
+def asked(win: ViewerWindow, monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, int]]:
+    """The values that the rows ask the view model for."""
+    values: list[tuple[str, int]] = []
+    set_value = win.vm.pane.set_value
+
+    def note(dim: str, value: int) -> None:
+        values.append((dim, value))
+        set_value(dim, value)
+
+    monkeypatch.setattr(win.vm.pane, "set_value", note)
+    return values
+
+
+def test_playback_leaves_a_level_alone_while_it_is_typed(win: ViewerWindow):
+    pane, high, low = win.vm.pane, win.level_edits["high"], win.level_edits["low"]
+    _play(win, "tof")
+    _start_typing(high, "25")
+    before = pane.levels
+    pane.tick()
+    assert pane.levels != before and high.text() == "25"
+    assert float(low.text()) == pytest.approx(need(pane.levels)[0], rel=1e-5)  # the other box follows
+    QTest.keyClicks(high, "0")
+    _enter(win, high)
+    assert pane.level_mode is LevelMode.LOCKED and need(pane.levels)[1] == 250 and high.text() == "250"
+
+
+@pytest.mark.parametrize("typed", ["-", "unchanged"])
+def test_a_level_box_left_without_a_new_number_shows_the_level_of_now(win: ViewerWindow, typed):
+    pane, high = win.vm.pane, win.level_edits["high"]
+    _play(win, "tof")
+    _start_typing(high, high.text() if typed == "unchanged" else typed)
+    pane.tick()
+    win.pages.setFocus()
+    assert pane.level_mode is LevelMode.ADAPTIVE
+    assert float(high.text()) == pytest.approx(need(pane.levels)[1], rel=1e-5)
+    pane.tick()
+    assert float(high.text()) == pytest.approx(need(pane.levels)[1], rel=1e-5)
+
+
+def test_a_refused_level_is_replaced_by_the_level_of_now(win: ViewerWindow):
+    pane, high = win.vm.pane, win.level_edits["high"]
+    _play(win, "tof")
+    _start_typing(high, "-5")
+    pane.tick()
+    _enter(win, high)
+    assert pane.level_mode is LevelMode.ADAPTIVE
+    assert float(high.text()) == pytest.approx(need(pane.levels)[1], rel=1e-5)
+
+
+@pytest.mark.parametrize("playing", ["tof", "segment"])
+def test_playback_leaves_an_axis_box_alone_while_it_is_typed(win: ViewerWindow, playing):
+    """Another axis plays, or the one typed into."""
+    pane, box = win.vm.pane, win.dim_controls["segment"]._spin
+    pane.set_value("segment", 0)
+    _play(win, playing)
+    _start_typing(box, "-")
+    for _ in range(2):
+        pane.tick()
+        assert box.text() == "-"
+    assert box.value() == win.dim_controls["segment"]._slider.value() == _selected(win, "segment")
+    QTest.keyClicks(box, "1")
+    _enter(win, box)
+    assert _selected(win, "segment") == -1 and box.text() == "-1"
+    if playing == "segment":  # typing is done: the box follows again
+        pane.tick()
+        assert box.text() == str(_selected(win, "segment")) != "-1"
+
+
+def test_a_typed_axial_position_survives_a_new_range(win: ViewerWindow):
+    """The segments have different numbers of axial positions."""
+    pane, box = win.vm.pane, win.dim_controls["axial"]._spin
+    pane.set_value("axial", box.maximum())
+    _start_typing(box, "1")
+    last = box.maximum()
+    pane.set_value("segment", win.dim_controls["segment"]._spin.maximum())
+    assert box.maximum() < last and box.text() == "1"
+    _enter(win, box)
+    assert _selected(win, "axial") == 1
+
+
+def test_a_typed_number_is_loaded_once(win: ViewerWindow, asked: list[tuple[str, int]]):
+    win.vm.pane.set_slice_mode(ImageType.VIEWGRAM)
+    dim = "view"
+    box = win.dim_controls[dim]._spin
+    number = box.maximum()
+    assert number >= 10  # two digits
+    _start_typing(box, str(number)[0])
+    win._run_waiting_steps()
+    QTest.keyClicks(box, str(number)[1:])
+    win._run_waiting_steps()
+    assert asked == []
+    _enter(win, box)
+    win.pages.setFocus()
+    win._run_waiting_steps()
+    assert asked == [(dim, number)]
+    box.setFocus()
+    QTest.keyClick(box, Key.Key_Down)  # an arrow key needs no Enter
+    win._run_waiting_steps()
+    assert asked == [(dim, number), (dim, number - 1)]
+
+
+def test_leaving_an_axis_box_takes_the_number(win: ViewerWindow):
+    box = win.dim_controls["axial"]._spin
+    _start_typing(box, "2")
+    win.pages.setFocus()
+    win._run_waiting_steps()
+    assert _selected(win, "axial") == 2
+
+
+def test_a_play_button_starts_from_the_typed_number(win: ViewerWindow):
+    row = win.dim_controls["axial"]
+    _start_typing(row._spin, "2")
+    QTest.mouseClick(row.play_button, QtCore.Qt.MouseButton.LeftButton)
+    win._timer.stop()
+    assert win.vm.pane.play_axis == "axial" and _selected(win, "axial") == 2
+
+
+def test_closing_saves_a_typed_speed(win: ViewerWindow, settings: QtCore.QSettings):
+    win.rail.open("settings")
+    _start_typing(win.fps_spin, "12")
+    win.close()
+    assert '"fps": 12' in str(settings.value(KEY_STATE))
+
+
+def test_closing_does_not_read_the_typed_slice(win: ViewerWindow, asked: list[tuple[str, int]]):
+    _start_typing(win.dim_controls["axial"]._spin, "2")
+    win.close()
+    assert not win._step_timer.isActive() and asked == []

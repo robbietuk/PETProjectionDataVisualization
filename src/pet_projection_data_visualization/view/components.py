@@ -258,9 +258,35 @@ class SpinBox(QtWidgets.QSpinBox):
     box a border, and a stylesheet can only draw arrows from image files).
 
     It also places its own text: with a stylesheet, some Qt versions (6.11.3, 6.12.0) make the text of a box
-    without buttons 1 px wide, so the box looks empty."""
+    without buttons 1 px wide, so the box looks empty.
+
+    A typed number counts at Enter or when the focus leaves, not at every digit; buttons, arrow keys and the
+    wheel count at once."""
 
     _EDGE = 7  # the border and padding of a compact box in the stylesheet
+
+    def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setKeyboardTracking(False)
+        self.valueChanged.connect(self._typing_done)
+        self.editingFinished.connect(self._typing_done)
+
+    def _typing_done(self) -> None:
+        self.lineEdit().setModified(False)
+
+    def show_value(self, lo: int, hi: int, value: int) -> None:
+        """Set the range and the value, but leave a number that is being typed in the box."""
+        line = self.lineEdit()
+        typing = self.hasFocus() and line.isModified()
+        if typing and (lo, hi, value) == (self.minimum(), self.maximum(), self.value()):
+            return
+        typed, cursor = line.text(), line.cursorPosition()
+        self.setRange(lo, hi)
+        self.setValue(value)
+        if typing:  # setValue replaced the text
+            line.setText(typed)
+            line.setCursorPosition(cursor)
+            line.setModified(True)
 
     @override
     def event(self, event: QtCore.QEvent) -> bool:
@@ -673,9 +699,9 @@ class AxisRowControl(QtWidgets.QWidget):
         self, label: str, lo: int, hi: int, value: int, enabled: bool, can_play: bool, play_tip: str, playing: bool
     ) -> None:
         def apply() -> None:
-            for w in (self._slider, self._spin):
-                w.setRange(lo, hi)
-                w.setValue(value)
+            self._slider.setRange(lo, hi)
+            self._slider.setValue(value)
+            self._spin.show_value(lo, hi, value)
 
         silently(self._slider, lambda: silently(self._spin, apply))
         self._label.setText(label)
@@ -815,26 +841,32 @@ class NumberEdit(QtWidgets.QLineEdit):
     A ``QDoubleSpinBox`` has a fixed number of decimals, so small values (normalisation factors,
     scatter estimates) would display as zero. ``valueEdited(float)`` fires when the user commits a
     valid number (Enter or focus-out); invalid text is put back to the last shown value.
-    ``set_value`` updates the text without firing ``valueEdited``.
+    ``set_value`` updates the text without firing ``valueEdited``; while the user types, the text stays, and
+    the new value is what invalid text is put back to.
     """
 
     valueEdited = QtCore.Signal(float)
 
     def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
         super().__init__(parent)
-        self._shown = ""
+        self._value_text = ""  # the last value set
+        self._text_before = ""  # the text before the user typed: the last value set that was shown
         self.editingFinished.connect(self._commit)
 
     def set_value(self, value: float) -> None:
-        self._shown = format_number(value)
-        silently(self, lambda: self.setText(self._shown))
+        self._value_text = format_number(value)
+        if not (self.hasFocus() and self.isModified()):
+            self._show_value()
+
+    def _show_value(self) -> None:
+        self._text_before = self._value_text
+        silently(self, lambda: self.setText(self._value_text))
 
     def _commit(self) -> None:
         text = self.text().strip()
-        if text == self._shown:
-            return  # focus-out without an edit
         value = parse_number(text)
-        if value is None:
-            silently(self, lambda: self.setText(self._shown))
+        if text == self._text_before or value is None:  # focus-out without an edit, or not a number
+            self._show_value()
             return
+        self.setModified(False)  # typing is done: the answer to valueEdited is shown
         self.valueEdited.emit(value)

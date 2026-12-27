@@ -614,6 +614,9 @@ class ViewerWindow(QtWidgets.QMainWindow):
         # final (launch then destroys the window), so do not emit it for a close that is refused.
         self.closed.emit()
         self._take_waiting_steps()  # dropped
+        if (focus := self.focusWidget()) is not None:
+            focus.clearFocus()  # takes a number still being typed: the speed is saved below,
+            self._take_waiting_steps()  # and a slice must not be read once the window is closed
         self.vm.pane.stop_playing()  # a closed window is only hidden: its timer would go on reading slices
         self._was_closed = True
         if self.load_message_dialog is not None:
