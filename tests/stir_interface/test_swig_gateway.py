@@ -5,6 +5,7 @@ exercised by test_real_stir_integration.py where STIR is installed)."""
 import sys
 import warnings
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -47,9 +48,18 @@ def test_open_error_becomes_oserror_with_filename():
         gw.open("missing.hs")
 
 
+def cutting_gateway() -> SwigStirGateway:
+    """Fails as STIR does for a path with a comma: it looks for the part before the first one."""
+
+    def read_from_file(name: str):
+        raise RuntimeError(f"Error opening file {name.partition(',')[0]}")
+
+    return SwigStirGateway(stir_module=SimpleNamespace(ProjData=SimpleNamespace(read_from_file=read_from_file)))
+
+
 @pytest.mark.parametrize("name", ["a,b.hs", "scans, old/b.hs"])
 def test_a_path_with_a_comma_is_named_as_the_cause(tmp_path: Path, name: str):
-    gw, _ = gateway()
+    gw = cutting_gateway()
     path = tmp_path / name
     path.parent.mkdir(exist_ok=True)
     path.touch()
@@ -59,7 +69,7 @@ def test_a_path_with_a_comma_is_named_as_the_cause(tmp_path: Path, name: str):
 
 
 def test_the_comma_is_not_blamed_for_a_file_that_does_not_exist(tmp_path: Path):
-    gw, _ = gateway()
+    gw = cutting_gateway()
     with pytest.raises(OSError, match="Error opening file") as caught:
         gw.open(str(tmp_path / "a,b.hs"))
     assert "first comma" not in str(caught.value)

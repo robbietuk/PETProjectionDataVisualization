@@ -101,10 +101,10 @@ def test_view_model_loads_a_real_file(projdata: str):
     assert vm.load(projdata) and vm.pane.image is not None and vm.error is None
 
 
-def test_a_comma_in_the_path_is_named_as_the_cause(tof_file: tuple[str, bool], tmp_path: pathlib.Path):
+def test_a_comma_in_the_path_is_named_as_the_cause(tmp_path: pathlib.Path):
     """If this fails because the file opens, this STIR reads such paths and the message can go."""
     path = tmp_path / "a,b.hs"
-    path.write_bytes(pathlib.Path(tof_file[0]).read_bytes())
+    load_script("make_tof_projdata").make_tof_projdata(stir, str(path))
     with pytest.raises(OSError, match="before the first comma"):
         SwigStirGateway(stir_module=stir).open(str(path))
 

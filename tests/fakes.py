@@ -228,8 +228,6 @@ def make_fake_stir(pd: FakeProjData):
         def read_from_file(name):
             if name == "missing.hs":
                 raise RuntimeError("no such file")
-            if "," in name:  # as STIR, which looks for the part before the first comma
-                raise RuntimeError(f"Error opening file {name.partition(',')[0]}")
             return pd
 
     return types.SimpleNamespace(SegmentIndices=SegmentIndices, ProjData=ProjData)

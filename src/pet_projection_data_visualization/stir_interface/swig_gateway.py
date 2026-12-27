@@ -346,7 +346,7 @@ class SwigStirGateway:
             if "," in name and Path(name).exists():
                 raise OSError(
                     f"STIR could not read '{name}'. It looks for a file named by the part before the first comma, "
-                    f"so rename or move the file until its path has no comma. STIR's message: {exc}"
+                    f"so rename the file or folder without the comma. STIR's message: {exc}"
                 ) from exc
             raise OSError(f"STIR could not read '{name}': {exc}") from exc
         return SwigProjData(self._stir, pd, name)
