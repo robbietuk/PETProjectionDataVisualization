@@ -488,6 +488,14 @@ def test_find_stir_tables_takes_the_newest_version(tmp_path):
     assert find_stir_tables(str(tmp_path)) == str(newest)
 
 
+def test_find_stir_tables_looks_in_condas_library_folder_on_windows(tmp_path):
+    older = tables(tmp_path / "Library", "6.4")
+    assert find_stir_tables(str(tmp_path)) == str(older)
+    newest = tables(tmp_path / "Library", "6.5")
+    tables(tmp_path, "6.3")
+    assert find_stir_tables(str(tmp_path)) == str(newest)
+
+
 def test_import_stir_points_stir_at_its_tables(tmp_path, clean_stir, monkeypatch):
     inst = fake_install(tmp_path / "inst")
     folder = tables(inst, "6.5")
@@ -684,6 +692,38 @@ def test_check_refuses_a_library_path_that_breaks_the_viewer(tmp_path, monkeypat
     monkeypatch.setattr(stir_config, "VIEWER_MODULES", ("viewer_part",))
     r = check_stir(str(inst), {**os.environ, "PYTHONPATH": str(tmp_path / "mods")})
     assert not r.ok and "viewer can't run with that folder" in r.message and shown in r.message
+
+
+def test_check_registers_the_dll_folders_of_a_windows_conda_environment(tmp_path, monkeypatch):
+    env = tmp_path / "env"
+    (env / "Library" / "bin").mkdir(parents=True)
+    # like Windows, this STIR loads only once the folder with its DLLs is registered
+    fake_stir(
+        env / "Lib" / "site-packages",
+        "import os\nif not any(d.endswith(os.path.join('Library', 'bin')) for d in os.dll_folders):\n"
+        "    raise ImportError('DLL load failed while importing _stir')\n",
+    )
+    # a viewer module that gives the child process, on every system, a stand-in for Windows' function
+    (tmp_path / "mods").mkdir()
+    (tmp_path / "mods" / "stand_in.py").write_text(
+        "import os\nos.dll_folders = []\nos.add_dll_directory = os.dll_folders.append\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(stir_config, "VIEWER_MODULES", ("stand_in",))
+    r = check_stir(str(env), {**os.environ, "PYTHONPATH": str(tmp_path / "mods")}, "win32")
+    assert r.ok, r.message
+
+
+def test_check_does_not_try_a_library_path_on_windows(tmp_path, monkeypatch):
+    commands = []
+
+    def failed(command, **_):
+        commands.append(command)
+        return subprocess.CompletedProcess(command, 1, "", "ImportError: DLL load failed while importing _stir")
+
+    monkeypatch.setattr(stir_config.subprocess, "run", failed)
+    r = check_stir(str(fake_install(tmp_path / "inst")), {}, "win32")
+    assert not r.ok and not r.needs_library_path and "DLL load failed" in r.message
+    assert len(commands) == 1  # a new viewer with another library path would not help there
 
 
 # ---- restart ---------------------------------------------------------------------------------
