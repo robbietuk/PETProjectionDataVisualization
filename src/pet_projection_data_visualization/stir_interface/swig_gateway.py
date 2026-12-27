@@ -450,7 +450,7 @@ class SwigProjData:
             ring_differences=_try(lambda: _ring_differences(info, h)),
         )
 
-    def _check_exists(self, segment: int, tof_bin: int, axial: int | None = None) -> None:
+    def _check_exists(self, segment: int, tof_bin: int, axial: int | None = None, view: int | None = None) -> None:
         """Raise ``IndexError`` for a bin the data does not have. STIR does not check: it reads beyond its
         tables, and with what it finds there it may allocate many GB before it fails."""
         lay = self._layout
@@ -461,6 +461,8 @@ class SwigProjData:
         lo, hi = lay.axial_ranges[segment]
         if axial is not None and not lo <= axial <= hi:
             raise IndexError(f"axial position {axial} is outside {lo}..{hi} of segment {segment}")
+        if view is not None and not lay.min_view <= view <= lay.max_view:
+            raise IndexError(f"view {view} is outside {lay.min_view}..{lay.max_view}")
 
     def _read(self, read: Callable[[], StirObject], segment: int, tof_bin: int, axial: int | None = None) -> StirObject:
         """``read()``, which asks ``self._pd`` for this part. STIR never clears the error of its file stream, so
@@ -512,6 +514,21 @@ class SwigProjData:
             raise RuntimeError(
                 f"unexpected sinogram shape {arr.shape} for segment {segment}, axial {axial}, "
                 f"expected {expected} (views, tangential)"
+            )
+        return arr
+
+    def read_viewgram(self, segment: int, view: int, tof_bin: int) -> npt.NDArray[np.float32]:
+        """One viewgram (axial, tangential), via ``ProjData.get_viewgram(view, segment, False, timing_pos)``."""
+        self._check_exists(segment, tof_bin, view=view)
+        viewgram = self._read(lambda: self._pd.get_viewgram(view, segment, False, tof_bin), segment, tof_bin)
+        lay = self._layout
+        a_lo, a_hi = lay.axial_ranges[segment]
+        expected = (a_hi - a_lo + 1, lay.max_tangential - lay.min_tangential + 1)
+        arr = self._arrays.read(viewgram.as_array, shape=expected)
+        if arr.shape != expected:
+            raise RuntimeError(
+                f"unexpected viewgram shape {arr.shape} for segment {segment}, view {view}, "
+                f"expected {expected} (axial, tangential)"
             )
         return arr
 

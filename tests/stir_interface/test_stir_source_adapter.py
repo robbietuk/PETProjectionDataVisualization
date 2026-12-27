@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from fakes import FakeGateway, FakeHandle, FakeProjData, make_fake_stir, non_tof_source, small_demo
-from pet_projection_data_visualization.model import GeometryNote, ProjDataset, Selection, TofMode
+from pet_projection_data_visualization.model import GeometryNote, ProjDataset, Selection, SliceMode, TofMode
 from pet_projection_data_visualization.stir_interface import StirProjDataSource, open_stir_source
 from pet_projection_data_visualization.stir_interface.swig_gateway import SwigStirGateway
 
@@ -45,12 +45,21 @@ def test_get_sinogram_is_that_axial_position_of_the_segment():
             np.testing.assert_array_equal(src.get_sinogram(segment, axial, tof_bin), data[:, axial])
 
 
-def test_tof_profile_read_by_sinogram_has_the_counts_of_the_segments():
+def test_get_viewgram_is_that_view_of_the_segment():
+    pd = FakeProjData()
+    src = open_stir_source(pd, gateway=SwigStirGateway(stir_module=make_fake_stir(pd)))
+    for (segment, tof_bin), data in pd.data.items():
+        for view in range(data.shape[0]):
+            np.testing.assert_array_equal(src.get_viewgram(segment, view, tof_bin), data[view])
+
+
+@pytest.mark.parametrize("slice_mode", list(SliceMode))
+def test_tof_profile_read_by_sinogram_or_viewgram_has_the_counts_of_the_segments(slice_mode):
     pd = FakeProjData()
     src = open_stir_source(pd, gateway=SwigStirGateway(stir_module=make_fake_stir(pd)))
     for segment in src.info.segments:
         for axial in range(pd.data[(segment, 0)].shape[1]):
-            profile = ProjDataset(src).tof_profile(segment, 3, axial, -1)  # nothing cached
+            profile = ProjDataset(src).tof_profile(segment, 3, axial, -1, slice_mode)  # nothing cached
             np.testing.assert_array_equal(profile, [pd.data[(segment, k)][3, axial, 1] for k in (-1, 0, 1)])
 
 

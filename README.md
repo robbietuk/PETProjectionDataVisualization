@@ -138,8 +138,8 @@ pet-projection-data-visualization my_sinogram.hs --theme light      # light colo
 pet-projection-data-visualization my_sinogram.hs --cache-size 4096  # cache up to 4 GiB of segments
 ```
 
-`--cache-size MIB` (default 1024) bounds the memory used to keep segments, Sum/Mean/Max results and hovered
-sinograms, all together. Beyond it the least recently used ones are dropped and read again when needed; `0`
+`--cache-size MIB` (default 1024) bounds the memory used to keep segments, Sum/Mean/Max results and the
+sinograms or viewgrams read for hovered TOF profiles, all together. Beyond it the least recently used ones are dropped and read again when needed; `0`
 keeps only what is on screen. From Python: `launch(path, cache_bytes=...)` (`None` for no limit: the whole
 file may end up in memory).
 

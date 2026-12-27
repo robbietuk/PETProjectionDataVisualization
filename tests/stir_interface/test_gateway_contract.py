@@ -57,6 +57,10 @@ def check_handle_contract(h: StirProjDataHandle) -> None:
                 sino = np.asarray(h.read_sinogram(seg, ax, tof))
                 assert sino.dtype == np.float32 and sino.shape == (n_view, n_tang)
                 np.testing.assert_array_equal(sino, h.read_segment(seg, tof)[:, ax - lo, :])
+            for view in (lay.min_view, lay.max_view):  # and so must one viewgram
+                viewgram = np.asarray(h.read_viewgram(seg, view, tof))
+                assert viewgram.dtype == np.float32 and viewgram.shape == (hi - lo + 1, n_tang)
+                np.testing.assert_array_equal(viewgram, h.read_segment(seg, tof)[view - lay.min_view])
 
 
 def _fake_handle():
