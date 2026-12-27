@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Robert Twyman Skelly. Originally developed in STIR (https://github.com/UCL/STIR).
-"""Apply a ``Palette`` to the whole application (Qt palette + stylesheet) and to pyqtgraph plots."""
+"""Apply a ``Palette`` to the viewer's window (Qt palette + stylesheet) and to pyqtgraph plots."""
 
 from __future__ import annotations
 
@@ -12,11 +12,28 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from ._compat import override
 from .theme import DEFAULT_PALETTE, FONT_SIZE, SHADOW_ALPHA, Palette, build_stylesheet
 
+FUSION_NAME = "PetViewerFusion"
+COLOURS_PROPERTY = "petViewerColours"
 LEVEL_RANGE_ALPHA = 45  # 0-255: the fill of the level range beside the colour bar
 
 
-def apply_theme(app: QtWidgets.QApplication, palette: Palette = DEFAULT_PALETTE) -> None:
-    app.setStyle("Fusion")  # consistent base on every OS; the stylesheet does the rest
+def _fusion() -> QtWidgets.QStyle:
+    """The base style of every viewer window. ``QWidget.setStyle`` does not take ownership of it, so it belongs to the
+    application, which outlives the windows."""
+    app = QtWidgets.QApplication.instance()
+    style = app.findChild(QtWidgets.QStyle, FUSION_NAME) if app is not None else None
+    if style is None:
+        style = QtWidgets.QStyleFactory.create("Fusion")
+        style.setObjectName(FUSION_NAME)
+        style.setParent(app)
+    return style
+
+
+def apply_theme(window: QtWidgets.QWidget, palette: Palette = DEFAULT_PALETTE) -> None:
+    """Give ``window`` and everything in it the look of ``palette``. Never the application: it may be the caller's
+    program (``launch``), and another viewer may use the other theme."""
+    if not window.testAttribute(QtCore.Qt.WidgetAttribute.WA_SetStyle):
+        window.setStyle(_fusion())  # consistent base on every OS; the stylesheet does the rest
     qp = QtGui.QPalette()
     role = QtGui.QPalette.ColorRole
     for r, colour in (
@@ -41,9 +58,22 @@ def apply_theme(app: QtWidgets.QApplication, palette: Palette = DEFAULT_PALETTE)
         qp.setColor(disabled, r, QtGui.QColor(palette.text_muted))
     shadow = QtGui.QColor(palette.shadow)
     shadow.setAlpha(SHADOW_ALPHA[palette.name])
-    qp.setColor(role.Shadow, shadow)  # read by elevation.Shadows
-    app.setPalette(qp)
-    app.setStyleSheet(build_stylesheet(palette))
+    qp.setColor(role.Shadow, shadow)  # read by elevation.Shadows (theme_colours)
+    window.setPalette(qp)
+    window.setProperty(COLOURS_PROPERTY, qp)
+    window.setStyleSheet(build_stylesheet(palette))
+
+
+def theme_colours(widget: QtWidgets.QWidget) -> QtGui.QPalette:
+    """The colours that ``apply_theme`` gave to the window ``widget`` is in, for what a widget paints itself. Not
+    ``widget.palette()``: Qt does not pass a palette on to the widgets in a window that has a stylesheet."""
+    at: QtWidgets.QWidget | None = widget
+    while at is not None:
+        colours = at.property(COLOURS_PROPERTY)
+        if isinstance(colours, QtGui.QPalette):
+            return colours
+        at = at.parentWidget()
+    return widget.palette()
 
 
 def style_plot(plot_item: pg.PlotItem, palette: Palette) -> None:

@@ -44,10 +44,7 @@ HOT_SPOT = (12.0, 43.0)  # (tangential, view) of a bright spot in the first sino
 def demo_window(app: QtWidgets.QApplication, theme: str) -> Generator[ViewerWindow, None, None]:
     """The viewer in ``theme`` with the demo data loaded."""
     from pet_projection_data_visualization.app import build
-    from pet_projection_data_visualization.view.styling import apply_theme
-    from pet_projection_data_visualization.view.theme import PALETTES
 
-    apply_theme(app, PALETTES[theme])
     vm, window = build(theme=theme)
     if not vm.load_demo():
         raise RuntimeError(f"load failed: {vm.error}")

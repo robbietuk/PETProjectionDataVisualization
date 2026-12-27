@@ -29,9 +29,7 @@ from pet_projection_data_visualization.viewmodel import ViewerViewModel
 def app():
     application = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     assert isinstance(application, QtWidgets.QApplication)
-    apply_theme(application, DARK)
-    yield application
-    apply_theme(application, DARK)
+    return application
 
 
 @pytest.mark.parametrize("ratio", [1.0, 1.5, 2.0])
@@ -48,6 +46,7 @@ def test_the_tile_is_dark_in_the_middle_and_fades_to_nothing(app: QtWidgets.QApp
 
 def _card_on_white(app: QtWidgets.QApplication):
     host = ShadowedWidget()
+    apply_theme(host, DARK)
     host.resize(300, 200)
     card = QtWidgets.QFrame(host)
     card.setGeometry(60, 40, 180, 100)
@@ -117,7 +116,7 @@ def test_a_shadow_is_blurred_once_per_theme_however_often_it_is_painted(app: QtW
         card.resize(width, 100)
         host.grab()
     assert len(made) == 1
-    apply_theme(app, LIGHT)
+    apply_theme(host, LIGHT)
     host.grab()
     assert len(made) == 2 and made[1][1].alpha() < made[0][1].alpha()
     host.close()
@@ -176,7 +175,7 @@ def test_the_switch_is_at_the_right_of_the_top_bar_and_works_without_data(
     for expected in (LIGHT, DARK):
         QtTest.QTest.mouseClick(switch, QtCore.Qt.MouseButton.LeftButton)
         assert window.palette_tokens is expected and window.act_light.isChecked() is (expected is LIGHT)
-        assert expected.canvas in app.styleSheet()
+        assert expected.canvas in window.styleSheet()
     assert not switch.hasFocus()  # Space still plays after a click on it
 
 

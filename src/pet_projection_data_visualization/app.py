@@ -31,7 +31,6 @@ from .stir_interface.stir_config import (
     is_frozen,
 )
 from .view.file_open import install_file_open_handler
-from .view.styling import apply_theme
 from .view.theme import DEFAULT_PALETTE, PALETTES
 from .view.window import ViewerWindow, saved_theme
 from .viewmodel import ViewerViewModel
@@ -221,7 +220,6 @@ def launch(
     theme = theme or saved_theme(settings) or DEFAULT_PALETTE.name
     if theme not in PALETTES:
         raise ValueError(f"unknown theme {theme!r}; choose from {sorted(PALETTES)}")
-    apply_theme(app, PALETTES[theme])
     log_path = start_log(config_dir())
     try:
         # passed on without a name here: it would keep them alive until after the collection below

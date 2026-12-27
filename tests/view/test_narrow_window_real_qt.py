@@ -14,8 +14,6 @@ from PySide6 import QtCore, QtTest, QtWidgets
 
 from pet_projection_data_visualization.sources import make_demo_source
 from pet_projection_data_visualization.view.pane import PLOT_COLUMN_WIDTH
-from pet_projection_data_visualization.view.styling import apply_theme
-from pet_projection_data_visualization.view.theme import DARK
 from pet_projection_data_visualization.view.window import ViewerWindow
 from pet_projection_data_visualization.viewmodel import ViewerViewModel
 
@@ -27,7 +25,6 @@ WIDE = 1320
 def app():
     application = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     assert isinstance(application, QtWidgets.QApplication)
-    apply_theme(application, DARK)
     return application
 
 
