@@ -238,7 +238,7 @@ Two `.npz` layouts are accepted, plus `.npy`:
 * `.npy`: a single array with the same shape rules, shown as segment 0.
 
 Values are shown as 32-bit floats, like STIR's own data. When that rounds a count above 16,777,216 (2^24), the
-*Data set* panel says so.
+*Data set* panel says so. Data that holds complex numbers, dates, text or values beyond ±3.4e38 is refused.
 
 ```python
 import numpy as np

@@ -133,6 +133,8 @@ These came out of two independent code reviews, before the split from STIR:
 - Whole-number counts up to 16,777,216 (2^24) are shown with every digit in the cursor readout, the slice
   information and the profile titles; they used to be rounded to 6 digits, so neighbouring pixels could show
   the same number. The tiles under the image stay short.
+- numpy data that cannot be shown as it is gets refused with a message that says why: complex numbers (they lost
+  their imaginary part), dates, text, and values beyond ±3.4e38 (they became infinite) (#169).
 - The global level range covers every TOF bin, so levels locked to it do not change during playback.
 - The `(segment, tof)` overload of `get_segment_by_view` is used, which every `ProjData` subclass
   has.

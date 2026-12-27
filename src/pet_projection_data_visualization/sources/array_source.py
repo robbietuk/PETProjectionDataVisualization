@@ -30,11 +30,29 @@ def standard_segment_sequence(num_segments: int) -> list[int]:
 _MAX_EXACT_COUNT = 2**24  # float32 holds every whole number up to here
 
 
+_REFUSED_KINDS = {"c": "complex numbers", "M": "dates or times", "m": "dates or times", "U": "text", "S": "text"}
+
+
+def _to_float32(original: npt.NDArray[np.generic], seg: int) -> npt.NDArray[np.float32]:
+    """Convert to the type that the viewer shows, or raise if that would show something else than the data."""
+    dtype = original.dtype
+    if dtype.kind not in "biuf":
+        what = _REFUSED_KINDS.get(dtype.kind, f"values of type {dtype.name}")
+        raise TypeError(f"segment {seg}: holds {what}, but only true/false, whole and real numbers can be shown")
+    with np.errstate(over="ignore"):  # checked below
+        converted = np.asarray(original, dtype=np.float32)
+    if dtype.kind == "f" and not np.can_cast(dtype, np.float32):
+        for before, after in zip(original, converted, strict=True):  # in parts, to need little extra memory
+            if np.any(np.isinf(after) & np.isfinite(before)):
+                limit = np.finfo(np.float32).max
+                raise ValueError(f"segment {seg}: holds values beyond ±{limit:.1e}, the largest that can be shown")
+    return converted
+
+
 def _rounds_large_counts(original: npt.NDArray[np.generic], converted: npt.NDArray[np.float32]) -> bool:
     """Did the conversion to float32 change a value beyond ``_MAX_EXACT_COUNT``?
 
-    Smaller values with decimals are rounded too, but by far less than one count. Values that became
-    infinite are not rounded, so they do not count here.
+    Smaller values with decimals are rounded too, but by far less than one count.
     """
     dtype = original.dtype
     if dtype.kind not in "iuf" or np.can_cast(dtype, np.float32):
@@ -72,13 +90,13 @@ class ArraySource:
         rounded = False
         for seg, values in segments.items():
             original = np.asarray(values)
-            arr = np.asarray(values, dtype=np.float32)
-            if arr.ndim == 3:
-                arr = arr[np.newaxis]
-            if arr.ndim != 4:
-                raise ValueError(f"segment {seg}: expected 3D or 4D array, got {arr.ndim}D")
+            if original.ndim == 3:
+                original = original[np.newaxis]
+            if original.ndim != 4:
+                raise ValueError(f"segment {seg}: expected 3D or 4D array, got {original.ndim}D")
+            arr = _to_float32(original, seg)
             self._data[int(seg)] = arr
-            rounded = rounded or _rounds_large_counts(original.reshape(arr.shape), arr)
+            rounded = rounded or _rounds_large_counts(original, arr)
 
         keys = sorted(self._data)
         ref = self._data[keys[0]]
@@ -136,9 +154,7 @@ class ArraySource:
         ``axial_counts`` gives the number of axial positions of each segment in that same order;
         ``segment_numbers`` overrides the order (needed only for non-symmetric segment ranges).
         """
-        if not isinstance(data, np.ndarray):
-            np.asarray(data, dtype=np.float32)  # raises for lists of values that are not real numbers
-        arr = np.asarray(data)  # __init__ converts it to float32, and notes counts that this rounds
+        arr = np.asarray(data)  # __init__ checks the values and converts them to float32
         if arr.ndim == 3:
             arr = arr[np.newaxis]
         if arr.ndim != 4:
