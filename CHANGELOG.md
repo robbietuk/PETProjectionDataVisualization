@@ -148,6 +148,8 @@ These came out of two independent code reviews, before the split from STIR:
   is read only once.
 - A level typed with thousands separators, such as `1,000`, is read as 1000 instead of 1. A decimal comma still
   works, `1,5` is 1.5 and `0,125` is 0.125, except before exactly three digits: type `2.125`, because `2,125` is 2125.
+- The pop-up about a file no longer opens, or stays open, after its window is closed, in a program that goes on after
+  the close (#218).
 - Ctrl-C in the terminal ends a viewer started from the command line; it printed `KeyboardInterrupt` and went on.
   As when a program is killed, the window's settings are not saved; close the window to keep them.
 - A TOF profile that could not be read is read again at the next mouse movement, also on the same pixel. It used to
