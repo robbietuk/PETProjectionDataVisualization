@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Final, cast
 
 MARK_FILE_NAME: Final = "stir-start.json"
-_STARTING_SECONDS: Final = 60.0  # a start that takes longer hangs, or its process number is in use again
+_STARTING_SECONDS: Final = 15.0  # a start that takes longer hangs, or its process number is in use again
 _log = logging.getLogger(__name__)
 
 
