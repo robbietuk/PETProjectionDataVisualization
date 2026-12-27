@@ -32,6 +32,7 @@ import numpy.typing as npt
 
 from ..model.geometry import GeometryNote, ScannerGeometry
 from .gateway import ProjDataLayout, StirNotFoundError
+from .interfile_header import file_identity
 from .leaked_arrays import ArrayReader, check_memory
 from .stir_config import (
     ENV_VAR,
@@ -553,14 +554,14 @@ class SwigStirGateway:
                     f"so rename the file or folder without the comma. STIR's message: {exc}"
                 ) from exc
             raise OSError(f"STIR could not read '{name}': {exc}") from exc
-        path = os.path.abspath(name)  # noqa: PTH100 - Path.resolve() would follow links
+        identity = _try(lambda: file_identity(name))
 
         def reopen() -> StirObject:
-            if os.path.abspath(name) != path:  # noqa: PTH100 - as above
-                raise OSError("the current folder has changed since the file was opened")
+            if file_identity(name) != identity:  # another scan must not be mixed with what was read before
+                raise OSError("the file has changed since it was opened")
             return self._stir.ProjData.read_from_file(name)
 
-        return SwigProjData(self._stir, pd, name, reopen)
+        return SwigProjData(self._stir, pd, name, reopen if identity is not None else None)
 
     def wrap(self, projdata: StirObject) -> SwigProjData:
         return SwigProjData(self._stir, projdata, "ProjData object")

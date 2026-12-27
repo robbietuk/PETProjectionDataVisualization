@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import shutil
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -13,9 +15,13 @@ from pet_projection_data_visualization.stir_interface.swig_gateway import SwigPr
 
 
 class FakeFile:
-    """A file for the gateway: every opening gives a new stream, which starts without an error."""
+    """A file for the gateway, in the current folder (see ``folder``): every opening gives a new stream, which
+    starts without an error. The files on disk are only there to be replaced or changed."""
 
     def __init__(self, *missing: tuple[int, int]):
+        self.header, self.data = Path("scan.hs"), Path("scan.s")
+        self.header.write_text("!INTERFILE :=\n!name of data file := scan.s\n", encoding="utf-8")
+        self.data.write_bytes(b"data")
         self.missing = set(missing)
         self.opened: list[FakeProjData] = []
         self.next: FakeProjData | Exception | None = None  # what the next opening gives instead
@@ -26,10 +32,15 @@ class FakeFile:
         self.opened.append(self.next or FakeStreamProjData(self.missing))
         return self.opened[-1]
 
-    def open(self, name: str = "folder/scan.hs") -> SwigProjData:
+    def open(self) -> SwigProjData:
         stir = make_fake_stir(FakeProjData())
         stir.ProjData.read_from_file = self._read_from_file
-        return SwigStirGateway(stir_module=stir).open(name)
+        return SwigStirGateway(stir_module=stir).open(str(self.header))
+
+
+@pytest.fixture(autouse=True)
+def folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
 
 
 def test_intact_parts_can_be_read_after_a_failed_read():
@@ -108,11 +119,55 @@ def test_a_file_with_another_layout_by_now_is_not_read(monkeypatch: pytest.Monke
             handle.read_segment(1, 1)
 
 
+def _replace_data(file: FakeFile) -> None:
+    shutil.copy(file.data, "new")
+    Path("new").replace(file.data)
+
+
+def _edit_header(file: FakeFile) -> None:
+    with file.header.open("a", encoding="utf-8") as header:
+        header.write("imagedata byte order := BIGENDIAN\n")
+
+
+@pytest.mark.parametrize("change", [_replace_data, _edit_header])
+def test_another_scan_under_the_same_name_is_not_mixed_with_the_first(change: Callable[[FakeFile], None]):
+    file = FakeFile((1, 1))
+    handle = file.open()
+    handle.read_segment(0, 0)
+    change(file)
+    for _ in range(2):
+        with pytest.raises(RuntimeError, match=r"changed since it was opened"):
+            handle.read_segment(1, 1)
+    assert len(file.opened) == 1
+
+
+def test_a_file_that_is_still_being_copied_can_be_read_further_on():
+    file = FakeFile((1, 1))
+    handle = file.open()
+    with pytest.raises(RuntimeError):
+        handle.read_segment(1, 1)
+    with file.data.open("ab") as data:
+        data.write(b"more")
+    file.missing.clear()
+    np.testing.assert_array_equal(handle.read_segment(1, 1), file.opened[0].data[(1, 1)])
+
+
+@pytest.mark.parametrize("gone", ["scan.hs", "scan.s"])
+def test_a_file_that_is_gone_is_named(gone: str):
+    file = FakeFile((1, 1))
+    handle = file.open()
+    Path(gone).unlink()
+    with pytest.raises(RuntimeError, match=rf"cannot be read .*{gone}'\)$"):
+        handle.read_segment(1, 1)
+
+
 def test_a_relative_path_is_not_looked_for_in_another_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     file = FakeFile((1, 1))
     handle = file.open()
-    monkeypatch.chdir(tmp_path)
-    with pytest.raises(RuntimeError, match=r"current folder has changed"):
+    (tmp_path / "other").mkdir()
+    monkeypatch.chdir(tmp_path / "other")
+    FakeFile()  # one of the same name
+    with pytest.raises(RuntimeError, match=r"changed since it was opened"):
         handle.read_segment(1, 1)
     assert len(file.opened) == 1
 
