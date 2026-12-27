@@ -331,7 +331,8 @@ class ViewerViewModel(ObservableObject):
     @_command
     def report_error(self, message: str) -> None:
         """Let the view report a failure it caused itself (e.g. a failed image export) through the same
-        channel as every other error, so the banner state lives in one place."""
+        channel as every other error, so the banner state lives in one place. The next image that is saved ends it."""
+        self._save_error = message
         self._report_error(message)
 
     def picture_file(self, chosen: str, endings: Collection[str]) -> PictureFile:
@@ -353,8 +354,7 @@ class ViewerViewModel(ObservableObject):
         try:
             self._write_file(file.path, data)
         except OSError as exc:
-            self._save_error = f"Could not save the image to {file.name}: {exc}"
-            self._report_error(self._save_error)
+            self.report_error(f"Could not save the image to {file.name}: {exc}")
             return False
         if self.error == self._save_error:
             self.error = None

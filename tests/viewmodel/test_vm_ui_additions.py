@@ -143,9 +143,15 @@ def test_a_save_that_works_ends_the_error_of_an_earlier_one():
 def test_a_save_that_works_keeps_an_error_about_something_else():
     vm = _saver(["disk full", ""])
     vm.save_picture(SLICE, b"")
-    vm.report_error("Could not read the slice")
+    vm.refuse_remote_document("http://x/a.hs")
     assert vm.save_picture(SLICE, b"")
-    assert vm.status == "Saved /pictures/slice.png" and vm.error == "Could not read the slice"
+    assert vm.status == "Saved /pictures/slice.png" and "http://x/a.hs" in (vm.error or "")
+
+
+def test_a_save_that_works_ends_an_error_that_the_view_reported():
+    vm = _saver([""])
+    vm.report_error("Could not save the image: no memory")
+    assert vm.save_picture(SLICE, b"") and vm.error is None
 
 
 def test_a_view_model_without_a_way_to_write_says_so():
