@@ -547,7 +547,7 @@ def no_foreign_private(file: File) -> Iterator[tuple[ast.AST, str]]:
 
 
 def _only_names_a_type(file: File, use: Use) -> bool:
-    """Whether a use is an import, or in an annotation: a view may be given a ``QSettings``."""
+    """Whether a use is an import, or in an annotation."""
     inside = file.node(use)
     for around in (inside, *file.parents(inside)):
         if isinstance(around, (ast.alias, ast.ImportFrom, ast.arg)):
@@ -563,7 +563,9 @@ def _only_names_a_type(file: File, use: Use) -> bool:
 def _reaches_outside(file: File) -> Iterator[tuple[Use | ast.AST, str]]:
     """The uses of files, processes and the environment."""
     for use in file.uses:
-        if not (use.name.startswith("PySide6.") and _only_names_a_type(file, use)):
+        # a view may be given a `QSettings`, so only making one counts
+        is_fine = not use.is_call if use.name.endswith(".QSettings") else _only_names_a_type(file, use)
+        if not (use.name.startswith("PySide6.") and is_fine):
             yield use, f"`{use.name}` reaches outside the program"
     for node, name in names_below(file, "os"):
         if not _OS_FOR_PATHS.fullmatch(name):
@@ -585,6 +587,7 @@ def _reaches_outside(file: File) -> Iterator[tuple[Use | ast.AST, str]]:
         "from PySide6 import QtCore\nQtCore.QFileInfo('a').exists()",
         "from PySide6 import QtCore\nQtCore.QThread()",
         "from PySide6 import QtCore\nclass Loader(QtCore.QThread): ...",
+        "from PySide6.QtCore import QRunnable\nclass Job(QRunnable): ...",
         "from PySide6 import QtCore\nQtCore.QThreadPool.globalInstance().start(print)",
         "from PySide6 import QtCore\nQtCore.QProcess.startDetached('ls')",
         "from PySide6.QtCore import QFile\nQFile.exists('a')",
@@ -595,6 +598,7 @@ def _reaches_outside(file: File) -> Iterator[tuple[Use | ast.AST, str]]:
         "from pathlib import PurePath\nPurePath('a').name",
         "def f(rail, box):\n    rail.open('data')\n    box.exists()\n    'a'.replace('a', 'b')",
         "from PySide6 import QtCore\ndef f(settings: QtCore.QSettings | None) -> QtCore.QSettings: ...",
+        "from PySide6.QtCore import QSettings\ndef f(x):\n    return isinstance(x, QSettings) and QSettings.Format.IniFormat",
         "from PySide6.QtCore import QSettings\nclass W:\n    kept: 'QSettings | None' = None",
     ],
 )
