@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 from pathlib import Path
 
+import pytest
+
 from fakes import non_tof_source, small_demo
 from helpers import as_is, need
 from pet_projection_data_visualization.model import ProjDataset, Selection, SliceMode
