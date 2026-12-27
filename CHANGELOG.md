@@ -144,6 +144,8 @@ These came out of two independent code reviews, before the split from STIR:
 - Whole-number counts up to 16,777,216 (2^24) are shown with every digit in the cursor readout, the slice
   information and the profile titles; they used to be rounded to 6 digits, so neighbouring pixels could show
   the same number. The tiles under the image stay short.
+- `ArraySource` shows the masked bins of a numpy masked array as NaN, and the *Data set* panel says how many there
+  are. The mask used to be dropped without a word, so the hidden values set the levels, statistics and Sum (#307).
 - numpy data that cannot be shown as it is gets refused with a message that says why: complex numbers (they lost
   their imaginary part), dates, text, Python objects, and values beyond ±3.4e38 (they became infinite) (#169).
 - Changing a numpy array after passing it to `ArraySource` no longer changes the picture, which then disagreed with its
