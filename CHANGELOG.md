@@ -311,6 +311,9 @@ These came out of two independent code reviews, before the split from STIR:
 - The first sinogram or viewgram of a segment, TOF bin or Sum/Mean/Max is read on its own instead of as a whole
   segment, which takes much less time and memory. So do opening a file, choosing another segment or TOF reduction, and
   playing the TOF bins or segments. Moving on to another slice of the same segment reads the whole segment, as before (#108).
+- Choosing Mean after Sum, or Sum after Mean, no longer reads the data again, whatever the `--cache-size`. The same goes
+  for *Global range*. The two share one result in memory. Mean can differ from before in the last digit of its 32-bit
+  values (#139).
 - **Breaking:** for code that drives the view model: everything about the data set on screen
   (selection, levels, display, hover, TOF profile, playback) moved from `ViewerViewModel` to its
   projection data pane, `ViewerViewModel.pane` (a `ProjectionPaneViewModel`); for example
