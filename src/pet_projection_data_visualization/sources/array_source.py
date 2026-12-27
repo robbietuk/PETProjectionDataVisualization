@@ -159,6 +159,9 @@ class ArraySource:
         )
         if len(segs) != len(counts):
             raise ValueError(f"{len(segs)} segment numbers but {len(counts)} axial counts")
+        repeated = next((s for s in segs if segs.count(s) > 1), None)
+        if repeated is not None:
+            raise ValueError(f"segment {repeated} is given more than once in the segment numbers {segs}")
         if sum(counts) != arr.shape[1]:
             raise ValueError(
                 f"axial counts add up to {sum(counts)} sinograms, but the array has "
@@ -199,6 +202,7 @@ class ArraySource:
                         extra={"format": "numpy .npz (STIR ProjData.as_array layout)"},
                     )
                 segs: dict[int, npt.NDArray[np.generic]] = {}
+                key_of: dict[int, str] = {}
                 for key in z.files:
                     m = re.fullmatch(r"segment_(-?\d+)", key)
                     if not m:
@@ -206,6 +210,10 @@ class ArraySource:
                             f"unexpected key {key!r} in {path.name}; use 'segment_<n>', "
                             "or 'as_array' + 'axial_counts' for STIR's ProjData.as_array() layout"
                         )
-                    segs[int(m.group(1))] = z[key]
+                    seg = int(m.group(1))
+                    if seg in key_of:
+                        raise ValueError(f"{path.name} has segment {seg} more than once ({key_of[seg]!r} and {key!r})")
+                    key_of[seg] = key
+                    segs[seg] = z[key]
             return cls(segs, name=path.name, extra={"format": "numpy .npz"})
         raise ValueError(f"unsupported array file type: {path.suffix}")

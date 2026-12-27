@@ -136,6 +136,8 @@ These came out of two independent code reviews, before the split from STIR:
 - The global level range covers every TOF bin, so levels locked to it do not change during playback.
 - The `(segment, tof)` overload of `get_segment_by_view` is used, which every `ProjData` subclass
   has.
+- An `.npz` file that has the same segment twice, such as `segment_1` and `segment_01` or a repeated number in
+  `segment_numbers`, is refused with a message that names the segment. One of the two used to be dropped (#168).
 - Hovering reads single sinograms instead of whole segments, and the segment cache is capped at
   about 1 GiB.
 - Memory on large TOF data: the raw and the Sum/Mean/Max caches each had their own 1 GiB, and the
