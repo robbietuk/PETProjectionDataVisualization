@@ -4,8 +4,9 @@
 # Not Dependabot: it asks uv for one exact version of a package, which fails for numpy and PySide6, because
 # uv.lock holds an older one of each for Python 3.11.
 #
-# A pull request made with GITHUB_TOKEN starts no checks, but `gh workflow run` does: the last step starts
-# test.yml on the branch, with every Python on every operating system. The results show on the pull request.
+# The checks of a pull request made with GITHUB_TOKEN wait until someone approves them, but `gh workflow run` works:
+# the last step starts test.yml on the branch, with every Python on every operating system. The results show on the
+# pull request.
 name: uv lock
 
 on:
@@ -40,7 +41,8 @@ jobs:
       run: |
         uv lock --upgrade 2>&1 | tee uv.log
         grep -E "^(Updated|Added|Removed) " uv.log > changes.txt || true
-        if git diff --quiet -- uv.lock; then changed=false; else changed=true; fi
+        # not `git diff`: a newer uv can rewrite the file without changing a package, which can wait for the next upgrade
+        if [ -s changes.txt ]; then changed=true; else changed=false; fi
         echo "changed=$changed" | tee -a "$GITHUB_OUTPUT"
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: steps.lock.outputs.changed == 'true'
