@@ -113,6 +113,7 @@ def test_the_build_environment_comes_back_after_a_failed_test(build_app, tmp_pat
     assert (prefix / "fonts.conf").exists()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows does not move any environment")
 def test_a_python_that_is_not_a_conda_environment_is_never_moved(build_app, tmp_path, monkeypatch):
     prefix = tmp_path / "usr"
     prefix.mkdir()
