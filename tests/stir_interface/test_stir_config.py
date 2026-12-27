@@ -186,6 +186,38 @@ def test_saving_through_a_link_writes_the_file_it_points_to(tmp_path, exists):
     assert not list(tmp_path.rglob("*.tmp"))
 
 
+def test_two_saves_at_the_same_moment_do_not_share_a_temporary_file(tmp_path, monkeypatch):
+    file = tmp_path / "config.json"
+    real_replace = Path.replace
+    seen = []
+
+    def replace_after_another_save(self, target):
+        monkeypatch.setattr(Path, "replace", real_replace)
+        save_path("/opt/second", file)  # another viewer saves between this one's write and swap
+        seen.append(load_saved_path(file))
+        return real_replace(self, target)
+
+    monkeypatch.setattr(Path, "replace", replace_after_another_save)
+    save_path("/opt/first", file)
+    assert seen == [str(Path("/opt/second").absolute())]
+    assert load_saved_path(file) == str(Path("/opt/first").absolute())
+    assert [f.name for f in tmp_path.iterdir()] == ["config.json"]
+
+
+def test_a_failed_save_keeps_the_old_file_and_leaves_no_temporary_file(tmp_path, monkeypatch):
+    file = tmp_path / "config.json"
+    save_path("/opt/old", file)
+
+    def refuse(self, target):
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(Path, "replace", refuse)
+    with pytest.raises(PermissionError, match="in use"):  # the setup window shows it
+        save_path("/opt/new", file)
+    assert load_saved_path(file) == str(Path("/opt/old").absolute())
+    assert [f.name for f in tmp_path.iterdir()] == ["config.json"]
+
+
 def test_non_string_saved_value_is_ignored(tmp_path):
     file = tmp_path / "config.json"
     file.write_text(json.dumps({"stir_path": 3}), encoding="utf-8")
