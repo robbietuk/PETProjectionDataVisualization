@@ -56,7 +56,8 @@ def drop_current_folder() -> None:
     """Undo what ``python -m`` does: it puts the current folder, which may hold any downloaded files, first on
     ``sys.path``, so a ``stir.py`` there would be run. A viewer run from its own source folder keeps it."""
     with contextlib.suppress(OSError):  # the current folder was deleted: Python did not add it either
-        if not sys.flags.safe_path and sys.path[:1] == [str(Path.cwd())] and not _runs_from_source_folder():
+        added = os.getcwd()  # noqa: PTH109 - the text Python added; Path changes that of a Windows network share
+        if not sys.flags.safe_path and sys.path[:1] == [added] and not _runs_from_source_folder():
             del sys.path[0]
 
 
