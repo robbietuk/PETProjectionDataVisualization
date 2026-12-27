@@ -262,14 +262,15 @@ Values are shown as 32-bit floats, like STIR's own data. When that rounds a coun
 *Data set* panel says so. Data that holds complex numbers, dates, text,
 Python objects or values beyond ±3.4e38 is refused.
 
-In a script, `ArraySource` also takes numpy masked arrays. It shows their masked bins as NaN, which leaves them out of
-the levels and statistics, and the *Data set* panel says how many there are. A Sum, Mean or Max over the TOF bins is
-NaN wherever one of them is masked.
-
 ```python
 import numpy as np
 np.savez("data.npz", segment_0=seg0, **{"segment_-1": seg_m1, "segment_1": seg_p1})
 ```
+
+In a script, `ArraySource` also takes numpy masked arrays. It shows their masked bins as NaN, which leaves them out of
+the levels and statistics, and the *Data set* panel says how many there are. A Sum, Mean or Max over the TOF bins is
+NaN wherever one of them is masked.
+`np.savez` drops a mask without saying so, so save `arr.astype(float).filled(np.nan)` instead of a masked `arr`.
 
 ## Using the window
 
