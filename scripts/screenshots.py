@@ -118,6 +118,8 @@ def save_animation(app: QtWidgets.QApplication, path: Path) -> None:
         pane = window.vm.pane
         frozen_sinogram(window)
         pane.lock_global_range()
+        while pane.global_range_progress is not None:
+            pane.advance_global_range()
         tof = pane.dimension("tof")
         for tof_bin in range(tof.lo, tof.hi + 1):
             pane.set_value("tof", tof_bin)

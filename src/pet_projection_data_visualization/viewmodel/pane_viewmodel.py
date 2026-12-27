@@ -753,8 +753,11 @@ class ProjectionPaneViewModel(ObservableObject):
             or replace(self._selection, tof=sel.tof, tof_mode=sel.tof_mode) != sel
         ):
             self._bin_images = None  # another slice; another TOF bin or reduction shows the same one
-        if dataset is not self._dataset or self._selection is None or sel.tof_mode is not self._selection.tof_mode:
+        if self._global_range is not None and (
+            dataset is not self._dataset or self._selection is None or sel.tof_mode is not self._selection.tof_mode
+        ):
             self._end_global_range()  # it is the range of what was shown before
+            self._on_status("Global range cancelled: the TOF mode or the data set changed")
         redrawn = dataset is self._dataset and sel == self._selection  # only the levels or the log display changed
         self._dataset, self._selection = dataset, sel
         info = dataset.info

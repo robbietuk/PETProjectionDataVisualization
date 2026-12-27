@@ -247,6 +247,8 @@ class ViewerWindow(QtWidgets.QMainWindow):
     @override
     def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
         if event.type() == QtCore.QEvent.Type.MouseButtonPress and isinstance(watched, QtWidgets.QAbstractButton):
+            if watched is self.pane.global_button:
+                self.pane.global_button_pressed()  # before the focus moves, which takes a level still being typed
             self.pages.setFocus()
         return False
 

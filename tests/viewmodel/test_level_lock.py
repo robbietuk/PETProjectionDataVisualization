@@ -305,6 +305,13 @@ def test_a_choice_that_makes_the_global_range_out_of_date_ends_it(change):
     assert (vm.pane.level_mode, vm.pane.levels) == after
 
 
+def test_a_global_range_ended_by_another_tof_mode_is_reported():
+    vm = make_vm()
+    start_global_range(vm)
+    vm.pane.set_tof_mode(TofDisplay.SUM)
+    assert "cancelled" in vm.status and "TOF" in vm.status
+
+
 def test_another_data_set_ends_the_global_range_but_a_failed_load_does_not():
     def factory(obj):
         if obj == "bad":

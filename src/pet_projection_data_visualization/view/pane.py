@@ -299,7 +299,8 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.level_control.setToolTip(LEVEL_LOCK_TIP)
         self.level_control.choiceChanged.connect(self._on_level_mode)
         self.global_button = QtWidgets.QPushButton()  # its text: _paint_global_button
-        self.global_button.clicked.connect(lambda _=False: self.vm.toggle_global_range())
+        self.global_button.clicked.connect(lambda _=False: self._on_global_button())
+        self._press_cancels = False  # see global_button_pressed
         self._global_range_timer = QtCore.QTimer(self)  # at 0 ms: whenever no other event is waiting
         self._global_range_timer.timeout.connect(lambda: self.vm.advance_global_range())
         self.level_captions = {"high": QtWidgets.QLabel("Max"), "low": QtWidgets.QLabel("Min")}
@@ -485,6 +486,18 @@ class ProjectionDataPane(QtWidgets.QWidget):
     def _run(self, command: Callable[_P, object], *args: _P.args, **kwargs: _P.kwargs) -> None:
         with ui.wait_cursor():
             command(*args, **kwargs)
+
+    def global_button_pressed(self) -> None:
+        """The mouse press about to reach the *Global range* button. If the button says Cancel now, its click must
+        not start another read, also if this one ends before: at its end, or by a typed level that the press takes."""
+        self._press_cancels = self.vm.global_range_progress is not None
+
+    def _on_global_button(self) -> None:
+        cancels, self._press_cancels = self._press_cancels, False
+        if cancels:
+            self.vm.cancel_global_range()
+        else:
+            self.vm.toggle_global_range()
 
     def _on_level_mode(self, mode: LevelMode) -> None:
         self._run(self.vm.set_level_mode, mode)

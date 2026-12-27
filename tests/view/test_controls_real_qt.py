@@ -366,6 +366,21 @@ def test_the_level_controls_change_the_levels(win: ViewerWindow):
     assert need(pane.levels) == pytest.approx((min(b.min() for b in bins), max(b.max() for b in bins)))
 
 
+def test_cancelling_the_global_range_with_a_level_still_being_typed_keeps_that_level(win: ViewerWindow):
+    """The press takes the typed level, which ends the global range. The click must not start another."""
+    pane = win.vm.pane
+    _click(win.level_edits["high"])
+    QTest.keyClick(win.level_edits["high"], Key.Key_A, QtCore.Qt.KeyboardModifier.ControlModifier)
+    QTest.keyClicks(win.level_edits["high"], "12")
+    pane.lock_global_range()
+    QTest.mouseClick(win.global_button, LEFT)  # at once: a turn of the event loop could finish the small demo
+    assert pane.global_range_progress is None
+    assert pane.level_mode is LevelMode.LOCKED and need(pane.levels)[1] == 12
+    _click(win.global_button)  # the next click starts it again
+    assert _wait_for(lambda: pane.global_range_progress is None)
+    assert need(pane.levels)[1] != 12
+
+
 def test_the_display_flyout_changes_the_colours(win: ViewerWindow):
     pane = win.vm.pane
     _click(win.rail.buttons["display"])
