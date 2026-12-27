@@ -253,6 +253,11 @@ class Switch(QtWidgets.QCheckBox):
 _SpinPart = QtWidgets.QStyle.SubControl
 
 
+def _all_selected(line: QtWidgets.QLineEdit) -> bool:
+    """Is the whole text selected, so that the next key replaces it?"""
+    return line.hasSelectedText() and line.selectedText() == line.text()
+
+
 class SpinBox(QtWidgets.QSpinBox):
     """A spin box with small chevrons for its buttons (Fusion draws broken lines once a stylesheet gives the
     box a border, and a stylesheet can only draw arrows from image files).
@@ -280,13 +285,18 @@ class SpinBox(QtWidgets.QSpinBox):
         typing = self.hasFocus() and line.isModified()
         if typing and (lo, hi, value) == (self.minimum(), self.maximum(), self.value()):
             return
-        typed, cursor = line.text(), line.cursorPosition()
+        typed, cursor, all_selected = line.text(), line.cursorPosition(), _all_selected(line)
+        start, length = line.selectionStart(), line.selectionLength()
         self.setRange(lo, hi)
         self.setValue(value)
         if typing:  # setValue replaced the text
             line.setText(typed)
             line.setCursorPosition(cursor)
+            if length:
+                line.setSelection(start, length)
             line.setModified(True)
+        elif all_selected:
+            line.selectAll()  # the user is about to type over it
 
     @override
     def event(self, event: QtCore.QEvent) -> bool:
@@ -860,7 +870,10 @@ class NumberEdit(QtWidgets.QLineEdit):
 
     def _show_value(self) -> None:
         self._text_before = self._value_text
+        all_selected = _all_selected(self)
         silently(self, lambda: self.setText(self._value_text))
+        if all_selected:
+            self.selectAll()  # the user is about to type over it
 
     def _commit(self) -> None:
         text = self.text().strip()

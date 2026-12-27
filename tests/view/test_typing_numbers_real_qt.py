@@ -96,6 +96,30 @@ def test_playback_leaves_a_level_alone_while_it_is_typed(win: ViewerWindow):
     assert pane.level_mode is LevelMode.LOCKED and need(pane.levels)[1] == 250 and high.text() == "250"
 
 
+def test_a_step_between_selecting_and_typing_a_level(win: ViewerWindow):
+    pane, high = win.vm.pane, win.level_edits["high"]
+    _play(win, "tof")
+    _start_typing(high, "")
+    before = high.text()
+    pane.tick()
+    assert high.text() != before  # nothing typed yet: the box follows
+    QTest.keyClicks(high, "250")
+    _enter(win, high)
+    assert need(pane.levels)[1] == 250
+
+
+@pytest.mark.parametrize("first", ["", "1"])  # before anything is typed, or to correct what was
+def test_a_step_between_selecting_and_typing_an_axis_number(win: ViewerWindow, first):
+    pane, box = win.vm.pane, win.dim_controls["axial"]._spin
+    _play(win, "axial")
+    _start_typing(box, first)
+    QTest.keyClick(box, Key.Key_A, QtCore.Qt.KeyboardModifier.ControlModifier)
+    pane.tick()
+    QTest.keyClicks(box, "5")
+    _enter(win, box)
+    assert _selected(win, "axial") == 5
+
+
 @pytest.mark.parametrize("typed", ["-", "unchanged"])
 def test_a_level_box_left_without_a_new_number_shows_the_level_of_now(win: ViewerWindow, typed):
     pane, high = win.vm.pane, win.level_edits["high"]
@@ -195,6 +219,8 @@ def test_closing_saves_a_typed_speed(win: ViewerWindow, settings: QtCore.QSettin
 
 
 def test_closing_does_not_read_the_typed_slice(win: ViewerWindow, asked: list[tuple[str, int]]):
-    _start_typing(win.dim_controls["axial"]._spin, "2")
+    row = win.dim_controls["axial"]
+    _start_typing(row._spin, "2")
     win.close()
     assert not win._step_timer.isActive() and asked == []
+    assert row._spin.value() == row._slider.value() == _selected(win, "axial") != 2
