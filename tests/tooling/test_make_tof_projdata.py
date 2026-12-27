@@ -42,6 +42,8 @@ def make_fake_stir(scanners):
         @staticmethod
         def construct_proj_data_info(scanner, span, max_delta, views, tang, arc, mash):
             calls["info"] = (scanner.name, span, max_delta, views, tang, arc, mash)
+            if scanner.tof_bins % mash:  # as STIR's ProjDataInfo::set_tof_mash_factor
+                raise RuntimeError(f"TOF mashing factor ({mash}) should divide {scanner.tof_bins}")
             n = scanner.tof_bins // mash
             return types.SimpleNamespace(max_delta=max_delta, tof=(-(n // 2), -(n // 2) + n - 1))
 
@@ -92,10 +94,27 @@ def test_fill_values_are_unique_per_segment_and_tof_bin():
     assert len(values) == 7 * 11 and min(values) > 0
 
 
-@pytest.mark.parametrize(("max_bins", "wanted", "mash"), [(55, 5, 11), (55, 1, 27), (13, 5, 2), (4, 10, 1)])
-def test_tof_mash_factor_leaves_about_the_wanted_number_of_bins(max_bins, wanted, mash):
-    assert mk.tof_mash_factor(max_bins, wanted) == mash
-    assert max_bins // mash >= 2
+@pytest.mark.parametrize(
+    ("max_bins", "wanted", "bins"),
+    [
+        (55, 1, 5),  # one bin would not be TOF
+        (55, 2, 5),
+        (55, 4, 5),
+        (55, 5, 5),
+        (55, 6, 5),
+        (55, 8, 5),  # as near to 11: the smaller file
+        (55, 9, 11),
+        (55, 32, 11),
+        (55, 34, 55),
+        (55, 99, 55),
+        (13, 5, 13),  # a prime number of bins cannot be mashed
+        (20, 4, 4),
+        (4, 10, 4),
+    ],
+)
+def test_tof_mash_factor_leaves_the_nearest_number_of_bins_that_stir_allows(max_bins, wanted, bins):
+    mash = mk.tof_mash_factor(max_bins, wanted)
+    assert (max_bins // mash, max_bins % mash) == (bins, 0)
 
 
 def test_tof_mash_factor_rejects_a_non_tof_scanner():
@@ -118,6 +137,15 @@ def test_make_tof_projdata_fills_every_segment_and_tof_bin_and_writes(tmp_path):
     assert calls["info"] == ("Discovery 690", 1, 1, 576 // 2 // 8, 101, False, 11)
     assert set(pd.segments) == {(s, k) for s in (-1, 0, 1) for k in range(-2, 3)}
     assert all(v == mk.fill_value(s, k) for (s, k), v in pd.segments.items())
+
+
+@pytest.mark.parametrize("wanted", [2, 4, 6])
+def test_even_numbers_of_tof_bins_give_a_file(tmp_path, wanted):
+    stir, calls = make_fake_stir({"Discovery 690": FakeScanner("Discovery 690", 55)})
+    out = str(tmp_path / "tof.hs")
+    pd = mk.make_tof_projdata(stir, out, tof_bins=wanted)
+    assert calls["written"] == out
+    assert {k for _, k in pd.segments} == set(range(-2, 3))
 
 
 def test_command_line_checks_its_arguments(tmp_path):

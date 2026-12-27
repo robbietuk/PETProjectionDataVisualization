@@ -52,11 +52,14 @@ def find_tof_scanner(stir: ModuleType, names: tuple[str, ...]) -> StirObject:
 
 
 def tof_mash_factor(max_bins: int, wanted_bins: int) -> int:
-    """TOF mashing factor that leaves about ``wanted_bins`` bins (at least 2) out of ``max_bins``."""
+    """TOF mashing factor that leaves the number of bins nearest to ``wanted_bins`` (at least 2) out of ``max_bins``.
+
+    STIR only takes a factor that divides ``max_bins``. Of two equally near numbers, the smaller one is chosen.
+    """
     if max_bins < 2:
         raise ValueError("the scanner has no TOF bins")
-    wanted = min(max(wanted_bins, 2), max_bins)
-    return max(1, max_bins // wanted)
+    allowed_bins = [bins for bins in range(2, max_bins + 1) if max_bins % bins == 0]
+    return max_bins // min(allowed_bins, key=lambda bins: abs(bins - wanted_bins))
 
 
 def _empty_segment(stir: ModuleType, pd: StirObject, segment: int, tof_bin: int) -> StirObject:
@@ -106,7 +109,12 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Write a small TOF projection data file with the STIR Python bindings.")
     p.add_argument("path", help="output Interfile header, e.g. tof_small.hs")
     p.add_argument("--scanner", action="append", help="STIR scanner name (may be repeated; default: a TOF list)")
-    p.add_argument("--tof-bins", type=int, default=5, help="about this many TOF bins after mashing (default 5)")
+    p.add_argument(
+        "--tof-bins",
+        type=int,
+        default=5,
+        help="TOF bins after mashing: the nearest number that the scanner allows (default 5)",
+    )
     args = p.parse_args(argv)
     if not args.path.endswith(".hs"):
         p.error("the output path must end in .hs")
