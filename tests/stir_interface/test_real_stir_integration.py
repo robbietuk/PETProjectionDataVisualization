@@ -313,7 +313,7 @@ def test_a_data_offset_is_used_below_the_type_of_data_and_refused_above(tof_file
     np.testing.assert_array_equal(open_stir_source(below).get_segment(0, 0), expected)
     above = _edited(tof_file, tmp_path, kind, offset + kind)
     _numbered(above, in_front=32)
-    with pytest.raises(OSError, match="reads the data from the wrong place"):
+    with pytest.raises(OSError, match="reads from the start of the data file"):
         open_stir_source(above)
     # if this fails, STIR has learned to use the line, and the viewer need not refuse it any more
     ignored = SwigStirGateway(stir_module=stir).open(above).read_segment(0, 0)
@@ -346,9 +346,12 @@ def test_the_first_of_two_time_frames_is_shown_with_its_own_factor(tof_file, tmp
     expected = 2 * open_stir_source(plain).get_segment(0, 0)
     path = _edited(tof_file, tmp_path, "!END OF", f"{lines}!END OF")
     _numbered(path)
-    np.testing.assert_array_equal(open_stir_source(path).get_segment(0, 0), expected)
     vm = ViewerViewModel(open_stir_source)
+    assert vm.load(path) and "data set" not in vm.status  # the file has only one frame
+    with next(tmp_path.glob("*.s")).open("r+b") as data:
+        data.write(data.read())  # at the end, so the data is there twice
     assert vm.load(path) and "data set 1 of 2" in vm.status
+    np.testing.assert_array_equal(open_stir_source(path).get_segment(0, 0), expected)
 
 
 def test_small_mismatches_open_and_show_the_message(tof_file, tmp_path):

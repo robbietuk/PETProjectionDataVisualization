@@ -189,7 +189,8 @@ def _scaling_factors(lines: list[str]) -> tuple[float, ...]:
     for keyword, index, value in _entries(lines):
         if keyword == _SCALING_FACTORS and index == 1 and value:
             numbers = re.findall(r"[^\s,]+", value.removeprefix("{").partition("}")[0])
-            factors = tuple(float(number) for number in itertools.takewhile(_NUMBER.fullmatch, numbers))
+            found = tuple(float(number) for number in itertools.takewhile(_NUMBER.fullmatch, numbers))
+            factors = found or factors  # STIR ignores a line without a number
     return factors
 
 
@@ -271,7 +272,7 @@ class InterfileHeader:
 
     @property
     def _data_sets(self) -> int:
-        """The number of data sets (Siemens prompts and randoms, time frames, energy windows): STIR shows the first."""
+        """The number of data sets in the header (Siemens prompts and randoms, time frames, energy windows): STIR shows the first."""
         counts = math.prod(max(1, _int(self.values.get(count)) or 1) for count in _COUNTS)
         with_offset = (int(found[1]) for key in self.values if (found := re.fullmatch(rf"{_OFFSET}\[(\d+)\]", key)))
         return max(counts, *with_offset, 1)
@@ -305,20 +306,20 @@ class InterfileHeader:
         if self.skipped_offset:
             raise SkippedOffsetError(
                 f"the header {_shown(self.path.name)} has a '{_OFFSET}' line ({self.skipped_offset:,}) that is not "
-                f"below '!{_TYPE_OF_DATA} := PET'. STIR skips it there and reads the data from the wrong place. Move "
-                f"it below that line, written as '{_OFFSET}[1] := {self.skipped_offset}'. If the data starts at the "
+                f"below '!{_TYPE_OF_DATA} := PET'. STIR skips it there and reads from the start of the data file. "
+                f"Move it below that line (add the line if there is none), written as '{_OFFSET}[1] := {self.skipped_offset}'. If the data starts at the "
                 "beginning of the file, remove it"
             )
 
     def refuse_different_scaling_factors(self) -> None:
         """Raises ``ScalingFactorsError`` if parts of the data have different factors: STIR multiplies all of it by the
         first one, with only a warning on the console."""
-        if len(set(self.scaling_factors)) > 1:
-            first = self.scaling_factors[0]
-            other = next(factor for factor in self.scaling_factors if factor != first)
+        first, *others = self.scaling_factors or (1.0,)
+        other = next((factor for factor in others if not math.isclose(factor, first, rel_tol=1e-6)), None)
+        if other is not None:  # by more than the rounding of the float32 values
             raise ScalingFactorsError(
                 f"the header {_shown(self.path.name)} gives different values in '{_SCALING_FACTORS}[1]', such as "
-                f"{first:g} and {other:g}. STIR would use {first:g} for all of the data. Multiply the data by its "
+                f"{first:.9g} and {other:.9g}. STIR would use {first:.9g} for all of the data. Multiply the data by its "
                 "factors first, and then remove the line from the header"
             )
 
@@ -346,11 +347,14 @@ class InterfileHeader:
         """Compare with the data file, for data of ``total_bins`` values. Raises ``HeaderMismatchError`` when
         the file is shorter by more than ``SIZE_TOLERANCE``. A smaller difference and a longer file are only reported: a
         header may describe the first part of a file on purpose (as in STIR's own SPECT test data)."""
+        size_difference = self._size_difference(total_bins)
+        # STIR also writes the number of time frames of the scan in the header of a file with only one of them
+        only_one = self._offset(2) is None and size_difference is not None and size_difference <= 0
         return HeaderReport(
             self._guesses(),
-            self._size_difference(total_bins),
+            size_difference,
             integer_bytes=self._bytes_per_value if self._number_format.endswith("integer") else None,
-            data_sets=self._data_sets,
+            data_sets=1 if only_one else self._data_sets,
         )
 
     def _guesses(self) -> tuple[HeaderGuess, ...]:

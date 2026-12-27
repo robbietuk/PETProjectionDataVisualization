@@ -79,11 +79,13 @@ def test_a_skipped_line_that_changes_nothing_opens(tmp_path: Path, line: str):
 
 # ---- the scaling factors --------------------------------------------------------------------------
 @pytest.mark.parametrize(
-    "value", ["{1,10,100}", "{ 1.0, 1e1 }", "{2,2,.5}", "{1 10 100}", "1,10,100", "{1,10", "{0,0,1}", "{-1,1}"]
+    "value", ["{1,10,100}", "{ 1.0, 1e1 }", "{2,2,.5}", "{1 10 100}", "1,10,100", "{1,10", "{0,0,1}", "{-1,1}", "{1,1.00001}"]
 )
 def test_different_scaling_factors_are_refused(tmp_path: Path, value: str):
     path = write(tmp_path, f"!Image_Scaling factor [1] := {value}")
     assert_refused(path, ScalingFactorsError, r"scan\.hs gives different values")
+    text = f"image scaling factor[1] := {value}", "image scaling factor[1] := none"  # STIR ignores the second line
+    assert_refused(write(tmp_path, *text), ScalingFactorsError, "different values")
 
 
 @pytest.mark.parametrize(
@@ -91,6 +93,7 @@ def test_different_scaling_factors_are_refused(tmp_path: Path, value: str):
     [
         ("image scaling factor[1] := 0.5",),
         ("image scaling factor[1] := {2, 2.0, 2e0}",),
+        ("image scaling factor[1] := {1,1,1.0000000001}",),  # the same as float32
         ("image scaling factor[1] := 2 ; was 10",),
         ("image scaling factor[1] := {1,10}", "image scaling factor[1] := {2,2}"),
         ("image scaling factor[1] := {2,2} was {1,10}",),
@@ -104,7 +107,7 @@ def test_equal_scaling_factors_open(tmp_path: Path, lines: tuple[str, ...]):
 def test_each_time_frame_may_have_its_own_scaling_factor(tmp_path: Path):
     """The index is the data set: STIR uses the factor of the first one for the first one."""
     factors = ("image scaling factor[1] := 2", "image scaling factor[2] := {3,4}")
-    assert data_sets(write(tmp_path, "number of time frames := 2", *factors)) == 2
+    assert data_sets(write(tmp_path, "number of time frames := 2", *factors, extra=4)) == 2
 
 
 # ---- several data sets ----------------------------------------------------------------------------
@@ -123,4 +126,13 @@ def test_each_time_frame_may_have_its_own_scaling_factor(tmp_path: Path):
     ],
 )
 def test_the_data_sets_are_counted(tmp_path: Path, lines: tuple[str, ...], expected: int):
-    assert data_sets(write(tmp_path, *lines)) == expected
+    assert data_sets(write(tmp_path, *lines, extra=4)) == expected
+
+
+@pytest.mark.parametrize("extra", [0, -4])
+def test_a_file_with_the_data_of_one_set_has_one(tmp_path: Path, extra: int):
+    """STIR writes the number of time frames of the scan also when it writes one of them."""
+    path = write(tmp_path, "number of time frames := 2")
+    with (tmp_path / "scan.s").open("r+b") as data:
+        data.truncate((tmp_path / "scan.s").stat().st_size + extra)
+    assert data_sets(path) == 1
