@@ -133,6 +133,8 @@ These came out of two independent code reviews, before the split from STIR:
 - Whole-number counts up to 16,777,216 (2^24) are shown with every digit in the cursor readout, the slice
   information and the profile titles; they used to be rounded to 6 digits, so neighbouring pixels could show
   the same number. The tiles under the image stay short.
+- numpy data that cannot be shown as it is gets refused with a message that says why: complex numbers (they lost
+  their imaginary part), dates, text, Python objects, and values beyond ±3.4e38 (they became infinite) (#169).
 - The global level range covers every TOF bin, so levels locked to it do not change during playback.
 - The `(segment, tof)` overload of `get_segment_by_view` is used, which every `ProjData` subclass
   has.
@@ -190,6 +192,8 @@ These came out of two independent code reviews, before the split from STIR:
 - *Locked* on an empty slice, or any slice where every bin has the same value, no longer freezes a tiny colour
   range that showed every later slice saturated. The levels stay adaptive and the status bar says why.
 - Empty slices are drawn with the levels 0 to 1, and no longer fill the console with overflow warnings.
+- The Linux installer no longer asks for system libraries that are inside the app, such as `libxcb-cursor`, and
+  its `apt-get` line names only the packages for libraries that are missing.
 - The path box shows the loaded file again when the file already open is opened after another path failed to load.
 - Data compressed by a Siemens scanner is refused with a message that says so, and no longer shows as noise. STIR
   cannot uncompress it. The log says what to do.
