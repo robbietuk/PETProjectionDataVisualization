@@ -11,7 +11,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6 import QtCore, QtWidgets
 
-from helpers import need
+from helpers import need, without_garbage_collection
 from pet_projection_data_visualization.view import components as ui
 from pet_projection_data_visualization.view.styling import apply_theme, theme_colours
 from pet_projection_data_visualization.view.theme import CHIP_HEIGHT, DARK, LIGHT, SHADOW_ALPHA
@@ -119,8 +119,9 @@ def test_compact_buttons_are_as_wide_as_their_text_in_any_style(app: QtWidgets.Q
     if style.lower() not in [k.lower() for k in QtWidgets.QStyleFactory.keys()]:  # noqa: SIM118 - a static method of Qt, not a dict
         pytest.skip(f"no {style} style here")
     old_style, old_sheet = app.style().name(), app.styleSheet()
-    app.setStyleSheet("")
-    app.setStyle(style)
+    with without_garbage_collection():
+        app.setStyleSheet("")
+        app.setStyle(style)
     try:
         for text in ("‹", "›", ui.PLAY_TEXT, ui.PAUSE_TEXT, "Bin"):
             plain, compact = QtWidgets.QPushButton(text), ui.CompactButton(text)
@@ -132,12 +133,14 @@ def test_compact_buttons_are_as_wide_as_their_text_in_any_style(app: QtWidgets.Q
         for b in (row._prev, row._next, row.play_button):
             assert isinstance(b, ui.CompactButton) and b.sizeHint().width() < 60
         # the stylesheet's own (smaller) width is kept
-        app.setStyleSheet("QPushButton { padding: 0 1px; min-width: 4px; border: 1px solid gray; }")
+        with without_garbage_collection():
+            app.setStyleSheet("QPushButton { padding: 0 1px; min-width: 4px; border: 1px solid gray; }")
         b, plain = ui.CompactButton("Bin"), QtWidgets.QPushButton("Bin")
         assert b.sizeHint().width() == plain.sizeHint().width()
     finally:
-        app.setStyle(old_style)
-        app.setStyleSheet(old_sheet)
+        with without_garbage_collection():
+            app.setStyle(old_style)
+            app.setStyleSheet(old_sheet)
 
 
 def test_empty_state_actions_call_back(app: QtWidgets.QApplication):
