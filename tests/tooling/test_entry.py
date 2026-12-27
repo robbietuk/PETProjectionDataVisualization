@@ -131,11 +131,14 @@ if sys.platform == "win32":  # these need a Windows console and message box
         with subprocess.Popen([*between, *app], env=_environment()) as process:
             try:
                 box, deadline = None, time.monotonic() + 30
-                while not box and process.poll() is None and time.monotonic() < deadline:
+                # the box can be found before its label is there, so go on until the label has its text
+                while not text.value and process.poll() is None and time.monotonic() < deadline:
                     time.sleep(0.1)
                     box = user32.FindWindowW("#32770", "PETProjectionDataVisualization")  # the class of message boxes
+                    label = user32.GetDlgItem(box, 0xFFFF) if box else None
+                    if label:
+                        user32.SendMessageW(label, 0x000D, len(text), text)  # WM_GETTEXT
                 assert box, f"no message box; exit status {process.poll()}"
-                user32.SendMessageW(user32.GetDlgItem(box, 0xFFFF), 0x000D, len(text), text)  # WM_GETTEXT of its label
                 user32.PostMessageW(box, 0x0010, None, None)  # WM_CLOSE
                 assert process.wait(timeout=30) == 2
             finally:  # an app left behind would keep this test waiting
