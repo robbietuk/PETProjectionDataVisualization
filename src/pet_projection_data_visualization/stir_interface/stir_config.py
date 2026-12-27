@@ -567,7 +567,7 @@ class StirSetupActions:
         self._restart_without = restart_without
         self._config_file = config_file
         self._needs_library_path: str | None = None  # the last tested path that does
-        self.python_version = f"{sys.version_info.major}.{sys.version_info.minor}"
+        self.python_version = current_python()
 
     def initial_path(self) -> str:
         return self.stir_path or os.environ.get(ENV_VAR) or load_saved_path(self._config_file) or ""
