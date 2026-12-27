@@ -3,7 +3,8 @@
 """VIEWMODEL layer: one projection data pane, the self-contained display of one data set.
 
 A pane owns everything about the data set it shows: the selection (slice mode, indices, TOF mode),
-the display (colour map, log display, colour levels and their lock), the hover readout, the profiles (the TOF profile and the Row | Column | Free line profile, see ``profiles``;
+the display (colour map, log display, colour levels and their lock), the hover readout, the profiles
+(the TOF profile and the Row | Column | Free line profile, see ``profiles``;
 a click freezes them at one LOR, ``release_freeze`` lets them follow the cursor again) and playback.
 
 The slice toolbar has one row (``axis_rows``) per axis not shown in the image: the segment, the fixed
