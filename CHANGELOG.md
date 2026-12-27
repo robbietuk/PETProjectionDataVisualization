@@ -123,6 +123,8 @@ first release, everything under Unreleased below is the work since the viewer wa
 
 - The number boxes for the segment, axial position, view, tangential position and TOF bin show their number
   again with PySide6 6.11.3 and 6.12.0, where they were empty (#214).
+- The *Data set* panel says when counts above 16,777,216 (2^24) in a numpy file or array are rounded because the
+  viewer shows 32-bit values; they used to be rounded without a word (#170).
 
 These came out of two independent code reviews, before the split from STIR:
 
@@ -144,6 +146,8 @@ These came out of two independent code reviews, before the split from STIR:
   is read only once.
 - A level typed with thousands separators, such as `1,000`, is read as 1000 instead of 1. A decimal comma still
   works, `1,5` is 1.5 and `0,125` is 0.125, except before exactly three digits: type `2.125`, because `2,125` is 2125.
+- Ctrl-C in the terminal ends a viewer started from the command line; it printed `KeyboardInterrupt` and went on.
+  As when a program is killed, the window's settings are not saved; close the window to keep them.
 - Two tests assumed POSIX paths and failed on Windows.
 - A PySide6 crash during interpreter shutdown no longer fails the Linux/Python 3.11 test run.
 - Python 3.11 with PySide6 6.12.0 on Linux aborted after a few seconds of playback ("deallocating None",
@@ -172,6 +176,9 @@ These came out of two independent code reviews, before the split from STIR:
   size difference, when STIR had to guess the number format or the byte order, or when the values are impossible for
   projection data, noisy or not, it opens with a warning. A pop-up names the file, and its *Open log* button opens the
   new log file (`viewer.log` in the config folder), which explains what is wrong.
+- *Locked* on an empty slice, or any slice where every bin has the same value, no longer freezes a tiny colour
+  range that showed every later slice saturated. The levels stay adaptive and the status bar says why.
+- Empty slices are drawn with the levels 0 to 1, and no longer fill the console with overflow warnings.
 - The path box shows the loaded file again when the file already open is opened after another path failed to load.
 - Data compressed by a Siemens scanner is refused with a message that says so, and no longer shows as noise. STIR
   cannot uncompress it. The log says what to do.
