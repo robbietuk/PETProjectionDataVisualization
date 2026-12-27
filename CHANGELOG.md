@@ -191,7 +191,8 @@ These came out of two independent code reviews, before the split from STIR:
   below 0 when all counts are ≥ 0. A double-click or the "A" button fits the counts again. The
   plot's right-click menu is gone.
 - Memory grew with every segment or sinogram read from a STIR file, because the arrays from STIR's
-  `as_array()` (6.4.0 and 6.5.0) are never freed. The viewer now frees them.
+  `as_array()` (6.4.0 and 6.5.0) are never freed. The viewer now frees them. It does so only for STIR's own
+  classes: `launch()` with another object that keeps the arrays it returns could crash Python (#177).
 - The viewer warns when it can't check the axis order of STIR data, instead of skipping the check in silence.
 - Every `launch()` from Python kept its window, its data cache (up to 1 GiB) and the open file until Python
   ended. They are now freed when the window is closed (#103).
@@ -213,6 +214,8 @@ These came out of two independent code reviews, before the split from STIR:
 - The Linux installer leaves a `pet-projection-data-visualization` command from pipx or uv as it is, and says so,
   both when it installs and when it uninstalls the app; it used to replace or delete it (#194).
 - The path box shows the loaded file again when the file already open is opened after another path failed to load.
+- The STIR setup window shows a message for a path that is too long or a folder that may not be read; *Test* and
+  *Save and open* used to do nothing (#251).
 - Data compressed by a Siemens scanner is refused with a message that says so, and no longer shows as noise. STIR
   cannot uncompress it. The log says what to do.
 

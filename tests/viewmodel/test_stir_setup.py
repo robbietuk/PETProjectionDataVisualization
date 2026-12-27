@@ -16,6 +16,8 @@ from pet_projection_data_visualization.viewmodel import StirSetupViewModel, View
 
 
 class FakeService:
+    python_version = "3.99"
+
     def __init__(self, ok=True, initial=""):
         self.ok = ok
         self.initial = initial
@@ -48,17 +50,17 @@ def test_setup_starts_with_the_initial_path_and_explains_what_is_missing():
     assert "scan.hs" in s.explanation and "STIR" in s.explanation
     how_to = " ".join(text for pair in s.how_to for text in pair)
     assert "conda env list" in how_to and "CMAKE_INSTALL_PREFIX" in how_to
-    assert f"Python {sys.version_info.major}.{sys.version_info.minor}" in how_to
+    assert "Python 3.99," in how_to and "python=3.99 " in how_to
 
 
-def test_test_cleans_the_path_and_reports_the_result():
+def test_test_removes_the_quotes_and_reports_the_result():
     svc = FakeService()
     s = StirSetupViewModel(svc, "a.hs")
     notes = []
     s.subscribe(notes.append)
     s.set_path('  "~/stir"  ')
     assert s.test().ok and need(s.result).message == "fine"
-    assert svc.tested[-1].endswith("stir") and not svc.tested[-1].startswith(("~", '"'))
+    assert svc.tested == ["~/stir"]  # the service knows the home folder
     notes.clear()
     s.test()  # same result: only the test itself is announced
     assert notes == [frozenset({"testing"})] * 2

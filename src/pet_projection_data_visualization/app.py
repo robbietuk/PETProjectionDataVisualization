@@ -26,6 +26,7 @@ from .stir_interface.stir_config import (
     NO_CONFIG_DIR,
     StirSetupActions,
     config_dir,
+    expand_home,
     is_frozen,
 )
 from .view.file_open import install_file_open_handler
@@ -81,6 +82,7 @@ def build(
         stir_setup=None if is_frozen() else stir_setup,  # the packaged app has its own STIR
         cache_bytes=cache_bytes,
         log_path=log_path,
+        expand_home=expand_home,
     )
     return vm, ViewerWindow(vm, PALETTES[theme], settings)
 

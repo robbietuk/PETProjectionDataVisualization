@@ -447,6 +447,19 @@ def test_read_failure_keeps_the_last_good_image_and_reports():
     assert vm.pane.image is not good and need(vm.pane._selection).segment == 1
 
 
+@pytest.mark.parametrize("log_display", [False, True])
+def test_a_failed_switch_of_the_log_display_is_undone(log_display):
+    src = CountingSource(small_demo())
+    vm, _ = make_vm(src)
+    vm.pane.set_log_display(log_display)
+    image, levels = vm.pane.image, vm.pane.levels
+    need(vm.pane._dataset)._raw.clear()  # the switch has to read the segment again
+    src.fail = True
+    vm.pane.set_log_display(not log_display)
+    assert "disk went away" in need(vm.error)
+    assert vm.pane.log_display is log_display and vm.pane.image is image and vm.pane.levels == levels
+
+
 def test_profile_failure_is_reported_not_raised():
     src = CountingSource(small_demo())
     vm, _ = make_vm(src)

@@ -6,8 +6,10 @@
 never frees it and every segment or sinogram read stays in memory. Measured with conda-forge STIR 6.4.0 and
 6.5.0 on Linux. ``ArrayReader`` gives that reference back.
 
-Giving back a reference that is not spare would crash Python, so it is done only when both of these hold:
+Giving back a reference that is not spare would crash Python, so it is done only when all of these hold:
 
+* the ``as_array`` is one of STIR's own methods. Another object's method may keep the array it returns, which
+  looks the same as the fault;
 * a trial at the first read shows the fault: two calls return two different arrays, each with exactly one
   reference more than a new numpy array has when it is made in the same way;
 * the array at hand has that one extra reference too.
@@ -19,6 +21,7 @@ from __future__ import annotations
 
 import ctypes
 import sys
+import types
 from collections.abc import Callable
 
 import numpy as np
@@ -34,6 +37,19 @@ def _counted(make: Callable[[], object]) -> tuple[object, int]:
 
 def _normal_count() -> int:
     return _counted(lambda: np.empty(1, dtype=np.float32))[1]
+
+
+def _is_stirs_own(as_array: Callable[[], object]) -> bool:
+    """Whether ``as_array`` is a method that STIR's Python module defines, not one that only looks like it, such
+    as that of a Python class built on one of STIR's."""
+    if isinstance(as_array, types.MethodType):  # written in Python
+        module = as_array.__module__
+    elif isinstance(as_array, types.BuiltinMethodType):  # compiled: only the class that has it names a module
+        classes = type(as_array.__self__).__mro__
+        module = next((cls.__module__ for cls in classes if as_array.__name__ in cls.__dict__), None)
+    else:
+        return False
+    return str(module).partition(".")[0] in ("stir", "_stir")
 
 
 def _give_back(obj: object) -> None:
@@ -64,10 +80,12 @@ class ArrayReader:
         self._leaks: bool | None = None  # not tried yet
 
     def read(
-        self, as_array: Callable[[], object], trial: Callable[[], object] | None = None
+        self, as_array: Callable[[], object], trial: Callable[[], Callable[[], object]] | None = None
     ) -> npt.NDArray[np.float32]:
-        """The result of ``as_array()`` as float32. ``trial`` is a cheaper ``as_array`` of the same library
+        """The result of ``as_array()`` as float32. ``trial`` gets a cheaper ``as_array`` of the same library
         for the trial at the first read (default: ``as_array`` itself)."""
+        if not _is_stirs_own(as_array):
+            return np.asarray(as_array(), dtype=np.float32)
         if self._leaks is None:
             self._leaks = self._try_out(as_array, trial)
         out, count = _counted(as_array)
@@ -76,10 +94,12 @@ class ArrayReader:
         return np.asarray(out, dtype=np.float32)
 
     @staticmethod
-    def _try_out(as_array: Callable[[], object], trial: Callable[[], object] | None) -> bool:
+    def _try_out(as_array: Callable[[], object], trial: Callable[[], Callable[[], object]] | None) -> bool:
         if trial is not None:
             try:
-                return returns_leaked_arrays(trial)
+                cheaper = trial()
+                if _is_stirs_own(cheaper):
+                    return returns_leaked_arrays(cheaper)
             except Exception:  # noqa: BLE001 - only a cheaper stand-in: its failure must not fail the read
                 pass
         return returns_leaked_arrays(as_array)

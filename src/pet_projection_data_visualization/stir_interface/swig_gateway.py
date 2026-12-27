@@ -452,7 +452,7 @@ class SwigProjData:
         a_lo, a_hi = lay.axial_ranges[segment]
         # read at most once: a cheap stand-in for the segment in the reader's trial, and for the axis check
         first_sinogram = functools.cache(lambda: seg.get_sinogram(a_lo))
-        arr = self._arrays.read(seg.as_array, trial=lambda: first_sinogram().as_array())
+        arr = self._arrays.read(seg.as_array, trial=lambda: first_sinogram().as_array)
         expected = (lay.max_view - lay.min_view + 1, a_hi - a_lo + 1, lay.max_tangential - lay.min_tangential + 1)
         if arr.shape != expected:
             raise RuntimeError(

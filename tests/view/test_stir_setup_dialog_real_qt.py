@@ -24,6 +24,8 @@ from pet_projection_data_visualization.viewmodel import StirSetupViewModel, View
 
 
 class FakeService:
+    python_version = "3.99"
+
     def __init__(self, good="/good"):
         self.good = good
         self.saved, self.applied = [], []
