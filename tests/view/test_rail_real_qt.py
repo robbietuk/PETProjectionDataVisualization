@@ -3,6 +3,7 @@
 access, and the four flyouts' content. Real PySide6 + pyqtgraph, offscreen."""
 
 import os
+from collections.abc import Callable
 from pathlib import Path
 from typing import ClassVar
 
@@ -426,6 +427,43 @@ def test_long_file_names_stay_recognisable_in_the_data_flyout_and_its_peek(win: 
     peek = win.rail.peek
     widest = peek.fontMetrics().boundingRect(0, 0, peek.width(), 2000, QtCore.Qt.TextFlag.TextWordWrap, peek.text())
     assert f"{name}_A&B.hs" in peek.text().replace("\u200b", "") and widest.width() <= peek.width()
+
+
+def _wheel_down(win: ViewerWindow, widget: QtWidgets.QWidget) -> None:
+    """As from the mouse: only such an event goes on to the parent, and gives the focus to who wants it."""
+    at = QtCore.QPointF(widget.mapTo(win, widget.rect().center()))
+    assert QtCore.QRectF(win.rect()).contains(at)
+    QtTest.QTest.wheelEvent(win.windowHandle(), at, QtCore.QPoint(0, -120))
+    QtWidgets.QApplication.processEvents()
+
+
+@pytest.mark.parametrize("flyout", ["settings", "display"])
+def test_the_wheel_scrolls_a_flyout_and_changes_only_a_focused_control(win: ViewerWindow, flyout):
+    """In a low window the flyout scrolls, and the control under the pointer changed instead (#320)."""
+    pane = win.vm.pane
+    controls: dict[str, tuple[QtWidgets.QWidget, Callable[[], object]]] = {
+        "settings": (win.fps_spin, lambda: pane.fps),
+        "display": (win.cmap_control._combo, lambda: pane.colormap),
+    }
+    control, value = controls[flyout]
+    win.rail.pages[flyout].body.addSpacing(win.height())  # it scrolls, whatever the size of the test window
+    win.rail.open(flyout)
+    QtWidgets.QApplication.processEvents()
+    scroll = win.rail.flyouts.currentWidget()
+    assert isinstance(scroll, QtWidgets.QScrollArea)
+    bar = scroll.verticalScrollBar()
+    assert bar.maximum() > 0 and bar.value() == 0
+    before = value()
+    for _ in range(2):
+        _wheel_down(win, control)
+        assert value() == before and not control.hasFocus()
+    assert bar.value() > 0
+
+    control.setFocus()
+    assert control.hasFocus()
+    bar.setValue(0)
+    _wheel_down(win, control)
+    assert value() != before and bar.value() == 0
 
 
 def test_the_theme_can_be_changed_before_any_data_is_loaded(app: QtWidgets.QApplication):

@@ -334,6 +334,22 @@ def test_the_mouse_on_the_colour_bar_leaves_the_colour_map_alone(win: ViewerWind
     assert win.vm.pane.level_mode is LevelMode.ADAPTIVE
 
 
+def test_a_right_click_beside_the_colour_bar_opens_no_menu(win: ViewerWindow):
+    """*Y axis > Invert* of pyqtgraph's menu turned the numbers upside down, but not the colours (#311)."""
+    hist, port = win.pane.hist, win.pane.glw.viewport()
+    for part in (hist.vb, hist.axis):
+        area = win.pane.glw.mapFromScene(part.sceneBoundingRect()).boundingRect()
+        for y in (area.top() + 6, area.center().y(), area.bottom() - 6):
+            at = QtCore.QPoint(area.center().x(), y)
+            assert port.rect().contains(at)
+            QtTest.QTest.mouseMove(port, at)
+            QtTest.QTest.mouseClick(port, QtCore.Qt.MouseButton.RightButton, pos=at)
+            popup = QtWidgets.QApplication.activePopupWidget()
+            if popup is not None:
+                popup.close()  # or it would take the clicks of the next tests
+            assert popup is None
+
+
 def test_dragging_a_level_handle_with_the_mouse_still_locks_the_levels(
     win: ViewerWindow, monkeypatch: pytest.MonkeyPatch
 ):

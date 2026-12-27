@@ -236,6 +236,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
             curve.setData(antialias=True)
         self.hist.setImageItem(self.img)
         disable_gradient_menu(self.hist)
+        self.hist.vb.setMenuEnabled(False)  # its Invert would turn the numbers upside down, but not the colours
         self.glw.addItem(self.hist, row=0, col=1)
         self.hist.sigLevelChangeFinished.connect(self._on_user_levels)
         self.hist.sigLevelsChanged.connect(self._on_levels_dragged)

@@ -201,6 +201,11 @@ These came out of two independent code reviews, before the split from STIR:
 - *File > Save image* during playback saves the slice that was on screen when it was chosen, not a later one (#310).
 - A right-click on the colour bar no longer opens a second menu of colour maps. It changed the picture but not the
   *Colour map* list, and the name in the list was the one saved for the next session (#124).
+- A right-click between the numbers and the colours of the colour bar no longer opens pyqtgraph's menu. Its *Invert*
+  turned the numbers upside down but not the colours, until the viewer was closed (#311).
+- The text in the status line stays when the mouse moves over the menus (#314).
+- The wheel scrolls the *Settings* and *Display* flyouts in a low window also with the pointer over *Speed* or
+  *Colour map*. It changed them instead. After a click on one of them, or with Tab, the wheel still changes it (#320).
 - The control reached with Tab shows that it has the keyboard focus also when it is a switch, a slider, an option such as
   *Row | Column | Free*, the close button of an error message or, in the light theme, a filled button (#298).
 - The *Data* flyout shows the whole path of the STIR in use on Windows. A path without spaces was cut off at the
