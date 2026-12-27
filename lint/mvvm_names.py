@@ -174,7 +174,15 @@ class LocalValues(ABC):
 
     def is_known(self, name: ast.Name) -> bool:
         """Whether a variable holds such a value."""
-        return name.id in self._locals[self._scope[name]] and not self._is_of_a_lambda(name)
+        return name.id in self._locals.get(self._scope[name], ()) and not self._is_of_a_lambda(name)
+
+    def scopes_of(self, node: ast.AST) -> Iterator[ast.AST]:
+        """The function of ``node``, those around it, and the module."""
+        scope: ast.AST | None = self._scope[node]
+        while scope is not None and scope is not self._file.tree:
+            yield scope
+            scope = self._outer.get(scope)
+        yield self._file.tree
 
     def _follow(self, scope: ast.AST) -> None:
         outer = self._outer.get(scope)
