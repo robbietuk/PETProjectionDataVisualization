@@ -8,8 +8,6 @@ missing on some remote desktops and in the tests.
 
 from __future__ import annotations
 
-import math
-
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..viewmodel import Camera, DetectorBoxes, Role, ScannerScene
@@ -20,6 +18,7 @@ from ..viewmodel.scanner_picture import (
     Polygon,
     Rgba,
     ScannerPicture,
+    draw_axes,
     draw_scanner,
     panel_pixels,
 )
@@ -289,17 +288,14 @@ class ScannerView(QtWidgets.QWidget):
     def _draw_axes(self, painter: QtGui.QPainter) -> None:
         """Small x, y and z axes in the bottom left corner, turned like the scanner."""
         p = self._palette
-        right, up = self.camera.screen_axes()
         ox, oy = 1.6 * AXES_LENGTH, self.height() - 1.6 * AXES_LENGTH
         font = painter.font()
         font.setPixelSize(FONT_SIZE_SMALL)
         painter.setFont(font)
-        for i, name in enumerate("xyz"):
-            dx, dy = AXES_LENGTH * float(right[i]), -AXES_LENGTH * float(up[i])
+        for axis in draw_axes(self.camera, (ox, oy), AXES_LENGTH):
             painter.setPen(QtGui.QPen(QtGui.QColor(p.text_muted), 1.5))
-            painter.drawLine(QtCore.QPointF(ox, oy), QtCore.QPointF(ox + dx, oy + dy))
-            away = 1 + 7 / max(math.hypot(dx, dy), 7.0)  # the letter just beyond the tip
+            painter.drawLine(QtCore.QPointF(ox, oy), QtCore.QPointF(*axis.tip))
             painter.setPen(QtGui.QColor(p.text))
-            painter.drawText(
-                QtCore.QRectF(ox + away * dx - 8, oy + away * dy - 8, 16, 16), QtCore.Qt.AlignmentFlag.AlignCenter, name
-            )
+            box = QtCore.QRectF(0, 0, 16, 16)
+            box.moveCenter(QtCore.QPointF(*axis.letter))
+            painter.drawText(box, QtCore.Qt.AlignmentFlag.AlignCenter, axis.name)

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """The projection data pane's view model on its own: no window view model, no Qt (#36, phase 1)."""
 
+import numpy as np
 import pytest
 
 from fakes import non_tof_source, small_demo
@@ -8,6 +9,7 @@ from helpers import as_is, need
 from pet_projection_data_visualization.model import DIMENSIONS, ProjDataset, SliceMode, TofMode
 from pet_projection_data_visualization.viewmodel import (
     TOOLBAR_DIMENSIONS,
+    DisplayImage,
     ImageType,
     LevelMode,
     ProjectionPaneViewModel,
@@ -133,3 +135,17 @@ def test_the_view_cannot_write_into_the_data_set(image_type: ImageType, log_disp
     data = need(pane.image).data
     with pytest.raises(ValueError, match="read-only"):
         data[0, 0] = 0
+
+
+def test_an_image_knows_its_far_edges_and_where_a_point_lies_on_it():
+    image = DisplayImage(np.zeros((4, 10), np.float32), -0.5, 1.5, 10.0, 4.0, "view", "tangential", "")
+    assert (image.x1, image.y1) == (9.5, 5.5)
+    assert image.part_at(-0.5, 1.5) == (0.0, 0.0)
+    assert image.part_at(4.5, 4.5) == (0.5, 0.75)
+
+
+@pytest.mark.parametrize(("fps", "ms"), [(1, 1000), (3, 333), (30, 33)])
+def test_a_frame_of_the_playback_lasts_as_long_as_its_speed_says(fps, ms):
+    pane = ProjectionPaneViewModel()
+    pane.set_fps(fps)
+    assert pane.frame_ms == ms

@@ -28,6 +28,7 @@ import numpy.typing as npt
 
 from ..model import ProjDataInfo, ProjDataset, Selection, SliceImage, SliceMode, SliceStats, TofMode, finite_range
 from . import formatting
+from .display_image import DisplayImage, same_place
 from .observable import ObservableObject, Observed
 from .options import COLORMAPS, ImageType, LevelMode, TofDisplay
 from .playback import PlayMode, next_play_value
@@ -104,21 +105,6 @@ def play_blocker(info: ProjDataInfo, sel: Selection, dim: str) -> str | None:
 
 
 @dataclass(frozen=True)
-class DisplayImage:
-    """A ready-to-draw image: values (log-transformed if requested) and its rectangle in axis
-    coordinates, where integer positions are pixel centres."""
-
-    data: npt.NDArray[np.float32]
-    x0: float
-    y0: float
-    width: float
-    height: float
-    row_label: str
-    col_label: str
-    title: str
-
-
-@dataclass(frozen=True)
 class _Rendered:
     image: SliceImage
     display: npt.NDArray[np.float32]
@@ -169,17 +155,6 @@ def _has_range(data: npt.NDArray[np.float32]) -> bool:
     """Do the finite values in ``data`` differ?"""
     lo, hi = finite_range(data) or (0.0, 0.0)
     return lo < hi
-
-
-def same_place(cursor: tuple[float, float], old: DisplayImage, new: DisplayImage) -> tuple[float, float]:
-    """The axis coordinates on ``new`` of the point of the screen that was ``cursor`` on ``old``: both images
-    fill the same plot, whatever their size."""
-    if (old.x0, old.y0, old.width, old.height) == (new.x0, new.y0, new.width, new.height):
-        return cursor
-    return (
-        new.x0 + (cursor[0] - old.x0) / old.width * new.width,
-        new.y0 + (cursor[1] - old.y0) / old.height * new.height,
-    )
 
 
 def _command(
@@ -276,6 +251,11 @@ class ProjectionPaneViewModel(ObservableObject):
         if current is None or self.scanner_boxes is None:
             return None
         return view_angle(current[0].info, current[1], self._frozen)
+
+    @property
+    def frame_ms(self) -> int:
+        """How long one step of the playback stays on screen (milliseconds)."""
+        return int(1000 / self.fps)
 
     def dimension(self, name: str) -> AxisRow:
         """The toolbar row of axis ``name``; KeyError if it has none (an axis of the image, or no TOF)."""

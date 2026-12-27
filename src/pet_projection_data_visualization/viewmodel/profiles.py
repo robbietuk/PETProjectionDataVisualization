@@ -27,6 +27,7 @@ from . import formatting
 
 Lor = dict[str, int]
 FreeLine = tuple[float, float, float, float]  # x0, y0, x1, y1 in axis coordinates of the image
+REFERENCE_ROOM = 3.0  # the TOF plot shows its reference line up to this many times the highest bin
 LOR_AXES = ("segment", "view", "axial", "tangential")
 FREE_LINE_INSET = 0.15  # the default free line runs corner to corner, this fraction in from the edges
 
@@ -44,6 +45,15 @@ class TofProfile:
     title: str
     context: str = ""  # set while TOF is collapsed: what the plot shows next to the image
     reference: float | None = None  # the collapsed value (Sum, Mean or Max) of this LOR
+
+    @property
+    def reference_fits(self) -> bool:
+        """Whether a plot of the bins still shows them when it has room for ``reference`` too: the Sum of many
+        bins is far above each of them, and would flatten the profile."""
+        if self.reference is None:
+            return False
+        peak = max((abs(v) for v in self.y if math.isfinite(v)), default=0.0)
+        return abs(self.reference) <= REFERENCE_ROOM * peak
 
 
 @dataclass(frozen=True)

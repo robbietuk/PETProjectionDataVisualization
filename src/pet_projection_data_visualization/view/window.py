@@ -872,11 +872,11 @@ class ViewerWindow(QtWidgets.QMainWindow):
     def _paint_fps(self) -> None:
         ui.silently(self.fps_spin, lambda: self.fps_spin.setValue(self.vm.pane.fps))
         if self._timer.isActive():
-            self._timer.start(int(1000 / self.vm.pane.fps))
+            self._timer.start(self.vm.pane.frame_ms)
 
     def _paint_playing(self) -> None:
         """The timer; the rows' play buttons are drawn from ``axis_rows``."""
         if self.vm.pane.playing:
-            self._timer.start(int(1000 / self.vm.pane.fps))
+            self._timer.start(self.vm.pane.frame_ms)
         else:
             self._timer.stop()
