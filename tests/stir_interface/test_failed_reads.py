@@ -144,17 +144,6 @@ def test_another_scan_under_the_same_name_is_not_mixed_with_the_first(change: Ca
     assert len(file.opened) == 1
 
 
-def test_a_file_that_is_still_being_copied_can_be_read_further_on():
-    file = FakeFile((1, 1))
-    handle = file.open()
-    with pytest.raises(RuntimeError):
-        handle.read_segment(1, 1)
-    with file.data.open("ab") as data:
-        data.write(b"more")
-    file.missing.clear()
-    np.testing.assert_array_equal(handle.read_segment(1, 1), file.opened[0].data[(1, 1)])
-
-
 @pytest.mark.parametrize("gone", ["scan.hs", "scan.s"])
 def test_a_file_that_is_gone_is_named(gone: str):
     file = FakeFile((1, 1))

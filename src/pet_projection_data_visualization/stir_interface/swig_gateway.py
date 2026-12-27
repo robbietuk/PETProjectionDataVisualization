@@ -33,7 +33,7 @@ import numpy.typing as npt
 from ..model.geometry import GeometryNote, ScannerGeometry
 from ..model.stir_setup import StirInUse
 from .gateway import ProjDataLayout, StirNotFoundError
-from .interfile_header import file_identity
+from .interfile_header import FILE_CHANGED, FileWatch, file_identity
 from .leaked_arrays import ArrayReader, check_memory
 from .stir_config import (
     ENV_VAR,
@@ -337,7 +337,8 @@ def _is_out_of_memory(exc: Exception) -> bool:
 
 
 class SwigProjData:
-    """Handle for one ``stir.ProjData``. ``reopen`` gives a new one for the same file, if there is a file."""
+    """Handle for one ``stir.ProjData``. If there is a file, ``reopen`` gives a new one for it and ``watch``
+    notices that it was written to."""
 
     def __init__(
         self,
@@ -345,11 +346,13 @@ class SwigProjData:
         projdata: StirObject,
         name: str,
         reopen: Callable[[], StirObject] | None = None,
+        watch: FileWatch | None = None,
         warnings: tuple[str, ...] = (),
     ) -> None:
         self._stir = stir_module
         self._pd = projdata
         self._reopen = reopen
+        self._watch = watch
         self.name = name
         self.warnings = warnings
         self._layout = self._read_layout(projdata)
@@ -485,6 +488,24 @@ class SwigProjData:
             raise IndexError(f"view {view} is outside {lay.min_view}..{lay.max_view}")
 
     def _read(self, read: Callable[[], StirObject], segment: int, tof_bin: int, axial: int | None = None) -> StirObject:
+        """``read()``, but only while the file is the one that was opened: what was read before is still in use, and
+        must not be mixed with another scan. Checked afterwards too, for a file written to during the read."""
+        self._refuse_changed(segment, tof_bin, axial)
+        part = self._read_or_reopen(read, segment, tof_bin, axial)
+        self._refuse_changed(segment, tof_bin, axial)
+        return part
+
+    def _refuse_changed(self, segment: int, tof_bin: int, axial: int | None) -> None:
+        if self._watch is None:
+            return
+        try:
+            self._watch.refuse_changed()
+        except OSError as exc:
+            raise self._unreadable(exc, segment, tof_bin, axial) from exc
+
+    def _read_or_reopen(
+        self, read: Callable[[], StirObject], segment: int, tof_bin: int, axial: int | None
+    ) -> StirObject:
         """``read()``, which asks ``self._pd`` for this part. STIR never clears the error of its file stream, so
         after one failed read that object cannot read anything any more: open the file again and retry once."""
         try:
@@ -497,7 +518,7 @@ class SwigProjData:
         try:
             pd = self._reopen()
             if self._read_layout(pd) != self._layout:  # STIR does not check bin numbers, see _check_exists
-                raise OSError("the file has changed since it was opened")
+                raise OSError(FILE_CHANGED)
             self._pd = pd
             return read()
         except (RuntimeError, OSError) as exc:
@@ -620,6 +641,7 @@ class SwigStirGateway:
 
     def open(self, filename: str) -> SwigProjData:
         name = os.fspath(filename)
+        watch = _try(lambda: FileWatch(name))  # before STIR reads the header
         console = ConsoleOutput()
         try:
             with capture_console(console):
@@ -638,10 +660,11 @@ class SwigStirGateway:
 
         def reopen() -> StirObject:
             if file_identity(name) != identity:  # another scan must not be mixed with what was read before
-                raise OSError("the file has changed since it was opened")
+                raise OSError(FILE_CHANGED)
             return self._stir.ProjData.read_from_file(name)
 
-        return SwigProjData(self._stir, pd, name, reopen if identity is not None else None, console.messages())
+        can_reopen = reopen if identity is not None else None
+        return SwigProjData(self._stir, pd, name, can_reopen, watch, console.messages())
 
     def wrap(self, projdata: StirObject) -> SwigProjData:
         return SwigProjData(self._stir, projdata, "ProjData object")
