@@ -192,6 +192,10 @@ These came out of two independent code reviews, before the split from STIR:
   segment and TOF bin (#105).
 - The caches are no longer limited to a fixed number of segments, so data that fits in `--cache-size`
   is read only once.
+- `launch()` leaves the look of the Qt program that calls it alone. It replaced that program's style, colours and
+  stylesheet, and did not put them back. Two open viewers can now also have different themes (#296).
+- Importing `launch` no longer changes pyqtgraph's defaults, which transposed the images that the same script made
+  with pyqtgraph afterwards. The viewer no longer depends on those defaults either (#295).
 - Holding Page Up, Page Down, Left or Right on large data no longer keeps the viewer stepping for seconds after the
   key is released. The key presses that wait while a slice is read are now drawn as one step (#126). The same goes for
   an arrow key held on a slider or in its number box (#277).

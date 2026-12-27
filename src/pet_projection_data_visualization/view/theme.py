@@ -181,14 +181,15 @@ def palette_colours(p: Palette) -> dict[str, str]:
 
 
 def build_stylesheet(p: Palette) -> str:
-    """One application-wide stylesheet. Widgets opt into variants through the dynamic property
+    """The stylesheet of the viewer's window and all in it. Widgets opt into variants through the dynamic property
     ``variant`` (``primary``, ``danger``, ``ghost``) and object names (``Card``, ``Chip``, ``Tile``...).
 
     Depth comes from stacked surfaces: window, sheet, cards, each lighter than the one behind it, with the
     shadows that ``elevation.Shadows`` paints under them (a Qt stylesheet has none). The accent is the only
     saturated colour (selection, primary action, focus, checked state)."""
     return f"""
-* {{ font-family: {FONT_FAMILY}; font-size: {FONT_SIZE}px; color: {p.text}; }}
+* {{ font-family: {FONT_FAMILY}; font-size: {FONT_SIZE}px; color: {p.text};
+    selection-background-color: {p.accent}; selection-color: {p.on_accent}; }}
 QMainWindow, QDialog {{ background: {p.canvas}; }}
 QWidget#Root, QWidget#Content, QWidget#TopBar {{ background: {p.canvas}; }}
 QFrame#Sheet {{ background: {p.sheet}; border: 1px solid {p.edge}; border-radius: {RADIUS_SHEET}px; }}
@@ -268,13 +269,16 @@ QLabel#StirState {{ font-weight: 600; }}
 QLabel#StirState[tone="missing"] {{ color: {p.danger}; }}
 
 QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox {{
-    background: {p.raised}; border: 1px solid {p.border}; border-radius: {RADIUS_SMALL}px; padding: 5px 8px;
-    selection-background-color: {p.accent}; selection-color: {p.on_accent}; }}
+    background: {p.raised}; border: 1px solid {p.border}; border-radius: {RADIUS_SMALL}px; padding: 5px 8px; }}
 QSpinBox::up-button, QSpinBox::down-button {{ background: transparent; border: none; width: 18px; }}
 QSpinBox[compact="true"] {{ padding: 2px 6px; }}
 QLineEdit:hover, QSpinBox:hover, QDoubleSpinBox:hover, QComboBox:hover {{ border-color: {p.text_muted}; }}
 QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus {{ border-color: {p.ring}; }}
 QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QComboBox:disabled {{ color: {p.text_muted}; background: {p.surface}; border-color: {p.border_subtle}; }}
+QAbstractItemView {{ background: {p.raised}; alternate-background-color: {p.surface}; }}
+QHeaderView::section {{ background: {p.surface}; color: {p.text}; border: none; border-right: 1px solid {p.border}; padding: 4px 6px; }}
+QFileDialog QToolButton {{ background: transparent; border: 1px solid transparent; border-radius: {RADIUS_SMALL}px; padding: 3px; }}
+QFileDialog QToolButton:hover, QFileDialog QToolButton:checked {{ background: {p.raised}; border-color: {p.border}; }}
 QComboBox QAbstractItemView {{ background: {p.surface}; border: 1px solid {p.border}; selection-background-color: {p.accent_subtle}; selection-color: {p.text}; }}
 
 QSlider::groove:horizontal {{ height: 4px; background: {p.border}; border-radius: 2px; }}
@@ -292,7 +296,9 @@ QCheckBox::indicator:disabled {{ background: {p.surface}; border-color: {p.borde
 QScrollArea {{ background: transparent; border: none; }}
 QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
 QScrollBar::handle:vertical {{ background: {p.border}; border-radius: 3px; min-height: 28px; }}
-QScrollBar::handle:vertical:hover {{ background: {p.text_muted}; }}
+QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 2px; }}
+QScrollBar::handle:horizontal {{ background: {p.border}; border-radius: 3px; min-width: 28px; }}
+QScrollBar::handle:vertical:hover, QScrollBar::handle:horizontal:hover {{ background: {p.text_muted}; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; width: 0; }}
 QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 QSplitter::handle {{ background: transparent; }}

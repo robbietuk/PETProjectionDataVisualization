@@ -221,6 +221,8 @@ Import and call `launch` in the main thread. Called from another one, such as a 
 prompt, it raises a `RuntimeError`, because Qt's windows only work in the main thread. To keep the prompt, start the
 viewer from a terminal.
 
+In a program with Qt windows of its own, `launch` changes neither their look nor pyqtgraph's settings.
+
 **To make an in-memory object like one you already have, copy it** with `stir.ProjDataInMemory(proj_data)`. This copies the
 counts too, and `fill` replaces them. An object made with
 `stir.ProjDataInMemory(proj_data.get_exam_info(), proj_data.get_proj_data_info())` works only as long as `proj_data`
@@ -378,7 +380,7 @@ image; and, raised above the sheet, the profile cards and the slice toolbar. In 
 lighter than the one behind it. `view/elevation.py` paints a soft shadow under the raised ones from a picture
 that is blurred only once, so moving the mouse over the image never redraws a blur. Every colour comes from a `Palette` (text/background pairs are
 tested for WCAG AA contrast, and a test fails if a widget file hard-codes a colour); `build_stylesheet`
-turns the palette into the application stylesheet and the plots read the same palette.
+turns the palette into the stylesheet of the window and the plots read the same palette.
 
 Shared component logic lives in two places: Qt-free `viewmodel/options.py` (`ChoiceOptions`: one definition of
 the labels/order of slice modes, TOF modes, level modes and colour maps) and `viewmodel/bindings.py`
