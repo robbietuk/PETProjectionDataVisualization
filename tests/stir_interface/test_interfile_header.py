@@ -233,6 +233,22 @@ def test_a_header_that_leads_to_a_folder_is_refused_before_stir_opens_it(
     assert refused.value.short == short and gateway.opened == []
 
 
+def test_a_data_file_name_that_is_too_long_is_still_named(tmp_path: Path):
+    class Refusing(FakeGateway):
+        def open(self, filename: str):
+            raise OSError("STIR could not read it")
+
+    with pytest.raises(UnreadableDataFileError, match="does not exist"):
+        open_stir_source(write(tmp_path, name_of_data_file="n" * 300 + ".s"), gateway=Refusing())
+
+
+def test_a_data_file_line_that_only_stir_understands_is_left_to_stir(tmp_path: Path):
+    path = write(tmp_path, **{"name of data file": None, "name of data file[0]": "scan.s"})
+    gateway = FakeGateway()
+    open_stir_source(path, gateway=gateway)
+    assert gateway.opened == [path]
+
+
 def test_a_long_data_file_name_is_shortened_for_the_window(tmp_path: Path):
     name = "a" * 100 + "z.s"
     why = need(header(write(tmp_path, size=None, name_of_data_file=name)).why_not_opened())

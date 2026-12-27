@@ -332,7 +332,10 @@ class InterfileHeader:
     def refuse_folder(self) -> None:
         """Raises ``HeaderMismatchError`` if the data file is a folder, as it is when the header names none: on Linux
         STIR opens a folder too, and only reading the data fails."""
-        if self.data_path.is_dir() and (why := self.why_not_opened()) is not None:
+        if _DATA_FILE not in self.values and any(self.data_file_names):
+            return  # STIR may read a line that this reader does not, such as one with the index [0]
+        is_folder = os.path.isdir(self.data_path)  # noqa: PTH112 - Path raises for a name that is too long
+        if is_folder and (why := self.why_not_opened()) is not None:
             raise why
 
     def why_not_opened(self) -> HeaderMismatchError | None:
