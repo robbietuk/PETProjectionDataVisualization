@@ -46,7 +46,8 @@ That script creates `build/env` with py-rattler: no conda install and no shell-p
 
 The self-test runs the frozen executable headless (`QT_QPA_PLATFORM=offscreen`) on the demo data,
 and also on `--sample` (or `$STIR_TEST_PROJDATA`) when given. It fails unless `stir` is imported
-from inside the bundle. To run it by hand:
+from inside the bundle, or when fontconfig or ROOT prints an error about a missing file. With STIR's own
+`smalllong.hs` as the sample, it also compares a few values with the known ones. To run it by hand:
 `PETPDV_SELF_TEST=1 QT_QPA_PLATFORM=offscreen <executable> --demo --out shot.png`.
 On Linux, `--installer --x11` also starts the installed app in a real X11 window (`QT_QPA_PLATFORM=xcb`). Without a
 screen, run the build under `xvfb-run -a`.
@@ -65,7 +66,11 @@ None of them needs an administrator, and each replaces an older version of the a
 - **Linux** (a shell script with the app attached): `sh ...-linux-x86_64.run` installs in `~/.local`, with a menu entry
   and the command `pet-projection-data-visualization`. `--prefix DIR` installs elsewhere and `--uninstall` removes it.
 
-`--installer` also tests the installer: it installs it, runs the self-test on the installed app, and uninstalls it.
+`--installer` also tests the installer: it installs it, runs the self-test on the installed app
+(the demo and the sample), and uninstalls it. On GitHub Actions, or with `--hide-environment`, the build environment is
+moved to `<environment>.hidden` during that test, so that the app cannot use files that users do not have. If the build
+is killed at that moment, rename it back. This is not possible on Windows, where only the environment variables are
+cleaned.
 It stops if the app is already installed there.
 
 ## First launch

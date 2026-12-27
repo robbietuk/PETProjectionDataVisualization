@@ -10,6 +10,7 @@ import pytest
 from fakes import non_tof_source, small_demo
 from pet_projection_data_visualization.model import ProjDataset
 from pet_projection_data_visualization.viewmodel import (
+    PlayMode,
     ProjectionPaneViewModel,
     ViewerViewModel,
     formatting,
@@ -150,7 +151,41 @@ def test_a_failing_probe_is_a_status_not_a_crash():
     assert vm.stir_available is False and "boom" in vm.stir_status and vm.error is None
 
 
-# ---- the Data set peek ----
+# ---- the Data set, Display and Settings peeks ----
+def test_info_summary_describes_the_data_set_once_there_is_one():
+    vm = make_vm()
+    assert vm.info_summary == "No data loaded"
+    vm.load(non_tof_source())
+    assert vm.info_summary == vm.pane.summary != ""
+
+
+def test_display_summary_names_the_colour_map_and_the_log_display():
+    vm = make_vm()
+    assert vm.display_summary == "Colour map: viridis\nLog display: off"
+    vm.pane.set_colormap("magma")
+    vm.pane.set_log_display(True)
+    assert vm.display_summary == "Colour map: magma\nLog display: on"
+
+
+def test_settings_summary_lists_the_plots_and_the_animation():
+    vm = make_vm()
+    assert vm.settings_summary == (
+        "Scanner view: shown\nTOF profile: shown\nLine profile: shown\nAnimation: 4 fps, loop"
+    )
+    vm.pane.set_show_scanner_view(False)
+    vm.pane.set_fps(12)
+    vm.pane.set_play_mode(PlayMode.BOUNCE)
+    assert vm.settings_summary == (
+        "Scanner view: hidden\nTOF profile: shown\nLine profile: shown\nAnimation: 12 fps, bounce"
+    )
+    vm.pane.set_show_scanner_view(True)
+    vm.pane.set_show_tof_profile(False)
+    assert vm.settings_summary.splitlines()[:3] == ["Scanner view: shown", "TOF profile: hidden", "Line profile: shown"]
+    vm.pane.set_show_tof_profile(True)
+    vm.pane.set_show_line_profile(False)
+    assert vm.settings_summary.splitlines()[:3] == ["Scanner view: shown", "TOF profile: shown", "Line profile: hidden"]
+
+
 def test_dataset_summary_names_scanner_dimensions_and_tof():
     pane = ProjectionPaneViewModel()
     assert pane.summary == ""
