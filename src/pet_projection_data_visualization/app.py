@@ -19,6 +19,7 @@ from PySide6 import QtCore, QtWidgets
 
 from ._refcount_guard import protect_singletons
 from .model.dataset import DEFAULT_CACHE_BYTES
+from .model.freed_memory import return_freed_memory
 from .sources import make_demo_source
 from .sources.loader import make_source
 from .stir_interface import probe_stir
@@ -104,7 +105,14 @@ def build(
         file_exists=os.path.exists,
         write_file=write_file,
     )
+    vm.subscribe(_after_load)
     return vm, ViewerWindow(vm, PALETTES[theme], settings)
+
+
+def _after_load(changed: frozenset[str]) -> None:
+    """Give the memory of the previous data set back, once nothing on screen refers to it any more."""
+    if "source_path" in changed:  # after every load that worked
+        QtCore.QTimer.singleShot(0, return_freed_memory)
 
 
 def start_log(folder: Path | None) -> Path | None:
@@ -254,6 +262,7 @@ def launch(
         )
     finally:
         gc.collect()  # the view model and the window refer to each other; do not keep the cache until some later run
+        return_freed_memory()
 
 
 launch_GUI = launch  # name of the entry point of the old PyQt5 tool (stir.projdata_visualisation.launch_GUI)

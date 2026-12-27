@@ -351,6 +351,8 @@ These came out of two independent code reviews, before the split from STIR:
   left panel narrows with the window down to the width its controls need instead of being fixed
   (with large fonts it widens instead of cutting controls off). The statistics tiles wrap into two
   rows in a narrow window, and the window never gets so narrow that the plot or its colour bar is cut off.
+- On Linux, the memory of a data set goes back to the system when another one is loaded or a viewer opened with
+  `launch` is closed. Hundreds of MiB could stay with the process, which looked like a memory leak (#136).
 - Opening a STIR file frees the old file's cached data before the first segment is read, except for the segment on
   screen and the TOF profile under the cursor. Both used to be in memory together, which could go well over
   `--cache-size`. A numpy file is read whole first, and the old data is freed after that (#178).
