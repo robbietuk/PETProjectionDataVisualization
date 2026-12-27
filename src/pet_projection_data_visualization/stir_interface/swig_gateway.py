@@ -343,6 +343,11 @@ class SwigStirGateway:
         try:
             pd = self._stir.ProjData.read_from_file(name)
         except RuntimeError as exc:  # STIR reports I/O problems as RuntimeError
+            if "," in name and Path(name).exists():
+                raise OSError(
+                    f"STIR could not read '{name}'. It looks for a file named by the part before the first comma, "
+                    f"so rename or move the file until its path has no comma. STIR's message: {exc}"
+                ) from exc
             raise OSError(f"STIR could not read '{name}': {exc}") from exc
         return SwigProjData(self._stir, pd, name)
 

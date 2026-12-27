@@ -4,6 +4,7 @@ exercised by test_real_stir_integration.py where STIR is installed)."""
 
 import sys
 import warnings
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -44,6 +45,24 @@ def test_open_error_becomes_oserror_with_filename():
     gw, _ = gateway()
     with pytest.raises(OSError, match=r"missing\.hs"):
         gw.open("missing.hs")
+
+
+@pytest.mark.parametrize("name", ["a,b.hs", "scans, old/b.hs"])
+def test_a_path_with_a_comma_is_named_as_the_cause(tmp_path: Path, name: str):
+    gw, _ = gateway()
+    path = tmp_path / name
+    path.parent.mkdir(exist_ok=True)
+    path.touch()
+    with pytest.raises(OSError, match="before the first comma") as caught:
+        gw.open(str(path))
+    assert str(path) in str(caught.value) and "Error opening file" in str(caught.value)  # STIR's own words stay
+
+
+def test_the_comma_is_not_blamed_for_a_file_that_does_not_exist(tmp_path: Path):
+    gw, _ = gateway()
+    with pytest.raises(OSError, match="Error opening file") as caught:
+        gw.open(str(tmp_path / "a,b.hs"))
+    assert "first comma" not in str(caught.value)
 
 
 def test_wrong_axis_order_is_detected_by_shape():
