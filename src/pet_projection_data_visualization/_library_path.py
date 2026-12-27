@@ -48,11 +48,22 @@ def has_restart_library_path(environ: Mapping[str, str], platform: str | None = 
     return any(d in present for d in split_path(environ.get(RESTART_MARKER, "")))
 
 
+def _runs_from_source_folder() -> bool:
+    return Path(__file__).resolve().parents[1] == Path.cwd()
+
+
+def drop_current_folder() -> None:
+    """Undo what ``python -m`` does: it puts the current folder, which may hold any downloaded files, first on
+    ``sys.path``, so a ``stir.py`` there would be run. A viewer run from its own source folder keeps it."""
+    with contextlib.suppress(OSError):  # the current folder was deleted: Python did not add it either
+        if not sys.flags.safe_path and sys.path[:1] == [str(Path.cwd())] and not _runs_from_source_folder():
+            del sys.path[0]
+
+
 def restart_command(args: Sequence[str], python: str = sys.executable) -> list[str]:
     """The command line that starts the viewer again with ``args``. ``-P`` keeps the current folder, which may
     hold any downloaded files, off ``sys.path``; only a viewer run from its own source folder needs it."""
-    from_source_folder = Path(__file__).resolve().parents[1] == Path.cwd()
-    return [python, *([] if from_source_folder else ["-P"]), "-m", _PACKAGE, *args]
+    return [python, *([] if _runs_from_source_folder() else ["-P"]), "-m", _PACKAGE, *args]
 
 
 def restart(

@@ -174,6 +174,36 @@ def test_the_restart_helpers_need_only_the_standard_library():
     subprocess.run([sys.executable, "-c", code], check=True)
 
 
+def _run_as_module(folder: Path, **env: str) -> subprocess.CompletedProcess[str]:
+    clean = {k: v for k, v in os.environ.items() if k not in ("PYTHONSAFEPATH", "PYTHONPATH")}
+    return subprocess.run(
+        [sys.executable, "-m", "pet_projection_data_visualization", "--version"],
+        check=False,
+        capture_output=True,
+        text=True,
+        cwd=folder,
+        env=clean | env,
+    )
+
+
+def test_python_m_ignores_python_files_in_the_current_folder(tmp_path):
+    """As the installed command does: a stir.py beside the data must not be run. --version ends before STIR is
+    imported, so argparse, which the command line imports, stands in for it."""
+    (tmp_path / "argparse.py").write_text("raise SystemExit('ran a file from the current folder')\n", encoding="utf-8")
+    out = _run_as_module(tmp_path)
+    assert out.returncode == 0 and "current folder" not in out.stdout + out.stderr
+
+
+def test_python_m_keeps_a_current_folder_that_the_user_put_on_the_path(tmp_path):
+    (tmp_path / "argparse.py").write_text("raise SystemExit('ran the file')\n", encoding="utf-8")
+    assert "ran the file" in _run_as_module(tmp_path, PYTHONPATH=str(tmp_path)).stderr
+
+
+def test_python_m_works_from_the_source_folder():
+    source = Path(__file__).resolve().parents[1] / "src"
+    assert _run_as_module(source).returncode == 0
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows cannot send Ctrl-C to one child process only")
 def test_ctrl_c_ends_the_viewer(tmp_path):
     pytest.importorskip("PySide6")
