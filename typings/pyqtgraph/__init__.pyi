@@ -18,6 +18,8 @@ from . import colormap as colormap
 from . import exporters as exporters
 from .colormap import ColorMap as ColorMap
 
+CONFIG_OPTIONS: dict[str, object]
+
 def setConfigOptions(*, imageAxisOrder: str = ..., antialias: bool = ...) -> None: ...
 def mkPen(
     color: str | QtGui.QColor | None = ..., *, width: float = ..., style: QtCore.Qt.PenStyle = ...
@@ -138,6 +140,10 @@ class LineSegmentROI(GraphicsObject):
     ) -> None: ...
 
 class GradientEditorItem(GraphicsObject):
+    menu: QtWidgets.QMenu
+    colorDialog: QtWidgets.QColorDialog
+    showMenu: Callable[[MouseClickEvent], None]  # a method, replaced on the instance
+    def saveState(self) -> dict[str, object]: ...
     def showTicks(self, show: bool = ...) -> None: ...
     def setColorMap(self, cm: ColorMap) -> None: ...
 

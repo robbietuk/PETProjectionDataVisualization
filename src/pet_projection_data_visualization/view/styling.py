@@ -72,6 +72,12 @@ def style_histogram(hist: pg.HistogramLUTItem, palette: Palette) -> None:
         line.setPen(pg.mkPen(palette.ring, width=1.5))
 
 
+def disable_gradient_menu(hist: pg.HistogramLUTItem) -> None:
+    """No menu on a right click on the colour bar: its colour maps would go past the view model, which owns the
+    choice. With its handles hidden (``showTicks(False)``), the bar has no other mouse action that changes it."""
+    hist.gradient.showMenu = lambda _event: None
+
+
 def style_line_roi(roi: pg.LineSegmentROI, palette: Palette) -> None:
     """A draggable line on a plot (and its end handles) in the accent colour."""
     roi.setPen(pg.mkPen(palette.ring, width=2))
