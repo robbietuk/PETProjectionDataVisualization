@@ -214,6 +214,7 @@ These came out of two independent code reviews, before the split from STIR:
   size difference, when STIR had to guess the number format or the byte order, or when the values are impossible for
   projection data, noisy or not, it opens with a warning. A pop-up names the file, and its *Open log* button opens the
   new log file (`viewer.log` in the config folder), which explains what is wrong.
+- `launch()` from a thread other than the main one raises an error that says so. It could crash Python (#127).
 - `launch()` accepts a `pathlib.Path` as `stir_path`, not only a string (#185).
 - Closing the window stops playback. In a program that goes on after the close, the hidden window kept reading and
   drawing slices (#180).
