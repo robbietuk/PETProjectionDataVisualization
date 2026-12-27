@@ -268,21 +268,26 @@ def stir_candidates(cli: str | None, environ: Mapping[str, str], saved: str | No
     The command line is an explicit request: it is the only candidate, even if it does not exist (the
     import reports it). The environment variable and the saved setting are defaults: one that is not a
     folder is skipped with a warning."""
+    choices = chosen_stir_paths(cli, environ, saved)
+    for _, problem in choices:
+        if problem is not None:
+            warnings.warn(f"{problem}; ignoring it", RuntimeWarning, stacklevel=2)
+    return [choice for choice, problem in choices if problem is None]
+
+
+def chosen_stir_paths(
+    cli: str | None, environ: Mapping[str, str], saved: str | None
+) -> list[tuple[ResolvedStirPath, str | None]]:
+    """The places that the user chose, best first, each with the reason why ``stir_candidates`` skips it, or None."""
     if cli and cli.strip():
-        return [ResolvedStirPath(locate_stir(cli.strip()), StirPathSource.CLI)]
-    found: list[ResolvedStirPath] = []
+        return [(ResolvedStirPath(locate_stir(cli.strip()), StirPathSource.CLI), None)]
+    found: list[tuple[ResolvedStirPath, str | None]] = []
     for value, source in ((environ.get(ENV_VAR), StirPathSource.ENV), (saved, StirPathSource.CONFIG)):
         if not value or not value.strip():
             continue
         location = locate_stir(value.strip())
-        if is_dir(location.python_dir):
-            found.append(ResolvedStirPath(location, source))
-        else:
-            warnings.warn(
-                f"the STIR path from {source.value} ({value!r}) is not a directory; ignoring it",
-                RuntimeWarning,
-                stacklevel=2,
-            )
+        missing = f"the STIR path from {source.value} ({value!r}) is not a directory"
+        found.append((ResolvedStirPath(location, source), None if is_dir(location.python_dir) else missing))
     return found
 
 

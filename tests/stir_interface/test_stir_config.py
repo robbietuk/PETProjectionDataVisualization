@@ -287,7 +287,7 @@ def clean_stir(monkeypatch):
     monkeypatch.delenv(ENV_VAR, raising=False)
     # some CI jobs have the real STIR installed
     monkeypatch.setattr(sys, "path", [p for p in sys.path if not stir_config.has_stir(Path(p))])
-    monkeypatch.setattr(swig_gateway, "_fallback_dir", None)
+    monkeypatch.setattr(swig_gateway, "_failed", {})
     monkeypatch.setenv(STIR_CONFIG_ENV_VAR, "")  # import_stir may set it: restored afterwards
 
 

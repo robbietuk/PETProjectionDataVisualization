@@ -327,10 +327,11 @@ def test_moving_over_the_image_reads_the_value_there(win: ViewerWindow):
     pane, image = win.vm.pane, need(win.vm.pane.image)
     row, col = _brightest(win)
     port = win.pane.glw.viewport()
-    pos = _at_pixel(win, row, col)
-    QTest.mouseMove(port, pos + QtCore.QPoint(9, 9))  # Qt sends no move to where the mouse was last
-    _reach(port, pos)
+    away = _at_pixel(win, row, col) + QtCore.QPoint(9, 9)
+    QTest.mouseMove(port, away)  # Qt sends no move to where the mouse was last
     QTest.qWait(25)  # pyqtgraph drops a move that comes within 10 ms of the last one
+    pos = _at_pixel(win, row, col)  # only now: the first move can still change the layout
+    _reach(port, pos)
     QTest.mouseMove(port, pos)
     value = pytest.approx(float(image.data[row, col]), rel=1e-3)
     assert _wait_for(lambda: float(dict(pane.readout).get("Value", "nan")) == value), f"it reads {pane.readout}"

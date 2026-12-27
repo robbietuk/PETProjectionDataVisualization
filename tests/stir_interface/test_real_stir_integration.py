@@ -216,6 +216,25 @@ def test_tof_profile_read_by_sinogram_equals_the_one_from_whole_segments(tof_fil
         np.testing.assert_array_equal(fresh.tof_profile(s, view, axial, tang), from_segments)
 
 
+def test_the_rest_of_a_cut_file_can_be_read_after_a_failed_read(tof_file: tuple[str, bool], tmp_path: pathlib.Path):
+    path = _edited(tof_file, tmp_path, "number format", "number format")
+    data = next(tmp_path.glob("*.s"))
+    os.truncate(data, data.stat().st_size - 1000)
+    handle = SwigStirGateway(stir_module=stir).open(path)
+    lay = handle.layout()
+    before = handle.read_segment(0, 0)
+    messages: list[str] = []
+    for s in range(lay.min_segment, lay.max_segment + 1):
+        for k in range(lay.min_tof, lay.max_tof + 1):
+            try:
+                handle.read_segment(s, k)
+            except RuntimeError as exc:
+                messages.append(str(exc))
+    assert len(messages) == 1 and "TOF bin" in messages[0]  # only the part with the missing end
+    np.testing.assert_array_equal(handle.read_segment(0, 0), before)
+    np.testing.assert_array_equal(handle.read_sinogram(0, 0, 0), before[:, 0])
+
+
 # ---- headers that do not match their data file ---------------------------------------------------
 def _edited(tof_file: tuple[str, bool], folder: pathlib.Path, old: str, new: str) -> str:
     """A copy of the generated file with one change in its header."""
@@ -289,6 +308,15 @@ def test_the_longest_path_that_is_let_through_does_not_end_the_program(tof_file,
     assert not isinstance(caught.value, PathTooLongError)
     with pytest.raises(PathTooLongError):
         open_stir_source(_edited(tof_file, tmp_path, name, "x" * (room + 1)))
+
+
+def test_a_header_without_a_matrix_size_is_refused_and_does_not_end_the_program(tof_file, tmp_path):
+    for axis in range(1, 6):
+        with pytest.raises(OSError, match=rf"does not give '!matrix size \[{axis}\]'"):
+            open_stir_source(_edited(tof_file, tmp_path, f"!matrix size [{axis}] :=", "; :="))
+    whole = open_stir_source(tof_file[0]).info
+    respelled = _edited(tof_file, tmp_path, "!matrix size [3] := ", "Matrix_size[ 03 ]=+")  # STIR reads this one
+    assert open_stir_source(respelled).info.num_views == whole.num_views
 
 
 def test_small_mismatches_open_and_show_the_message(tof_file, tmp_path):

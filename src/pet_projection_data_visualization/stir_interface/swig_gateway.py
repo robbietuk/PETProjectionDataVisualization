@@ -31,12 +31,15 @@ import numpy as np
 import numpy.typing as npt
 
 from ..model.geometry import GeometryNote, ScannerGeometry
+from ..model.stir_setup import StirInUse
 from .gateway import ProjDataLayout, StirNotFoundError
+from .interfile_header import file_identity
 from .leaked_arrays import ArrayReader, check_memory
 from .stir_config import (
     ENV_VAR,
     ResolvedStirPath,
     StirLocation,
+    chosen_stir_paths,
     has_stir,
     is_dir,
     is_frozen,
@@ -90,8 +93,8 @@ def _why_not_stir(module: ModuleType) -> str | None:
     return f"The Python module 'stir'{origin} is not the STIR library (it has no ProjData)"
 
 
-# where stir came from after a better candidate failed: later calls need not warn about that again
-_fallback_dir: str | None = None
+# the places that were tried before the STIR in use, and why each failed: later calls need not warn about them again
+_failed: dict[ResolvedStirPath, str] = {}
 
 
 def _import_from(location: StirLocation | None) -> ModuleType:
@@ -132,6 +135,11 @@ def _use_tables_of(module: ModuleType) -> None:
         set_stir_tables(locate_stir(where))
 
 
+def _same_folder(a: str, b: str) -> bool:
+    """Also when one of the two is a link to the other."""
+    return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+
+
 def import_stir(
     extra_path: str | None = None, environ: Mapping[str, str] | None = None, config_file: Path | None = None
 ) -> ModuleType:
@@ -147,10 +155,19 @@ def import_stir(
       name, this is a plain ``ImportError``: choosing a STIR folder, which the viewer offers after a
       ``StirNotFoundError``, would not help.
     """
-    global _fallback_dir
+    return _find_stir(extra_path, environ, config_file)[0]
+
+
+def _find_stir(
+    extra_path: str | None = None, environ: Mapping[str, str] | None = None, config_file: Path | None = None
+) -> tuple[ModuleType, tuple[str, ...]]:
+    """``import_stir``, and why each better place that the user chose is not used (see ``StirInUse.not_used``)."""
+    global _failed
     explicit = bool(extra_path and extra_path.strip())
     saved = None if explicit or is_frozen() else load_saved_path(config_file)
-    candidates = stir_candidates(extra_path, os.environ if environ is None else environ, saved)
+    env = os.environ if environ is None else environ
+    candidates = stir_candidates(extra_path, env, saved)
+    choices = chosen_stir_paths(extra_path, env, saved)
     if explicit and not is_dir(candidates[0].location.python_dir):
         raise StirNotFoundError(f"STIR python path does not exist: {candidates[0].location.python_dir}")
     loaded = sys.modules.get("stir")
@@ -159,17 +176,24 @@ def import_stir(
         if problem is not None:
             raise ImportError(f"{problem}. Restart Python and open the file without importing that module first.")
         where = _module_dir(loaded)
-        if candidates and where is not None and (explicit or where != _fallback_dir):
-            path = candidates[0].location.python_dir
-            if os.path.normcase(where) != os.path.normcase(path):
-                warnings.warn(
-                    f"'stir' is already imported from {where}; it cannot be replaced by the one in "
-                    f"{path} in this Python session, so the already imported one is used",
-                    RuntimeWarning,
-                    stacklevel=2,
-                )
+        not_used: list[str] = []
+        for choice, missing in choices:
+            path = choice.location.python_dir
+            if missing is None and (where is None or _same_folder(where, path)):
+                break
+            known = missing or _failed.get(choice)
+            if known is not None:
+                not_used.append(known)
+                continue
+            why = (
+                f"'stir' is already imported from {where}; it cannot be replaced by the one in "
+                f"{path} in this Python session, so the already imported one is used"
+            )
+            warnings.warn(why, RuntimeWarning, stacklevel=3)
+            not_used.append(why)
+            break  # this one would have been used, so the others do not matter
         _use_tables_of(loaded)
-        return loaded
+        return loaded, tuple(not_used)
     attempts: list[ResolvedStirPath | None] = [*candidates]
     if not explicit:
         attempts.append(None)  # plain ``import stir``
@@ -182,11 +206,15 @@ def import_stir(
             continue
         for origin, exc in failures:
             warnings.warn(
-                f"could not import 'stir'{origin}, so another STIR is used: {exc}", RuntimeWarning, stacklevel=2
+                f"could not import 'stir'{origin}, so another STIR is used: {exc}", RuntimeWarning, stacklevel=3
             )
-        _fallback_dir = _module_dir(module) if failures else None
+        _failed = {
+            tried: f"could not import 'stir'{origin}: {exc}"
+            for tried, (origin, exc) in zip(candidates, failures, strict=False)
+        }
         _use_tables_of(module)
-        return module
+        before = choices if attempt is None else choices[: [choice for choice, _ in choices].index(attempt)]
+        return module, tuple(missing or _failed[choice] for choice, missing in before)
     origin, first = failures[0]  # the place the user asked for, not the last resort
     raise StirNotFoundError(
         f"Could not import the 'stir' module{origin}.\n"
@@ -285,19 +313,31 @@ def _axial_positions(
     return result
 
 
-class SwigProjData:
-    """Handle for one ``stir.ProjData``."""
+def _is_out_of_memory(exc: Exception) -> bool:
+    """STIR passes on C++'s own message, which differs between compilers, in a ``RuntimeError``."""
+    return re.search("bad.alloc", str(exc)) is not None
 
-    def __init__(self, stir_module: StirObject, projdata: StirObject, name: str) -> None:
+
+class SwigProjData:
+    """Handle for one ``stir.ProjData``. ``reopen`` gives a new one for the same file, if there is a file."""
+
+    def __init__(
+        self,
+        stir_module: StirObject,
+        projdata: StirObject,
+        name: str,
+        reopen: Callable[[], StirObject] | None = None,
+    ) -> None:
         self._stir = stir_module
         self._pd = projdata
+        self._reopen = reopen
         self.name = name
-        self._layout = self._read_layout()
+        self._layout = self._read_layout(projdata)
         self._layout_checked = False
         self._arrays = ArrayReader()  # frees what as_array() returns, where STIR itself does not
 
-    def _read_layout(self) -> ProjDataLayout:
-        pd = self._pd
+    @staticmethod
+    def _read_layout(pd: StirObject) -> ProjDataLayout:
         lo, hi = pd.get_min_segment_num(), pd.get_max_segment_num()
         return ProjDataLayout(
             min_segment=lo,
@@ -422,6 +462,35 @@ class SwigProjData:
         if axial is not None and not lo <= axial <= hi:
             raise IndexError(f"axial position {axial} is outside {lo}..{hi} of segment {segment}")
 
+    def _read(self, read: Callable[[], StirObject], segment: int, tof_bin: int, axial: int | None = None) -> StirObject:
+        """``read()``, which asks ``self._pd`` for this part. STIR never clears the error of its file stream, so
+        after one failed read that object cannot read anything any more: open the file again and retry once."""
+        try:
+            return read()
+        except RuntimeError as exc:
+            if _is_out_of_memory(exc):  # the file is fine
+                raise
+            if self._reopen is None:
+                raise self._unreadable(exc, segment, tof_bin, axial) from exc
+        try:
+            pd = self._reopen()
+            if self._read_layout(pd) != self._layout:  # STIR does not check bin numbers, see _check_exists
+                raise OSError("the file has changed since it was opened")
+            self._pd = pd
+            return read()
+        except (RuntimeError, OSError) as exc:
+            if _is_out_of_memory(exc):
+                raise
+            raise self._unreadable(exc, segment, tof_bin, axial) from exc
+
+    def _unreadable(self, reason: Exception, segment: int, tof_bin: int, axial: int | None) -> RuntimeError:
+        part = f"segment {segment}" if axial is None else f"axial position {axial} of segment {segment}"
+        if self._layout.max_tof > self._layout.min_tof:
+            part += f", TOF bin {tof_bin}"
+        # an OSError is not from STIR but from opening the file again, and says enough
+        hint = "" if isinstance(reason, OSError) else ". The data file may be incomplete"
+        return RuntimeError(f"{part} of {Path(self.name).name} cannot be read ({str(reason).strip()}){hint}")
+
     def _segment_by_view(self, segment: int, tof_bin: int) -> StirObject:
         # The (segment, timing_pos) overload is declared on ProjData *and* overridden by every subclass
         # (ProjDataInMemory, ProjDataFromStream, ...). The SegmentIndices overload is an inline on ProjData
@@ -435,7 +504,7 @@ class SwigProjData:
     def read_sinogram(self, segment: int, axial: int, tof_bin: int) -> npt.NDArray[np.float32]:
         """One sinogram (views, tangential), via ``ProjData.get_sinogram(ax_pos, segment, False, timing_pos)``."""
         self._check_exists(segment, tof_bin, axial)
-        sino = self._pd.get_sinogram(axial, segment, False, tof_bin)
+        sino = self._read(lambda: self._pd.get_sinogram(axial, segment, False, tof_bin), segment, tof_bin, axial)
         lay = self._layout
         expected = (lay.max_view - lay.min_view + 1, lay.max_tangential - lay.min_tangential + 1)
         arr = self._arrays.read(sino.as_array, shape=expected)
@@ -448,7 +517,7 @@ class SwigProjData:
 
     def read_segment(self, segment: int, tof_bin: int) -> npt.NDArray[np.float32]:
         self._check_exists(segment, tof_bin)
-        seg = self._segment_by_view(segment, tof_bin)
+        seg = self._read(lambda: self._segment_by_view(segment, tof_bin), segment, tof_bin)
         lay = self._layout
         a_lo, a_hi = lay.axial_ranges[segment]
         # read at most once: a cheap stand-in for the segment in the reader's trial, and for the axis check
@@ -491,7 +560,7 @@ class SwigStirGateway:
     """``StirGateway`` backed by the real ``stir`` module (or a stand-in passed as ``stir_module``)."""
 
     def __init__(self, stir_module: StirObject = None, stir_path: str | None = None) -> None:
-        self._stir = stir_module if stir_module is not None else import_stir(stir_path)
+        self._stir, self._not_used = (stir_module, ()) if stir_module is not None else _find_stir(stir_path)
 
     @property
     def stir_version(self) -> tuple[int, int] | None:
@@ -508,6 +577,10 @@ class SwigStirGateway:
         found = re.findall(r"STIR-(\d+)\.(\d+)", doc_dir)
         return (int(found[-1][0]), int(found[-1][1])) if found else None
 
+    @property
+    def stir_in_use(self) -> StirInUse:
+        return StirInUse(_module_dir(self._stir) or "", self.stir_version, self._not_used)
+
     def open(self, filename: str) -> SwigProjData:
         name = os.fspath(filename)
         try:
@@ -519,7 +592,14 @@ class SwigStirGateway:
                     f"so rename the file or folder without the comma. STIR's message: {exc}"
                 ) from exc
             raise OSError(f"STIR could not read '{name}': {exc}") from exc
-        return SwigProjData(self._stir, pd, name)
+        identity = _try(lambda: file_identity(name))
+
+        def reopen() -> StirObject:
+            if file_identity(name) != identity:  # another scan must not be mixed with what was read before
+                raise OSError("the file has changed since it was opened")
+            return self._stir.ProjData.read_from_file(name)
+
+        return SwigProjData(self._stir, pd, name, reopen if identity is not None else None)
 
     def wrap(self, projdata: StirObject) -> SwigProjData:
         return SwigProjData(self._stir, projdata, "ProjData object")

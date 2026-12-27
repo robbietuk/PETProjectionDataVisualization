@@ -29,6 +29,10 @@ _NUMBER_FORMAT = "number format"
 _BYTES_PER_VALUE = "number of bytes per pixel"
 _OFFSET = "data offset in bytes"
 _COMPRESSION = "%compression"  # Siemens headers only
+_DIMENSIONS = "number of dimensions"
+_MATRIX_SIZE = "matrix size"
+_RING_DIFFERENCES = ("minimum ring difference per segment", "maximum ring difference per segment")
+_BLANKS = " \t\n\v\f\r"  # in C++; Python has more, such as the no-break space
 _COUNTS = ("number of time frames", "number of scan data types", "number of energy windows")  # of data sets
 _BYTE_ORDERS = ("littleendian", "bigendian")
 # what STIR uses when the line is missing (``MinimalInterfileHeader`` and ``InterfileHeader`` constructors)
@@ -38,7 +42,7 @@ _DEFAULT_BYTE_ORDER = "BIGENDIAN"
 
 def _standard(keyword: str) -> str:
     """As STIR's ``standardise_interfile_keyword``: case, ``!``, ``_`` and repeated blanks do not matter."""
-    return re.sub(r"[\s_!]+", " ", keyword).strip().lower()
+    return re.sub(r"[\s_!]+", " ", keyword, flags=re.ASCII).strip(_BLANKS).lower()
 
 
 def _text(data: bytes) -> str:
@@ -94,10 +98,15 @@ def _parse(lines: list[str]) -> dict[str, str]:
     return values
 
 
+def _keyword(line: str) -> str:
+    """The keyword as STIR finds it, without an index in brackets."""
+    return _standard(re.split(r":=|\[", line, maxsplit=1)[0])
+
+
 def _data_file_names(lines: list[str]) -> tuple[str, ...]:
     """Every data file name that STIR might take from the header, also from a line with an index or one after the
     end: for a check that must not miss any."""
-    found = (line for line in lines if _standard(re.split(r":=|\[", line, maxsplit=1)[0]) == _DATA_FILE)
+    found = (line for line in lines if _keyword(line) == _DATA_FILE)
     return tuple(line.partition("=")[2].strip(" \t") for line in found)
 
 
@@ -107,12 +116,60 @@ def _int(text: str | None) -> int | None:
     return int(match[0]) if match else None
 
 
+def _c_int(text: str) -> tuple[int | None, str]:
+    """The number at the start of ``text`` as a C++ stream reads it, and the rest. None if there is none, or if it
+    does not fit in an ``int``."""
+    match = re.match(r"\s*([+-]?)(\d*)", text, re.ASCII)
+    if match is None or not match[2]:
+        return None, text if match is None else text[match.end() :]
+    number = int(match[1] + match[2])
+    return number if -(2**31) <= number < 2**31 else None, text[match.end() :]
+
+
+def _has_size(value: str) -> bool | None:
+    """Does STIR get a number from the value of a matrix size, such as ``5`` or ``{5, 6}``? None if it ignores the
+    line, so that an earlier one still counts."""
+    if not value.startswith("{"):
+        return None if _c_int(value)[0] is None else True
+    found, rest = False, "," + value[1:]
+    while rest.startswith(","):
+        number, rest = _c_int(rest[1:])
+        rest = rest.lstrip(_BLANKS)
+        if number is None:
+            break
+        found = True
+    return found if rest else None  # a list that is cut off is no list, but any character ends it
+
+
+def _missing_matrix_sizes(lines: list[str]) -> tuple[int, ...]:
+    """The axes without a matrix size where STIR needs them all: at the first line with ring differences. Empty if
+    there is no such line (as in SPECT and Siemens headers) or if STIR stops there for the number of dimensions."""
+    dimensions = 2  # what STIR starts with
+    known: set[int] = set()
+    for line in lines[1:]:
+        keyword, value = _keyword(line), line.partition("=")[2].partition("\0")[0].strip(_BLANKS)
+        if keyword == "end of interfile":
+            break
+        if keyword == _DIMENSIONS:
+            number, _ = _c_int(value)
+            dimensions = dimensions if number is None else number
+            known = {axis for axis in known if axis <= dimensions}
+        elif keyword == _MATRIX_SIZE:
+            axis, has_size = _c_int(line.partition("[")[2])[0], _has_size(value)
+            if axis is not None and has_size is not None:
+                (known.add if has_size else known.discard)(axis)
+        elif keyword in _RING_DIFFERENCES:
+            return tuple(axis for axis in range(1, dimensions + 1) if axis not in known) if dimensions in (4, 5) else ()
+    return ()
+
+
 @dataclass(frozen=True)
 class InterfileHeader:
     path: Path
     values: dict[str, str]
     filename: str  # as STIR gets it: ``path`` leaves out repeated slashes
     data_file_names: tuple[str, ...]
+    missing_matrix_sizes: tuple[int, ...]  # the axes, counted from 1
 
     @classmethod
     def read(cls, filename: str) -> InterfileHeader | None:
@@ -125,7 +182,12 @@ class InterfileHeader:
         if _standard(text.partition("\n")[0].partition(":")[0]) != "interfile":
             return None
         lines = _lines(text)
-        return cls(path, _parse(lines), filename, _data_file_names(lines))
+        return cls(path, _parse(lines), filename, _data_file_names(lines), _missing_matrix_sizes(lines))
+
+    @property
+    def data_file_id(self) -> int:
+        """Tells the data file from another one of the same name; writing to it keeps the number. ``OSError`` if it is gone."""
+        return self._data_path.stat().st_ino
 
     @property
     def _data_path(self) -> Path:
@@ -175,6 +237,16 @@ class InterfileHeader:
                 f"the header {_shown(self.path.name)} says that its data file is compressed, which STIR "
                 "cannot read. Uncompress it first with the scanner's software. If it is uncompressed "
                 f"already, change '{_COMPRESSION}' to 'off' in the header"
+            )
+
+    def refuse_missing_matrix_size(self) -> None:
+        """Raises ``HeaderMismatchError`` if an axis has no matrix size: STIR uses it without a check, which ends the
+        program."""
+        if self.missing_matrix_sizes:
+            keys = ", ".join(f"'!matrix size [{axis}]'" for axis in self.missing_matrix_sizes)
+            raise HeaderMismatchError(
+                f"the header {_shown(self.path.name)} does not give {keys}, or not before the lines with the ring "
+                "differences, where STIR needs it. Add the number of bins along each axis to the header"
             )
 
     def why_not_opened(self) -> str | None:
@@ -229,3 +301,10 @@ class InterfileHeader:
                 f"'{_BYTES_PER_VALUE}' and '{_OFFSET}' in the header, and that the data file is complete"
             )
         return difference
+
+
+def file_identity(filename: str) -> tuple[InterfileHeader | None, int]:
+    """Equal as long as ``filename`` is the same scan: the header says the same, and the data file (or
+    ``filename``, if it is of another kind) is the same one on the disk. Raises ``OSError`` if a file is gone."""
+    header = InterfileHeader.read(filename)
+    return header, Path(filename).stat().st_ino if header is None else header.data_file_id

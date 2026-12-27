@@ -15,6 +15,7 @@ import numpy.typing as npt
 
 from .geometry import GeometryNote, ScannerGeometry
 from .header import HeaderReport
+from .stir_setup import StirInUse
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,7 @@ class ProjDataInfo:
     geometry: ScannerGeometry | None = None
     geometry_note: GeometryNote = GeometryNote.MISSING
     header: HeaderReport | None = None  # for data described by a text header that was checked
+    stir: StirInUse | None = None  # for data that STIR read
 
     @property
     def segments(self) -> range:
