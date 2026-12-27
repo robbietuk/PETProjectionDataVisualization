@@ -90,7 +90,7 @@ The builds are unsigned: no Developer ID and no notarisation. The installers tri
   **Open With**. `.hs` only has rank *Alternate*, because Haskell source uses the same extension.
 - Command-line options work the same as `pet-projection-data-visualization`. The Windows app shows the text of
   `--help`, `--version` or a wrong option in the terminal that started it, or in a message box if there is none.
-  The terminal does not wait for the app, so the text comes after the next prompt; press Enter for a new one.
+  The terminal does not wait for the app, so the text may come after the next prompt; press Enter for a new one.
 
 ## Notes
 

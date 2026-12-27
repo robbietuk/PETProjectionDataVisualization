@@ -128,7 +128,7 @@ def _show_text(text: str) -> None:
 
         if ctypes.WinDLL("kernel32").AttachConsole(ctypes.c_uint32(-1)):  # -1: the console of the parent process
             try:
-                # the terminal does not wait for a windowed app, so its next prompt is already on the line
+                # the terminal does not wait for a windowed app, so its next prompt may already be on the line
                 with Path("CONOUT$").open("w", encoding="utf-8", errors="replace") as terminal:
                     terminal.write(f"\n{text}")
             except OSError:
