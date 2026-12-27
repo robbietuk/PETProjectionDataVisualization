@@ -202,7 +202,8 @@ These came out of two independent code reviews, before the split from STIR:
 - A right-click on the colour bar no longer opens a second menu of colour maps. It changed the picture but not the
   *Colour map* list, and the name in the list was the one saved for the next session (#124).
 - A right-click between the numbers and the colours of the colour bar no longer opens pyqtgraph's menu. Its *Invert*
-  turned the numbers upside down but not the colours, until the viewer was closed (#311).
+  turned the numbers upside down but not the colours, and opening another file did not undo it. A double click there
+  takes back a zoom with the wheel, as the menu's *View All* did (#311).
 - The text in the status line stays when the mouse moves over the menus (#314).
 - The wheel scrolls the *Settings* and *Display* flyouts in a low window also with the pointer over *Speed* or
   *Colour map*. It changed them instead. After a click on one of them, or with Tab, the wheel still changes it (#320).

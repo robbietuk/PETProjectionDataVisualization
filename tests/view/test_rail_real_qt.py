@@ -437,6 +437,9 @@ def _wheel_down(win: ViewerWindow, widget: QtWidgets.QWidget) -> None:
     QtWidgets.QApplication.processEvents()
 
 
+@pytest.mark.skipif(
+    QtCore.QLibraryInfo.version() < QtCore.QVersionNumber(6, 8), reason="QTest.wheelEvent came with 6.8"
+)
 @pytest.mark.parametrize("flyout", ["settings", "display"])
 def test_the_wheel_scrolls_a_flyout_and_changes_only_a_focused_control(win: ViewerWindow, flyout):
     """In a low window the flyout scrolls, and the control under the pointer changed instead (#320)."""
