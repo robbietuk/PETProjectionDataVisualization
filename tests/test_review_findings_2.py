@@ -156,7 +156,9 @@ def test_6_npz_in_stir_as_array_layout_round_trips(tmp_path):
     assert src.info.segments == demo.info.segments and src.info.num_tof_bins == demo.info.num_tof_bins
     for s in demo.info.segments:
         for k in range(demo.info.num_tof_bins):
-            np.testing.assert_array_equal(src.get_segment(s, k), demo.get_segment(s, demo.info.min_tof + k))
+            np.testing.assert_array_equal(
+                src.get_segment(s, src.info.min_tof + k), demo.get_segment(s, demo.info.min_tof + k)
+            )
 
 
 def test_6_as_array_layout_errors_are_explicit(tmp_path):

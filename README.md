@@ -237,11 +237,13 @@ Two `.npz` layouts are accepted, plus `.npy`:
   (for -1..2: `[0, 1, -1, 2]`). A bare `np.save(..., pd.as_array())` `.npy` cannot be split into segments and
   is **not** in the layout below, so it would be shown wrongly: use the `.npz` form above.
 
+  The TOF bins are numbered as in STIR, centred on 0: five bins are -2 to 2.
+
 * **One array per segment**, named `segment_<n>` (`n` may be negative, e.g. `segment_-1`). Each array is
   `(views, axial, tangential)` for non-TOF data or `(tof, views, axial, tangential)` for TOF data. Segment
   numbers must be contiguous (e.g. -1, 0, 1). All segments must have the same number of views, tangential
-  positions and TOF bins; the axial size may differ.
-* `.npy`: a single array with the same shape rules, shown as segment 0.
+  positions and TOF bins; the axial size may differ. The TOF bins are numbered from 0.
+* `.npy`: a single array with the same shape rules and TOF bin numbers, shown as segment 0.
 
 Values are shown as 32-bit floats, like STIR's own data. When that rounds a count above 16,777,216 (2^24), the
 *Data set* panel says so. Data that holds complex numbers, dates, text,

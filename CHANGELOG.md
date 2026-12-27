@@ -148,6 +148,8 @@ These came out of two independent code reviews, before the split from STIR:
   save fail or damage `config.json` (#184).
 - An `.npz` file that has the same segment twice, such as `segment_1` and `segment_01` or a repeated number in
   `segment_numbers`, is refused with a message that names the segment. One of the two used to be dropped (#168).
+- The TOF bins of a STIR export (an `.npz` file with `as_array`) have the same numbers as in STIR, such as -2 to 2
+  for five bins. They were numbered from 0 (#167).
 - Hovering reads single sinograms instead of whole segments, and the segment cache is capped at
   about 1 GiB.
 - Memory on large TOF data: the raw and the Sum/Mean/Max caches each had their own 1 GiB, and the
@@ -258,6 +260,9 @@ These came out of two independent code reviews, before the split from STIR:
   left panel narrows with the window down to the width its controls need instead of being fixed
   (with large fonts it widens instead of cutting controls off). The statistics tiles wrap into two
   rows in a narrow window, and the window never gets so narrow that the plot or its colour bar is cut off.
+- Opening a STIR file frees the old file's cached data before the first segment is read, except for the segment on
+  screen and the TOF profile under the cursor. Both used to be in memory together, which could go well over
+  `--cache-size`. A numpy file is read whole first, and the old data is freed after that (#178).
 - The three level modes *Auto*, *Fixed (global range)* and *Manual* became two, *Adaptive* and
   *Locked* (`LevelMode.ADAPTIVE` / `LevelMode.LOCKED`). The global range is now the
   *Lock to global range* action, and editing a level locks it. Toggling the log display no longer
