@@ -547,3 +547,24 @@ def test_cache_budget_is_passed_to_each_loaded_dataset():
 def test_negative_cache_budget_is_rejected():
     with pytest.raises(ValueError, match="cache_bytes"):
         ViewerViewModel(source_factory=as_is, cache_bytes=-1)
+
+
+def test_of_several_documents_opened_at_once_only_the_last_is_read():
+    read: list[object] = []
+    vm = ViewerViewModel(lambda obj: read.append(obj) or small_demo())
+    assert vm.open_documents(["a.hs", "b.hs", "c.hs"])
+    assert read == ["c.hs"] and vm.source_path == "c.hs"
+
+
+def test_opening_no_documents_does_nothing():
+    vm = ViewerViewModel(as_is)
+    assert not vm.open_documents([])
+    assert not vm.loaded and vm.error is None
+
+
+def test_a_document_that_is_not_a_local_file_is_refused_by_name():
+    vm = ViewerViewModel(as_is)
+    vm.refuse_remote_document("https://example.org/data.hs")
+    assert vm.error == "Cannot open https://example.org/data.hs: only local files are supported"
+    vm.refuse_remote_document("")
+    assert vm.error == "Cannot open the document: only local files are supported"
