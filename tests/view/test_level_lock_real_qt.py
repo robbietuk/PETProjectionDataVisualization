@@ -236,6 +236,7 @@ def test_the_window_repaints_while_the_global_range_is_read_and_the_button_cance
 def test_the_button_keeps_its_size_while_the_global_range_is_read(win: ViewerWindow):
     before = win.pane.level_panel.width(), win.global_button.size()
     win.global_button.click()
+    win.pane._global_range_timer.stop()  # on Windows sendPostedEvents runs it too, and the small demo is done at once
     win.vm.pane.advance_global_range(0)
     QtWidgets.QApplication.sendPostedEvents()
     assert win.vm.pane.global_range_progress is not None

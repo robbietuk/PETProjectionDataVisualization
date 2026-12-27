@@ -373,7 +373,8 @@ def test_cancelling_the_global_range_with_a_level_still_being_typed_keeps_that_l
     QTest.keyClick(win.level_edits["high"], Key.Key_A, QtCore.Qt.KeyboardModifier.ControlModifier)
     QTest.keyClicks(win.level_edits["high"], "12")
     pane.lock_global_range()
-    QTest.mouseClick(win.global_button, LEFT)  # at once: a turn of the event loop could finish the small demo
+    win.pane._global_range_timer.stop()  # it could finish the small demo before the click
+    QTest.mouseClick(win.global_button, LEFT)
     assert pane.global_range_progress is None
     assert pane.level_mode is LevelMode.LOCKED and need(pane.levels)[1] == 12
     _click(win.global_button)  # the next click starts it again
