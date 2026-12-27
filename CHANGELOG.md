@@ -153,6 +153,8 @@ These came out of two independent code reviews, before the split from STIR:
   file that nobody asked for, because STIR cuts the path at the first comma (#174).
 - The viewer starts for a user without a home folder, as in some containers. Without `PET_PDV_CONFIG_DIR` (or
   `XDG_CONFIG_HOME`), it then runs without a log file and without saved settings (#183).
+- When another Python module called `stir` is already imported, opening a STIR file says that it is not the STIR
+  library and which folder it came from. The message used to be "module 'stir' has no attribute 'ProjData'" (#187).
 - The caches are no longer limited to a fixed number of segments, so data that fits in `--cache-size`
   is read only once.
 - A level typed with thousands separators, such as `1,000`, is read as 1000 instead of 1. A decimal comma still
@@ -199,6 +201,8 @@ These came out of two independent code reviews, before the split from STIR:
 - Empty slices are drawn with the levels 0 to 1, and no longer fill the console with overflow warnings.
 - The Linux installer no longer asks for system libraries that are inside the app, such as `libxcb-cursor`, and
   its `apt-get` line names only the packages for libraries that are missing.
+- The Linux installer leaves a `pet-projection-data-visualization` command from pipx or uv as it is, and says so,
+  both when it installs and when it uninstalls the app; it used to replace or delete it (#194).
 - The path box shows the loaded file again when the file already open is opened after another path failed to load.
 - Data compressed by a Siemens scanner is refused with a message that says so, and no longer shows as noise. STIR
   cannot uncompress it. The log says what to do.
