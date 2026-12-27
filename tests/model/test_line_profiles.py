@@ -12,7 +12,7 @@ from pet_projection_data_visualization.model.profiles import line_positions
 
 def _image(rows=4, cols=5, row_origin=-2, col_origin=3):
     data = np.arange(rows * cols, dtype=np.float32).reshape(rows, cols)
-    return SliceImage(data, "t", "view", "tangential", row_origin, col_origin)
+    return SliceImage(data, "view", "tangential", row_origin, col_origin)
 
 
 def test_a_row_profile_reads_the_exact_bins_along_the_column_axis():
@@ -78,6 +78,6 @@ def test_a_diagonal_free_line_interpolates_and_leaves_the_image_as_nan():
 
 def test_a_nan_bin_does_not_spread_to_samples_on_its_finite_neighbours():
     """Review finding: NaN times a weight of 0 is NaN, so good bins beside a bad one disappeared."""
-    image = SliceImage(np.array([[1, np.nan], [2, 3], [np.inf, 4]], dtype=np.float32), "t", "view", "tangential", 0, 0)
+    image = SliceImage(np.array([[1, np.nan], [2, 3], [np.inf, 4]], dtype=np.float32), "view", "tangential", 0, 0)
     assert sample_bilinear(image, [0.0, 0.0, 1.0, 1.0], [0.0, 1.0, 1.0, 2.0]).tolist() == [1.0, 2.0, 3.0, 4.0]
     assert np.isnan(sample_bilinear(image, [0.5], [0.0])[0])  # between a good and a bad bin
