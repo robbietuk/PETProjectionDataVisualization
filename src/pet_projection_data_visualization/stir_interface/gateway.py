@@ -15,7 +15,7 @@ import numpy as np
 import numpy.typing as npt
 
 from ..model.geometry import GeometryNote, ScannerGeometry
-from ..model.stir_setup import StirNotFoundError
+from ..model.stir_setup import StirInUse, StirNotFoundError
 
 __all__ = ["ProjDataLayout", "StirGateway", "StirNotFoundError", "StirProjDataHandle"]
 
@@ -66,6 +66,11 @@ class StirGateway(Protocol):
     @property
     def stir_version(self) -> tuple[int, int] | None:
         """Major and minor version of STIR, or None if it does not tell."""
+        ...
+
+    @property
+    def stir_in_use(self) -> StirInUse:
+        """Which STIR this is, and why it is not the one that the user chose, if so."""
         ...
 
     def open(self, filename: str) -> StirProjDataHandle:

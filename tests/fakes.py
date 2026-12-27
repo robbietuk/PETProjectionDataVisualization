@@ -10,7 +10,7 @@ import types
 import numpy as np
 
 from helpers import need
-from pet_projection_data_visualization.model import ProjDataInfo
+from pet_projection_data_visualization.model import ProjDataInfo, StirInUse
 from pet_projection_data_visualization.sources import ArraySource, make_demo_source
 from pet_projection_data_visualization.stir_interface import ProjDataLayout
 
@@ -170,6 +170,7 @@ class FakeGateway:
     def __init__(self, source: ArraySource | None = None, stir_version: tuple[int, int] | None = (6, 5)):
         self.source = source or small_demo()
         self.stir_version = stir_version
+        self.stir_in_use = StirInUse("/opt/stir/python", stir_version)
         self.opened: list[str] = []
         self.wrapped: list[object] = []
 
@@ -357,3 +358,27 @@ def one_value_at_axial_0(value: float, others: float = 200.0) -> ArraySource:
     data = np.random.default_rng(0).random((8, 4, 10), np.float32) * others
     data[:, 0] = value
     return ArraySource({0: data})
+
+
+class FakeStreamProjData(FakeProjData):
+    """Fails like STIR on a file: once a read of one of ``missing`` (segment, TOF bin) has failed, every later
+    read of this object does. ``missing`` is shared, so a test can change what the file holds."""
+
+    def __init__(self, missing: set[tuple[int, int]]):
+        super().__init__()
+        self.missing, self.broken = missing, False
+
+    def _seek(self, segment: int, tof: int) -> None:
+        if self.broken:
+            raise RuntimeError("error in stream state before reading\n")
+        if (segment, tof) in self.missing:
+            self.broken = True
+            raise RuntimeError("error reading data")
+
+    def get_segment_by_view(self, seg_or_idx, tof=0):
+        self._seek(seg_or_idx, tof)
+        return super().get_segment_by_view(seg_or_idx, tof)
+
+    def get_sinogram(self, axial, segment, make_num_tangential_poss_odd=False, timing_pos=0):
+        self._seek(segment, timing_pos)
+        return super().get_sinogram(axial, segment, make_num_tangential_poss_odd, timing_pos)

@@ -156,12 +156,17 @@ These came out of two independent code reviews, before the split from STIR:
   writes to the file it points to instead of replacing the link (#186).
 - A STIR file whose folder and data file name are 1,000 bytes or longer together is refused with a message that says so.
   STIR cannot handle such a path, and it ended the viewer (#129).
+- When the STIR from `STIR_PYTHON_PATH` or the saved setting does not load and another one is used, a pop-up says so.
+  It also does when `launch(stir_path=...)` cannot replace the STIR that Python has already loaded. The *Data set*
+  panel names the version and folder of the STIR that read the file. Only the console told before (#134).
 - Two viewers that save the STIR folder at the same moment no longer share one temporary file, which could make a
   save fail or damage `config.json` (#184).
 - An `.npz` file that has the same segment twice, such as `segment_1` and `segment_01` or a repeated number in
   `segment_numbers`, is refused with a message that names the segment. One of the two used to be dropped (#168).
 - The TOF bins of a STIR export (an `.npz` file with `as_array`) have the same numbers as in STIR, such as -2 to 2
   for five bins. They were numbered from 0 (#167).
+- A STIR header that lacks a `!matrix size` line, or has it after the ring differences, is refused with a message that
+  names the line. STIR crashed on such a header, which ended the viewer and any Python session that used it (#106).
 - Hovering reads single sinograms instead of whole segments, and the segment cache is capped at
   about 1 GiB.
 - Memory on large TOF data: the raw and the Sum/Mean/Max caches each had their own 1 GiB, and the
@@ -182,6 +187,9 @@ These came out of two independent code reviews, before the split from STIR:
   *Colour map* list, and the name in the list was the one saved for the next session (#124).
 - The Linux app uses the system's font settings. It showed another font, often one with serifs, on every computer
   except the one that built it (#141).
+- After a part of a STIR file could not be read, because the file is cut short or was out of reach for a moment, the
+  rest of it can still be read. Nothing could be read until the file was opened again. The message now names the
+  segment and TOF bin (#105).
 - The caches are no longer limited to a fixed number of segments, so data that fits in `--cache-size`
   is read only once.
 - Holding Page Up, Page Down, Left or Right on large data no longer keeps the viewer stepping for seconds after the
