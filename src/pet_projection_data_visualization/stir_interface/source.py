@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import replace
 
@@ -16,6 +17,8 @@ from ..model.info import ProjDataInfo
 from .gateway import StirGateway, StirProjDataHandle
 from .interfile_header import InterfileHeader
 from .tof_limit import refuse_too_large_tof
+
+_log = logging.getLogger(__name__)
 
 
 class StirProjDataSource:
@@ -60,6 +63,10 @@ def open_stir_source(
         gateway = SwigStirGateway(stir_path=stir_path)
     if not isinstance(obj, (str, os.PathLike)):
         source = StirProjDataSource(gateway.wrap(obj))
+        stir = gateway.stir_in_use
+        if not stir_path:  # the caller chose this STIR by importing it, whatever the settings say
+            stir = replace(stir, not_used=())
+        source.info = replace(source.info, stir=stir)
         refuse_too_large_tof(source.info, gateway.stir_version)
         return source
     filename = os.fspath(obj)
@@ -71,10 +78,13 @@ def open_stir_source(
     try:
         source = StirProjDataSource(gateway.open(filename))
     except OSError as exc:
+        if not_used := gateway.stir_in_use.not_used:  # else the STIR that was expected gets the blame
+            _log.warning("Another STIR was used to read %s: %s", filename, "; ".join(not_used))
         why = None if header is None else header.why_not_opened()
         if why is None:
             raise
         raise HeaderMismatchError(why) from exc
+    source.info = replace(source.info, stir=gateway.stir_in_use)
     if header is not None:  # first: too large a size may also be a mistake in the header
         source.info = replace(source.info, header=header.check(source.info.total_bins))
     refuse_too_large_tof(source.info, gateway.stir_version)

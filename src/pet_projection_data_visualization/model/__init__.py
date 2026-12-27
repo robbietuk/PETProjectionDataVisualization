@@ -18,7 +18,7 @@ from .info import ProjDataInfo, ProjDataSource, TofTooLargeError
 from .profiles import axis_profile, line_profile, sample_bilinear
 from .selection import DIMENSIONS, Selection, SliceMode, TofMode
 from .slices import SliceImage, SliceStats, compute_stats, finite_range
-from .stir_setup import StirCheck, StirNotFoundError
+from .stir_setup import StirCheck, StirInUse, StirNotFoundError
 
 __all__ = [
     "ARRAY_FILE_TYPES",
@@ -42,6 +42,7 @@ __all__ = [
     "SliceMode",
     "SliceStats",
     "StirCheck",
+    "StirInUse",
     "StirNotFoundError",
     "TofMode",
     "TofTooLargeError",

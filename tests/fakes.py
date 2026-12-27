@@ -10,7 +10,7 @@ import types
 import numpy as np
 
 from helpers import need
-from pet_projection_data_visualization.model import ProjDataInfo
+from pet_projection_data_visualization.model import ProjDataInfo, StirInUse
 from pet_projection_data_visualization.sources import ArraySource, make_demo_source
 from pet_projection_data_visualization.stir_interface import ProjDataLayout
 
@@ -170,6 +170,7 @@ class FakeGateway:
     def __init__(self, source: ArraySource | None = None, stir_version: tuple[int, int] | None = (6, 5)):
         self.source = source or small_demo()
         self.stir_version = stir_version
+        self.stir_in_use = StirInUse("/opt/stir/python", stir_version)
         self.opened: list[str] = []
         self.wrapped: list[object] = []
 
