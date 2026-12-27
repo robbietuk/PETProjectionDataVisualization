@@ -38,8 +38,11 @@ link="$prefix/bin/$COMMAND"
 desktop="$prefix/share/applications/$APP_ID.desktop"
 # pipx and uv put their own link at the same place: replace or delete only one that leads to this app
 other=
-if [ -L "$link" ] && [ "$(readlink "$link")" != "$app/$NAME" ] && ! [ "$link" -ef "$app/$NAME" ]; then
-  other="$link belongs to another installation ($(readlink "$link")) and was left as it is"
+if [ -L "$link" ] && ! [ "$link" -ef "$app/$NAME" ]; then
+  target=$(readlink "$link")
+  other="$link belongs to another installation ($target) and was left as it is"
+  # a broken link to this app, whose folder was deleted or moved (a renamed home)
+  case "$target" in */opt/"$NAME/$NAME") [ -e "$link" ] || other= ;; esac
 fi
 
 remove() {

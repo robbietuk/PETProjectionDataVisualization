@@ -154,6 +154,19 @@ def test_linux_installer_repairs_its_own_broken_command(tmp_path, make):
 
 
 @linux_only
+@pytest.mark.parametrize("args", [[], ["--uninstall"]])
+def test_linux_installer_knows_its_own_command_after_the_home_folder_was_renamed(tmp_path, make, args):
+    run = make("2026.12.0")
+    old, new = tmp_path / "old", tmp_path / "new"
+    assert _sh(run, "--prefix", old, home=tmp_path).returncode == 0
+    old.rename(new)
+    r = _sh(run, *args, "--prefix", new, home=tmp_path)
+    assert r.returncode == 0 and "left as it is" not in r.stdout
+    command = new / "bin" / mi.COMMAND
+    assert not command.is_symlink() if args else command.exists()
+
+
+@linux_only
 def test_a_failed_check_still_uninstalls(tmp_path, make, monkeypatch):
     monkeypatch.setattr(mi.tempfile, "tempdir", str(tmp_path))
     installer = make("2026.12.0")
