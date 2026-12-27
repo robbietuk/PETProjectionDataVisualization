@@ -10,30 +10,50 @@ header, or that this reader does not understand, is left to STIR.
 
 from __future__ import annotations
 
+import errno
+import itertools
 import locale
+import math
 import os
 import re
+import stat
 import sys
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..model.header import CompressedDataError, HeaderGuess, HeaderMismatchError, HeaderReport, PathTooLongError
+from ..model.header import (
+    CompressedDataError,
+    HeaderGuess,
+    HeaderMismatchError,
+    HeaderReport,
+    PathTooLongError,
+    UnreadableDataFileError,
+)
 
 SIZE_TOLERANCE = 0.05  # a data file this much shorter than expected still opens, with a warning
 MAX_PATH_BYTES = 999  # STIR copies paths, with a zero at the end, into 1,000 bytes without a check
 _MAX_HEADER_BYTES = 4 << 20  # real headers are a few kB
+_MAX_SHOWN_NAME = 60
 _MAX_VARIABLES = 1000  # in one line; more means a variable that contains itself
 
 _DATA_FILE = "name of data file"
 _NUMBER_FORMAT = "number format"
 _BYTES_PER_VALUE = "number of bytes per pixel"
 _OFFSET = "data offset in bytes"
+_TYPE_OF_DATA = "type of data"
+_MODALITY = "imaging modality"
+_SPECT = ("nm", "nucmed", "spect")  # as in STIR's ``ImagingModality``
+_SIEMENS = "%sms-mi version number"
+_SCALING_FACTORS = "image scaling factor"
+_NUMBER = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?", re.ASCII | re.IGNORECASE)
 _COMPRESSION = "%compression"  # Siemens headers only
 _DIMENSIONS = "number of dimensions"
 _MATRIX_SIZE = "matrix size"
 _RING_DIFFERENCES = ("minimum ring difference per segment", "maximum ring difference per segment")
 _BLANKS = " \t\n\v\f\r"  # in C++; Python has more, such as the no-break space
 _COUNTS = ("number of time frames", "number of scan data types", "number of energy windows")  # of data sets
+_NO_SUCH_FILE = (errno.ENOENT, errno.ENOTDIR, errno.EINVAL, errno.ENAMETOOLONG)  # also names that cannot exist
 _BYTE_ORDERS = ("littleendian", "bigendian")
 # what STIR uses when the line is missing (``MinimalInterfileHeader`` and ``InterfileHeader`` constructors)
 _DEFAULT_NUMBER_FORMAT = "unsigned integer"
@@ -54,6 +74,11 @@ def _text(data: bytes) -> str:
 def _shown(name: object) -> str:
     """A file name for a message: bytes that are no text cannot be shown."""
     return str(name).encode("utf-8", "replace").decode("utf-8")
+
+
+def _short(name: str) -> str:
+    """A file name that fits in the window."""
+    return name if len(name) <= _MAX_SHOWN_NAME else f"{name[: _MAX_SHOWN_NAME // 2]}…{name[-_MAX_SHOWN_NAME // 2 :]}"
 
 
 def _expand(line: str) -> str:
@@ -141,21 +166,54 @@ def _has_size(value: str) -> bool | None:
     return found if rest else None  # a list that is cut off is no list, but any character ends it
 
 
+def _entries(lines: list[str]) -> Iterator[tuple[str, int | None, str]]:
+    """The keyword, the index in brackets (None without one) and the value of each line up to the end, in order."""
+    for line in lines[1:]:
+        keyword = _keyword(line)
+        if keyword == "end of interfile":
+            break
+        index, _ = _c_int(line.partition(":=")[0].partition("[")[2])
+        yield keyword, index, line.partition("=")[2].partition("\0")[0].strip(_BLANKS)
+
+
+def _skipped_offset(lines: list[str]) -> int:
+    """The offset of the (first) data set if STIR skips it, else 0. In PET headers STIR knows the keyword only after
+    the line ``type of data := PET``; an offset below that line replaces a skipped one."""
+    known, skipped = False, 0
+    for keyword, index, value in _entries(lines):
+        if keyword == _TYPE_OF_DATA:
+            known = known or _standard(value) == "pet"
+        elif keyword == _OFFSET and index in (None, 1) and (offset := _int(value)) is not None:
+            skipped = 0 if known else offset
+        elif (keyword == _MODALITY and _standard(value) in _SPECT) or (keyword == _SIEMENS and value):
+            return 0  # STIR knows the keyword from the start
+    return skipped
+
+
+def _scaling_factors(lines: list[str]) -> tuple[float, ...]:
+    """The scaling factors of the first data set, which can have one for each part of the data. The index in
+    brackets is the data set. Also those in a list that STIR reads only the first number of (``{1 10}``)."""
+    factors: tuple[float, ...] = ()
+    for keyword, index, value in _entries(lines):
+        if keyword == _SCALING_FACTORS and index == 1 and value:
+            numbers = re.findall(r"[^\s,]+", value.removeprefix("{").partition("}")[0])
+            found = tuple(float(number) for number in itertools.takewhile(_NUMBER.fullmatch, numbers))
+            factors = found or factors  # STIR ignores a line without a number
+    return factors
+
+
 def _missing_matrix_sizes(lines: list[str]) -> tuple[int, ...]:
     """The axes without a matrix size where STIR needs them all: at the first line with ring differences. Empty if
     there is no such line (as in SPECT and Siemens headers) or if STIR stops there for the number of dimensions."""
     dimensions = 2  # what STIR starts with
     known: set[int] = set()
-    for line in lines[1:]:
-        keyword, value = _keyword(line), line.partition("=")[2].partition("\0")[0].strip(_BLANKS)
-        if keyword == "end of interfile":
-            break
+    for keyword, axis, value in _entries(lines):
         if keyword == _DIMENSIONS:
             number, _ = _c_int(value)
             dimensions = dimensions if number is None else number
             known = {axis for axis in known if axis <= dimensions}
         elif keyword == _MATRIX_SIZE:
-            axis, has_size = _c_int(line.partition("[")[2])[0], _has_size(value)
+            has_size = _has_size(value)
             if axis is not None and has_size is not None:
                 (known.add if has_size else known.discard)(axis)
         elif keyword in _RING_DIFFERENCES:
@@ -170,6 +228,8 @@ class InterfileHeader:
     filename: str  # as STIR gets it: ``path`` leaves out repeated slashes
     data_file_names: tuple[str, ...]
     missing_matrix_sizes: tuple[int, ...]  # the axes, counted from 1
+    skipped_offset: int  # see ``_skipped_offset``
+    scaling_factors: tuple[float, ...]  # of the first data set
 
     @classmethod
     def read(cls, filename: str) -> InterfileHeader | None:
@@ -182,7 +242,15 @@ class InterfileHeader:
         if _standard(text.partition("\n")[0].partition(":")[0]) != "interfile":
             return None
         lines = _lines(text)
-        return cls(path, _parse(lines), filename, _data_file_names(lines), _missing_matrix_sizes(lines))
+        return cls(
+            path,
+            _parse(lines),
+            filename,
+            _data_file_names(lines),
+            _missing_matrix_sizes(lines),
+            _skipped_offset(lines),
+            _scaling_factors(lines),
+        )
 
     @property
     def data_file_id(self) -> int:
@@ -206,15 +274,25 @@ class InterfileHeader:
         siemens = any(keyword.startswith("%sms-mi") for keyword in self.values)
         return "image data byte order" if siemens else "imagedata byte order"
 
+    @property
+    def _different_scaling_factors(self) -> tuple[float, float] | None:
+        """The first scaling factor, which STIR uses for all of the data, and one that differs from it by more than
+        the rounding of the float32 values. None if there is none."""
+        first, *others = self.scaling_factors or (1.0,)
+        other = next((factor for factor in others if not math.isclose(factor, first, rel_tol=1e-6)), None)
+        return None if other is None else (first, other)
+
     def _offset(self, data_set: int) -> int | None:
         """Where a data set (counted from 1) starts in the data file, or None if the header does not say."""
         return _int(self.values.get(f"{_OFFSET}[{data_set}]"))
 
     @property
-    def _has_more_data_sets(self) -> bool:
-        """Several data sets in one file (Siemens prompts and randoms, time frames, energy windows): STIR
+    def _data_sets(self) -> int:
+        """The number of data sets in the header (Siemens prompts and randoms, time frames, energy windows). STIR
         shows the first."""
-        return self._offset(2) is not None or any((_int(self.values.get(count)) or 1) > 1 for count in _COUNTS)
+        counts = math.prod(max(1, _int(self.values.get(count)) or 1) for count in _COUNTS)
+        with_offset = (int(found[1]) for key in self.values if (found := re.fullmatch(rf"{_OFFSET}\[(\d+)\]", key)))
+        return max(counts, *with_offset, 1)
 
     def refuse_too_long_path(self) -> None:
         """Raises ``PathTooLongError`` for a path that does not fit in STIR's buffer: STIR writes beyond it, which
@@ -249,24 +327,45 @@ class InterfileHeader:
                 "differences, where STIR needs it. Add the number of bins along each axis to the header"
             )
 
-    def why_not_opened(self) -> str | None:
+    def why_not_opened(self) -> HeaderMismatchError | None:
         """What STIR refused the file for, where it says no more than "unsupported file format"."""
         header = _shown(self.path.name)
         for keyword in (_DATA_FILE, _BYTES_PER_VALUE):
             if keyword not in self.values:
-                return f"the header {header} has no '{keyword}' line"
-        if not self._data_path.is_file():
-            return f"the header {header} names the data file '{_shown(self._data_path)}', which does not exist"
-        return None
+                return HeaderMismatchError(f"the header {header} has no '{keyword}' line")
+        data = self._data_path
+        try:
+            if stat.S_ISREG(data.stat().st_mode):
+                with data.open("rb"):
+                    return None
+            problem, why = "is not a file", "is not a file"
+        # guardlint: ignore[exceptions/no-silent-fallback] the result says so
+        except ValueError:  # a zero byte in the name
+            problem, why = "is missing", "does not exist"
+        except OSError as exc:
+            if exc.errno in _NO_SUCH_FILE:
+                problem, why = "is missing", "does not exist"
+            else:
+                problem, why = "cannot be read", f"cannot be read ({exc.strerror})"
+        return UnreadableDataFileError(
+            f"the header {header} names the data file '{_shown(data)}', which {why}",
+            f"The data file {_short(_shown(data.name))} {problem}.",
+        )
 
     def check(self, total_bins: int) -> HeaderReport:
         """Compare with the data file, for data of ``total_bins`` values. Raises ``HeaderMismatchError`` when
         the file is shorter by more than ``SIZE_TOLERANCE``. A smaller difference and a longer file are only reported: a
         header may describe the first part of a file on purpose (as in STIR's own SPECT test data)."""
+        size_difference = self._size_difference(total_bins)
+        # STIR also writes the number of time frames of the scan in the header of a file with only one of them
+        only_one = self._offset(2) is None and size_difference is not None and size_difference <= 0
         return HeaderReport(
             self._guesses(),
-            self._size_difference(total_bins),
+            size_difference,
             integer_bytes=self._bytes_per_value if self._number_format.endswith("integer") else None,
+            data_sets=1 if only_one else self._data_sets,
+            skipped_offset=0 if self._starts_at_zero(total_bins) else self.skipped_offset,
+            scaling_factors=self._different_scaling_factors,
         )
 
     def _guesses(self) -> tuple[HeaderGuess, ...]:
@@ -277,6 +376,10 @@ class InterfileHeader:
         if _standard(byte_order) not in _BYTE_ORDERS and self._bytes_per_value != 1:  # one byte has no order
             guesses.append(HeaderGuess(self._byte_order_keyword, _DEFAULT_BYTE_ORDER, _shown(byte_order)))
         return tuple(guesses)
+
+    def _starts_at_zero(self, total_bins: int) -> bool:
+        """Is the data file exactly as long as the data, so that there is no room for an offset?"""
+        return self._data_path.is_file() and self._data_path.stat().st_size == total_bins * (self._bytes_per_value or 0)
 
     def _size_difference(self, total_bins: int) -> float | None:
         """See ``HeaderReport.size_difference``."""
@@ -291,7 +394,7 @@ class InterfileHeader:
         following = self._offset(2)
         if following is not None and following > start:  # the first data set ends where the second starts
             actual = min(actual, following - start)
-        elif actual > expected and self._has_more_data_sets:
+        elif actual > expected and self._data_sets > 1:
             return None
         difference = (actual - expected) / expected
         if difference < -SIZE_TOLERANCE:
