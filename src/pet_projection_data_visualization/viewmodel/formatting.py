@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 from pathlib import Path
 
 from ..model import HeaderReport, ProjDataInfo, Selection, SliceImage, SliceMode, SliceStats, TofMode
@@ -103,13 +104,31 @@ def dataset_summary(info: ProjDataInfo) -> str:
     )
 
 
-def describe_slice(image: SliceImage, stats: SliceStats) -> str:
+_SLICE_NAME = {
+    SliceMode.SINOGRAM: "Sinogram",
+    SliceMode.VIEWGRAM: "Viewgram",
+    SliceMode.TANGENTIAL: "Tangential slice",
+}
+
+
+def slice_title(info: ProjDataInfo, sel: Selection) -> str:
+    """The title over the image, e.g. ``Sinogram  segment 0, axial 3, TOF bin 2``."""
+    fixed = sel.active_dimension
+    title = f"{_SLICE_NAME[sel.slice_mode]}  segment {sel.segment}, {fixed} {sel.get(fixed)}"
+    if not info.is_tof:
+        return title
+    if sel.tof_mode is TofMode.BIN:
+        return f"{title}, TOF bin {sel.tof}"
+    return f"{title}, {sel.tof_mode.name.lower()} over tof bins"
+
+
+def describe_slice(title: str, image: SliceImage, stats: SliceStats) -> str:
     rows, cols = image.shape
     pixels_exact = max(abs(stats.minimum), abs(stats.maximum)) <= _EXACT_PIXEL
     total = format_count(stats.total, _EXACT_SUM if pixels_exact else _EXACT_PIXEL)
     return "\n".join(
         [
-            f"Current slice  ({image.title})",
+            f"Current slice  ({title})",
             f"shape:       {rows} x {cols}  ({image.row_axis} x {image.col_axis})",
             f"min / max:   {format_count(stats.minimum)} / {format_count(stats.maximum)}",
             f"mean / std:  {format_count(stats.mean)} / {format_count(stats.std)}",
@@ -208,10 +227,18 @@ def format_number(value: float) -> str:
     return f"{float(value):.6g}"
 
 
+# 1,000 or -1,234,567.8. A group of thousands never starts with 0, so 0,125 is not one.
+_WITH_THOUSANDS_SEPARATORS = re.compile(r"[+-]?[1-9]\d{0,2}(,\d{3})+(\.\d*)?")
+
+
 def parse_number(text: str) -> float | None:
-    """The finite float in ``text`` (``1e-8``, ``-3``, `` 2.5 ``), or None if it is not one."""
+    """The finite float in ``text`` (``1e-8``, ``-3``, `` 2.5 ``), or None if it is not one.
+
+    Commas that separate groups of three digits are thousands separators (``1,000`` is 1000). Any other single
+    comma is a decimal comma (``1,5`` and ``0,125``), also in scientific notation (``1,234e-5``)."""
     try:
-        value = float(text.strip().replace(",", "."))
+        text = text.strip()
+        value = float(text.replace(",", "" if _WITH_THOUSANDS_SEPARATORS.fullmatch(text) else "."))
     # guardlint: ignore[exceptions/no-silent-fallback] None says that it is not a number, and the caller handles that
     except (ValueError, AttributeError):
         return None

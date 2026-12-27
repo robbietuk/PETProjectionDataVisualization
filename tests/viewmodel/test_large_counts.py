@@ -5,9 +5,9 @@ import numpy as np
 import pytest
 
 from helpers import need
-from pet_projection_data_visualization.model import ProjDataset, TofMode
+from pet_projection_data_visualization.model import ProjDataset
 from pet_projection_data_visualization.sources import ArraySource
-from pet_projection_data_visualization.viewmodel import ProjectionPaneViewModel, formatting
+from pet_projection_data_visualization.viewmodel import ProjectionPaneViewModel, TofDisplay, formatting
 
 
 def _pane(*tof_bins: list[float]) -> ProjectionPaneViewModel:
@@ -66,7 +66,7 @@ def test_the_sum_of_a_slice_is_exact_only_while_every_pixel_is(pixels: list[floa
 
 def test_the_tof_profile_gives_the_same_large_count_as_the_image():
     pane = _pane([1234573], [1000001])
-    pane.set_tof_mode(TofMode.SUM)
+    pane.set_tof_mode(TofDisplay.SUM)
     pane.hover_at(0.0, 0.0)
     assert dict(pane.readout)["Value"] == "2234574"
     profile = need(pane.tof_profile)
