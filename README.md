@@ -40,6 +40,7 @@ the profiles are frozen on one line of response:
 * **Explore TOF:** step or play through the bins, or show their Sum, Mean or Max.
 * **Read values:** hover for the value and the TOF profile of a line of response; click to freeze it.
 * **Plot profiles** along a row, a column or any line you draw, also one curve per TOF bin.
+* **See where a slice lies in the scanner:** a 3D view shows its lines of response, and the one under the cursor.
 * **Compare slices fairly:** lock the colour levels, or set them to the range of the whole data set.
 * **Work in light or dark,** full screen or in half of one.
 * **Open** STIR `.hs` files, numpy `.npy`/`.npz` arrays, or a `stir.ProjData` straight from
@@ -165,6 +166,11 @@ If loading fails, the reason is shown in a banner at the top of the window and t
 stays on screen. The most common message, *Could not import the 'stir' module*, means the viewer cannot see
 STIR's Python bindings: use the conda environment, or `--stir-path` / `STIR_PYTHON_PATH` as above.
 
+A file that opens but may be shown wrongly, for example because its header does not match its data file, brings
+up a pop-up; its *Open log* button shows the details. STIR's own warnings about a file are listed
+in the *Info* flyout, and the status bar says that there are some (not in the installed Windows
+app, which cannot read them).
+
 #### The STIR setup window
 
 When you open a `.hs` file and `stir` cannot be imported, the viewer opens **Set up STIR**. Numpy files and
@@ -274,10 +280,10 @@ np.savez("data.npz", segment_0=seg0, **{"segment_-1": seg_m1, "segment_1": seg_p
 How each slice is laid out on screen (which axis is up and which way it runs) is described in
 [docs/ORIENTATION.md](https://github.com/robbietuk/PETProjectionDataVisualization/blob/main/docs/ORIENTATION.md).
 
-The image takes most of the window. Hovering an icon of the rail on the left (or tabbing to it) shows a
+The image takes most of the window. Hovering a button of the rail on the left (or tabbing to it) shows a
 short summary; clicking it (or Enter/Space) opens its flyout, which stays open until you click it again,
 click elsewhere or press Esc: *Data* (path box, Browse, Load, demo data, the files opened recently,
-and whether STIR was found), *Info* (the data set's metadata), *Display* (colour map and log display)
+and whether STIR was found), *Info* (the data set's metadata and STIR's warnings about it), *Display* (colour map and log display)
 and *Settings* (show or hide the scanner view, the TOF profile and the line profile, animation speed, loop or
 bounce at the end of an axis, the keyboard shortcuts). The slice toolbar under the image has the image
 type tabs (Sinogram | Viewgram | Tangential) on the left and, on the right, one row for each axis the
@@ -431,8 +437,8 @@ accepted). The old tool is still part of STIR as `stir.projdata_visualisation` a
   (every segment and, for single bins, every TOF bin). On large TOF data this takes a while (a wait cursor is shown).
 * Memory: segments, Sum/Mean/Max results, single slices and the sinograms or viewgrams of hovered TOF profiles share one cache
   of about 1 GiB (`--cache-size`); beyond that the least recently used ones are dropped and read again when needed. The segment or slice on screen and the
-  sinograms or viewgrams under the cursor (one per TOF bin) are always kept, even if they are larger. Sum/Mean/Max and *Lock to
-  global range* keep what they read only while there is room. Mean is worked out from Sum, so the two share one result. Peak memory is roughly the cache plus four to six segments'
+  sinograms or viewgrams under the cursor (one per TOF bin) are always kept, even if they are larger. Sum/Mean/Max and *Global
+  range* keep what they read only while there is room. Mean is worked out from Sum, so the two share one result. Peak memory is roughly the cache plus four to six segments'
   worth of working arrays while whole segments are read (measured with STIR 6.5.0 on Linux, on a file with 27 TOF
   bins; `python scripts/measure_memory.py` measures synthetic data). A single sinogram or viewgram usually needs less than
   one segment, in every reduction. Hovering reads single sinograms or viewgrams, not whole segments.
