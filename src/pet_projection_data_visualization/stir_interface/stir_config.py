@@ -22,6 +22,7 @@ the install prefix itself, or a conda environment; ``locate_stir`` works out whi
 from __future__ import annotations
 
 import enum
+import errno
 import json
 import os
 import posixpath
@@ -87,13 +88,29 @@ class ResolvedStirPath:
 
 # Paths the user gives. pathlib would change what these do: Path.resolve() follows links, so another folder would be
 # used and saved; Path.expanduser() raises for an unknown user; Path.is_dir() and is_file() raise for a folder that
-# may not be read (before Python 3.14).
+# may not be read and for a path that is too long (before Python 3.14).
 def absolute_path(path: str) -> str:
     return os.path.abspath(os.path.expanduser(path))  # noqa: PTH100, PTH111 - see above
 
 
 def is_dir(path: str) -> bool:
     return os.path.isdir(path)  # noqa: PTH112 - see above
+
+
+def is_file(path: Path) -> bool:
+    return os.path.isfile(path)  # noqa: PTH113 - see above
+
+
+def is_too_long(path: str) -> bool:
+    """Whether the file system refuses ``path`` for its length (Windows reports it as a missing folder)."""
+    try:
+        os.stat(path)  # noqa: PTH116 - see above
+    except OSError as exc:
+        return exc.errno == errno.ENAMETOOLONG
+    # guardlint: ignore[exceptions/no-silent-fallback] the caller then reports a missing folder
+    except ValueError:  # a null character in the path
+        return False
+    return False
 
 
 def current_python() -> str:
@@ -203,7 +220,7 @@ def save_path(stir_path: str, file: Path | None = None, needs_library_path: bool
 def has_stir(folder: Path) -> bool:
     """Whether ``import stir`` with ``folder`` on ``sys.path`` finds a ``stir`` module there."""
     # a bare directory called "stir" (e.g. a conda environment) would import as an empty namespace package
-    return (folder / "stir" / "__init__.py").is_file() or (folder / "stir.py").is_file()
+    return is_file(folder / "stir" / "__init__.py") or is_file(folder / "stir.py")
 
 
 def locate_stir(path: str) -> StirLocation:
@@ -218,11 +235,14 @@ def locate_stir(path: str) -> StirLocation:
             return StirLocation(str(p), str(p.parents[up]))
         return StirLocation(str(p), str(p.parent))
     site = f"python{current_python()}"
+    lib = p / "lib"
+    # glob() raises for a path that is too long (before Python 3.13)
+    other_pythons = sorted(lib.glob("python3.*/site-packages")) if is_dir(str(lib)) else []
     for candidate in (
         p / "python",
         p / "lib" / site / "site-packages",
         p / "Lib" / "site-packages",
-        *sorted(p.glob("lib/python3.*/site-packages")),
+        *other_pythons,
     ):
         if has_stir(candidate):
             return StirLocation(str(candidate), str(p))
@@ -418,6 +438,8 @@ def check_stir(
         return StirCheck(False, "Choose the folder where STIR is installed.")
     plat = sys.platform if platform is None else platform
     location = locate_stir(text)
+    if is_too_long(location.python_dir):
+        return StirCheck(False, "This path is too long. Choose the folder where STIR is installed.")
     if not is_dir(location.python_dir):
         return StirCheck(False, f"This folder doesn't exist: {location.python_dir}")
     if not has_stir(Path(location.python_dir)):
