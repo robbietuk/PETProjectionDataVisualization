@@ -4,18 +4,29 @@ colour bar and the readout overlay (phase 4)."""
 
 import os
 
+import numpy as np
 import pytest
 
 pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6 import QtCore, QtGui, QtWidgets
+from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
-from fakes import small_demo
+from fakes import non_tof_source, small_demo
 from helpers import as_is, need
+from pet_projection_data_visualization.model import GeometryNote
+from pet_projection_data_visualization.view.styling import apply_theme
+from pet_projection_data_visualization.view.theme import LIGHT
 from pet_projection_data_visualization.view.window import ViewerWindow
-from pet_projection_data_visualization.viewmodel import ImageType, LevelMode, LineMode, ViewerViewModel
+from pet_projection_data_visualization.viewmodel import (
+    Camera,
+    ImageType,
+    LevelMode,
+    LineMode,
+    ViewerViewModel,
+    formatting,
+)
 
 
 @pytest.fixture(scope="module")
@@ -397,6 +408,7 @@ def test_no_segment_is_narrower_than_its_label(win: ViewerWindow, app: QtWidgets
 
 def test_the_line_plot_refits_when_it_reads_another_axis(win: ViewerWindow, app: QtWidgets.QApplication):
     pane = win.pane
+    win.vm.pane.set_show_scanner_view(False)  # the line plot is on screen without scrolling
     _cursor_at(win, 0.5, 0.4)
     app.processEvents()
     view = pane.line_plot.getPlotItem().vb
@@ -458,6 +470,221 @@ def test_the_captions_never_cut_off_a_plot(win: ViewerWindow, app: QtWidgets.QAp
         app.processEvents()
     for card, plot in ((win.pane.tof_dock, win.pane.tof_plot), (win.pane.line_dock, win.pane.line_plot)):
         assert plot.geometry().bottom() <= card.contentsRect().bottom()
+
+
+# ---- the 3D scanner view (#54) ------------------------------------------------------------------------
+def _press(app, widget, key):
+    for kind in (QtCore.QEvent.Type.KeyPress, QtCore.QEvent.Type.KeyRelease):
+        app.sendEvent(widget, QtGui.QKeyEvent(kind, key, QtCore.Qt.KeyboardModifier.NoModifier))
+
+
+def test_scanner_card_is_first_and_can_be_hidden(win, app):
+    pane = win.pane
+    assert pane.plot_splitter.widget(0) is pane.scanner_dock and pane.scanner_view.isVisible()
+    assert win.scanner_view_switch.isChecked()
+    win.scanner_view_switch.setChecked(False)
+    assert pane.scanner_dock.isHidden() and pane.plot_column.isVisible()
+    win.tof_profile_switch.setChecked(False)
+    win.line_profile_switch.setChecked(False)
+    assert pane.plot_column.isHidden()
+    win.scanner_view_switch.setChecked(True)
+    app.processEvents()
+    assert pane.plot_column.isVisible() and pane.scanner_view.isVisible()
+
+
+def test_demo_card_says_the_scanner_is_invented_and_a_note_replaces_the_view(win, app):
+    dock = win.pane.scanner_dock
+    assert dock.title_label.text() == "SCANNER VIEW (INVENTED SCANNER)" and win.pane.scanner_note.isHidden()
+    win.vm.load(non_tof_source())
+    app.processEvents()
+    assert dock.title_label.text() == "SCANNER VIEW"
+    assert win.pane.scanner_view.isHidden() and win.pane.scanner_note.text() == formatting.describe_geometry_note(
+        GeometryNote.MISSING
+    )
+    assert dock.height() < 120  # the plots get the room
+    win.vm.load(small_demo())
+    app.processEvents()
+    assert win.pane.scanner_view.isVisible() and win.pane.scanner_view.height() >= 200
+
+
+def test_arrow_keys_rotate_the_focused_view_and_do_not_step_the_slice(win, app):
+    view, sel, camera = win.pane.scanner_view, win.vm.pane._selection, win.pane.scanner_view.camera
+    view.setFocus()
+    assert win.focusWidget() is view
+    win._on_shortcut(QtCore.Qt.Key.Key_Right)  # what the window's shortcut runs
+    win._run_waiting_steps()
+    assert view.camera != camera and win.vm.pane._selection == sel
+    win.pages.setFocus()
+    camera = view.camera
+    win._on_shortcut(QtCore.Qt.Key.Key_Right)
+    win._run_waiting_steps()
+    assert view.camera == camera and win.vm.pane._selection.axial == sel.axial + 1
+
+
+def test_using_the_view_changes_no_selection(win, app):
+    view, sel = win.pane.scanner_view, win.vm.pane._selection
+    view.setFocus()
+    for key in (QtCore.Qt.Key.Key_Up, QtCore.Qt.Key.Key_Plus, QtCore.Qt.Key.Key_Home, QtCore.Qt.Key.Key_Left):
+        _press(app, view, key)
+    assert win.vm.pane._selection == sel and win.vm.pane.frozen_at is None
+
+
+@pytest.mark.parametrize("focus", ["view", "preset"])
+@pytest.mark.parametrize("how", ["load", "hide"])
+def test_a_vanishing_scanner_view_gives_the_keys_back_to_the_slice(win, app, focus, how):
+    win.activateWindow()
+    app.processEvents()
+    widget = win.pane.scanner_view if focus == "view" else win.pane.preset_buttons["Side"]
+    widget.setFocus()
+    assert QtWidgets.QApplication.focusWidget() is widget
+    if how == "load":
+        win.vm.load(non_tof_source())
+    else:
+        win.vm.pane.set_show_scanner_view(False)
+    app.processEvents()
+    assert win.focusWidget() is win.pages
+    axial, mode = win.vm.pane._selection.axial, win.vm.pane.line_mode
+    win._on_shortcut(QtCore.Qt.Key.Key_Right)
+    win._run_waiting_steps()
+    assert win.vm.pane._selection.axial == axial + 1 and win.vm.pane.line_mode is mode
+
+
+def test_face_view_is_offered_only_with_a_view_to_face(win, app):
+    vm, button = win.vm.pane, win.pane.preset_buttons["Face view"]
+    assert not button.isEnabled()  # a sinogram shows every view
+    vm.click_at(2, 4)
+    assert button.isEnabled()
+    vm.release_freeze()
+    assert not button.isEnabled()
+    vm.set_slice_mode(ImageType.VIEWGRAM)
+    assert button.isEnabled()
+    win.activateWindow()
+    app.processEvents()
+    button.setFocus()
+    vm.set_slice_mode(ImageType.SINOGRAM)
+    assert not button.isEnabled() and win.focusWidget() is win.pages
+
+
+def test_the_handles_between_the_cards_work_at_the_default_window_size(win, app):
+    app.processEvents()
+    splitter = win.pane.plot_splitter
+    before = splitter.sizes()
+    splitter.moveSplitter(splitter.handle(2).y() - 30, 2)
+    assert splitter.sizes()[2] >= before[2] + 25
+
+
+def test_the_camera_stays_when_the_slice_changes(win):
+    view = win.pane.scanner_view
+    view.set_camera(view.camera.rotated(30, 10))
+    camera = view.camera
+    win.vm.pane.set_slice_mode(ImageType.VIEWGRAM)
+    win.vm.pane.step("view", 2)
+    assert view.camera == camera
+
+
+def test_the_scanner_view_shows_the_viewgram_in_the_images_colours(win):
+    vm, view = win.vm.pane, win.pane.scanner_view
+    assert view._image is None  # a sinogram is not drawn in 3D
+    vm.set_slice_mode(ImageType.VIEWGRAM)
+    vm.set_colormap("grey")
+    vm.set_manual_levels(1e6, 2e6)  # everything is below the levels: black
+    shown = need(view._image)
+    assert shown.shape[:2] == need(vm.image).data.shape and not shown[..., :3].any()
+    vm.set_manual_levels(-2e6, -1e6)
+    assert (need(view._image) == 255).all()
+    vm.set_colormap("viridis")
+    assert not (need(view._image) == 255).all()  # only the colours changed
+    before = need(view._image)
+    win.pane.hist.gradient.loadPreset("thermal")  # chosen on the colour bar itself
+    assert not np.array_equal(need(view._image), before)
+    before = need(view._image)
+    vm.set_show_scanner_view(False)
+    vm.step("view", 1)
+    vm.set_show_scanner_view(True)
+    assert view._image is not None and view._image is not before
+    vm.set_slice_mode(ImageType.TANGENTIAL)
+    assert view._image is None
+
+
+@pytest.mark.parametrize("change", ["hsv", "cyclic"])
+def test_colours_that_are_no_colour_map_reach_the_scanner_view_and_do_not_stop_the_slices(win, app, change):
+    """The viewer hides the colour bar's own menu, which offers these. pyqtgraph makes no ``ColorMap`` of HSV."""
+    vm, view, gradient = win.vm.pane, win.pane.scanner_view, win.pane.hist.gradient
+    vm.set_slice_mode(ImageType.VIEWGRAM)
+    before = need(view._image)
+    if change == "hsv":
+        gradient.hsvAction.trigger()
+    else:
+        gradient.loadPreset(change)
+        assert not np.array_equal(need(view._image), before)
+    vm.step("view", 1)
+    app.processEvents()
+    np.testing.assert_array_equal(win.pane.img.image, need(vm.image).data)
+    assert win.pane.plot.titleLabel.text == need(vm.image).title
+
+
+def test_the_scanner_view_has_exactly_the_images_colours(win, app):
+    vm = win.vm.pane
+    vm.set_slice_mode(ImageType.VIEWGRAM)
+    app.processEvents()
+    win.pane.img.render()
+    drawn = win.pane.img.qimage.convertToFormat(QtGui.QImage.Format.Format_RGBA8888)
+    rows, columns = need(vm.image).data.shape
+    pixels = np.frombuffer(drawn.constBits(), np.uint8).reshape(rows, drawn.bytesPerLine())[:, : 4 * columns]
+    difference = pixels.reshape(rows, columns, 4).astype(int) - need(win.pane.scanner_view._image)
+    assert np.abs(difference).max() <= 1
+
+
+def test_theme_reaches_the_scanner_view(win):
+    win.set_palette(LIGHT)
+    assert win.pane.scanner_view._palette is LIGHT
+
+
+def test_presets_turn_the_camera_and_keep_the_zoom(win):
+    view, buttons = win.pane.scanner_view, win.pane.preset_buttons
+    view.set_camera(view.camera.zoomed(2))
+    buttons["Along axis"].click()
+    assert view.camera == Camera(0, 0, 2)
+    buttons["Side"].click()
+    assert view.camera == Camera(-90, 0, 2)
+
+
+def test_face_view_looks_along_the_lors_once(win):
+    vm, view = win.vm.pane, win.pane.scanner_view
+    vm.set_slice_mode(ImageType.VIEWGRAM)
+    vm.set_value("view", 2)
+    win.pane.preset_buttons["Face view"].click()
+    camera = view.camera
+    assert abs(camera.eye_direction() @ vm.scanner_scene.panel.normal) > 0.999
+    vm.set_value("view", 7)
+    assert view.camera == camera
+
+
+@pytest.fixture
+def themed(app):
+    old = app.styleSheet(), app.palette(), app.font()
+    apply_theme(app, LIGHT)
+    yield
+    app.setStyleSheet(old[0])
+    app.setPalette(old[1])
+    app.setFont(old[2])
+
+
+def test_preset_labels_are_not_cut_off_with_the_applications_stylesheet(themed, win, app):
+    app.processEvents()
+    for button in win.pane.preset_buttons.values():
+        option = QtWidgets.QStyleOptionButton()
+        button.initStyleOption(option)
+        room = button.style().subElementRect(QtWidgets.QStyle.SubElement.SE_PushButtonContents, option, button)
+        assert room.width() >= button.fontMetrics().horizontalAdvance(button.text()), button.text()
+
+
+def test_presets_are_reachable_with_tab_and_hidden_with_the_note(win, app):
+    for button in win.pane.preset_buttons.values():
+        assert button.focusPolicy() & QtCore.Qt.FocusPolicy.TabFocus and button.toolTip()
+    assert not win.pane.scanner_presets.isHidden()
+    win.vm.load(non_tof_source())
+    assert win.pane.scanner_presets.isHidden()
 
 
 def test_the_line_plot_says_when_the_frozen_lor_is_not_on_the_image(win: ViewerWindow, app: QtWidgets.QApplication):
@@ -616,3 +843,39 @@ def test_the_slice_title_is_shortened_again_when_the_axis_takes_more_room(
         app.processEvents()
     assert label.size().width() < before
     assert label.item.boundingRect().width() <= label.size().width() + 1
+
+
+def test_the_scanner_view_follows_a_level_while_it_is_dragged(win, app):
+    vm = win.vm.pane
+    vm.set_slice_mode(ImageType.VIEWGRAM)
+    app.processEvents()
+    before, levels = need(win.pane.scanner_view._image), need(vm.levels)
+    win.pane.hist.region.lines[1].setValue(levels[1] / 4)  # moved, not yet let go
+    assert vm.levels == levels
+    dragged = need(win.pane.scanner_view._image)
+    assert not np.array_equal(dragged, before)
+    win.pane.hist.region.lines[1].setValue(levels[0])  # both levels the same: there is nothing to colour by
+    np.testing.assert_array_equal(need(win.pane.scanner_view._image), dragged)
+
+
+@pytest.mark.parametrize("way", ["narrowed", "escape"])
+def test_a_plot_column_that_is_put_away_leaves_the_keys_to_the_slice(win, app, way):
+    vm, panel = win.vm.pane, win.pane.plot_panel
+    win.resize(1320 if way == "narrowed" else 800, 840)
+    app.processEvents()
+    if way == "escape":
+        QtTest.QTest.mouseClick(panel.tab, QtCore.Qt.MouseButton.LeftButton)
+        app.processEvents()
+    QtTest.QTest.mouseClick(win.pane.scanner_view, QtCore.Qt.MouseButton.LeftButton)
+    assert win.focusWidget() is win.pane.scanner_view
+    if way == "escape":
+        QtTest.QTest.keyClick(win.focusWidget(), QtCore.Qt.Key.Key_Escape)
+    else:
+        win.resize(800, 700)
+    app.processEvents()
+    assert panel.folded and not panel.popped_out
+    assert win.focusWidget() is win.pages
+    mode, axial = vm.slice_mode, need(vm._selection).axial
+    QtTest.QTest.keyClick(need(win.focusWidget()), QtCore.Qt.Key.Key_Right)
+    win._run_waiting_steps()
+    assert (vm.slice_mode, need(vm._selection).axial) == (mode, axial + 1)

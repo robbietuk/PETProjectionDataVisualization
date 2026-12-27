@@ -3,6 +3,7 @@
 """VIEWMODEL layer: presentation state and commands. No Qt, no pyqtgraph, no STIR."""
 
 from .bindings import BindingRegistry, observed_names
+from .camera import ALONG_AXIS, SIDE, Camera, facing_view
 from .formatting import EMPTY_PAGE_HINT, FILE_DIALOG_FILTER, PATH_PLACEHOLDER, level_caption
 from .observable import ObservableObject, Observed
 from .options import (
@@ -31,10 +32,13 @@ from .pane_viewmodel import (
 )
 from .playback import PlayMode, next_play_value
 from .profiles import LineMode, LineProfile, TofProfile
+from .scanner_boxes import DetectorBoxes, build_boxes
+from .scanner_scene import ImagePanel, Role, ScannerScene, SceneLine, build_scene
 from .stir_setup import StirSetupResult, StirSetupService, StirSetupViewModel
 from .viewer_viewmodel import LoadMessage, ViewerViewModel
 
 __all__ = [
+    "ALONG_AXIS",
     "COLORMAPS",
     "COLORMAP_OPTIONS",
     "EMPTY_PAGE_HINT",
@@ -46,13 +50,17 @@ __all__ = [
     "MIN_FPS",
     "PATH_PLACEHOLDER",
     "PLAY_MODE_OPTIONS",
+    "SIDE",
     "SLICE_MODE_OPTIONS",
     "TOF_MODE_OPTIONS",
     "TOOLBAR_DIMENSIONS",
     "AxisRow",
     "BindingRegistry",
+    "Camera",
     "ChoiceOptions",
+    "DetectorBoxes",
     "DisplayImage",
+    "ImagePanel",
     "ImageType",
     "LevelMode",
     "LineMode",
@@ -62,12 +70,18 @@ __all__ = [
     "Observed",
     "PlayMode",
     "ProjectionPaneViewModel",
+    "Role",
+    "ScannerScene",
+    "SceneLine",
     "StirSetupResult",
     "StirSetupService",
     "StirSetupViewModel",
     "TofDisplay",
     "TofProfile",
     "ViewerViewModel",
+    "build_boxes",
+    "build_scene",
+    "facing_view",
     "level_caption",
     "next_play_value",
     "observed_names",

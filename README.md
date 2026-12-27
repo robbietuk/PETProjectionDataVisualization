@@ -274,7 +274,7 @@ The image takes most of the window. Hovering an icon of the rail on the left (or
 short summary; clicking it (or Enter/Space) opens its flyout, which stays open until you click it again,
 click elsewhere or press Esc: *Data* (path box, Browse, Load, demo data, the files opened recently,
 and whether STIR was found), *Info* (the data set's metadata), *Display* (colour map and log display)
-and *Settings* (show or hide the TOF profile and the line profile, animation speed, loop or
+and *Settings* (show or hide the scanner view, the TOF profile and the line profile, animation speed, loop or
 bounce at the end of an axis, the keyboard shortcuts). The slice toolbar under the image has the image
 type tabs (Sinogram | Viewgram | Tangential) on the left and, on the right, one row for each axis the
 image does not show: the segment, the fixed axis (axial position for a sinogram, view for a viewgram,
@@ -292,6 +292,16 @@ half a screen, the column folds into a *Profiles* tab at the right edge, and the
 type tabs above the sliders. Click the tab to pop the plots out over the window; they stay open and keep
 following the cursor until you click the tab again or press Esc. The plots are:
 
+* the **scanner view**: the scanner in 3D with the lines of response (LORs) of the current slice, the
+  detectors they end on, and the LOR under the cursor. A sinogram is a disc, or two arcs joined by LORs for an
+  oblique segment; a viewgram is a plane with its image on it; a tangential slice is the LORs that touch
+  a cylinder. Drag to rotate, turn the wheel to zoom and double-click to reset (or, once it is clicked, the arrow
+  keys, `+` / `-` and Home); *Along axis*, *Side* and *Face view* (along the LORs of the current view) turn it to
+  those angles. While a single TOF bin is shown, the part of the LOR it covers is thicker. It never changes the slice. Detectors are drawn as simplified blocks, and
+  for axially compressed data every detector that adds to a bin is lit (with STIR 6.5 or newer; older versions do
+  not say which rings were merged, so only those around the average line are). Arc-corrected bins outside the detector ring
+  have no LOR, so nothing is drawn for them. It needs STIR data from a cylindrical scanner: other data shows a
+  note instead, and the demo's scanner is invented;
 * the **TOF profile** of the LOR under the cursor (TOF data only), with the current bin marked. While
   TOF is collapsed (Sum, Mean or Max) it is still shown, as context: "TOF bins at this LOR (the image
   shows their Sum: …)", with the collapsed value as a dashed reference line;
@@ -346,11 +356,11 @@ stir module ─▶ stir_interface ─▶ model ◀─ viewmodel ◀─ view (PyS
 
 | Package | Knows about | Role |
 |---|---|---|
-| `model/` | numpy only | `ProjDataInfo`, immutable `Selection`, `ProjDataset` (slices, TOF reduction, caches, stats), line profiles through a slice (`profiles.py`) |
+| `model/` | numpy only | `ProjDataInfo`, `ScannerGeometry` (where each bin lies in the scanner, in mm), immutable `Selection`, `ProjDataset` (slices, TOF reduction, caches, stats), line profiles through a slice (`profiles.py`) |
 | `sources/` | model | numpy `.npy/.npz` source, synthetic TOF demo, `make_source` |
 | `stir_interface/` | model, `stir` | `StirGateway`/`StirProjDataHandle` protocols, `SwigStirGateway` (the only file importing `stir`), `StirProjDataSource` adapter |
-| `viewmodel/` | model | `ViewerViewModel` (files, title, status, errors) owning a `ProjectionPaneViewModel` (`vm.pane`: everything about the data set on screen): observable properties + command methods, formatting, playback steps (`playback.py`), what the profile plots read (`profiles.py`), the settings remembered between sessions; shared `ChoiceOptions` and `BindingRegistry`; no Qt |
-| `view/` | viewmodel, Qt | `ViewerWindow` arranges the icon rail (`rail.py`), the self-contained `ProjectionDataPane` (`pane.py`: image, colour bar, readout, profile plots) and the slice toolbar, built from reusable `components`; `theme` (colour scheme) and `readout` (the readout's corner) are Qt-free; knows nothing about sources or STIR |
+| `viewmodel/` | model | `ViewerViewModel` (files, title, status, errors) owning a `ProjectionPaneViewModel` (`vm.pane`: everything about the data set on screen): observable properties + command methods, formatting, playback steps (`playback.py`), what the profile plots read (`profiles.py`), the 3D scanner view's camera and shapes (`camera.py`, `scanner_*.py`), the settings remembered between sessions; shared `ChoiceOptions` and `BindingRegistry`; no Qt |
+| `view/` | viewmodel, Qt | `ViewerWindow` arranges the icon rail (`rail.py`), the self-contained `ProjectionDataPane` (`pane.py`: image, colour bar, readout, profile plots, and the 3D view in `scanner_view.py`) and the slice toolbar, built from reusable `components`; `theme` (colour scheme) and `readout` (the readout's corner) are Qt-free; knows nothing about sources or STIR |
 | `app.py` | everything | composition root: wires loader, demo data, the STIR probe, view model, window and the `QSettings` file |
 
 The guardlint rules in `lint/mvvm_rules.py` and `tests/test_architecture.py` enforce these import rules, and the rules

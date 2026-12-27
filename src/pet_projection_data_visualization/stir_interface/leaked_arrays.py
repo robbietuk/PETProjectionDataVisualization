@@ -15,6 +15,9 @@ Giving back a reference that is not spare would crash Python, so it is done only
 * the array at hand has that one extra reference too.
 
 With a STIR that does not have the fault, nothing is done.
+
+``as_array()`` has a second fault: when there is no memory for the array, it writes through a null pointer,
+which ends Python. ``ArrayReader`` therefore first checks that there is (see ``check_memory``).
 """
 
 from __future__ import annotations
@@ -52,6 +55,13 @@ def _is_stirs_own(as_array: Callable[[], object]) -> bool:
     return str(module).partition(".")[0] in ("stir", "_stir")
 
 
+def check_memory(shape: tuple[int, ...]) -> None:
+    """Raise ``MemoryError`` if there is no memory for a float32 array of this shape now. It is made and let go
+    of at once, never filled, so this costs next to nothing. Other threads can still take the memory before STIR
+    does, and a system that promises more memory than it has may not refuse."""
+    np.empty(shape, dtype=np.float32)
+
+
 def _give_back(obj: object) -> None:
     ctypes.pythonapi.Py_DecRef(ctypes.py_object(obj))
 
@@ -80,21 +90,29 @@ class ArrayReader:
         self._leaks: bool | None = None  # not tried yet
 
     def read(
-        self, as_array: Callable[[], object], trial: Callable[[], Callable[[], object]] | None = None
+        self,
+        as_array: Callable[[], object],
+        trial: Callable[[], Callable[[], object]] | None = None,
+        shape: tuple[int, ...] = (),
     ) -> npt.NDArray[np.float32]:
         """The result of ``as_array()`` as float32. ``trial`` gets a cheaper ``as_array`` of the same library
-        for the trial at the first read (default: ``as_array`` itself)."""
+        for the trial at the first read (default: ``as_array`` itself). ``shape`` is what ``as_array`` is
+        expected to return: ``MemoryError`` if there is no memory for it."""
+        check_memory(shape)
         if not _is_stirs_own(as_array):
             return np.asarray(as_array(), dtype=np.float32)
         if self._leaks is None:
-            self._leaks = self._try_out(as_array, trial)
+            self._leaks = self._try_out(as_array, trial, shape)
+            check_memory(shape)  # again: the trial can leave less
         out, count = _counted(as_array)
         if self._leaks and isinstance(out, np.ndarray) and count == _normal_count() + 1:
             _give_back(out)
         return np.asarray(out, dtype=np.float32)
 
     @staticmethod
-    def _try_out(as_array: Callable[[], object], trial: Callable[[], Callable[[], object]] | None) -> bool:
+    def _try_out(
+        as_array: Callable[[], object], trial: Callable[[], Callable[[], object]] | None, shape: tuple[int, ...]
+    ) -> bool:
         if trial is not None:
             try:
                 cheaper = trial()
@@ -102,4 +120,5 @@ class ArrayReader:
                     return returns_leaked_arrays(cheaper)
             except Exception:  # noqa: BLE001 - only a cheaper stand-in: its failure must not fail the read
                 pass
+        check_memory((2, *shape))  # the trial has two arrays at the same time
         return returns_leaked_arrays(as_array)

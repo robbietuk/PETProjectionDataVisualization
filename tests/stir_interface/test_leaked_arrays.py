@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from fakes import FakeArray, FakeProjData, make_fake_stir
-from pet_projection_data_visualization.stir_interface import leaked_arrays
+from pet_projection_data_visualization.stir_interface import leaked_arrays, swig_gateway
 from pet_projection_data_visualization.stir_interface.leaked_arrays import ArrayReader, returns_leaked_arrays
 from pet_projection_data_visualization.stir_interface.swig_gateway import SwigStirGateway
 
@@ -217,3 +217,87 @@ def test_the_gateway_frees_segments_and_sinograms(monkeypatch):
         np.testing.assert_array_equal(handle.read_segment(1, -1), pd.data[(1, -1)])
         np.testing.assert_array_equal(handle.read_sinogram(1, 2, -1), pd.data[(1, -1)][:, 2, :])
     assert freed and all(a() is None for a in freed)
+
+
+# 4 PB, more than a computer has, so making such an array fails for real, on every system
+TOO_LARGE = (10**5, 10**5, 10**5)
+
+
+def test_too_little_memory_is_an_error_before_stir_is_asked():
+    """STIR writes through a null pointer when it cannot make the array, which ends Python."""
+
+    def crashes():
+        raise AssertionError("STIR was asked for an array that does not fit")
+
+    with pytest.raises(MemoryError):
+        ArrayReader().read(stirs(crashes), shape=TOO_LARGE)
+    with pytest.raises(MemoryError):
+        ArrayReader().read(stirs(crashes), trial=lambda: stirs(crashes), shape=TOO_LARGE)
+    with pytest.raises(MemoryError):
+        ArrayReader().read(crashes, shape=TOO_LARGE)  # may still be STIR's, called by another method
+
+
+def test_a_trial_with_the_array_itself_needs_memory_for_two(monkeypatch):
+    """The two arrays of the trial exist at the same time."""
+    asked = []
+
+    def check_memory(shape):
+        asked.append(shape)
+        if shape == (2, 2, 3):
+            raise MemoryError
+
+    monkeypatch.setattr(leaked_arrays, "check_memory", check_memory)
+    calls = []
+    with pytest.raises(MemoryError):
+        ArrayReader().read(stirs(lambda: calls.append(1)), shape=(2, 3))
+    assert asked == [(2, 3), (2, 2, 3)] and not calls
+
+
+def test_the_gateway_checks_the_memory_for_segments_and_sinograms(monkeypatch):
+    pd = FakeProjData()
+
+    class Crashes:
+        def as_array(self):
+            raise AssertionError("STIR was asked for an array that does not fit")
+
+        def get_sinogram(self, axial):
+            return self
+
+    monkeypatch.setattr(pd, "get_max_view_num", lambda: 10**15)
+    monkeypatch.setattr(pd, "get_segment_by_view", lambda segment, tof=0: Crashes())
+    monkeypatch.setattr(pd, "get_sinogram", lambda *args: Crashes())
+    handle = SwigStirGateway(stir_module=make_fake_stir(pd)).wrap(pd)
+    with pytest.raises(MemoryError):
+        handle.read_segment(0, 0)
+    with pytest.raises(MemoryError):
+        handle.read_sinogram(0, 0, 0)
+
+
+def test_every_array_stir_makes_for_the_first_segment_is_checked_for_just_before(monkeypatch):
+    pd, log = FakeProjData(), []
+
+    class Logging(FakeArray):
+        def as_array(self):
+            log.append(("made", self._a.shape))
+            return self._a.copy()
+
+        as_array.__module__ = "stir"
+
+        def get_sinogram(self, axial):
+            return Logging(self._a[:, axial, :])
+
+    for module in (leaked_arrays, swig_gateway):
+        monkeypatch.setattr(module, "check_memory", lambda shape: log.append(("checked", shape)))
+    monkeypatch.setattr(pd, "get_segment_by_view", lambda segment, tof=0: Logging(pd.data[(segment, tof)]))
+    SwigStirGateway(stir_module=make_fake_stir(pd)).wrap(pd).read_segment(1, 0)
+    segment, sinogram = (4, 3, 5), (4, 5)
+    assert log == [
+        ("checked", segment),
+        ("checked", (2, *sinogram)),  # the trial has two at the same time
+        ("made", sinogram),
+        ("made", sinogram),
+        ("checked", segment),
+        ("made", segment),
+        ("checked", sinogram),  # the check of the axis order
+        ("made", sinogram),
+    ]

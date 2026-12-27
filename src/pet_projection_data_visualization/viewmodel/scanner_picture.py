@@ -1,0 +1,143 @@
+# SPDX-License-Identifier: Apache-2.0
+"""VIEWMODEL layer: the 3D scanner view as flat shapes in pixels, in the order to paint them (numpy only, no Qt).
+
+``draw_scanner`` looks at the detector boxes and the shapes of ``scanner_scene`` through a ``Camera``. No
+depth buffer is needed, because everything else lies inside the detector ring: the far wall comes first and
+the near wall last. ``colour_image`` and ``panel_pixels`` give the picture for a viewgram's plane.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+import numpy.typing as npt
+
+from .camera import EYE_DISTANCE, Camera
+from .scanner_boxes import DetectorBoxes
+from .scanner_scene import ImagePanel, Role, ScannerScene, SceneLine
+
+SHADES = 8  # the far wall's boxes come in 0 to ``SHADES``, by how squarely they face the eye
+
+Points = npt.NDArray[np.float64]  # shape (n, 3)
+Rgba = npt.NDArray[np.uint8]  # shape (rows, columns, 4)
+Polygon = list[tuple[float, float]]  # x and y (down), in pixels
+
+
+@dataclass(frozen=True)
+class FlatBox:
+    """One face of a detector box."""
+
+    corners: Polygon
+    lit: bool  # the slice uses its detectors
+    shade: int  # 0: seen edge on, ``SHADES``: facing the eye
+
+
+@dataclass(frozen=True)
+class FlatLine:
+    points: Polygon
+    role: Role
+
+
+@dataclass(frozen=True)
+class ScannerPicture:
+    """In the order to paint: a later shape covers an earlier one."""
+
+    far_wall: list[FlatBox]
+    far_end: list[Polygon]  # the boxes' depth, at the end of the scanner that faces the eye
+    fills: list[Polygon]
+    lines: list[FlatLine]  # those behind the panel, if there is one
+    panel: Polygon | None  # in the order of ``ImagePanel.corners``
+    lines_in_front: list[FlatLine]
+    marks: list[FlatLine]  # the marked LOR and its TOF part, never covered by the slice
+    near_wall: list[FlatBox]
+    near_end: list[Polygon]
+
+
+def _flat(points: Points) -> Polygon:
+    return [(x, y) for x, y in points[..., :2].tolist()]
+
+
+def _flat_lines(lines: list[SceneLine], camera: Camera, size: tuple[int, int], extent: float) -> list[FlatLine]:
+    if not lines:
+        return []
+    # projected together: a tangential slice has dozens of lines, and most of the time went into numpy calls
+    ends = np.cumsum([len(line.points) for line in lines])[:-1]
+    together = camera.project(np.concatenate([line.points for line in lines]), *size, extent)
+    return [FlatLine(_flat(part), line.role) for line, part in zip(lines, np.split(together, ends), strict=True)]
+
+
+def _end(boxes: DetectorBoxes, inner: Points, outer: Points, drawn: npt.NDArray[np.intp], eye: Points) -> list[Polygon]:
+    """The depth of the ``drawn`` boxes, at the end of the scanner that faces the eye. From between the planes
+    of the two ends, as in a side view, neither can be seen."""
+    z = EYE_DISTANCE * boxes.extent * eye[2]
+    if boxes.cell_edges[0] <= z <= boxes.cell_edges[-1]:
+        return []
+    cell, (a, b) = (boxes.cells - 1, (2, 3)) if z > 0 else (0, (0, 1))
+    return [
+        _flat(np.stack([inner[i, a], inner[i, b], outer[i, b], outer[i, a]]))
+        for i in drawn[drawn % boxes.cells == cell].tolist()
+    ]
+
+
+def draw_scanner(
+    boxes: DetectorBoxes, scene: ScannerScene | None, camera: Camera, width: int, height: int
+) -> ScannerPicture:
+    """The scanner, and the slice if there is one, on a screen of ``width`` x ``height`` pixels."""
+    size, extent, eye = (max(width, 1), max(height, 1)), boxes.extent, camera.eye_direction()
+    towards_eye = EYE_DISTANCE * extent * eye - boxes.inner.mean(axis=1)
+    near = np.sum(boxes.normals * towards_eye, axis=1) > 0
+    order = np.argsort(-np.linalg.norm(towards_eye, axis=1))  # from far to near
+    far_boxes, near_boxes = order[~near[order]], order[near[order]]
+    lit = scene.lit if scene is not None and len(scene.lit) == len(boxes) else np.zeros(len(boxes), dtype=np.bool_)
+    inner = camera.project(boxes.inner.reshape(-1, 3), *size, extent).reshape(-1, 4, 3)
+    outer = camera.project(boxes.outer.reshape(-1, 3), *size, extent).reshape(-1, 4, 3)
+    shades = np.minimum(np.rint(SHADES * np.abs(boxes.normals @ eye)).astype(int), SHADES)
+
+    def wall(faces: Points, drawn: npt.NDArray[np.intp]) -> list[FlatBox]:
+        return [FlatBox(_flat(faces[i]), bool(lit[i]), int(shades[i])) for i in drawn.tolist()]
+
+    lines: list[SceneLine] = []
+    in_front: list[SceneLine] = []
+    marks: list[SceneLine] = []
+    panel = None if scene is None else scene.panel
+    front = 0
+    if panel is not None:  # which side of the image panel is towards the eye
+        view = EYE_DISTANCE * extent * eye - panel.corners.mean(axis=0)
+        front = 1 if view @ panel.normal > 0 else -1
+    for line in () if scene is None else scene.lines:
+        if line.role in (Role.MARKER, Role.TOF):
+            marks.append(line)
+        else:
+            (in_front if panel is not None and line.side == front else lines).append(line)
+    return ScannerPicture(
+        far_wall=wall(inner, far_boxes),
+        far_end=_end(boxes, inner, outer, far_boxes, eye),
+        fills=[] if scene is None else [_flat(camera.project(points, *size, extent)) for points in scene.fills],
+        lines=_flat_lines(lines, camera, size, extent),
+        panel=None if panel is None else _flat(camera.project(panel.corners, *size, extent)),
+        lines_in_front=_flat_lines(in_front, camera, size, extent),
+        marks=_flat_lines(marks, camera, size, extent),
+        near_wall=wall(outer, near_boxes),
+        near_end=_end(boxes, inner, outer, near_boxes, eye),
+    )
+
+
+def colour_image(data: npt.NDArray[np.float32], levels: tuple[float, float], table: npt.NDArray[np.uint8]) -> Rgba:
+    """``data`` as RGBA pixels: ``levels`` are the ends of the colour ``table``, which has a row of RGB or RGBA
+    per colour. NaN is transparent."""
+    lo, hi = levels
+    valid = ~np.isnan(data)
+    step = np.where(valid, (np.where(valid, data, lo).astype(np.float64) - lo) / (hi - lo) * len(table), 0)
+    pixels = np.full((*data.shape, 4), 255, dtype=np.uint8)
+    pixels[..., : table.shape[1]] = table[np.clip(step, 0, len(table) - 1).astype(np.intp)]
+    pixels[~valid] = 0
+    return pixels
+
+
+def panel_pixels(image: Rgba, panel: ImagePanel) -> Rgba | None:
+    """``image`` with a pixel for each even step of the panel, not for each bin. None if it is the image of
+    another slice: the panel's own is then on the way."""
+    if int(panel.rows.max()) >= image.shape[0] or int(panel.columns.max()) >= image.shape[1]:
+        return None
+    return image[panel.rows][:, panel.columns]
