@@ -74,7 +74,10 @@ def test_the_memory_limit_holds_for_files(tmp_path, name):
         for mode in SliceMode:
             for tof in dataset.info.tof_bins:
                 dataset.slice(sel.with_slice_mode(mode).with_value(dataset.info, "tof", tof))
-        dataset.segment_array(0, TofMode.SUM)
+        for segment in dataset.info.segments:
+            dataset.segment_array(segment, TofMode.SUM)
+            for tof in dataset.info.tof_bins:
+                dataset.segment_array(segment, tof_bin=tof)
         assert tracemalloc.get_traced_memory()[1] < 12 << 20
     finally:
         tracemalloc.stop()
@@ -119,6 +122,16 @@ def test_an_incomplete_file_is_refused_when_it_is_opened(tmp_path):
     path = _save(tmp_path, "a.npy", COUNTS)
     path.write_bytes(path.read_bytes()[:-8])
     with pytest.raises(ValueError, match=r"reshape|read all data"):
+        ArraySource.from_file(path)
+
+
+@pytest.mark.parametrize("shape", [(-3, -4, 6, 5), (True, 4, 6, 5)])
+def test_a_header_with_an_impossible_shape_is_refused_when_it_is_opened(tmp_path, shape):
+    path = tmp_path / "a.npy"
+    with path.open("wb") as file:
+        np.lib.format.write_array_header_1_0(file, {"descr": "<i8", "fortran_order": False, "shape": shape})
+        file.write(COUNTS.astype("<i8").tobytes())
+    with pytest.raises((ValueError, TypeError)):
         ArraySource.from_file(path)
 
 

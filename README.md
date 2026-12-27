@@ -274,8 +274,9 @@ Values are shown as 32-bit floats, like STIR's own data. When that rounds a coun
 Python objects or values beyond ±3.4e38 is refused.
 
 Only the parts of a file that are shown are read, so `--cache-size` limits the memory for numpy files as it does for
-STIR's. A rounded count or a value beyond ±3.4e38 is therefore reported once the slice or segment with it is read, not when the
-file is opened. If the file is written to while it is open, the viewer asks you to open it again. Two kinds of file are
+STIR's. A rounded count or a value beyond ±3.4e38 is therefore reported once the slice with it is shown, not when the
+file is opened. The checksums in an `.npz` file are not checked either, so a damaged one can open without an error. Keep the file
+in place while it is open; if it is written to, the viewer asks you to open it again. Two kinds of file are
 read whole when they are opened, whatever the `--cache-size`: archives made with `np.savez_compressed`, and arrays in
 Fortran order.
 

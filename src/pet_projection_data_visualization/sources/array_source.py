@@ -184,7 +184,9 @@ class ArraySource:
         original = data.read(tof, views, axials)[np.newaxis]
         converted = _to_float32(original, segment, copy=False)
         if "rounded" not in self.info.extra and _rounds_large_counts(original, converted):
-            self.info.extra["rounded"] = _ROUNDED  # only known now; the information panel follows with the slice
+            self.info.extra["rounded"] = (
+                _ROUNDED  # only known now; the information panel has it from the next slice shown
+            )
         part: npt.NDArray[np.float32] = converted[0]
         return part
 

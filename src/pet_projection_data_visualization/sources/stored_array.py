@@ -61,7 +61,8 @@ class StoredArray:
         offset = file.tell()
         if len(shape) == 3:
             shape = (1, *shape)
-        if len(shape) != 4 or fortran_order or dtype.hasobject:
+        odd = any(isinstance(n, bool) or n < 0 for n in shape)  # numpy refuses these
+        if len(shape) != 4 or odd or fortran_order or dtype.hasobject:
             return None
         end = stamp[0] if size is None else min(start + size, stamp[0])
         if offset + int(np.prod(shape, dtype=object)) * dtype.itemsize > end:
