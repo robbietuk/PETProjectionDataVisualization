@@ -294,7 +294,8 @@ def test_playing_the_tof_bins_reads_nothing_for_the_profile(slice_mode, frozen):
     for _ in range(source.info.num_tof_bins + 1):
         reads = source.reads
         pane.tick()
-        assert source.reads == reads + 1  # the segment of the bin on screen
+        # a tangential slice needs the segment of its bin; the others are among the planes of the profile
+        assert source.reads == reads + (slice_mode is ImageType.TANGENTIAL)
         assert pane.tof_profile == tof and pane.tof_marker == need(pane._selection).tof
         assert need(pane.line_profile).y  # still follows the image
     assert pane.playing and (source.sinogram_reads, source.viewgram_reads) == planes
@@ -306,14 +307,15 @@ def test_moving_over_a_viewgram_reads_each_tof_bin_once():
     pane.set_slice_mode(ImageType.VIEWGRAM)
     dataset, view = need(pane._dataset), need(pane._selection).view
     reads, (first, last), bins = source.reads, source.info.axial_range(0), source.info.tof_bins
+    sinograms, viewgrams = source.sinogram_reads, source.viewgram_reads
     for axial in range(first, last + 1):
         pane.hover_at(axial % 3, axial)
         column = axial % 3 - source.info.min_tangential
         want = tuple(source.inner.get_segment(0, k)[view, axial - first, column] for k in bins)
         assert need(pane.tof_profile).y == want
     assert last - first > 3 and dataset.info.is_tof
-    assert (source.reads - reads, source.sinogram_reads) == (0, 0)
-    assert source.viewgram_reads <= source.info.num_tof_bins  # the bin on screen is in memory
+    assert (source.reads, source.sinogram_reads) == (reads, sinograms)
+    assert source.viewgram_reads - viewgrams <= source.info.num_tof_bins
 
 
 def test_the_kept_tof_profile_is_replaced_when_what_it_shows_changes():
@@ -829,13 +831,15 @@ def test_the_overlay_is_played_from_the_cache_when_it_just_fits(slice_mode, axis
 
 @pytest.mark.parametrize("make_source", [CountingSource, SinogramCountingSource])
 @pytest.mark.parametrize("slice_mode", MODES)
-def test_an_overlay_too_large_for_the_cache_keeps_the_segment_on_screen(slice_mode, make_source):
+def test_an_overlay_too_large_for_the_cache_keeps_what_is_on_screen(slice_mode, make_source):
     source = make_source(small_demo())
     info = source.info
     pane = _pane_with_overlay(source, slice_mode, TofMode.SUM, 4 * int(np.prod(info.expected_shape(0))))
     dataset = pane._dataset
     assert len(need(pane.line_profile).overlay) == info.num_tof_bins
-    assert (0, TofMode.SUM) in need(dataset)._reduced
+    reads = source.reads
+    need(dataset).slice(need(pane._selection))
+    assert source.reads == reads
     whole = ProjDataset(small_demo())
     for plane, k in zip(
         need(dataset).tof_slices(need(pane._selection), need(dataset).slice(need(pane._selection))),

@@ -138,7 +138,7 @@ pet-projection-data-visualization my_sinogram.hs --theme light      # light colo
 pet-projection-data-visualization my_sinogram.hs --cache-size 4096  # cache up to 4 GiB of segments
 ```
 
-`--cache-size MIB` (default 1024) bounds the memory used to keep segments, Sum/Mean/Max results and the
+`--cache-size MIB` (default 1024) bounds the memory used to keep segments, Sum/Mean/Max results, single slices and the
 sinograms or viewgrams read for hovered TOF profiles, all together. Beyond it the least recently
 used ones are dropped and read again when needed; `0` keeps only what is on screen. From Python:
 `launch(path, cache_bytes=...)` (`None` for no limit: the whole file may end up in memory).
@@ -421,15 +421,17 @@ accepted). The old tool is still part of STIR as `stir.projdata_visualisation` a
 
 ## Known limitations
 
-* Everything runs on the UI thread. Collapsing TOF bins reads every bin of one segment, and *Global range*
-  reads the whole data set once (every segment and, for single bins, every TOF bin); on large TOF data this
-  takes a while (a wait cursor is shown). Not measured on real data yet.
-* Memory: segments, Sum/Mean/Max results and the sinograms or viewgrams of hovered TOF profiles share one cache
-  of about 1 GiB (`--cache-size`); beyond that the least recently used ones are dropped and read again when needed. The segment on screen and the
+* Everything runs on the UI thread. The first sinogram or viewgram of a segment, TOF bin or Sum/Mean/Max is read on
+  its own. Moving on to another one there reads the whole segment, for Sum/Mean/Max in every TOF bin, and so does
+  every tangential slice; the slices after that come from memory. *Global range* reads the whole data set once
+  (every segment and, for single bins, every TOF bin). On large TOF data this takes a while (a wait cursor is shown).
+* Memory: segments, Sum/Mean/Max results, single slices and the sinograms or viewgrams of hovered TOF profiles share one cache
+  of about 1 GiB (`--cache-size`); beyond that the least recently used ones are dropped and read again when needed. The segment or slice on screen and the
   sinograms or viewgrams under the cursor (one per TOF bin) are always kept, even if they are larger. Sum/Mean/Max and *Lock to
-  global range* keep what they read only while there is room. Peak memory is roughly the cache plus four segments'
-  worth of working arrays while a TOF reduction runs (measured on synthetic data with 33 TOF bins:
-  `python scripts/measure_memory.py`). Hovering reads single sinograms or viewgrams, not whole segments.
+  global range* keep what they read only while there is room. Peak memory is roughly the cache plus four to six segments'
+  worth of working arrays while whole segments are read (measured with STIR 6.5.0 on Linux, on a file with 27 TOF
+  bins; `python scripts/measure_memory.py` measures synthetic data). A single sinogram or viewgram usually needs less than
+  one segment, in every reduction. Hovering reads single sinograms or viewgrams, not whole segments.
 * Tested in CI with PySide6 >= 6.6 and pyqtgraph >= 0.13.7 on Linux, macOS and Windows (Python 3.11 to 3.15), and against real STIR from conda-forge (Python 3.11 to 3.14).
 * PySide6 6.12.0 on Linux gives back references to `None`, `True` and `False` that it never took (about 64 per
   repaint of the colour bar, measured on Python 3.11; 6.8.3 to 6.11.3, and 6.12.0 on macOS and Windows, are fine).

@@ -1,0 +1,150 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Sinograms and viewgrams that ``ProjDataset.slice`` reads on their own, without the whole segment (issue #108)."""
+
+from dataclasses import replace
+
+import numpy as np
+import pytest
+
+from fakes import CountingSource, LazyTofSource, SinogramCountingSource, small_demo
+from pet_projection_data_visualization.model import ProjDataset, Selection, SliceMode, TofMode
+from pet_projection_data_visualization.model.header import HeaderReport
+from pet_projection_data_visualization.sources import ArraySource
+
+SINGLE = [SliceMode.SINOGRAM, SliceMode.VIEWGRAM]
+
+
+def initial(src, slice_mode: SliceMode, tof_mode: TofMode = TofMode.BIN) -> Selection:
+    return Selection.initial(src.info).with_slice_mode(slice_mode).with_tof_mode(tof_mode)
+
+
+def moved(src, sel: Selection, delta: int) -> Selection:
+    dim = sel.active_dimension
+    return sel.with_value(src.info, dim, sel.get(dim) + delta)
+
+
+def plane_reads(src: SinogramCountingSource) -> int:
+    return src.sinogram_reads + src.viewgram_reads
+
+
+@pytest.mark.parametrize("cache_bytes", [0, None])
+@pytest.mark.parametrize("tof_mode", list(TofMode))
+@pytest.mark.parametrize("slice_mode", SINGLE)
+def test_the_first_slice_of_a_segment_reads_only_that_slice(slice_mode, tof_mode, cache_bytes):
+    src = SinogramCountingSource(LazyTofSource())
+    ds = ProjDataset(src, cache_bytes)
+    per_slice = 1 if tof_mode is TofMode.BIN else src.info.num_tof_bins
+    for n, segment in enumerate((0, 1, -2), start=1):
+        sel = initial(src, slice_mode, tof_mode).with_value(src.info, "segment", segment)
+        # without plane reads the same slice comes out of the whole segment
+        expected = ProjDataset(CountingSource(src.inner)).slice(sel)
+        for _ in range(2):  # the second time from the cache, whatever its size
+            image = ds.slice(sel)
+            np.testing.assert_array_equal(image.data, expected.data)
+            assert image.data.dtype == np.float32
+            assert (image.row_axis, image.row_origin) == (expected.row_axis, expected.row_origin)
+            assert (image.col_axis, image.col_origin) == (expected.col_axis, expected.col_origin)
+        assert (src.reads, plane_reads(src)) == (0, n * per_slice)
+
+
+@pytest.mark.parametrize("tof_mode", list(TofMode))
+@pytest.mark.parametrize("slice_mode", SINGLE)
+def test_stepping_reads_the_whole_segment_once(slice_mode, tof_mode):
+    src = SinogramCountingSource(LazyTofSource())
+    ds, whole = ProjDataset(src, cache_bytes=0), ProjDataset(CountingSource(src.inner))
+    sel = initial(src, slice_mode, tof_mode)
+    bins = 1 if tof_mode is TofMode.BIN else src.info.num_tof_bins
+    for delta in (0, 1, 2, 3, -1, 0):
+        other = moved(src, sel, delta)
+        np.testing.assert_array_equal(ds.slice(other).data, whole.slice(other).data)
+    assert (src.reads, plane_reads(src)) == (bins, bins)
+
+
+@pytest.mark.parametrize("slice_mode", SINGLE)
+def test_playing_tof_bins_or_segments_reads_each_slice_once_even_if_their_segments_do_not_fit(slice_mode):
+    src = SinogramCountingSource(LazyTofSource())
+    info = src.info
+    ds = ProjDataset(src, cache_bytes=2 * 4 * int(np.prod(info.expected_shape(0))))
+    sel = initial(src, slice_mode)
+    for _ in range(3):
+        for k in info.tof_bins:
+            ds.slice(sel.with_value(info, "tof", k))
+        for s in info.segments:
+            ds.slice(sel.with_value(info, "segment", s))
+    assert src.reads == 0 and plane_reads(src) <= info.num_tof_bins + info.num_segments
+
+
+@pytest.mark.parametrize("slice_mode", SINGLE)
+def test_a_cached_segment_is_used_instead_of_reading_the_slice(slice_mode):
+    src = SinogramCountingSource(LazyTofSource())
+    ds = ProjDataset(src, cache_bytes=None)
+    ds.segment_array(0, TofMode.SUM)
+    reads = src.reads
+    for tof_mode in TofMode:
+        ds.slice(initial(src, slice_mode, tof_mode))
+    assert (src.reads, plane_reads(src)) == (reads, 0)
+
+
+@pytest.mark.parametrize("cache_bytes", [0, None])
+@pytest.mark.parametrize("slice_mode", SINGLE)
+def test_the_profile_and_the_curves_of_a_reduced_slice_read_nothing_more(slice_mode, cache_bytes):
+    src = SinogramCountingSource(LazyTofSource())
+    ds = ProjDataset(src, cache_bytes)
+    sel = initial(src, slice_mode, TofMode.SUM)
+    image = ds.slice(sel)
+    curves = ds.tof_slices(sel, image)
+    for col in range(3):
+        ds.tof_profile(sel.segment, sel.view, sel.axial, col, slice_mode)
+    np.testing.assert_allclose(np.sum([c.data for c in curves], axis=0), image.data, rtol=1e-5)
+    assert (src.reads, plane_reads(src)) == (0, src.info.num_tof_bins)
+
+
+@pytest.mark.parametrize("tof_mode", [TofMode.BIN, TofMode.SUM])
+@pytest.mark.parametrize("slice_mode", SINGLE)
+def test_a_failed_slice_keeps_the_one_on_screen(slice_mode, tof_mode):
+    src = SinogramCountingSource(LazyTofSource())
+    ds = ProjDataset(src, cache_bytes=0)
+    sel = initial(src, slice_mode, tof_mode)
+    shown = ds.slice(sel).data
+    src.fail = True
+    for other in (sel.with_value(src.info, "segment", 1), moved(src, sel, 1)):
+        with pytest.raises(OSError, match="disk went away"):
+            ds.slice(other)
+        assert ds.slice(sel).data is shown
+    src.fail = False
+    other = sel.with_value(src.info, "segment", 1)
+    np.testing.assert_array_equal(ds.slice(other).data, ProjDataset(CountingSource(src.inner)).slice(other).data)
+
+
+@pytest.mark.parametrize("slice_mode", SINGLE)
+def test_a_kept_slice_does_not_keep_the_segment_it_was_cut_from(slice_mode):
+    class Views(SinogramCountingSource):
+        def get_sinogram(self, segment, axial, tof_bin):
+            return self.inner.get_segment(segment, tof_bin)[:, axial, :]
+
+        def get_viewgram(self, segment, view, tof_bin):
+            return self.inner.get_segment(segment, tof_bin)[view]
+
+    src = Views(LazyTofSource())
+    assert ProjDataset(src).slice(initial(src, slice_mode)).data.base is None
+
+
+def test_the_check_for_misread_values_reads_no_segment_unless_the_slice_is_nearly_empty():
+    data = np.random.default_rng(0).random((40, 6, 50), np.float32) + 1
+    for empty in (False, True):
+        values = data.byteswap()  # as if read in the wrong byte order
+        if empty:
+            values[:, 2] = 0  # the sinogram shown first
+        src = SinogramCountingSource(ArraySource({0: values}))
+        src.info = replace(src.info, header=HeaderReport())
+        ds, sel = ProjDataset(src), initial(src, SliceMode.SINOGRAM)
+        assert sel.axial == 2
+        ds.slice(sel)
+        assert ds.looks_misread(sel) and src.reads == empty
+
+
+def test_a_tangential_slice_still_reads_its_segment():
+    src = SinogramCountingSource(small_demo())
+    ds = ProjDataset(src)
+    ds.slice(initial(src, SliceMode.TANGENTIAL))
+    assert (src.reads, plane_reads(src)) == (1, 0)
