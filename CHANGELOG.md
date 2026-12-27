@@ -146,6 +146,8 @@ These came out of two independent code reviews, before the split from STIR:
   the same number. The tiles under the image stay short.
 - numpy data that cannot be shown as it is gets refused with a message that says why: complex numbers (they lost
   their imaginary part), dates, text, Python objects, and values beyond ±3.4e38 (they became infinite) (#169).
+- Changing a numpy array after passing it to `ArraySource` no longer changes the picture, which then disagreed with its
+  statistics and levels. The array is copied; `copy=False` saves that memory (#191).
 - The global level range covers every TOF bin, so levels locked to it do not change during playback.
 - The `(segment, tof)` overload of `get_segment_by_view` is used, which every `ProjData` subclass
   has.
