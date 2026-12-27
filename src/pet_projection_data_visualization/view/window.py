@@ -66,6 +66,16 @@ _P = ParamSpec("_P")
 _T = TypeVar("_T")
 
 
+def _encoded(picture: QtGui.QImage, file_format: str) -> bytes:
+    """What a file of ``picture`` in this format holds."""
+    buffer = QtCore.QBuffer()
+    buffer.open(QtCore.QIODevice.OpenModeFlag.ReadWrite)
+    writer = QtGui.QImageWriter(buffer, QtCore.QByteArray(file_format.encode()))
+    if not writer.write(picture):
+        raise ValueError(writer.errorString())
+    return bytes(buffer.data().data())
+
+
 def _uses_key(widget: QtWidgets.QWidget, key: QtCore.Qt.Key) -> bool:
     """Does ``widget`` (the focused one) have its own meaning for ``key``?"""
     Key = QtCore.Qt.Key
@@ -683,13 +693,9 @@ class ViewerWindow(QtWidgets.QMainWindow):
             file = self.vm.picture_file(chosen, endings)
             if file.question and not self._confirmed(file.question):
                 return
-            writer = QtGui.QImageWriter(file.path)
-            if writer.write(picture):
-                self.vm.report_saved_image(file.path)
-            else:
-                self.vm.report_unsaved_image(f"Could not save the image to {file.name}: {writer.errorString()}")
+            self.vm.save_picture(file, _encoded(picture, file.format))
         except Exception as exc:  # noqa: BLE001 - show it in the banner, don't crash the viewer
-            self.vm.report_unsaved_image(f"Could not save the image: {exc}")
+            self.vm.report_error(f"Could not save the image: {exc}")
 
     def _confirmed(self, question: str) -> bool:
         buttons = QtWidgets.QMessageBox.StandardButton

@@ -77,7 +77,12 @@ class PictureFile:
 
     path: str
     name: str
+    format: str  # one of the endings that ``picture_file`` was given
     question: str = ""  # to ask before writing it: a file would be replaced
+
+
+def _cannot_write(_path: str, _data: bytes) -> None:
+    raise OSError("no way to write files in this configuration")
 
 
 def _why_stir_failed(exc: Exception) -> str | None:
@@ -129,13 +134,15 @@ class ViewerViewModel(ObservableObject):
         log_path: str = "",
         expand_home: Callable[[str], str] = str,
         file_exists: Callable[[str], bool] = lambda _path: False,
+        write_file: Callable[[str, bytes], None] = _cannot_write,
     ) -> None:
         """``stir_probe`` reports whether STIR can be used and where it is (see ``refresh_stir_status``);
         ``stir_setup`` is what the STIR setup window works with (None: no such window). ``cache_bytes`` is
         the memory budget of each loaded data set's caches (None: unlimited). ``log_path`` is the file that
         this package's log messages go to, for pointing the user to it ("": there is none).
         ``expand_home`` replaces a ``~`` at the start of a typed path (the default keeps it).
-        ``file_exists`` tells whether saving the image would replace a file (see ``picture_file``)."""
+        ``file_exists`` tells whether saving the image would replace a file (see ``picture_file``),
+        and ``write_file`` writes the image, or raises ``OSError`` with the reason (the default always does)."""
         super().__init__()
         if cache_bytes is not None and cache_bytes < 0:
             raise ValueError("cache_bytes must be >= 0")
@@ -144,6 +151,7 @@ class ViewerViewModel(ObservableObject):
         self._log_path = log_path
         self._expand_home = expand_home
         self._file_exists = file_exists
+        self._write_file = write_file
         self._save_error: str | None = None  # what the last failed save of the image reported
         self._demo_factory = demo_factory
         self._stir_probe = stir_probe
@@ -322,7 +330,7 @@ class ViewerViewModel(ObservableObject):
 
     @_command
     def report_error(self, message: str) -> None:
-        """Let the view report a failure it caused itself through the same
+        """Let the view report a failure it caused itself (e.g. a failed image export) through the same
         channel as every other error, so the banner state lives in one place."""
         self._report_error(message)
 
@@ -330,25 +338,29 @@ class ViewerViewModel(ObservableObject):
         """The file to save the image in, for the name ``chosen`` in the save dialog. It gets ``.png`` unless it
         ends in one of ``endings``, the picture formats that can be written (``"png"``)."""
         path = Path(chosen)
-        if path.name.lower().endswith(tuple(f".{ending}" for ending in endings)):
-            return PictureFile(str(path), path.name)
+        ending = path.name.rpartition(".")[2].lower()
+        if ending in endings and "." in path.name:
+            return PictureFile(str(path), path.name, ending)
         path = path.with_name(f"{path.name}.png")
         # the dialog only asked about the name without the ending
         exists = self._file_exists(str(path))
-        return PictureFile(str(path), path.name, f"{path.name} already exists. Replace it?" if exists else "")
+        return PictureFile(str(path), path.name, "png", f"{path.name} already exists. Replace it?" if exists else "")
 
     @_command
-    def report_unsaved_image(self, message: str) -> None:
-        """The view could not save the image."""
-        self._save_error = message
-        self._report_error(message)
-
-    @_command
-    def report_saved_image(self, path: str) -> None:
-        """The view wrote the image to ``path``. The error of an earlier save is over; any other one stays."""
+    def save_picture(self, file: PictureFile, data: bytes) -> bool:
+        """Write ``data``, the encoded image, to ``file`` and say whether that worked. A save that works ends the
+        error of an earlier one; any other error stays on screen. Returns whether it worked."""
+        try:
+            self._write_file(file.path, data)
+        except OSError as exc:
+            self._save_error = f"Could not save the image to {file.name}: {exc}"
+            self._report_error(self._save_error)
+            return False
         if self.error == self._save_error:
             self.error = None
-        self.status = f"Saved {path}"
+        self.status = f"Saved {file.path}"
+        self._mark_changed("status")  # say so again for the same file
+        return True
 
     # ---- internals ---------------------------------------------------------------------
     def _note_stir(self, stir: StirInUse | None) -> str:

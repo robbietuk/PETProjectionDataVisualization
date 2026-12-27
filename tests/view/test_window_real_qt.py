@@ -2,6 +2,7 @@
 """Real PySide6 + pyqtgraph, offscreen. Skipped where they are not installed."""
 
 import os
+import sys
 
 import numpy as np
 import pytest
@@ -14,6 +15,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from fakes import non_tof_source, small_demo
 from helpers import as_is, need
+from pet_projection_data_visualization.app import write_file
 from pet_projection_data_visualization.view import window
 from pet_projection_data_visualization.view.styling import apply_theme
 from pet_projection_data_visualization.view.window import ViewerWindow
@@ -27,7 +29,7 @@ def app():
 
 @pytest.fixture
 def win(app: QtWidgets.QApplication):
-    vm = ViewerViewModel(as_is, file_exists=os.path.exists)
+    vm = ViewerViewModel(as_is, file_exists=os.path.exists, write_file=write_file)
     w = ViewerWindow(vm)
     vm.load(small_demo())
     yield w
@@ -541,6 +543,32 @@ def test_an_image_that_cannot_be_written_is_an_error(win: ViewerWindow, tmp_path
     _save_as(monkeypatch, tmp_path / "slice.png")
     win._save_image()
     assert win.vm.error is None  # the failure is over
+
+
+def test_saving_to_the_same_file_again_is_announced_again(win: ViewerWindow, tmp_path, monkeypatch):
+    out = tmp_path / "slice.png"
+    _save_as(monkeypatch, out)
+    win._save_image()
+    win.statusBar().clearMessage()  # as the menu does, when the mouse moves over it
+    win._save_image()
+    assert win.statusBar().currentMessage() == f"Saved {out}"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs a limit on the size of a file")
+def test_a_save_that_runs_out_of_space_is_an_error_and_keeps_the_old_file(win: ViewerWindow, tmp_path, monkeypatch):
+    import resource
+
+    old = tmp_path / "slice.png"
+    old.write_bytes(b"old")
+    _save_as(monkeypatch, old)
+    soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (100, hard))  # a longer write fails, as on a full disk
+    try:
+        win._save_image()
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
+    assert "Could not save the image to slice.png" in (win.vm.error or "")
+    assert old.read_bytes() == b"old" and list(tmp_path.iterdir()) == [old]
 
 
 def test_a_cancelled_save_changes_nothing(win: ViewerWindow, monkeypatch):

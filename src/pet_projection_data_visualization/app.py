@@ -54,6 +54,18 @@ def open_settings() -> QtCore.QSettings:
     )
 
 
+def write_file(path: str, data: bytes) -> None:
+    """Write ``data`` to ``path``. A file that is there is replaced only once everything is written, so that a full
+    disk does not cost it. Raises ``OSError`` with the reason."""
+    out = QtCore.QSaveFile(path)
+    out.setDirectWriteFallback(True)  # in a folder that takes no new files
+    if not out.open(QtCore.QIODevice.OpenModeFlag.WriteOnly):
+        raise OSError(out.errorString())
+    out.write(data)
+    if not out.commit():  # also when the write failed
+        raise OSError(out.errorString())
+
+
 def build(
     stir_path: str | os.PathLike[str] | None = None,
     theme: str = DEFAULT_PALETTE.name,
@@ -85,6 +97,7 @@ def build(
         log_path=log_path,
         expand_home=expand_home,
         file_exists=os.path.exists,
+        write_file=write_file,
     )
     return vm, ViewerWindow(vm, PALETTES[theme], settings)
 
