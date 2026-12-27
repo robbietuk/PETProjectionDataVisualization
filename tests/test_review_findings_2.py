@@ -4,20 +4,19 @@
 import re
 import sys
 import warnings
-from pathlib import Path
 
 import numpy as np
 import pytest
 
 from fakes import CountingSource, FakeProjData, SinogramCountingSource, make_fake_stir, small_demo
 from helpers import as_is, need
-from pet_projection_data_visualization.model import ProjDataset, SliceMode, TofMode
+from pet_projection_data_visualization.model import ProjDataset, TofMode
 from pet_projection_data_visualization.model.cache import LRUCache
 from pet_projection_data_visualization.sources import ArraySource
 from pet_projection_data_visualization.sources.array_source import standard_segment_sequence
 from pet_projection_data_visualization.stir_interface import StirNotFoundError
 from pet_projection_data_visualization.stir_interface.swig_gateway import ENV_VAR, SwigStirGateway, import_stir
-from pet_projection_data_visualization.viewmodel import LevelMode, ViewerViewModel
+from pet_projection_data_visualization.viewmodel import ImageType, LevelMode, TofDisplay, ViewerViewModel
 from pet_projection_data_visualization.viewmodel.viewer_viewmodel import clean_path
 
 
@@ -43,11 +42,11 @@ def vm_with(source):
 def test_1_load_whose_first_slice_fails_keeps_the_previous_data_set_entirely():
     a = small_demo()
     vm = vm_with(a)
-    title, image, info, ds = vm.window_title, vm.pane.image, vm.pane.info_text, vm.pane.dataset
+    title, image, info, ds = vm.window_title, vm.pane.image, vm.pane.info_text, vm.pane._dataset
     b = FailOn(small_demo(num_views=7), lambda s, t: True)
     assert vm.load(b) is False
     assert "Could not load" in need(vm.error)
-    assert vm.pane.dataset is ds and vm.window_title == title and vm.pane.image is image and vm.pane.info_text == info
+    assert vm.pane._dataset is ds and vm.window_title == title and vm.pane.image is image and vm.pane.info_text == info
     vm.pane.hover_at(0, 3)  # hover still refers to A, consistently
     assert vm.pane.pixel_text and "view 3" in vm.pane.pixel_text
 
@@ -57,8 +56,8 @@ def test_1_load_whose_first_slice_fails_keeps_the_previous_data_set_entirely():
     "change",
     [
         lambda vm: vm.pane.set_value("segment", 1),
-        lambda vm: vm.pane.set_slice_mode(SliceMode.VIEWGRAM),
-        lambda vm: vm.pane.set_tof_mode(TofMode.SUM),
+        lambda vm: vm.pane.set_slice_mode(ImageType.VIEWGRAM),
+        lambda vm: vm.pane.set_tof_mode(TofDisplay.SUM),
         lambda vm: (vm.pane.set_playing(True), vm.pane.tick()),
     ],
     ids=["set_value", "set_slice_mode", "set_tof_mode", "tick"],
@@ -68,16 +67,17 @@ def test_2_failed_read_keeps_selection_controls_and_picture_consistent(change):
     src = FailOn(small_demo(), lambda s, t: fail["on"])
     vm = vm_with(src)
     vm.pane.set_value("segment", 0)
-    before_sel, before_img, before_dims = vm.pane.selection, vm.pane.image, vm.pane.axis_rows
+    before_sel, before_img, before_dims = vm.pane._selection, vm.pane.image, vm.pane.axis_rows
     seen = []
     vm.pane.subscribe(lambda names: seen.append(set(names)))
     fail["on"] = True
-    need(vm.pane.dataset)._raw.clear()  # every change below must really read
-    need(vm.pane.dataset)._reduced.clear()
+    need(vm.pane._dataset)._raw.clear()  # every change below must really read
+    need(vm.pane._dataset)._reduced.clear()
     change(vm)
     assert vm.error and "Could not read" in vm.error
-    assert vm.pane.selection == before_sel and vm.pane.image is before_img and vm.pane.axis_rows == before_dims
-    assert vm.pane.slice_mode is need(before_sel).slice_mode and vm.pane.tof_mode is need(before_sel).tof_mode
+    assert vm.pane._selection == before_sel and vm.pane.image is before_img and vm.pane.axis_rows == before_dims
+    shown = (vm.pane.slice_mode.name, vm.pane.tof_mode.name)
+    assert shown == (need(before_sel).slice_mode.name, need(before_sel).tof_mode.name)
     assert not vm.pane.playing
     assert any("axis_rows" in n for n in seen)  # the view is told to put its widgets back
 
@@ -156,7 +156,9 @@ def test_6_npz_in_stir_as_array_layout_round_trips(tmp_path):
     assert src.info.segments == demo.info.segments and src.info.num_tof_bins == demo.info.num_tof_bins
     for s in demo.info.segments:
         for k in range(demo.info.num_tof_bins):
-            np.testing.assert_array_equal(src.get_segment(s, k), demo.get_segment(s, demo.info.min_tof + k))
+            np.testing.assert_array_equal(
+                src.get_segment(s, src.info.min_tof + k), demo.get_segment(s, demo.info.min_tof + k)
+            )
 
 
 def test_6_as_array_layout_errors_are_explicit(tmp_path):
@@ -237,15 +239,21 @@ def test_9_dataset_cache_budget_limits_memory_and_still_gives_right_answers():
 
 
 # ---- 10: path box / typed paths --------------------------------------------------------------------
-def test_10_clean_path_strips_quotes_and_expands_home(monkeypatch, tmp_path):
-    home = str(tmp_path / "me")
-    monkeypatch.setenv("HOME", home)  # POSIX
-    monkeypatch.setenv("USERPROFILE", home)  # Windows
+def test_10_clean_path_strips_spaces_and_quotes():
     assert clean_path('  "C:\\\\data\\\\x.hs"  ') == "C:\\\\data\\\\x.hs"
-    expanded = clean_path("'~/a b.hs'")
-    assert Path(expanded) == Path("~/a b.hs").expanduser() and expanded.startswith(home) and expanded.endswith("a b.hs")
-    assert clean_path("~no-such-user-here/x.hs") == "~no-such-user-here/x.hs"  # kept, not an error
+    assert clean_path("'~/a b.hs'") == "~/a b.hs"
     assert clean_path("   ") == ""
+
+
+def test_10_a_typed_path_is_opened_with_the_home_folder_it_is_given():
+    opened = list[object]()
+
+    def factory(obj: object):
+        opened.append(obj)
+        return small_demo()
+
+    vm = ViewerViewModel(factory, expand_home=lambda path: path.replace("~", "/home/me"))
+    assert vm.load_path(" '~/a b.hs' ") and opened == ["/home/me/a b.hs"] and vm.source_path == "/home/me/a b.hs"
 
 
 def test_10_source_path_is_only_set_for_files(tmp_path):

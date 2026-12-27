@@ -12,9 +12,10 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import json
 import logging
 import os
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Concatenate, ParamSpec, TypeVar, cast
@@ -100,17 +101,20 @@ class ViewerViewModel(ObservableObject):
         stir_setup: StirSetupService | None = None,
         cache_bytes: int | None = DEFAULT_CACHE_BYTES,
         log_path: str = "",
+        expand_home: Callable[[str], str] = str,
     ) -> None:
         """``stir_probe`` reports whether STIR can be used and where it is (see ``refresh_stir_status``);
         ``stir_setup`` is what the STIR setup window works with (None: no such window). ``cache_bytes`` is
         the memory budget of each loaded data set's caches (None: unlimited). ``log_path`` is the file that
-        this package's log messages go to, for pointing the user to it ("": there is none)."""
+        this package's log messages go to, for pointing the user to it ("": there is none).
+        ``expand_home`` replaces a ``~`` at the start of a typed path (the default keeps it)."""
         super().__init__()
         if cache_bytes is not None and cache_bytes < 0:
             raise ValueError("cache_bytes must be >= 0")
         self._factory = source_factory
         self._cache_bytes = cache_bytes
         self._log_path = log_path
+        self._expand_home = expand_home
         self._demo_factory = demo_factory
         self._stir_probe = stir_probe
         self._stir_service = stir_setup
@@ -124,6 +128,10 @@ class ViewerViewModel(ObservableObject):
         pane's display, profile and animation choices (see ``restore_settings``)."""
         return {"recent_files": list(self.recent_files), "pane": self.pane.settings()}
 
+    def settings_text(self) -> str:
+        """``settings`` as one line of text, for the view to store."""
+        return json.dumps(self.settings())
+
     # ---- commands --------------------------------------------------------------------
     @_command
     def restore_settings(self, saved: Mapping[str, object]) -> None:
@@ -136,6 +144,17 @@ class ViewerViewModel(ObservableObject):
         pane = saved.get("pane")
         if isinstance(pane, dict):
             self.pane.restore_settings({str(k): v for k, v in cast(dict[object, object], pane).items()})
+
+    @_command
+    def restore_settings_text(self, text: str) -> None:
+        """Restore what ``settings_text`` returned in an earlier session. A damaged text changes nothing."""
+        try:
+            saved: object = json.loads(text)
+        # guardlint: ignore[exceptions/no-silent-fallback] a damaged settings file must not stop the viewer
+        except ValueError:
+            return
+        if isinstance(saved, dict):
+            self.restore_settings({str(k): v for k, v in cast(dict[object, object], saved).items()})
 
     @_command
     def load(self, obj: object) -> bool:
@@ -176,14 +195,14 @@ class ViewerViewModel(ObservableObject):
         self.window_title = f"{DEFAULT_TITLE} - {dataset.info.name}"
         self.source_label = dataset.info.name
         self.source_path = os.fspath(obj) if isinstance(obj, (str, os.PathLike)) else ""
+        self._mark_changed("source_path")  # the path box may hold a path that failed to load
         self.data_summary = formatting.data_summary(dataset.info, self.source_path)
         if self.source_path:
             self._remember(self.source_path)
         self.status = f"Loaded {dataset.info.name}" + ("  (colour levels unlocked)" if was_locked else "")
         if size := formatting.describe_size_difference(dataset.info.header):
             self.status += f"  (the data file is {size})"
-        selection = self.pane.selection
-        misread = selection is not None and dataset.looks_misread(selection)
+        misread = self.pane.looks_misread()
         _log.info("Loaded %s", path or dataset.info.name)
         if notes := formatting.describe_header_check(dataset.info.header, misread):
             _log.warning("%s may be shown wrongly.\n%s", path or dataset.info.name, notes)
@@ -210,7 +229,18 @@ class ViewerViewModel(ObservableObject):
         path = clean_path(text)
         if not path:
             return False
-        return self.load(path)
+        return self.load(self._expand_home(path))
+
+    @_command
+    def open_documents(self, paths: Sequence[str]) -> bool:
+        """Load what the operating system asked to open together. The window shows one data set, so only the
+        last file is read. Returns whether it loaded."""
+        return bool(paths) and self.load(paths[-1])
+
+    @_command
+    def refuse_remote_document(self, address: str) -> None:
+        """Say that a document the operating system asked to open is not a local file."""
+        self._report_error(f"Cannot open {address or 'the document'}: only local files are supported")
 
     @_command
     def load_demo(self) -> bool:

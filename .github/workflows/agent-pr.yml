@@ -87,7 +87,7 @@ jobs:
     steps:
       - name: Resolve the pull request
         id: pr
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           INPUT_PR: ${{ inputs.pr }}
           INPUT_MODE: ${{ inputs.mode }}
@@ -213,7 +213,7 @@ jobs:
     steps:
       - name: Wait for the other workflows on this commit
         id: ci
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           script: |
             const sleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -275,7 +275,7 @@ jobs:
 
       - name: Check out the pull request
         if: env.SAME_REPO == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ env.HEAD_SHA }}
           fetch-depth: 0
@@ -296,7 +296,7 @@ jobs:
       # and the fork's files go outside it, read-only, without their agent configuration
       - name: Check out the base branch (fork pull request)
         if: env.SAME_REPO != 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Fetch the fork's files (read only)
@@ -313,7 +313,7 @@ jobs:
           find "$dir" \( -name CLAUDE.md -o -name CLAUDE.local.md -o -name .claude \) -prune -exec rm -rf {} +
 
       - name: Prepare the pull request for the agent
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           script: |
             const fs = require('fs');
@@ -390,7 +390,7 @@ jobs:
 
       - name: Publish the verdict
         id: publish
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           OUT: ${{ steps.claude.outputs.structured_output }}
           # the action ends successfully but without output when it skips (see below)
@@ -483,7 +483,7 @@ jobs:
 
       - name: Mark the review as errored
         if: failure() || cancelled()
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           script: |
             await github.rest.repos.createCommitStatus({ ...context.repo, sha: process.env.HEAD_SHA, state: 'error',
@@ -525,7 +525,7 @@ jobs:
     steps:
       - name: Count the fix rounds
         id: round
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           MAX_ROUNDS: ${{ vars.AGENT_MAX_FIX_ROUNDS || '3' }}
         with:
@@ -540,7 +540,7 @@ jobs:
             core.setOutput('rounds', String(rounds));
             core.setOutput('go', String(process.env.MODE === 'fix' || rounds < max));
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: steps.round.outputs.go == 'true'
         with:
           ref: ${{ env.HEAD_REF }}       # the branch, so that the agent can push to it
@@ -554,7 +554,7 @@ jobs:
 
       - name: Prepare the review for the agent
         if: steps.round.outputs.go == 'true'
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           script: |
             const fs = require('fs');
@@ -574,7 +574,7 @@ jobs:
             fs.mkdirSync('.agent-input', { recursive: true });
             fs.writeFileSync('.agent-input/review.md', md + '\n');
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         if: steps.round.outputs.go == 'true'
         with:
           python-version: "3.12"
@@ -656,7 +656,7 @@ jobs:
       pull-requests: write
     steps:
       - name: Record the round
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           PR: ${{ needs.context.outputs.pr }}
           HEAD_REF: ${{ needs.context.outputs.head_ref }}

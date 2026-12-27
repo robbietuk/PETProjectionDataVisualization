@@ -12,6 +12,8 @@ from pathlib import Path
 import numpy as np
 import numpy.typing as npt
 
+from ..model.file_types import NUMPY_ARCHIVE, NUMPY_ARRAY
+from ..model.geometry import ScannerGeometry
 from ..model.info import ProjDataInfo
 
 
@@ -27,37 +29,107 @@ def standard_segment_sequence(num_segments: int) -> list[int]:
     return seq[:num_segments]
 
 
+_MAX_EXACT_COUNT = 2**24  # float32 holds every whole number up to here
+
+
+_REFUSED_KINDS = {
+    "c": "complex numbers",
+    "M": "dates or times",
+    "m": "dates or times",
+    "U": "text",
+    "S": "text",
+    "O": "Python objects",  # also whole numbers of 2**64 or more, which no numpy integer type holds
+}
+
+
+def _to_float32(original: npt.NDArray[np.generic], seg: int) -> npt.NDArray[np.float32]:
+    """Convert to the type that the viewer shows, or raise if that would show something else than the data."""
+    dtype = original.dtype
+    if dtype.kind not in "biuf":
+        what = _REFUSED_KINDS.get(dtype.kind, f"values of type {dtype.name}")
+        raise TypeError(f"segment {seg}: holds {what}, but only true/false, whole and real numbers can be shown")
+    with np.errstate(over="ignore"):  # checked below
+        converted = np.asarray(original, dtype=np.float32)
+    if dtype.kind == "f" and not np.can_cast(dtype, np.float32):
+        for index in np.ndindex(converted.shape[:2]):  # in small parts, to need little extra memory
+            if np.any(np.isinf(converted[index]) & np.isfinite(original[index])):
+                limit = np.finfo(np.float32).max
+                raise ValueError(f"segment {seg}: holds values beyond ±{limit:.1e}, the largest that can be shown")
+    return converted
+
+
+def _rounds_large_counts(original: npt.NDArray[np.generic], converted: npt.NDArray[np.float32]) -> bool:
+    """Did the conversion to float32 change a value beyond ``_MAX_EXACT_COUNT``?
+
+    Smaller values with decimals are rounded too, but by far less than one count.
+    """
+    dtype = original.dtype
+    if dtype.kind not in "iuf" or np.can_cast(dtype, np.float32):
+        return False
+    # float32 can round an integer up to one more than its type holds, which cannot be converted back
+    limit = float(np.iinfo(dtype.str).max) if dtype.kind in "iu" else np.inf
+    for index in np.ndindex(converted.shape[:2]):  # one TOF bin and view at a time, to need little extra memory
+        before, after = original[index], converted[index]
+        large = np.isfinite(after) & (np.abs(after) >= _MAX_EXACT_COUNT)
+        if not large.any():
+            continue
+        exact, rounded = before[large], after[large]
+        too_large = rounded >= limit
+        back = np.where(too_large, 0, rounded).astype(dtype)
+        beyond = (exact > _MAX_EXACT_COUNT) | (exact < -_MAX_EXACT_COUNT)
+        if np.any(beyond & (too_large | (back != exact))):
+            return True
+    return False
+
+
+_AXES = ("TOF bins", "views", "axial positions", "tangential positions")
+
+
 class ArraySource:
     """Projection data held in numpy arrays.
 
     ``segments`` maps segment number -> array of shape ``(views, axial, tangential)``
     (non-TOF) or ``(tof, views, axial, tangential)``. All segments must agree on
-    views, tangential positions and number of TOF bins.
+    views, tangential positions and number of TOF bins. ``min_tof`` is the number of the first TOF bin.
     """
 
     def __init__(
-        self, segments: Mapping[int, npt.ArrayLike], name: str = "array data", extra: dict[str, str] | None = None
+        self,
+        segments: Mapping[int, npt.ArrayLike],
+        name: str = "array data",
+        extra: dict[str, str] | None = None,
+        geometry: ScannerGeometry | None = None,
+        min_tof: int = 0,
     ) -> None:
         if not segments:
             raise ValueError("need at least one segment")
         self._data: dict[int, npt.NDArray[np.float32]] = {}
-        for seg, arr in segments.items():
-            arr = np.asarray(arr, dtype=np.float32)
-            if arr.ndim == 3:
-                arr = arr[np.newaxis]
-            if arr.ndim != 4:
-                raise ValueError(f"segment {seg}: expected 3D or 4D array, got {arr.ndim}D")
+        rounded = False
+        for seg, values in segments.items():
+            original = np.asarray(values)
+            if original.ndim == 3:
+                original = original[np.newaxis]
+            if original.ndim != 4:
+                raise ValueError(f"segment {seg}: expected 3D or 4D array, got {original.ndim}D")
+            arr = _to_float32(original, seg)
             self._data[int(seg)] = arr
+            rounded = rounded or _rounds_large_counts(original, arr)
 
         keys = sorted(self._data)
         ref = self._data[keys[0]]
         for seg in keys:
             a = self._data[seg]
+            empty = [f"0 {axis}" for axis, size in zip(_AXES, a.shape, strict=True) if size == 0]
+            if empty:
+                raise ValueError(f"segment {seg} is empty: its array has {' and '.join(empty)}")
             if a.shape[0] != ref.shape[0] or a.shape[1] != ref.shape[1] or a.shape[3] != ref.shape[3]:
                 raise ValueError(
                     f"segment {seg} has shape {a.shape}, inconsistent with segment {keys[0]} {ref.shape} "
                     "(TOF bins, views and tangential positions must match)"
                 )
+        extra = dict(extra or {})
+        if rounded:
+            extra["rounded"] = f"some counts above {_MAX_EXACT_COUNT:,}"
         n_tof, n_view, _, n_tang = (int(n) for n in ref.shape)
         self.info = ProjDataInfo(
             name=name,
@@ -69,9 +141,10 @@ class ArraySource:
             min_tangential=-(n_tang // 2),
             max_tangential=-(n_tang // 2) + n_tang - 1,
             axial_ranges={s: (0, self._data[s].shape[2] - 1) for s in keys},
-            min_tof=0,
-            max_tof=n_tof - 1,
-            extra=dict(extra or {}),
+            min_tof=min_tof,
+            max_tof=min_tof + n_tof - 1,
+            extra=extra,
+            geometry=geometry,
         )
         if keys != list(range(keys[0], keys[-1] + 1)):
             raise ValueError(f"segment numbers must be contiguous, got {keys}")
@@ -101,8 +174,9 @@ class ArraySource:
         ``standard_segment_sequence`` order (0, 1, -1, 2, -2, ...), each segment ``(axial, view, tang)``.
         ``axial_counts`` gives the number of axial positions of each segment in that same order;
         ``segment_numbers`` overrides the order (needed only for non-symmetric segment ranges).
+        The TOF bins get STIR's numbers, which are centred on 0: -2..2 for five bins, -2..1 for four.
         """
-        arr = np.asarray(data, dtype=np.float32)
+        arr = np.asarray(data)  # __init__ checks the values and converts them to float32
         if arr.ndim == 3:
             arr = arr[np.newaxis]
         if arr.ndim != 4:
@@ -117,18 +191,21 @@ class ArraySource:
         )
         if len(segs) != len(counts):
             raise ValueError(f"{len(segs)} segment numbers but {len(counts)} axial counts")
+        repeated = next((s for s in segs if segs.count(s) > 1), None)
+        if repeated is not None:
+            raise ValueError(f"segment {repeated} is given more than once in the segment numbers {segs}")
         if sum(counts) != arr.shape[1]:
             raise ValueError(
                 f"axial counts add up to {sum(counts)} sinograms, but the array has "
                 f"{arr.shape[1]} (shape {arr.shape}: expected (tof, sinograms, views, tangential))"
             )
-        segments: dict[int, npt.NDArray[np.float32]] = {}
+        segments: dict[int, npt.NDArray[np.generic]] = {}
         start = 0
         for seg, n in zip(segs, counts, strict=True):
             # (tof, axial, view, tang) -> (tof, view, axial, tang)
             segments[seg] = arr[:, start : start + n].transpose(0, 2, 1, 3)
             start += n
-        return cls(segments, name=name, extra=extra)
+        return cls(segments, name=name, extra=extra, min_tof=-(arr.shape[0] // 2))
 
     # ---- file loading -------------------------------------------------
     @classmethod
@@ -136,9 +213,10 @@ class ArraySource:
         """Load ``.npy`` (one segment, 3D or 4D) or ``.npz`` (keys ``segment_<n>``)."""
         path = Path(path)
         suffix = path.suffix.lower()
-        if suffix == ".npy":
-            return cls({0: np.load(path)}, name=path.name, extra={"format": "numpy .npy (treated as segment 0)"})
-        if suffix == ".npz":
+        if suffix == NUMPY_ARRAY:
+            extra = {"format": f"numpy {suffix} (treated as segment 0)"}
+            return cls({0: np.load(path)}, name=path.name, extra=extra)
+        if suffix == NUMPY_ARCHIVE:
             with np.load(path) as z:
                 if "as_array" in z.files:
                     if "axial_counts" not in z.files:
@@ -154,9 +232,10 @@ class ArraySource:
                         z["axial_counts"],
                         z["segment_numbers"] if "segment_numbers" in z.files else None,
                         name=path.name,
-                        extra={"format": "numpy .npz (STIR ProjData.as_array layout)"},
+                        extra={"format": f"numpy {suffix} (STIR ProjData.as_array layout)"},
                     )
                 segs: dict[int, npt.NDArray[np.generic]] = {}
+                key_of: dict[int, str] = {}
                 for key in z.files:
                     m = re.fullmatch(r"segment_(-?\d+)", key)
                     if not m:
@@ -164,6 +243,10 @@ class ArraySource:
                             f"unexpected key {key!r} in {path.name}; use 'segment_<n>', "
                             "or 'as_array' + 'axial_counts' for STIR's ProjData.as_array() layout"
                         )
-                    segs[int(m.group(1))] = z[key]
-            return cls(segs, name=path.name, extra={"format": "numpy .npz"})
+                    seg = int(m.group(1))
+                    if seg in key_of:
+                        raise ValueError(f"{path.name} has segment {seg} more than once ({key_of[seg]!r} and {key!r})")
+                    key_of[seg] = key
+                    segs[seg] = z[key]
+            return cls(segs, name=path.name, extra={"format": f"numpy {suffix}"})
         raise ValueError(f"unsupported array file type: {path.suffix}")

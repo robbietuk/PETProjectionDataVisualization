@@ -14,10 +14,9 @@ from PySide6 import QtCore, QtWidgets
 
 from fakes import non_tof_source, small_demo
 from helpers import as_is, need
-from pet_projection_data_visualization.model import SliceMode, TofMode
 from pet_projection_data_visualization.view.styling import apply_theme
 from pet_projection_data_visualization.view.window import ViewerWindow
-from pet_projection_data_visualization.viewmodel import LevelMode, LineMode, ViewerViewModel
+from pet_projection_data_visualization.viewmodel import ImageType, LevelMode, LineMode, TofDisplay, ViewerViewModel
 
 
 @pytest.fixture(scope="module")
@@ -39,22 +38,22 @@ def win(app: QtWidgets.QApplication):
 
 def test_user_edits_flow_into_the_view_model(win: ViewerWindow):
     win.dim_controls["axial"]._spin.setValue(3)
-    assert need(win.vm.pane.selection).axial == 3
+    assert need(win.vm.pane._selection).axial == 3
     win.mode_control._buttons[1].click()
-    assert win.vm.pane.slice_mode is SliceMode.VIEWGRAM
-    win.tof_mode_control._buttons[list(TofMode).index(TofMode.SUM)].click()
+    assert win.vm.pane.slice_mode is ImageType.VIEWGRAM
+    win.tof_mode_control._buttons[list(TofDisplay).index(TofDisplay.SUM)].click()
     tof_play = win.dim_controls["tof"].play_button
-    assert win.vm.pane.tof_mode is TofMode.SUM and not tof_play.isEnabled() and "Sum" in tof_play.toolTip()
+    assert win.vm.pane.tof_mode is TofDisplay.SUM and not tof_play.isEnabled() and "Sum" in tof_play.toolTip()
     win.dim_controls["segment"].play_button.click()
     assert win.vm.pane.play_axis == "segment"
     win.dim_controls["segment"]._next.click()
-    assert need(win.vm.pane.selection).segment == 1
+    assert need(win.vm.pane._selection).segment == 1
     win.log_switch.setChecked(True)
     assert win.vm.pane.log_display
     win.level_control._buttons[list(LevelMode).index(LevelMode.LOCKED)].click()
     assert win.vm.pane.level_mode is LevelMode.LOCKED
     win.global_button.click()
-    lo, hi = need(win.vm.pane.dataset).global_range(need(win.vm.pane.selection))
+    lo, hi = need(win.vm.pane._dataset).global_range(need(win.vm.pane._selection))
     assert win.vm.pane.level_mode is LevelMode.LOCKED and win.vm.pane.levels == pytest.approx(
         (np.log1p(lo), np.log1p(hi))
     )
@@ -64,12 +63,12 @@ def test_view_model_changes_flow_into_the_widgets(win: ViewerWindow):
     vm = win.vm
     vm.pane.set_value("axial", 5)
     assert win.dim_controls["axial"]._spin.value() == 5
-    vm.pane.set_slice_mode(SliceMode.TANGENTIAL)
-    assert win.mode_control.choice() is SliceMode.TANGENTIAL
+    vm.pane.set_slice_mode(ImageType.TANGENTIAL)
+    assert win.mode_control.choice() is ImageType.TANGENTIAL
     assert not win.dim_controls["tangential"].isHidden() and win.dim_controls["axial"].isHidden()
-    vm.pane.set_tof_mode(TofMode.MEAN)
+    vm.pane.set_tof_mode(TofDisplay.MEAN)
     tof = win.dim_controls["tof"]
-    assert win.tof_mode_control.choice() is TofMode.MEAN and not tof._spin.isEnabled()
+    assert win.tof_mode_control.choice() is TofDisplay.MEAN and not tof._spin.isEnabled()
     assert not tof.play_button.isEnabled() and win.tof_mode_control.isEnabled()  # Bin can be chosen again
     assert "Source" in win.info_view.toPlainText()
 
@@ -94,11 +93,23 @@ def test_playback_timer_follows_the_view_model(win: ViewerWindow):
     win.vm.pane.set_playing(True)
     tof_play = win.dim_controls["tof"].play_button
     assert win._timer.isActive() and tof_play.isChecked()
-    before = need(win.vm.pane.selection).tof
+    before = need(win.vm.pane._selection).tof
     win._on_timer()
-    assert need(win.vm.pane.selection).tof != before
-    win.vm.pane.set_tof_mode(TofMode.SUM)
+    assert need(win.vm.pane._selection).tof != before
+    win.vm.pane.set_tof_mode(TofDisplay.SUM)
     assert not win._timer.isActive() and not tof_play.isChecked()
+
+
+def test_closing_the_window_stops_playback(win: ViewerWindow):
+    win.show()
+    win.vm.pane.set_playing(True)
+    assert win._timer.isActive()
+    win.close()
+    assert not win._timer.isActive() and not win.vm.pane.playing
+    win.show()  # a caller may show it again: paused, and it can play
+    assert not win._timer.isActive() and not win.dim_controls["tof"].play_button.isChecked()
+    win.dim_controls["tof"].play_button.click()
+    assert win._timer.isActive()
 
 
 def test_row_play_buttons_play_one_axis_at_a_time(win: ViewerWindow):
@@ -178,16 +189,48 @@ def _type_into(edit, text):
     edit.editingFinished.emit()
 
 
+@pytest.mark.parametrize("reopen", ["file", "demo"])
+def test_path_box_follows_a_reopened_source_after_a_failed_load(app: QtWidgets.QApplication, tmp_path, reopen):
+    good, bad = str(tmp_path / "a.npy"), str(tmp_path / "missing.npy")
+
+    def factory(obj):
+        if obj == bad:
+            raise OSError("no such file")
+        return small_demo()
+
+    w = ViewerWindow(ViewerViewModel(factory, demo_factory=small_demo))
+    try:
+
+        def open_again() -> bool:
+            return w.vm.load(good) if reopen == "file" else w.vm.load_demo()
+
+        assert open_again()
+        shown = w.path_edit.text()
+        assert shown == (good if reopen == "file" else "")
+        w.path_edit.setText(bad)
+        w.path_edit.returnPressed.emit()
+        assert w.vm.error is not None and w.path_edit.text() == bad  # kept, so that a typo can be corrected
+        assert open_again()
+        assert w.path_edit.text() == shown
+    finally:
+        w._timer.stop()
+        w.close()
+        w.deleteLater()
+        QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+
+
 def test_typed_level_and_path_controls(win: ViewerWindow, tmp_path):
     import numpy as np
 
     _type_into(win.level_edits["high"], "123")
     assert win.vm.pane.level_mode is LevelMode.LOCKED and need(win.vm.pane.levels)[1] == 123.0
+    _type_into(win.level_edits["high"], "1,000")
+    assert need(win.vm.pane.levels)[1] == 1000.0 and win.level_edits["high"].text() == "1000"
     np.save(tmp_path / "a.npy", np.zeros((4, 3, 5), dtype=np.float32))
     win.vm._factory = __import__("pet_projection_data_visualization.sources.loader", fromlist=["x"]).make_source
     win.path_edit.setText(f'  "{tmp_path / "a.npy"}"  ')  # Windows "Copy as path" style
     win._load_typed_path()
-    assert need(win.vm.pane.dataset).info.num_views == 4 and win.path_edit.text() == str(tmp_path / "a.npy")
+    assert need(win.vm.pane._dataset).info.num_views == 4 and win.path_edit.text() == str(tmp_path / "a.npy")
 
 
 def test_level_edits_handle_tiny_values_and_snap_back_on_rejection(app: QtWidgets.QApplication):
@@ -228,17 +271,17 @@ def test_arrow_keys_go_to_the_focused_slider_not_the_active_dimension(win: Viewe
     win.show()
     app.processEvents()
     seg = win.dim_controls["segment"]._slider
-    before = (need(win.vm.pane.selection).segment, need(win.vm.pane.selection).axial)
+    before = (need(win.vm.pane._selection).segment, need(win.vm.pane._selection).axial)
     seg.setFocus()
     _press(seg, QtCore.Qt.Key.Key_Left)
-    assert need(win.vm.pane.selection).segment == before[0] - 1 and need(win.vm.pane.selection).axial == before[1]
+    assert need(win.vm.pane._selection).segment == before[0] - 1 and need(win.vm.pane._selection).axial == before[1]
     # focus on something without its own use for arrows (here: a button), the window steps the active dimension
     button = win.dim_controls["tof"].play_button
     button.setFocus()
     _press(button, QtCore.Qt.Key.Key_Left)  # (Right would clamp: axial 3 is the last in segment -1)
-    assert need(win.vm.pane.selection).axial == before[1] - 1 and need(win.vm.pane.selection).segment == before[0] - 1
+    assert need(win.vm.pane._selection).axial == before[1] - 1 and need(win.vm.pane._selection).segment == before[0] - 1
     _press(button, QtCore.Qt.Key.Key_PageUp)
-    assert need(win.vm.pane.selection).segment == before[0]
+    assert need(win.vm.pane._selection).segment == before[0]
     from PySide6 import QtTest
 
     win.pages.setFocus()
@@ -304,7 +347,7 @@ def test_image_is_fixed_no_zoom_pan_or_menu_but_keeps_axes(win: ViewerWindow, ap
 
 
 def test_view_refits_to_the_image_when_the_slice_geometry_changes(win: ViewerWindow, app: QtWidgets.QApplication):
-    for mode in SliceMode:
+    for mode in ImageType:
         win.vm.pane.set_slice_mode(mode)
         app.processEvents()
         assert _view_range(win) == pytest.approx(_image_extent(win)), mode
@@ -495,9 +538,9 @@ def _asymmetric_source():
 @pytest.mark.parametrize(
     ("mode", "rows", "cols"),
     [
-        (SliceMode.SINOGRAM, ("view", 2, 5), ("tangential", -2, 2)),
-        (SliceMode.VIEWGRAM, ("axial", 5, 7), ("tangential", -2, 2)),
-        (SliceMode.TANGENTIAL, ("view", 2, 5), ("axial", 5, 7)),
+        (ImageType.SINOGRAM, ("view", 2, 5), ("tangential", -2, 2)),
+        (ImageType.VIEWGRAM, ("axial", 5, 7), ("tangential", -2, 2)),
+        (ImageType.TANGENTIAL, ("view", 2, 5), ("axial", 5, 7)),
     ],
 )
 def test_row_0_is_drawn_at_the_top_and_column_0_at_the_left(
@@ -539,15 +582,15 @@ def test_arrow_keys_choose_a_segment_of_the_focused_switch(win: ViewerWindow, ap
     win.show()
     app.processEvents()
     pane = win.vm.pane
-    before = pane.selection
+    before = pane._selection
     control = win.pane.line_mode_control
     control._buttons[0].setFocus()
     _press(control._buttons[0], Key.Key_Right)
-    assert pane.line_mode is LineMode.COLUMN and pane.selection == before
+    assert pane.line_mode is LineMode.COLUMN and pane._selection == before
     _press(win.focusWidget(), Key.Key_Right)
     assert pane.line_mode is LineMode.FREE
     _press(win.focusWidget(), Key.Key_Left)
-    assert pane.line_mode is LineMode.COLUMN and pane.selection == before
+    assert pane.line_mode is LineMode.COLUMN and pane._selection == before
     win.pages.setFocus()
     _press(win.pages, Key.Key_Right)  # no switch has the focus: the slice steps
-    assert pane.selection != before and pane.line_mode is LineMode.COLUMN
+    assert pane._selection != before and pane.line_mode is LineMode.COLUMN

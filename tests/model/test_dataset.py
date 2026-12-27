@@ -4,7 +4,7 @@ import dataclasses
 import numpy as np
 import pytest
 
-from fakes import CountingSource, non_tof_source, small_demo
+from fakes import CountingSource, SinogramCountingSource, non_tof_source, small_demo
 from pet_projection_data_visualization.model import ProjDataset, Selection, SliceMode, TofMode
 from pet_projection_data_visualization.sources import ArraySource
 
@@ -57,12 +57,6 @@ def test_slice_origins_are_real_bin_numbers(ds: ProjDataset):
     assert tg.indices_at(2, 3) == {"view": 2, "axial": 3}
 
 
-def test_slice_titles_mention_tof_only_for_tof_data(ds: ProjDataset):
-    assert "TOF bin 2" in ds.slice(sel(ds)).title
-    assert "sum over" in ds.slice(sel(ds, tof_mode=TofMode.SUM)).title.lower()
-    assert "TOF" not in ProjDataset(non_tof_source()).slice(Selection.initial(non_tof_source().info)).title
-
-
 def test_invalid_selection_rejected(ds: ProjDataset):
     with pytest.raises(ValueError, match="outside"):
         ds.slice(dataclasses.replace(sel(ds), view=999))
@@ -73,6 +67,13 @@ def test_invalid_selection_rejected(ds: ProjDataset):
 def test_tof_reductions_match_numpy(ds: ProjDataset, demo: ArraySource, mode, fn, segment):
     bins = np.stack([demo.get_segment(segment, k) for k in demo.info.tof_bins])
     np.testing.assert_allclose(ds.segment_array(segment, mode), fn(bins, axis=0), rtol=1e-5)
+
+
+@pytest.mark.parametrize(("mode", "expected"), [(TofMode.SUM, 2**24 + 4), (TofMode.MEAN, (2**24 + 4) / 5)])
+def test_sum_and_mean_add_up_in_float64(mode, expected):
+    bins = np.ones((5, 2, 3, 4), dtype=np.float32)
+    bins[0] = 2**24  # in float32, 2**24 + 1 is 2**24 again: the four bins of 1 would be lost
+    np.testing.assert_array_equal(ProjDataset(ArraySource({0: bins})).segment_array(0, mode), np.float32(expected))
 
 
 def test_single_bin_returns_that_bin(ds: ProjDataset, demo: ArraySource):
@@ -141,6 +142,22 @@ def test_source_returning_wrong_shape_is_rejected(demo: ArraySource):
 
     with pytest.raises(ValueError, match="expected"):
         ProjDataset(Bad()).segment_array(0, TofMode.BIN, 0)
+
+
+@pytest.mark.parametrize("part", [np.s_[:1], np.s_[:, :1]], ids=["one view", "one tangential position"])
+def test_source_returning_a_sinogram_of_the_wrong_shape_is_rejected(demo: ArraySource, part):
+    class Part(SinogramCountingSource):
+        def get_sinogram(self, segment, axial, tof_bin):
+            return super().get_sinogram(segment, axial, tof_bin)[part]  # numpy would repeat it to fill the sinogram
+
+    with pytest.raises(ValueError, match="source returned sinogram shape"):
+        ProjDataset(Part(demo)).tof_profile(0, view=3, axial=4, tangential=2)
+
+
+@pytest.mark.parametrize("tof_mode", list(TofMode))
+def test_global_range_without_finite_values_is_0_to_1(tof_mode):
+    ds = ProjDataset(ArraySource({0: np.full((3, 2, 3, 4), np.nan, dtype=np.float32)}))
+    assert ds.global_range(sel(ds, tof_mode=tof_mode)) == (0.0, 1.0)
 
 
 def test_global_range_bounds_every_slice_and_is_cached(demo: ArraySource):

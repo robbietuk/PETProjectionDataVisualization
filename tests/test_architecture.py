@@ -24,7 +24,7 @@ ALLOWED_INTERNAL = {
     "sources": {"model", "sources", "stir_interface"},  # loader reaches stir_interface lazily
     "stir_interface": {"model", "stir_interface"},
     "viewmodel": {"model", "viewmodel"},
-    "view": {"model", "viewmodel", "view"},  # no sources: demo data is injected into the view model
+    "view": {"viewmodel", "view"},  # no model, no sources: everything comes from the view model
 }
 QT = {"PySide6", "pyqtgraph"}
 
@@ -163,11 +163,12 @@ def test_composition_root_is_the_only_top_level_module_that_wires_layers():
 
 
 def test_theme_and_shared_viewmodel_logic_import_without_qt():
-    """The colour scheme (view.theme) and the shared choice/binding logic must stay Qt-free."""
+    """The colour scheme (view.theme), the readout's corner (view.readout) and the shared choice/binding logic must stay Qt-free."""
     code = (
         "import sys\n"
         f"sys.path.insert(0, {str(SRC)!r})\n"
-        "for m in ('pet_projection_data_visualization.view.theme', 'pet_projection_data_visualization.viewmodel.options',\n"
+        "for m in ('pet_projection_data_visualization.view.theme', 'pet_projection_data_visualization.view.readout',\n"
+        "          'pet_projection_data_visualization.viewmodel.options',\n"
         "          'pet_projection_data_visualization.viewmodel.bindings'):\n"
         "    __import__(m)\n"
         "bad = sorted(m for m in sys.modules if m.split('.')[0] in {'PySide6', 'pyqtgraph', 'stir'})\n"

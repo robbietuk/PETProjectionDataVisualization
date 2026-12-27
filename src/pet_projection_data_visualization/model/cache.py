@@ -78,6 +78,13 @@ class ByteBudget:
             if self.nbytes <= self.max_bytes:
                 return
 
+    def drop_unpinned(self) -> None:
+        """Drop everything that is not in use, whatever the limit."""
+        for cache in self._caches:
+            for k, *_ in cache.entries():
+                if k != cache.pinned:
+                    cache.drop(k)
+
     def make_room(self, size: int, cache: _Evictable | None = None, before: int | None = None) -> bool:
         """Whether ``size`` more bytes fit, after dropping entries of ``cache`` if that is needed and enough
         (nothing is dropped when it is not): spare ones first, then the least recently used, and

@@ -16,6 +16,8 @@ import functools
 import importlib
 import importlib.machinery
 import importlib.util
+import logging
+import math
 import os
 import sys
 import warnings
@@ -27,6 +29,7 @@ from typing import Any, TypeAlias, TypeVar
 import numpy as np
 import numpy.typing as npt
 
+from ..model.geometry import GeometryNote, ScannerGeometry
 from .gateway import ProjDataLayout, StirNotFoundError
 from .leaked_arrays import ArrayReader
 from .stir_config import (
@@ -52,6 +55,7 @@ __all__ = ["ENV_VAR", "SwigProjData", "SwigStirGateway", "import_stir"]
 StirObject: TypeAlias = Any  # pyrefly: ignore[explicit-any]  # SWIG has no types, see above
 
 _T = TypeVar("_T")
+_log = logging.getLogger(__name__)
 
 
 def _add_windows_dll_dirs(location: StirLocation) -> list[Callable[[], object]]:
@@ -71,6 +75,18 @@ def _module_dir(module: ModuleType) -> str | None:
         return None
     file = Path(os.path.abspath(f))  # noqa: PTH100 - Path.resolve() would follow links
     return str(file.parent.parent if file.name.startswith("__init__.") else file.parent)
+
+
+def _why_not_stir(module: ModuleType) -> str | None:
+    """What to tell the user if ``module`` is another module that is also called ``stir``, else None."""
+    # guardlint: ignore[attributes/no-dynamic-access] asks whether an unknown module is STIR, which has no types
+    if hasattr(module, "ProjData"):
+        return None
+    where = _module_dir(module)
+    if where is None and module.__spec__ is not None:  # a bare folder called "stir" imports without a __file__
+        where = next((str(Path(p).parent) for p in module.__spec__.submodule_search_locations or ()), None)
+    origin = "" if where is None else f", imported from {where},"
+    return f"The Python module 'stir'{origin} is not the STIR library (it has no ProjData)"
 
 
 # where stir came from after a better candidate failed: later calls need not warn about that again
@@ -93,8 +109,9 @@ def _import_from(location: StirLocation | None) -> ModuleType:
         unregister = _add_windows_dll_dirs(location)
     try:
         module = importlib.import_module("stir")
-        if not hasattr(module, "ProjData"):
-            raise ImportError("the 'stir' module found is not STIR (it has no ProjData)")
+        problem = _why_not_stir(module)
+        if problem is not None:
+            raise ImportError(problem)
     except Exception:
         for name in set(sys.modules) - before_modules:
             if name.split(".")[0] in ("stir", "_stir"):
@@ -125,7 +142,9 @@ def import_stir(
       import is skipped with a warning.
     * The packaged app has its own STIR, so it ignores the saved setting.
     * A ``stir`` that is already imported cannot be replaced (it is a compiled extension); if it comes from
-      somewhere else than the requested path a warning says which one is used.
+      somewhere else than the requested path a warning says which one is used. If it is another module of that
+      name, this is a plain ``ImportError``: choosing a STIR folder, which the viewer offers after a
+      ``StirNotFoundError``, would not help.
     """
     global _fallback_dir
     explicit = bool(extra_path and extra_path.strip())
@@ -135,6 +154,9 @@ def import_stir(
         raise StirNotFoundError(f"STIR python path does not exist: {candidates[0].location.python_dir}")
     loaded = sys.modules.get("stir")
     if loaded is not None:
+        problem = _why_not_stir(loaded)
+        if problem is not None:
+            raise ImportError(f"{problem}. Restart Python and open the file without importing that module first.")
         where = _module_dir(loaded)
         if candidates and where is not None and (explicit or where != _fallback_dir):
             path = candidates[0].location.python_dir
@@ -191,6 +213,9 @@ def probe_stir(
     importing it (importing the compiled module is slow), so (True, ...) means found, loaded when a file needs it."""
     loaded = sys.modules.get("stir")
     if loaded is not None:
+        wrong = _why_not_stir(loaded)
+        if wrong is not None:
+            return False, wrong
         return True, f"STIR loaded from {_module_dir(loaded) or 'an unknown location'}"
     explicit = bool(extra_path and extra_path.strip())
     with warnings.catch_warnings():
@@ -225,9 +250,38 @@ def _try(fn: Callable[[], _T]) -> _T | None:
     """Best-effort call for optional metadata; STIR API details vary between versions."""
     try:
         return fn()
-    # guardlint: ignore[exceptions/no-silent-fallback] only metadata() uses it: the line is left out of the details
-    except Exception:  # noqa: BLE001 - metadata only, never fatal
+    # guardlint: ignore[exceptions/no-silent-fallback] used where the caller can do without the value
+    except Exception:  # noqa: BLE001 - optional values only, never fatal
         return None
+
+
+def _ring_differences(info: StirObject, h: dict[int, float]) -> dict[int, tuple[int, int]]:
+    """The lowest and highest ring difference merged in each segment, with the sign of ``h``. Fails with older
+    versions of STIR (6.3, for one), whose Python class for the data of an opened file has no such methods."""
+    result: dict[int, tuple[int, int]] = {}
+    for seg, half in h.items():
+        low, high = int(info.get_min_ring_difference(seg)), int(info.get_max_ring_difference(seg))
+        result[seg] = (-high, -low) if (low + high) * half < 0 else (low, high)
+    return result
+
+
+def _axial_positions(
+    info: StirObject, new_bin: Callable[..., StirObject], ranges: dict[int, tuple[int, int]], ring_spacing: float
+) -> dict[int, tuple[float, ...]] | None:
+    """``get_m`` of every axial position, by segment, worked out as STIR does: each segment is centred in the
+    scanner. None if that puts compressed data where no pair of rings is. Uncompressed data that is not centred
+    on the rings gets positions half a ring off, as in STIR, which only warns about it.
+
+    ``get_m`` itself must not be called for such data, for example compressed data with one axial position
+    trimmed off: STIR then throws where Python cannot catch it, which ends the process."""
+    result: dict[int, tuple[float, ...]] = {}
+    for seg, (first, last) in ranges.items():
+        step = float(info.get_sampling_in_m(new_bin(seg, 0, first, 0)))
+        two_per_ring = step < 0.75 * ring_spacing
+        if two_per_ring and (first + last) % 2:
+            return None
+        result[seg] = tuple((axial - (first + last) / 2) * step for axial in range(first, last + 1))
+    return result
 
 
 class SwigProjData:
@@ -275,6 +329,98 @@ class SwigProjData:
             extra["TOF mashing factor"] = str(mash)
         return extra
 
+    def geometry(self) -> ScannerGeometry | GeometryNote:
+        try:
+            return self._read_geometry()
+        except Exception:  # noqa: BLE001 - an extra: whatever goes wrong, the data can still be viewed
+            _log.warning("%s: the scanner geometry could not be read", self.name, exc_info=True)
+            return GeometryNote.UNREADABLE
+
+    def _read_geometry(self) -> ScannerGeometry | GeometryNote:
+        """Read the position of every bin. On a cylindrical scanner phi, s, m and h each depend only on the
+        bin numbers they are read for here, which is not so for the other scanner types.
+
+        Depending on the version of STIR and on where the data came from, ``get_proj_data_info`` may return
+        STIR's base class in Python, which has no methods for detector and ring pairs.
+
+        Two STIR methods can end the process, which cannot be caught, so do not call them: ``get_m`` (see
+        ``_axial_positions``) and the scanner's ``get_num_transaxial_blocks``, which divides by zero for an
+        unknown scanner."""
+        info = self._pd.get_proj_data_info()
+        if type(info).__name__.startswith(("ProjDataInfoBlocksOnCylindrical", "ProjDataInfoGeneric")):
+            return GeometryNote.NOT_CYLINDRICAL  # STIR 6.5 has these types, but no ``get_scanner`` for them in Python
+        scanner = info.get_scanner()
+        try:
+            kind = str(scanner.get_scanner_geometry())
+        # guardlint: ignore[exceptions/no-silent-fallback] an old STIR has no such method, and cylindrical scanners only
+        except AttributeError:
+            kind = "Cylindrical"
+        if kind != "Cylindrical":
+            return GeometryNote.NOT_CYLINDRICAL
+        radius, spacing = float(scanner.get_effective_ring_radius()), float(scanner.get_ring_spacing())
+        rings, detectors = int(scanner.get_num_rings()), int(scanner.get_num_detectors_per_ring())
+        if min(radius, spacing, rings, detectors) <= 0:
+            return GeometryNote.MISSING
+
+        lay, new_bin = self._layout, self._stir.Bin
+        # far more bins than detectors: a wrong header, and reading the position of each could take minutes
+        if max(lay.max_view - lay.min_view, lay.max_tangential - lay.min_tangential) > 10 * detectors:
+            return GeometryNote.UNREADABLE
+        segments = range(lay.min_segment, lay.max_segment + 1)
+        view, segment = lay.min_view, 0 if 0 in segments else lay.min_segment
+        axial = lay.axial_ranges[segment][0]
+        m = _axial_positions(info, new_bin, {seg: lay.axial_ranges[seg] for seg in segments}, spacing)
+        if m is None:
+            return GeometryNote.UNREADABLE
+        tangentials = range(lay.min_tangential, lay.max_tangential + 1)
+        centre = min(tangentials, key=abs)
+        s = tuple(float(info.get_s(new_bin(segment, view, axial, t))) for t in tangentials)
+        half_chord = math.sqrt(radius**2 - s[centre - lay.min_tangential] ** 2)
+        k = None
+        if lay.max_tof > lay.min_tof:
+            k = tuple(
+                float(info.get_k(new_bin(segment, view, axial, centre, tof)))
+                for tof in range(lay.min_tof, lay.max_tof + 1)
+            )
+        h = {
+            seg: float(info.get_tantheta(new_bin(seg, view, lay.axial_ranges[seg][0], centre))) * half_chord
+            for seg in segments
+        }
+        crystals_around = _try(lambda: int(scanner.get_num_transaxial_crystals_per_block())) or 0
+        crystals_along = _try(lambda: int(scanner.get_num_axial_crystals_per_block())) or 0
+        return ScannerGeometry(
+            radius=radius,
+            ring_spacing=spacing,
+            num_rings=rings,
+            detectors_per_ring=detectors,
+            tilt=float(_try(lambda: scanner.get_intrinsic_azimuthal_tilt()) or 0.0),
+            crystals_per_block=(crystals_around, crystals_along),
+            min_view=lay.min_view,
+            phi=tuple(
+                float(info.get_phi(new_bin(segment, v, axial, centre))) for v in range(lay.min_view, lay.max_view + 1)
+            ),
+            min_tangential=lay.min_tangential,
+            s=s,
+            min_axial={seg: lay.axial_ranges[seg][0] for seg in segments},
+            m=m,
+            h=h,
+            min_tof=lay.min_tof,
+            k=k,
+            ring_differences=_try(lambda: _ring_differences(info, h)),
+        )
+
+    def _check_exists(self, segment: int, tof_bin: int, axial: int | None = None) -> None:
+        """Raise ``IndexError`` for a bin the data does not have. STIR does not check: it reads beyond its
+        tables, and with what it finds there it may allocate many GB before it fails."""
+        lay = self._layout
+        if segment not in lay.axial_ranges:
+            raise IndexError(f"segment {segment} is outside {lay.min_segment}..{lay.max_segment}")
+        if not lay.min_tof <= tof_bin <= lay.max_tof:
+            raise IndexError(f"TOF bin {tof_bin} is outside {lay.min_tof}..{lay.max_tof}")
+        lo, hi = lay.axial_ranges[segment]
+        if axial is not None and not lo <= axial <= hi:
+            raise IndexError(f"axial position {axial} is outside {lo}..{hi} of segment {segment}")
+
     def _segment_by_view(self, segment: int, tof_bin: int) -> StirObject:
         # The (segment, timing_pos) overload is declared on ProjData *and* overridden by every subclass
         # (ProjDataInMemory, ProjDataFromStream, ...). The SegmentIndices overload is an inline on ProjData
@@ -287,6 +433,7 @@ class SwigProjData:
 
     def read_sinogram(self, segment: int, axial: int, tof_bin: int) -> npt.NDArray[np.float32]:
         """One sinogram (views, tangential), via ``ProjData.get_sinogram(ax_pos, segment, False, timing_pos)``."""
+        self._check_exists(segment, tof_bin, axial)
         sino = self._pd.get_sinogram(axial, segment, False, tof_bin)
         arr = self._arrays.read(sino.as_array)
         lay = self._layout
@@ -299,12 +446,13 @@ class SwigProjData:
         return arr
 
     def read_segment(self, segment: int, tof_bin: int) -> npt.NDArray[np.float32]:
+        self._check_exists(segment, tof_bin)
         seg = self._segment_by_view(segment, tof_bin)
         lay = self._layout
         a_lo, a_hi = lay.axial_ranges[segment]
         # read at most once: a cheap stand-in for the segment in the reader's trial, and for the axis check
         first_sinogram = functools.cache(lambda: seg.get_sinogram(a_lo))
-        arr = self._arrays.read(seg.as_array, trial=lambda: first_sinogram().as_array())
+        arr = self._arrays.read(seg.as_array, trial=lambda: first_sinogram().as_array)
         expected = (lay.max_view - lay.min_view + 1, a_hi - a_lo + 1, lay.max_tangential - lay.min_tangential + 1)
         if arr.shape != expected:
             raise RuntimeError(
@@ -343,6 +491,11 @@ class SwigStirGateway:
         try:
             pd = self._stir.ProjData.read_from_file(name)
         except RuntimeError as exc:  # STIR reports I/O problems as RuntimeError
+            if "," in name and Path(name).exists():
+                raise OSError(
+                    f"STIR could not read '{name}'. It looks for a file named by the part before the first comma, "
+                    f"so rename the file or folder without the comma. STIR's message: {exc}"
+                ) from exc
             raise OSError(f"STIR could not read '{name}': {exc}") from exc
         return SwigProjData(self._stir, pd, name)
 

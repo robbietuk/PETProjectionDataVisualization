@@ -13,8 +13,13 @@ import pytest
 
 from fakes import non_tof_source, small_demo
 from helpers import as_is, need
-from pet_projection_data_visualization.model import SliceMode, TofMode
-from pet_projection_data_visualization.viewmodel import LevelMode, ViewerViewModel, observed_names
+from pet_projection_data_visualization.viewmodel import (
+    ImageType,
+    LevelMode,
+    TofDisplay,
+    ViewerViewModel,
+    observed_names,
+)
 
 
 class _Meta(type):
@@ -155,19 +160,19 @@ def test_timer_follows_playing_and_fps(window_module):
     h.vm.pane.set_playing(True)
     assert h.timer.calls == [("start", (250,))]  # 4 fps by default
     h.timer.calls.clear()
-    h.vm.pane.set_tof_mode(TofMode.SUM)
+    h.vm.pane.set_tof_mode(TofDisplay.SUM)
     assert "stop" in h.timer.names()
 
 
 def test_timer_callback_ticks_the_view_model(window_module):
     h = Harness(window_module, small_demo())
     h.win._on_timer()  # not playing: a stale timer event does nothing
-    assert need(h.vm.pane.selection).tof == 2
+    assert need(h.vm.pane._selection).tof == 2
     h.vm.pane.set_playing(True)
-    before = need(h.vm.pane.selection).tof
+    before = need(h.vm.pane._selection).tof
     h.win._on_timer()
-    assert need(h.vm.pane.selection).tof == (before + 1) % 5
-    assert h.marker[-1] == need(h.vm.pane.selection).tof
+    assert need(h.vm.pane._selection).tof == (before + 1) % 5
+    assert h.marker[-1] == need(h.vm.pane._selection).tof
 
 
 def test_mouse_move_inside_the_plot_drives_hover_and_profile(window_module):
@@ -274,7 +279,7 @@ def test_locked_levels_pin_the_colour_bar_range_and_adaptive_frees_it(window_mod
     locked = h.vm.pane.levels
     on_screen = (min(-0.5, need(locked)[0]), max(2.5, need(locked)[1]), 0)
     assert ranges[-1] == on_screen  # locked from the screen: the axis the user sees stays
-    h.vm.pane.set_slice_mode(SliceMode.VIEWGRAM)  # views are the stepped index in viewgram mode
+    h.vm.pane.set_slice_mode(ImageType.VIEWGRAM)  # views are the stepped index in viewgram mode
     for v in range(4):
         h.vm.pane.set_value("view", v)
     assert ranges == [on_screen] and h.vm.pane.levels == locked  # never un-pinned; unchanged levels are not re-sent
@@ -340,8 +345,8 @@ def test_commands_from_widgets_go_through_the_wait_cursor_wrapper(window_module)
     window_module.QtWidgets.QApplication = types.SimpleNamespace(
         setOverrideCursor=lambda c: cursor.append("busy"), restoreOverrideCursor=lambda: cursor.append("done")
     )
-    h.win._run(h.vm.pane.set_slice_mode, SliceMode.VIEWGRAM)
-    assert cursor == ["busy", "done"] and h.vm.pane.slice_mode is SliceMode.VIEWGRAM
+    h.win._run(h.vm.pane.set_slice_mode, ImageType.VIEWGRAM)
+    assert cursor == ["busy", "done"] and h.vm.pane.slice_mode is ImageType.VIEWGRAM
 
 
 def test_wait_cursor_is_restored_even_when_a_command_raises(window_module):
@@ -372,7 +377,7 @@ def test_toolbar_rows_reach_the_widgets_and_the_image_axes_are_hidden(window_mod
     assert visible == {"segment": True, "axial": True, "view": False, "tangential": False, "tof": True}
     h.vm.pane.toggle_play_axis("segment")
     assert seen["segment"][5] is True and seen["tof"][5] is False
-    h.vm.pane.set_slice_mode(SliceMode.VIEWGRAM)
+    h.vm.pane.set_slice_mode(ImageType.VIEWGRAM)
     assert visible["axial"] is False and visible["view"] is True
 
 
@@ -390,7 +395,7 @@ def test_space_hint_follows_the_play_target(window_module):
     texts, enabled = [], []
     h.win.space_hint.setText = texts.append
     h.win.space_hint.setEnabled = enabled.append
-    h.vm.pane.set_tof_mode(TofMode.SUM)
+    h.vm.pane.set_tof_mode(TofDisplay.SUM)
     assert texts[-1] == "Space plays the TOF bin" and enabled[-1] is False
     h.vm.pane.toggle_play_axis("axial")
     assert texts[-1] == "Space pauses the axial position" and enabled[-1] is True

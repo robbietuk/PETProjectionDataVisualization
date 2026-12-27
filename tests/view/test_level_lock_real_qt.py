@@ -11,11 +11,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6 import QtCore, QtTest, QtWidgets
 
-from fakes import small_demo
+from fakes import one_value_at_axial_0, small_demo
 from helpers import as_is, need
-from pet_projection_data_visualization.model import SliceMode, TofMode
 from pet_projection_data_visualization.view.window import ViewerWindow
-from pet_projection_data_visualization.viewmodel import LevelMode, ViewerViewModel
+from pet_projection_data_visualization.viewmodel import ImageType, LevelMode, TofDisplay, ViewerViewModel
 
 Key = QtCore.Qt.Key
 
@@ -46,7 +45,7 @@ def win(shown_window: ViewerWindow, app: QtWidgets.QApplication):
     vm.pane.set_playing(False)
     vm.pane.set_log_display(False)
     assert vm.load(small_demo())
-    assert vm.pane.level_mode is LevelMode.ADAPTIVE and vm.pane.slice_mode is SliceMode.SINOGRAM
+    assert vm.pane.level_mode is LevelMode.ADAPTIVE and vm.pane.slice_mode is ImageType.SINOGRAM
     app.processEvents()
     yield shown_window
     vm.pane.set_playing(False)
@@ -76,6 +75,17 @@ def test_toggle_drives_the_view_model_and_follows_it(win: ViewerWindow):
     assert win.level_control.choice() is LevelMode.LOCKED
 
 
+@pytest.mark.filterwarnings("error::RuntimeWarning")
+@pytest.mark.parametrize("value", [0.0, 5.0, 1e-30, 1e-37])
+def test_the_switch_goes_back_on_a_slice_of_one_value_which_draws_without_warnings(win: ViewerWindow, value):
+    assert win.vm.load(one_value_at_axial_0(value))
+    win.vm.pane.set_value("axial", 0)
+    win.grab()  # paints the image
+    _button(win, LevelMode.LOCKED).click()
+    assert win.vm.pane.level_mode is LevelMode.ADAPTIVE and win.level_control.choice() is LevelMode.ADAPTIVE
+    assert _button(win, LevelMode.ADAPTIVE).isChecked() and not _button(win, LevelMode.LOCKED).isChecked()
+
+
 def test_toggle_has_an_accessible_name_and_tooltip(win: ViewerWindow):
     assert "adaptive or locked" in win.level_control.accessibleName()
     assert "(L)" in win.level_control.toolTip() and "Locked" in win.level_control.toolTip()
@@ -83,20 +93,20 @@ def test_toggle_has_an_accessible_name_and_tooltip(win: ViewerWindow):
 
 
 def test_colour_bar_is_identical_while_stepping_views_when_locked(win: ViewerWindow):
-    win.vm.pane.set_slice_mode(SliceMode.VIEWGRAM)  # views are the stepped index here
+    win.vm.pane.set_slice_mode(ImageType.VIEWGRAM)  # views are the stepped index here
     _button(win, LevelMode.LOCKED).click()
     locked = _colour_bar(win)
     assert locked[0] == pytest.approx(win.vm.pane.levels, rel=0, abs=0)
-    for view in range(need(win.vm.pane.dataset).info.num_views):
+    for view in range(need(win.vm.pane._dataset).info.num_views):
         win.vm.pane.set_value("view", view)
         QtWidgets.QApplication.processEvents()
         assert _colour_bar(win) == locked, view
         assert float(win.level_edits["high"].text()) == pytest.approx(locked[0][1], rel=1e-5)
     for cmd in (
-        lambda: win.vm.pane.set_tof_mode(TofMode.SUM),
-        lambda: win.vm.pane.set_slice_mode(SliceMode.TANGENTIAL),
+        lambda: win.vm.pane.set_tof_mode(TofDisplay.SUM),
+        lambda: win.vm.pane.set_slice_mode(ImageType.TANGENTIAL),
         lambda: win.vm.pane.step("segment", 1),
-        lambda: win.vm.pane.set_tof_mode(TofMode.BIN),
+        lambda: win.vm.pane.set_tof_mode(TofDisplay.BIN),
     ):
         cmd()
         QtWidgets.QApplication.processEvents()
@@ -104,9 +114,9 @@ def test_colour_bar_is_identical_while_stepping_views_when_locked(win: ViewerWin
 
 
 def test_colour_bar_moves_with_the_slice_when_adaptive(win: ViewerWindow):
-    win.vm.pane.set_slice_mode(SliceMode.VIEWGRAM)
+    win.vm.pane.set_slice_mode(ImageType.VIEWGRAM)
     levels = set()
-    for view in range(need(win.vm.pane.dataset).info.num_views):
+    for view in range(need(win.vm.pane._dataset).info.num_views):
         win.vm.pane.set_value("view", view)
         levels.add(tuple(win.pane.hist.getLevels()))
     assert len(levels) > 1
@@ -145,7 +155,7 @@ def test_typing_a_level_while_locked_keeps_the_lock(win: ViewerWindow):
 def test_global_range_button_locks_at_the_data_set_range(win: ViewerWindow):
     win.global_button.click()
     assert win.vm.pane.level_mode is LevelMode.LOCKED
-    assert win.vm.pane.levels == need(win.vm.pane.dataset).global_range(need(win.vm.pane.selection))
+    assert win.vm.pane.levels == need(win.vm.pane._dataset).global_range(need(win.vm.pane._selection))
     assert win.level_control.choice() is LevelMode.LOCKED
 
 

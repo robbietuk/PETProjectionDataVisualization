@@ -13,6 +13,7 @@ from typing import Protocol, runtime_checkable
 import numpy as np
 import numpy.typing as npt
 
+from .geometry import GeometryNote, ScannerGeometry
 from .header import HeaderReport
 
 
@@ -37,6 +38,9 @@ class ProjDataInfo:
     max_tof: int = 0
     # free-form (label, value) pairs shown in the info panel, e.g. scanner name
     extra: dict[str, str] = field(default_factory=dict)
+    # where the bins lie in the scanner, if known; otherwise ``geometry_note`` says why not
+    geometry: ScannerGeometry | None = None
+    geometry_note: GeometryNote = GeometryNote.MISSING
     header: HeaderReport | None = None  # for data described by a text header that was checked
 
     @property
@@ -66,6 +70,18 @@ class ProjDataInfo:
     @property
     def is_tof(self) -> bool:
         return self.num_tof_bins > 1
+
+    def geometry_fits(self) -> bool:
+        """Has ``geometry`` an entry for exactly the bins of this data?"""
+        g = self.geometry
+        return g is not None and (
+            (g.min_view, len(g.phi)) == (self.min_view, self.num_views)
+            and (g.min_tangential, len(g.s)) == (self.min_tangential, self.num_tangential)
+            and {seg: (g.min_axial[seg], len(m)) for seg, m in g.m.items()}
+            == {seg: (lo, hi - lo + 1) for seg, (lo, hi) in self.axial_ranges.items()}
+            and (g.k is not None) == self.is_tof
+            and (g.k is None or (g.min_tof, len(g.k)) == (self.min_tof, self.num_tof_bins))
+        )
 
     def axial_range(self, segment: int) -> tuple[int, int]:
         return self.axial_ranges[segment]

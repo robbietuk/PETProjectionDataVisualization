@@ -4,10 +4,15 @@
 import numpy as np
 import pytest
 
-from fakes import CountingSource, non_tof_source, small_demo
+from fakes import CountingSource, non_tof_source, one_value_at_axial_0, small_demo
 from helpers import as_is, need
-from pet_projection_data_visualization.model import SliceMode, TofMode
-from pet_projection_data_visualization.viewmodel import LEVEL_MODE_OPTIONS, LevelMode, ViewerViewModel
+from pet_projection_data_visualization.viewmodel import (
+    LEVEL_MODE_OPTIONS,
+    ImageType,
+    LevelMode,
+    TofDisplay,
+    ViewerViewModel,
+)
 from pet_projection_data_visualization.viewmodel.formatting import format_level_lock
 
 
@@ -19,7 +24,7 @@ def make_vm(source=None):
 
 def drop_caches(vm: ViewerViewModel):
     """Forget every cached read so the next slice has to come from the (failing) source."""
-    for cache in (need(vm.pane.dataset)._raw, need(vm.pane.dataset)._reduced, need(vm.pane.dataset)._sinograms):
+    for cache in (need(vm.pane._dataset)._raw, need(vm.pane._dataset)._reduced, need(vm.pane._dataset)._sinograms):
         cache.clear()
 
 
@@ -36,16 +41,16 @@ def every_navigation(vm: ViewerViewModel):
         ("segment back", lambda: vm.pane.step("segment", -2)),
         ("TOF bin", lambda: vm.pane.set_value("tof", 0)),
         ("TOF step", lambda: vm.pane.step("tof", 3)),
-        ("viewgram", lambda: vm.pane.set_slice_mode(SliceMode.VIEWGRAM)),
+        ("viewgram", lambda: vm.pane.set_slice_mode(ImageType.VIEWGRAM)),
         ("view", lambda: vm.pane.set_value("view", 0)),
         ("view step", lambda: vm.pane.step_active(5)),
-        ("tangential mode", lambda: vm.pane.set_slice_mode(SliceMode.TANGENTIAL)),
+        ("tangential mode", lambda: vm.pane.set_slice_mode(ImageType.TANGENTIAL)),
         ("tangential", lambda: vm.pane.set_value("tangential", -6)),
-        ("TOF sum", lambda: vm.pane.set_tof_mode(TofMode.SUM)),
-        ("TOF mean", lambda: vm.pane.set_tof_mode(TofMode.MEAN)),
-        ("TOF max", lambda: vm.pane.set_tof_mode(TofMode.MAX)),
-        ("TOF bin mode", lambda: vm.pane.set_tof_mode(TofMode.BIN)),
-        ("sinogram", lambda: vm.pane.set_slice_mode(SliceMode.SINOGRAM)),
+        ("TOF sum", lambda: vm.pane.set_tof_mode(TofDisplay.SUM)),
+        ("TOF mean", lambda: vm.pane.set_tof_mode(TofDisplay.MEAN)),
+        ("TOF max", lambda: vm.pane.set_tof_mode(TofDisplay.MAX)),
+        ("TOF bin mode", lambda: vm.pane.set_tof_mode(TofDisplay.BIN)),
+        ("sinogram", lambda: vm.pane.set_slice_mode(ImageType.SINOGRAM)),
         (
             "play",
             lambda: (
@@ -106,11 +111,11 @@ def test_locked_levels_do_not_change_during_playback():
     locked = vm.pane.levels
     vm.pane.set_playing(True)
     bins = set()
-    for _ in range(2 * need(vm.pane.dataset).info.num_tof_bins):
+    for _ in range(2 * need(vm.pane._dataset).info.num_tof_bins):
         vm.pane.tick()
-        bins.add(need(vm.pane.selection).tof)
+        bins.add(need(vm.pane._selection).tof)
         assert vm.pane.levels == locked
-    assert len(bins) == need(vm.pane.dataset).info.num_tof_bins
+    assert len(bins) == need(vm.pane._dataset).info.num_tof_bins
 
 
 def test_toggle_flips_between_adaptive_and_locked():
@@ -176,7 +181,7 @@ def test_rejected_edit_while_locked_keeps_lock_and_values():
 def test_lock_to_global_range_locks_and_stays_put_across_tof_modes():
     vm = make_vm()
     vm.pane.lock_global_range()
-    lo, hi = need(vm.pane.dataset).global_range(need(vm.pane.selection))
+    lo, hi = need(vm.pane._dataset).global_range(need(vm.pane._selection))
     assert vm.pane.level_mode is LevelMode.LOCKED and vm.pane.levels == (lo, hi)
     for name, cmd in every_navigation(vm):  # includes Sum, whose own global range is larger
         cmd()
@@ -188,7 +193,7 @@ def test_global_range_while_locked_replaces_the_lock():
     vm.pane.set_manual_levels(1.0, 2.0)
     vm.pane.lock_global_range()
     assert (
-        vm.pane.levels == need(vm.pane.dataset).global_range(need(vm.pane.selection))
+        vm.pane.levels == need(vm.pane._dataset).global_range(need(vm.pane._selection))
         and vm.pane.level_mode is LevelMode.LOCKED
     )
 
@@ -222,6 +227,46 @@ def test_negative_locked_levels_still_give_a_valid_log_range():
     vm.pane.set_log_display(True)
     lo, hi = need(vm.pane.levels)
     assert lo == 0.0 and hi > lo and vm.pane.level_mode is LevelMode.LOCKED
+
+
+# ---- slices without a range ----------------------------------------------------------------------------
+@pytest.mark.parametrize("log_display", [False, True])
+@pytest.mark.parametrize("value", [0.0, 5.0, -5.0, np.nan])
+def test_a_slice_of_one_value_has_no_range_to_lock(value, log_display):
+    vm = make_vm(one_value_at_axial_0(value))
+    vm.pane.set_log_display(log_display)
+    vm.pane.set_value("axial", 0)
+    notes = []
+    vm.pane.subscribe(notes.append)
+    vm.pane.toggle_level_lock()
+    assert vm.pane.level_mode is LevelMode.ADAPTIVE and "not locked" in vm.status
+    assert "level_mode" in notes[-1]  # the Adaptive | Locked switch goes back
+    vm.pane.set_value("axial", 1)
+    assert need(vm.pane.levels)[1] == slice_range(vm)[1]  # not saturated
+    vm.pane.toggle_level_lock()
+    assert vm.pane.level_mode is LevelMode.LOCKED
+
+
+def test_an_empty_slice_is_drawn_from_0_to_1():
+    vm = make_vm(one_value_at_axial_0(0.0))
+    vm.pane.set_value("axial", 0)
+    assert vm.pane.levels == (0.0, 1.0)
+
+
+def test_levels_can_still_be_typed_on_an_empty_slice_and_a_lock_survives_it():
+    vm = make_vm(one_value_at_axial_0(0.0))
+    vm.pane.set_value("axial", 0)
+    vm.pane.set_level_bounds(high=150.0)
+    assert vm.pane.level_mode is LevelMode.LOCKED and vm.pane.levels == (0.0, 150.0)
+    vm.pane.set_value("axial", 1)
+    vm.pane.set_value("axial", 0)
+    assert vm.pane.level_mode is LevelMode.LOCKED and vm.pane.levels == (0.0, 150.0)
+
+
+def test_global_range_of_empty_data_is_0_to_1():
+    vm = make_vm(one_value_at_axial_0(0.0, others=0.0))
+    vm.pane.lock_global_range()
+    assert vm.pane.level_mode is LevelMode.LOCKED and vm.pane.levels == (0.0, 1.0)
 
 
 # ---- unlocking -----------------------------------------------------------------------------------------
@@ -273,14 +318,14 @@ def test_failed_read_while_locked_keeps_the_lock_and_the_values():
     vm.pane.set_manual_levels(1.0, 2.0)
     drop_caches(vm)
     src.fail = True
-    before = vm.pane.selection
+    before = vm.pane._selection
     vm.pane.set_value("segment", 1)
-    vm.pane.set_tof_mode(TofMode.SUM)
-    assert vm.error and vm.pane.selection == before
+    vm.pane.set_tof_mode(TofDisplay.SUM)
+    assert vm.error and vm.pane._selection == before
     assert vm.pane.level_mode is LevelMode.LOCKED and vm.pane.levels == (1.0, 2.0)
     src.fail = False
     vm.pane.set_value("segment", 1)
-    assert need(vm.pane.selection).segment == 1 and vm.pane.levels == (1.0, 2.0)
+    assert need(vm.pane._selection).segment == 1 and vm.pane.levels == (1.0, 2.0)
 
 
 def test_failed_unlock_stays_locked():

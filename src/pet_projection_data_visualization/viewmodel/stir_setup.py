@@ -8,7 +8,9 @@ The real work (testing an import, writing the config file, restarting) is inject
 
 from __future__ import annotations
 
-import sys
+from collections.abc import Generator
+from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
@@ -18,6 +20,13 @@ from .observable import ObservableObject, Observed
 
 
 class StirSetupService(Protocol):
+    """Each ``path`` may start with ``~``, for the home folder."""
+
+    @property
+    def python_version(self) -> str:
+        """The Python that STIR has to be built for, such as "3.12"."""
+        ...
+
     def initial_path(self) -> str:
         """The path to show first (the one tried, if any), or ""."""
         ...
@@ -36,36 +45,45 @@ class StirSetupService(Protocol):
         ...
 
 
-PYTHON_VERSION = f"{sys.version_info.major}.{sys.version_info.minor}"
-
 EXPLANATION = (
     "The viewer uses STIR to open {name}, but couldn't load it. Choose the folder where STIR is installed. "
     "The viewer remembers it for next time."
 )
 
-# (question, answer) pairs shown under the path
-HOW_TO: tuple[tuple[str, str], ...] = (
-    (
-        "Installed with conda?",
+
+def _how_to(python_version: str) -> tuple[tuple[str, str], ...]:
+    """(question, answer) pairs shown under the path."""
+    return (
         (
-            "Choose the environment's folder, for example ~/miniforge3/envs/stir. "
-            "To see where yours is, run: conda env list"
+            "Installed with conda?",
+            (
+                "Choose the environment's folder, for example ~/miniforge3/envs/stir. "
+                "To see where yours is, run: conda env list"
+            ),
         ),
-    ),
-    ("Built it yourself?", "Choose the folder you installed STIR to (CMAKE_INSTALL_PREFIX)."),
-    (
-        "Don't have STIR yet?",
+        ("Built it yourself?", "Choose the folder you installed STIR to (CMAKE_INSTALL_PREFIX)."),
         (
-            f"Install it for Python {PYTHON_VERSION}, which this viewer uses: "
-            f"conda create -n stir -c conda-forge python={PYTHON_VERSION} stir"
+            "Don't have STIR yet?",
+            (
+                f"Install it for Python {python_version}, which this viewer uses: "
+                f"conda create -n stir -c conda-forge python={python_version} stir"
+            ),
         ),
-    ),
-)
+    )
+
+
+@dataclass(frozen=True)
+class StirSetupResult:
+    """What the window shows about the last Test or Save."""
+
+    ok: bool
+    message: str
 
 
 class StirSetupViewModel(ObservableObject):
     path: Observed[str] = Observed("")
-    result: Observed[StirCheck | None] = Observed(None)  # the last Test (or failed Save) result
+    result: Observed[StirSetupResult | None] = Observed(None)  # the last Test (or failed Save) result
+    testing: Observed[bool] = Observed(False)  # Test or Save is at work; ``result`` is still the previous one
     saved_path: Observed[str | None] = Observed(None)  # set by a successful Save
 
     def __init__(self, service: StirSetupService, file: str, problem: str | None = None) -> None:
@@ -74,10 +92,10 @@ class StirSetupViewModel(ObservableObject):
         self._service = service
         self.file = file
         self.explanation = EXPLANATION.format(name=Path(file).name or file)
-        self.how_to = HOW_TO
+        self.how_to = _how_to(service.python_version)
         self.path = service.initial_path()
         if problem is not None:
-            self.result = StirCheck(False, f"STIR didn't load. Details: {problem}")
+            self.result = StirSetupResult(False, f"STIR didn't load. Details: {problem}")
 
     def set_path(self, text: str) -> None:
         """The user typed or browsed; an old Test result no longer applies."""
@@ -85,29 +103,37 @@ class StirSetupViewModel(ObservableObject):
             self.path = text
             self.result = None
 
-    def test(self) -> StirCheck:
-        path = clean_path(self.path)
-        check = self._service.test(path)
+    @contextmanager
+    def _test_running(self) -> Generator[None, None, None]:
+        """``testing`` is announced before the work starts, and its end together with the new result."""
+        self.testing = True
         with self.transaction():
-            self.result = check
-            self._mark_changed("result")  # re-announced even if unchanged: the view showed "Testing..." meanwhile
-        return check
+            try:
+                yield
+            finally:
+                self.testing = False
+
+    def test(self) -> StirSetupResult:
+        path = clean_path(self.path)
+        with self._test_running():
+            check = self._service.test(path)
+            result = self.result = StirSetupResult(check.ok, check.message)
+        return result
 
     def save(self) -> bool:
         """Test, then store the path if STIR imports from it. Returns True when saved (the window closes)."""
         path = clean_path(self.path)
-        with self.transaction():
-            self._mark_changed("result")
+        with self._test_running():
             check = self._service.test(path)
             if not check.ok:
-                self.result = StirCheck(False, f"Not saved. {check.message}", check.version_mismatch)
+                self.result = StirSetupResult(False, f"Not saved. {check.message}")
                 return False
             try:
                 where = self._service.save(path)
             except OSError as exc:
-                self.result = StirCheck(False, f"STIR works, but your choice couldn't be saved: {exc}")
+                self.result = StirSetupResult(False, f"STIR works, but your choice couldn't be saved: {exc}")
                 return False
-            self.result = StirCheck(True, f"Saved in {where}.")
+            self.result = StirSetupResult(True, f"Saved in {where}.")
             self.saved_path = path
         return True
 

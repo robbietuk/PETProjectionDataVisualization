@@ -5,10 +5,28 @@
 from __future__ import annotations
 
 import math
-import os
+import re
 from pathlib import Path
 
-from ..model import HeaderReport, ProjDataInfo, Selection, SliceImage, SliceMode, SliceStats, TofMode
+from ..model import (
+    ARRAY_FILE_TYPES,
+    FILE_TYPES,
+    INTERFILE,
+    HeaderReport,
+    ProjDataInfo,
+    Selection,
+    SliceImage,
+    SliceMode,
+    SliceStats,
+    TofMode,
+)
+
+# what the view says about opening a file
+FILE_DIALOG_FILTER = f"Projection data ({' '.join(f'*{suffix}' for suffix in FILE_TYPES)});;All files (*)"
+PATH_PLACEHOLDER = f"path to {' / '.join(FILE_TYPES)}"
+EMPTY_PAGE_HINT = (
+    f"Open an Interfile header ({INTERFILE}), a {'/'.join(ARRAY_FILE_TYPES)} array, or try the synthetic TOF demo."
+)
 
 
 def describe_dataset(info: ProjDataInfo) -> str:
@@ -66,7 +84,10 @@ def describe_header_check(header: HeaderReport | None, misread: bool) -> str:
     return "\n".join(f"- {part}" for part in parts)
 
 
-_FORMAT_BY_SUFFIX = {".hs": "Interfile (read with STIR)", ".npy": "numpy .npy", ".npz": "numpy .npz"}
+_FORMAT_BY_SUFFIX = {
+    INTERFILE: "Interfile (read with STIR)",
+    **{suffix: f"numpy {suffix}" for suffix in ARRAY_FILE_TYPES},
+}
 
 
 def describe_format(info: ProjDataInfo, path: str = "") -> str:
@@ -103,23 +124,53 @@ def dataset_summary(info: ProjDataInfo) -> str:
     )
 
 
-def describe_slice(image: SliceImage, stats: SliceStats) -> str:
+_SLICE_NAME = {
+    SliceMode.SINOGRAM: "Sinogram",
+    SliceMode.VIEWGRAM: "Viewgram",
+    SliceMode.TANGENTIAL: "Tangential slice",
+}
+
+
+def slice_title(info: ProjDataInfo, sel: Selection) -> str:
+    """The title over the image, e.g. ``Sinogram  segment 0, axial 3, TOF bin 2``."""
+    fixed = sel.active_dimension
+    title = f"{_SLICE_NAME[sel.slice_mode]}  segment {sel.segment}, {fixed} {sel.get(fixed)}"
+    if not info.is_tof:
+        return title
+    if sel.tof_mode is TofMode.BIN:
+        return f"{title}, TOF bin {sel.tof}"
+    return f"{title}, {sel.tof_mode.name.lower()} over tof bins"
+
+
+def describe_slice(title: str, image: SliceImage, stats: SliceStats) -> str:
     rows, cols = image.shape
+    pixels_exact = max(abs(stats.minimum), abs(stats.maximum)) <= _EXACT_PIXEL
+    total = format_count(stats.total, _EXACT_SUM if pixels_exact else _EXACT_PIXEL)
     return "\n".join(
         [
-            f"Current slice  ({image.title})",
+            f"Current slice  ({title})",
             f"shape:       {rows} x {cols}  ({image.row_axis} x {image.col_axis})",
-            f"min / max:   {stats.minimum:.6g} / {stats.maximum:.6g}",
-            f"mean / std:  {stats.mean:.6g} / {stats.std:.6g}",
-            f"sum:         {stats.total:.6g}",
+            f"min / max:   {format_count(stats.minimum)} / {format_count(stats.maximum)}",
+            f"mean / std:  {format_count(stats.mean)} / {format_count(stats.std)}",
+            f"sum:         {total}",
             f"non-zero:    {100 * stats.nonzero_fraction:.1f} %",
         ]
     )
 
 
+_EXACT_PIXEL = 2.0**24  # float32, which the pixels are, holds every whole number up to here
+_EXACT_SUM = 2.0**53  # and float64, which they are added up in, up to here
+
+
+def format_count(value: float, exact_up_to: float = _EXACT_PIXEL) -> str:
+    """``value`` with every digit if it is a whole number of at most ``exact_up_to``, else with 6 digits.
+    Larger whole numbers may have been rounded already, so all their digits would look exact without being so."""
+    return f"{value:.0f}" if value.is_integer() and abs(value) <= exact_up_to else f"{value:.6g}"
+
+
 def format_pixel(image: SliceImage, row: int, col: int, value: float) -> str:
     idx = image.indices_at(row, col)
-    return f"{image.row_axis} {idx[image.row_axis]}, {image.col_axis} {idx[image.col_axis]}:  {value:.6g}"
+    return f"{image.row_axis} {idx[image.row_axis]}, {image.col_axis} {idx[image.col_axis]}:  {format_count(value)}"
 
 
 def format_readout(
@@ -141,12 +192,12 @@ def format_readout(
             if sel.tof_mode is TofMode.BIN
             else ("TOF", f"{sel.tof_mode.name.capitalize()} of {info.num_tof_bins} bins")
         )
-    lines.append(("Value", f"{value:.6g}"))
+    lines.append(("Value", format_count(value)))
     return tuple(lines)
 
 
 def format_profile_title(segment: int, view: int, axial: int, tangential: int, total: float) -> str:
-    return f"segment {segment}, view {view}, axial {axial}, tangential {tangential}   (sum {total:.6g})"
+    return f"segment {segment}, view {view}, axial {axial}, tangential {tangential}   (sum {format_count(total)})"
 
 
 def _short(value: float) -> str:
@@ -196,10 +247,18 @@ def format_number(value: float) -> str:
     return f"{float(value):.6g}"
 
 
+# 1,000 or -1,234,567.8. A group of thousands never starts with 0, so 0,125 is not one.
+_WITH_THOUSANDS_SEPARATORS = re.compile(r"[+-]?[1-9]\d{0,2}(,\d{3})+(\.\d*)?")
+
+
 def parse_number(text: str) -> float | None:
-    """The finite float in ``text`` (``1e-8``, ``-3``, `` 2.5 ``), or None if it is not one."""
+    """The finite float in ``text`` (``1e-8``, ``-3``, `` 2.5 ``), or None if it is not one.
+
+    Commas that separate groups of three digits are thousands separators (``1,000`` is 1000). Any other single
+    comma is a decimal comma (``1,5`` and ``0,125``), also in scientific notation (``1,234e-5``)."""
     try:
-        value = float(text.strip().replace(",", "."))
+        text = text.strip()
+        value = float(text.replace(",", "" if _WITH_THOUSANDS_SEPARATORS.fullmatch(text) else "."))
     # guardlint: ignore[exceptions/no-silent-fallback] None says that it is not a number, and the caller handles that
     except (ValueError, AttributeError):
         return None
@@ -207,9 +266,8 @@ def parse_number(text: str) -> float | None:
 
 
 def clean_path(text: str) -> str:
-    """Normalise a typed or pasted path: strip whitespace and one pair of surrounding quotes, expand ``~``."""
+    """Normalise a typed or pasted path: strip whitespace and one pair of surrounding quotes."""
     text = (text or "").strip()
     if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
         text = text[1:-1].strip()
-    # not Path.expanduser(), which raises for an unknown user and also rewrites the rest of the path
-    return os.path.expanduser(text) if text else ""  # noqa: PTH111 - see above
+    return text

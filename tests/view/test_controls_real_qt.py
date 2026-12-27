@@ -28,12 +28,22 @@ from PySide6.QtTest import QTest
 
 from fakes import small_demo
 from helpers import need
-from pet_projection_data_visualization.model import SliceMode, TofMode
+from pet_projection_data_visualization.model import SliceMode
 from pet_projection_data_visualization.sources import ArraySource
 from pet_projection_data_visualization.view.styling import apply_theme
 from pet_projection_data_visualization.view.theme import DARK
 from pet_projection_data_visualization.view.window import ViewerWindow
-from pet_projection_data_visualization.viewmodel import LevelMode, LineMode, PlayMode, ViewerViewModel
+from pet_projection_data_visualization.viewmodel import (
+    EMPTY_PAGE_HINT,
+    FILE_DIALOG_FILTER,
+    PATH_PLACEHOLDER,
+    ImageType,
+    LevelMode,
+    LineMode,
+    PlayMode,
+    TofDisplay,
+    ViewerViewModel,
+)
 
 LEFT = QtCore.Qt.MouseButton.LeftButton
 Key = QtCore.Qt.Key
@@ -210,7 +220,7 @@ def _assert_shows_the_selected_slice(win: ViewerWindow) -> None:
     """The view model's image, and the pixels drawn on the window, are the selected slice of the source data."""
     __tracebackhide__ = True
     pane, source = win.vm.pane, small_demo()
-    sel, image = need(pane.selection), need(pane.image)
+    sel, image = need(pane._selection), need(pane.image)
     segment = source.get_segment(sel.segment, sel.tof)  # views x axial positions x tangential positions
     first = source.info.axial_range(sel.segment)[0]
     expected = {
@@ -223,7 +233,9 @@ def _assert_shows_the_selected_slice(win: ViewerWindow) -> None:
 
 
 # ---- choosing the slice ----------------------------------------------------------------------------------------
-IMAGE_OF = {"segment": SliceMode.SINOGRAM, "tof": SliceMode.SINOGRAM} | {m.fixed_dimension: m for m in SliceMode}
+IMAGE_OF = {"segment": ImageType.SINOGRAM, "tof": ImageType.SINOGRAM} | {
+    SliceMode[m.name].fixed_dimension: m for m in ImageType
+}
 DIMS = pytest.mark.parametrize("dim", sorted(IMAGE_OF))
 
 
@@ -239,10 +251,10 @@ def test_dragging_a_slider_changes_the_value_and_the_slice(win: ViewerWindow, di
     slider, row = _slider(win, dim), win.vm.pane.dimension(dim)
     middle = slider.height() // 2
     _drag(slider, _knob(slider), QtCore.QPoint(slider.width() - 1, middle))
-    assert need(win.vm.pane.selection).get(dim) == row.hi
+    assert need(win.vm.pane._selection).get(dim) == row.hi
     _assert_shows_the_selected_slice(win)
     _drag(slider, _knob(slider), QtCore.QPoint(0, middle))
-    assert need(win.vm.pane.selection).get(dim) == row.lo
+    assert need(win.vm.pane._selection).get(dim) == row.lo
     _assert_shows_the_selected_slice(win)
 
 
@@ -252,12 +264,12 @@ def test_the_step_buttons_and_the_value_box_change_the_value_and_the_slice(win: 
     row, pane = win.dim_controls[dim], win.vm.pane
     start = pane.dimension(dim)
     _click_button(row, "‹")
-    assert need(pane.selection).get(dim) == start.value - 1
+    assert need(pane._selection).get(dim) == start.value - 1
     _click_button(row, "›")
     _assert_shows_the_selected_slice(win)
-    assert need(pane.selection).get(dim) == start.value
+    assert need(pane._selection).get(dim) == start.value
     _type(need(row.findChild(QtWidgets.QSpinBox)), str(start.hi))
-    assert need(pane.selection).get(dim) == start.hi
+    assert need(pane._selection).get(dim) == start.hi
     _assert_shows_the_selected_slice(win)
 
 
@@ -266,33 +278,33 @@ def test_a_play_button_moves_through_the_slices(win: ViewerWindow, dim):
     _choose_image_with(win, dim)
     pane, play = win.vm.pane, win.dim_controls[dim].play_button
     pane.set_fps(30)
-    start = need(pane.selection).get(dim)
+    start = need(pane._selection).get(dim)
     _click(play)
     assert pane.playing and pane.play_axis == dim
-    assert _wait_for(lambda: need(pane.selection).get(dim) != start), "nothing moved"
+    assert _wait_for(lambda: need(pane._selection).get(dim) != start), "nothing moved"
     _click(play)
     assert not pane.playing
     _assert_shows_the_selected_slice(win)
 
 
-@pytest.mark.parametrize("mode", [SliceMode.VIEWGRAM, SliceMode.TANGENTIAL, SliceMode.SINOGRAM])
+@pytest.mark.parametrize("mode", [ImageType.VIEWGRAM, ImageType.TANGENTIAL, ImageType.SINOGRAM])
 def test_clicking_an_image_type_shows_that_slice(win: ViewerWindow, mode):
-    if mode is SliceMode.SINOGRAM:  # the one shown at the start
-        win.vm.pane.set_slice_mode(SliceMode.VIEWGRAM)
+    if mode is ImageType.SINOGRAM:  # the one shown at the start
+        win.vm.pane.set_slice_mode(ImageType.VIEWGRAM)
     _click_button(win.mode_control, mode.name.capitalize())
     assert win.vm.pane.slice_mode is mode
     _assert_shows_the_selected_slice(win)
 
 
-@pytest.mark.parametrize("mode", [TofMode.SUM, TofMode.MEAN, TofMode.MAX])
+@pytest.mark.parametrize("mode", [TofDisplay.SUM, TofDisplay.MEAN, TofDisplay.MAX])
 def test_clicking_a_tof_mode_reduces_the_tof_bins(win: ViewerWindow, mode):
     _click_button(win.tof_mode_control, mode.name.capitalize())
     pane, source = win.vm.pane, small_demo()
     assert pane.tof_mode is mode
-    sel = need(pane.selection)
+    sel = need(pane._selection)
     axial = sel.axial - source.info.axial_range(sel.segment)[0]
     bins = np.stack([source.get_segment(sel.segment, k)[:, axial, :] for k in source.info.tof_bins])
-    reduce = {TofMode.SUM: bins.sum, TofMode.MEAN: bins.mean, TofMode.MAX: bins.max}[mode]
+    reduce = {TofDisplay.SUM: bins.sum, TofDisplay.MEAN: bins.mean, TofDisplay.MAX: bins.max}[mode]
     np.testing.assert_allclose(need(pane.image).data, reduce(axis=0), rtol=1e-5)
     _assert_drawn(win, reduce(axis=0))
 
@@ -365,6 +377,14 @@ def test_the_display_flyout_changes_the_colours(win: ViewerWindow):
 
 
 # ---- profiles and animation ------------------------------------------------------------------------------------
+def test_the_speed_box_has_the_limits_of_the_view_model(win: ViewerWindow):
+    pane, box = win.vm.pane, win.fps_spin
+    pane.set_fps(box.maximum() + 1000)
+    assert pane.fps == box.maximum()
+    pane.set_fps(box.minimum() - 1000)
+    assert pane.fps == box.minimum()
+
+
 def test_the_settings_flyout_changes_the_profiles_and_the_animation(win: ViewerWindow):
     pane = win.vm.pane
     _click(win.rail.buttons["settings"])
@@ -391,7 +411,7 @@ def test_the_line_profile_controls_change_what_it_reads(win: ViewerWindow):
         assert pane.line_mode is mode
         np.testing.assert_allclose(need(pane.line_profile).y, line, rtol=1e-5)
     _click_switch(win.pane.overlay_switch)
-    sel, source = need(pane.selection), small_demo()
+    sel, source = need(pane._selection), small_demo()
     axial = sel.axial - source.info.axial_range(sel.segment)[0]
     per_bin = [source.get_segment(sel.segment, k)[row, axial, :] for k in source.info.tof_bins]
     np.testing.assert_allclose(need(pane.line_profile).overlay, per_bin, rtol=1e-5)
@@ -406,7 +426,7 @@ def test_clicking_the_image_freezes_the_profile_of_that_line_of_response(win: Vi
     row, col = _brightest(win)
     _click(win.pane.glw.viewport(), _at_pixel(win, row, col))
     assert pane.frozen_at is not None
-    sel, source = need(pane.selection), small_demo()
+    sel, source = need(pane._selection), small_demo()
     axial = sel.axial - source.info.axial_range(sel.segment)[0]
     counts = [source.get_segment(sel.segment, k)[row, axial, col] for k in source.info.tof_bins]
     np.testing.assert_allclose(need(pane.tof_profile).y, counts)
@@ -431,6 +451,15 @@ def test_the_data_flyout_opens_the_typed_path_and_the_demo(win: ViewerWindow, fi
     files.opened.clear()
     _click_button(data, "Load demo data")
     assert files.opened == ["demo"]
+
+
+def test_the_window_names_the_file_types_it_opens(empty_win: ViewerWindow, monkeypatch):
+    asked: list[str] = []
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getOpenFileName", lambda *args: (asked.append(args[-1]), ("", ""))[1])
+    _click_button(empty_win.empty, "Open file...")
+    assert asked == [FILE_DIALOG_FILTER]
+    assert empty_win.path_edit.placeholderText() == PATH_PLACEHOLDER
+    assert EMPTY_PAGE_HINT in [label.text() for label in empty_win.empty.findChildren(QtWidgets.QLabel)]
 
 
 @pytest.mark.parametrize("control", ["Browse...", "File > Open", "empty page"])

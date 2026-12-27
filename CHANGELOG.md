@@ -123,22 +123,59 @@ first release, everything under Unreleased below is the work since the viewer wa
 
 - The number boxes for the segment, axial position, view, tangential position and TOF bin show their number
   again with PySide6 6.11.3 and 6.12.0, where they were empty (#214).
+- An array with an axis of length 0 is refused with a message that names the axis (#171).
+- `launch` with an object that it cannot show, such as a numpy array, says what it accepts, instead of naming a
+  missing STIR method or asking for STIR (#172).
+- The *Data set* panel says when counts above 16,777,216 (2^24) in a numpy file or array are rounded because the
+  viewer shows 32-bit values; they used to be rounded without a word (#170).
 
 These came out of two independent code reviews, before the split from STIR:
 
 - A failed load or slice read leaves the previous data, selection and widgets exactly as they were.
 - The TOF profile under a resting cursor updates whenever the slice changes.
+- Whole-number counts up to 16,777,216 (2^24) are shown with every digit in the cursor readout, the slice
+  information and the profile titles; they used to be rounded to 6 digits, so neighbouring pixels could show
+  the same number. The tiles under the image stay short.
+- numpy data that cannot be shown as it is gets refused with a message that says why: complex numbers (they lost
+  their imaginary part), dates, text, Python objects, and values beyond ±3.4e38 (they became infinite) (#169).
 - The global level range covers every TOF bin, so levels locked to it do not change during playback.
 - The `(segment, tof)` overload of `get_segment_by_view` is used, which every `ProjData` subclass
   has.
+- The saved STIR folder is read when an editor added a UTF-8 byte order mark to `config.json`; the file used
+  to be ignored, and the next save lost its other settings. If `config.json` is a link, saving
+  writes to the file it points to instead of replacing the link (#186).
+- Two viewers that save the STIR folder at the same moment no longer share one temporary file, which could make a
+  save fail or damage `config.json` (#184).
+- An `.npz` file that has the same segment twice, such as `segment_1` and `segment_01` or a repeated number in
+  `segment_numbers`, is refused with a message that names the segment. One of the two used to be dropped (#168).
+- The TOF bins of a STIR export (an `.npz` file with `as_array`) have the same numbers as in STIR, such as -2 to 2
+  for five bins. They were numbered from 0 (#167).
 - Hovering reads single sinograms instead of whole segments, and the segment cache is capped at
   about 1 GiB.
 - Memory on large TOF data: the raw and the Sum/Mean/Max caches each had their own 1 GiB, and the
   hovered sinograms none. Sum/Mean/Max and *Lock to global range* pushed every TOF bin they read through
   the cache, evicting the segment on screen; now they keep bins and results only while there is room.
   On 33-bin synthetic data the peak went from about 2.4 GiB to 1.3 GiB.
+- When STIR cannot open a file because its name or folder has a comma, the message says so. It used to name a
+  file that nobody asked for, because STIR cuts the path at the first comma (#174).
+- The viewer starts for a user without a home folder, as in some containers. Without `PET_PDV_CONFIG_DIR` (or
+  `XDG_CONFIG_HOME`), it then runs without a log file and without saved settings (#183).
+- When another Python module called `stir` is already imported, opening a STIR file says that it is not the STIR
+  library and which folder it came from. The message used to be "module 'stir' has no attribute 'ProjData'" (#187).
+- `python -m pet_projection_data_visualization` no longer runs a `stir.py` that lies in the current folder, such as
+  beside downloaded data. The `pet-projection-data-visualization` command never did (#182).
 - The caches are no longer limited to a fixed number of segments, so data that fits in `--cache-size`
   is read only once.
+- A level typed with thousands separators, such as `1,000`, is read as 1000 instead of 1. A decimal comma still
+  works, `1,5` is 1.5 and `0,125` is 0.125, except before exactly three digits: type `2.125`, because `2,125` is 2125.
+- The pop-up about a file no longer opens, or stays open, after its window is closed, in a program that goes on after
+  the close (#218). The same goes for the STIR setup window (#227).
+- Ctrl-C in the terminal ends a viewer started from the command line; it printed `KeyboardInterrupt` and went on.
+  As when a program is killed, the window's settings are not saved; close the window to keep them.
+- A TOF profile that could not be read is read again at the next mouse movement, also on the same pixel. It used to
+  stay empty until the mouse moved to another pixel (#173).
+- The Windows app shows the text of `--help`, `--version` and a wrong option, in the terminal that started it or
+  else in a message box. It used to show nothing (#195).
 - Two tests assumed POSIX paths and failed on Windows.
 - A PySide6 crash during interpreter shutdown no longer fails the Linux/Python 3.11 test run.
 - Python 3.11 with PySide6 6.12.0 on Linux aborted after a few seconds of playback ("deallocating None",
@@ -156,7 +193,8 @@ These came out of two independent code reviews, before the split from STIR:
   below 0 when all counts are ≥ 0. A double-click or the "A" button fits the counts again. The
   plot's right-click menu is gone.
 - Memory grew with every segment or sinogram read from a STIR file, because the arrays from STIR's
-  `as_array()` (6.4.0 and 6.5.0) are never freed. The viewer now frees them.
+  `as_array()` (6.4.0 and 6.5.0) are never freed. The viewer now frees them. It does so only for STIR's own
+  classes: `launch()` with another object that keeps the arrays it returns could crash Python (#177).
 - The viewer warns when it can't check the axis order of STIR data, instead of skipping the check in silence.
 - Every `launch()` from Python kept its window, its data cache (up to 1 GiB) and the open file until Python
   ended. They are now freed when the window is closed (#103).
@@ -167,6 +205,19 @@ These came out of two independent code reviews, before the split from STIR:
   size difference, when STIR had to guess the number format or the byte order, or when the values are impossible for
   projection data, noisy or not, it opens with a warning. A pop-up names the file, and its *Open log* button opens the
   new log file (`viewer.log` in the config folder), which explains what is wrong.
+- `launch()` accepts a `pathlib.Path` as `stir_path`, not only a string (#185).
+- Closing the window stops playback. In a program that goes on after the close, the hidden window kept reading and
+  drawing slices (#180).
+- *Locked* on an empty slice, or any slice where every bin has the same value, no longer freezes a tiny colour
+  range that showed every later slice saturated. The levels stay adaptive and the status bar says why.
+- Empty slices are drawn with the levels 0 to 1, and no longer fill the console with overflow warnings.
+- The Linux installer no longer asks for system libraries that are inside the app, such as `libxcb-cursor`, and
+  its `apt-get` line names only the packages for libraries that are missing.
+- The Linux installer leaves a `pet-projection-data-visualization` command from pipx or uv as it is, and says so,
+  both when it installs and when it uninstalls the app; it used to replace or delete it (#194).
+- The path box shows the loaded file again when the file already open is opened after another path failed to load.
+- The STIR setup window shows a message for a path that is too long or a folder that may not be read; *Test* and
+  *Save and open* used to do nothing (#251).
 - Data compressed by a Siemens scanner is refused with a message that says so, and no longer shows as noise. STIR
   cannot uncompress it. The log says what to do.
 
@@ -191,6 +242,8 @@ These came out of two independent code reviews, before the split from STIR:
   to it, it moves to another corner.
 - `--theme` (and `launch(theme=...)`) now defaults to the theme used last, and dark the first
   time (#36, phase 6).
+- Playing the TOF bins no longer works out the TOF profile again for each frame, as it does not depend on the bin
+  shown. With a very small `--cache-size` that read every bin's sinogram again each time (#188).
 - **Breaking:** for code that drives the view model: everything about the data set on screen
   (selection, levels, display, hover, TOF profile, playback) moved from `ViewerViewModel` to its
   projection data pane, `ViewerViewModel.pane` (a `ProjectionPaneViewModel`); for example
@@ -207,6 +260,9 @@ These came out of two independent code reviews, before the split from STIR:
   left panel narrows with the window down to the width its controls need instead of being fixed
   (with large fonts it widens instead of cutting controls off). The statistics tiles wrap into two
   rows in a narrow window, and the window never gets so narrow that the plot or its colour bar is cut off.
+- Opening a STIR file frees the old file's cached data before the first segment is read, except for the segment on
+  screen and the TOF profile under the cursor. Both used to be in memory together, which could go well over
+  `--cache-size`. A numpy file is read whole first, and the old data is freed after that (#178).
 - The three level modes *Auto*, *Fixed (global range)* and *Manual* became two, *Adaptive* and
   *Locked* (`LevelMode.ADAPTIVE` / `LevelMode.LOCKED`). The global range is now the
   *Lock to global range* action, and editing a level locks it. Toggling the log display no longer

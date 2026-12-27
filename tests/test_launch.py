@@ -32,7 +32,16 @@ def app():
 
 
 @pytest.fixture
-def opened(app: QtWidgets.QApplication, monkeypatch):
+def give_up_timer(app: QtWidgets.QApplication):
+    timer = QtCore.QTimer()
+    timer.setSingleShot(True)
+    timer.setInterval(GIVE_UP_MS)
+    yield timer
+    timer.stop()
+
+
+@pytest.fixture
+def opened(app: QtWidgets.QApplication, monkeypatch, give_up_timer: QtCore.QTimer):
     """Weak references to the (view model, window, data set) of every launch. Each window closes itself soon
     after it is shown."""
     refs: list[tuple[weakref.ref, weakref.ref, weakref.ref]] = []
@@ -40,6 +49,9 @@ def opened(app: QtWidgets.QApplication, monkeypatch):
 
     def build(*args, **kwargs):
         vm, window = real_build(*args, **kwargs)
+        # The time to give up counts for each launch, from here. Before this, launch sets the theme, which also
+        # restyles what earlier tests left behind: seconds for each launch on a slow runner.
+        give_up_timer.start()
 
         # weak references only: Qt may keep a timer's callback, and what it refers to, for longer than the launch
         vm_ref, window_ref = weakref.ref(vm), weakref.ref(window)
@@ -48,7 +60,7 @@ def opened(app: QtWidgets.QApplication, monkeypatch):
             open_vm, open_window = vm_ref(), window_ref()
             if open_vm is None or open_window is None:  # the test closed it earlier
                 return
-            refs.append((vm_ref, window_ref, weakref.ref(open_vm.pane.dataset)))
+            refs.append((vm_ref, window_ref, weakref.ref(open_vm.pane._dataset)))
             open_window.close()
 
         QtCore.QTimer.singleShot(50, close)
@@ -59,15 +71,12 @@ def opened(app: QtWidgets.QApplication, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def gave_up(app: QtWidgets.QApplication):
+def gave_up(app: QtWidgets.QApplication, give_up_timer: QtCore.QTimer):
     """Ends a launch that hangs, and records that it had to."""
     calls: list[bool] = []
-    timer = QtCore.QTimer()
-    timer.setSingleShot(True)
-    timer.timeout.connect(lambda: (calls.append(True), app.exit(99)))
-    timer.start(GIVE_UP_MS)
-    yield calls
-    timer.stop()
+    give_up_timer.timeout.connect(lambda: (calls.append(True), app.exit(99)))
+    give_up_timer.start()
+    return calls
 
 
 def _all_freed(opened) -> bool:
@@ -107,7 +116,7 @@ def read_and_close():
     (window,) = (w for w in app.topLevelWidgets() if isinstance(w, ViewerWindow))
     pane = window.vm.pane
     assert window.vm.loaded and pane.image.data.max() > 0, window.vm.error
-    opened.append([weakref.ref(o) for o in (window, window.vm, pane.dataset)])
+    opened.append([weakref.ref(o) for o in (window, window.vm, pane._dataset)])
     window.close()
 
 
@@ -162,7 +171,7 @@ def test_work_put_off_until_later_is_dropped_with_the_window(app: QtWidgets.QApp
     def close():
         window = _shown_window()
         QtWidgets.QApplication.sendEvent(window.pane.plot.vb, QtWidgets.QGraphicsSceneResizeEvent())
-        opened.append(tuple(weakref.ref(o) for o in (window.vm, window, window.vm.pane.dataset)))
+        opened.append(tuple(weakref.ref(o) for o in (window.vm, window, window.vm.pane._dataset)))
         window.close()
 
     QtCore.QTimer.singleShot(20, close)

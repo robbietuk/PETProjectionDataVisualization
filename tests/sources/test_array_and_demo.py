@@ -1,8 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
+import dataclasses
+from typing import Any
+
 import numpy as np
 import pytest
 
-from fakes import small_demo
+from fakes import non_tof_source, shifted_tof_source, small_demo
+from helpers import need
+from pet_projection_data_visualization.model import GeometryNote
 from pet_projection_data_visualization.sources import ArraySource, make_demo_source
 
 
@@ -65,11 +70,52 @@ def test_array_source_validation(segments, message):
         ArraySource(segments)
 
 
+@pytest.mark.parametrize(
+    ("shape", "missing"),
+    [
+        ((4, 0, 5), "0 axial positions"),
+        ((0, 3, 5), "0 views"),
+        ((4, 3, 0), "0 tangential positions"),
+        ((0, 4, 3, 5), "0 TOF bins"),
+        ((4, 0, 0), "0 axial positions and 0 tangential positions"),
+    ],
+)
+def test_an_empty_array_is_refused_with_the_name_of_the_empty_axis(shape, missing):
+    with pytest.raises(ValueError, match=rf"^segment 0 is empty: its array has {missing}$"):
+        ArraySource({0: np.zeros(shape)})
+
+
+def test_the_empty_segment_is_named_among_full_ones():
+    with pytest.raises(ValueError, match=r"^segment 1 is empty: its array has 0 views$"):
+        ArraySource({0: np.zeros((4, 3, 5)), 1: np.zeros((0, 3, 5))})
+
+
+def test_an_empty_stir_export_names_the_axis_in_its_own_layout():
+    with pytest.raises(ValueError, match=r"^segment 0 is empty: its array has 0 views$"):
+        ArraySource.from_stir_as_array(np.zeros((1, 3, 0, 5)), [3])  # (tof, sinograms, views, tangential)
+
+
 def test_array_source_returns_float32_and_respects_tof_offset():
     arr = np.arange(2 * 3 * 2 * 4, dtype=np.float64).reshape(2, 3, 2, 4)
     src = ArraySource({0: arr})
     np.testing.assert_array_equal(src.get_segment(0, 1), arr[1].astype(np.float32))
     assert src.get_segment(0, 0).dtype == np.float32
+
+
+@pytest.mark.parametrize(("bins", "numbers"), [(1, [0]), (2, [-1, 0]), (4, [-2, -1, 0, 1]), (5, [-2, -1, 0, 1, 2])])
+def test_a_stir_export_has_the_tof_bin_numbers_of_stir(tmp_path, bins, numbers):
+    exported = np.arange(bins * 3 * 4 * 5).reshape(bins, 3, 4, 5)  # (tof, sinograms, views, tangential)
+    np.savez(tmp_path / "export.npz", as_array=exported, axial_counts=[3])
+    src = ArraySource.from_file(tmp_path / "export.npz")
+    assert list(src.info.tof_bins) == numbers
+    for index, tof_bin in enumerate(numbers):
+        np.testing.assert_array_equal(src.get_segment(0, tof_bin), exported[index].transpose(1, 0, 2))
+        np.testing.assert_array_equal(src.get_sinogram(0, 2, tof_bin), exported[index, 2])
+
+
+def test_tof_bins_of_other_arrays_are_numbered_from_0(tmp_path):
+    np.savez(tmp_path / "segments.npz", segment_0=np.zeros((5, 4, 3, 5)))
+    assert list(ArraySource.from_file(tmp_path / "segments.npz").info.tof_bins) == [0, 1, 2, 3, 4]
 
 
 def test_npy_and_npz_roundtrip(tmp_path):
@@ -88,3 +134,228 @@ def test_npz_with_bad_key_and_unknown_suffix(tmp_path):
         ArraySource.from_file(tmp_path / "c.npz")
     with pytest.raises(ValueError, match="unsupported"):
         ArraySource.from_file(tmp_path / "d.txt")
+
+
+@pytest.mark.parametrize(
+    ("again", "message"),
+    [
+        ("segment_01", r"segment 1 more than once \('segment_1' and 'segment_01'\)"),
+        ("segment_00", r"segment 0 more than once \('segment_0' and 'segment_00'\)"),
+    ],
+)
+def test_npz_with_two_entries_for_one_segment_is_refused(tmp_path, again, message):
+    """Different names can mean the same segment; neither entry may win silently."""
+    arr = np.zeros((4, 3, 5))
+    entries: dict[str, Any] = {"segment_0": arr, "segment_1": arr, again: arr}
+    np.savez(tmp_path / "twice.npz", **entries)
+    with pytest.raises(ValueError, match=r"twice\.npz has " + message):
+        ArraySource.from_file(tmp_path / "twice.npz")
+
+
+@pytest.mark.parametrize(
+    ("segment_numbers", "message"),
+    [
+        ([0, 1, 1], r"segment 1 is given more than once in the segment numbers \[0, 1, 1\]"),  # a lost minus sign
+        ([0, 0, 0], r"segment 0 is given more than once in the segment numbers \[0, 0, 0\]"),
+    ],
+)
+def test_as_array_npz_with_a_repeated_segment_number_is_refused(tmp_path, segment_numbers, message):
+    np.savez(
+        tmp_path / "export.npz",
+        as_array=np.zeros((1, 7, 4, 5)),
+        axial_counts=[3, 2, 2],
+        segment_numbers=segment_numbers,
+    )
+    with pytest.raises(ValueError, match=message):
+        ArraySource.from_file(tmp_path / "export.npz")
+
+
+# ---- scanner geometry (#54) ---------------------------------------------------------------------------
+def test_numpy_data_has_no_geometry():
+    info = non_tof_source().info
+    assert info.geometry is None and info.geometry_note == GeometryNote.MISSING
+
+
+def test_demo_geometry_covers_every_bin():
+    info = make_demo_source().info
+    g = need(info.geometry)
+    assert g.invented
+    for seg in info.segments:
+        lo, hi = info.axial_range(seg)
+        for axial in range(lo, hi + 1):
+            for view in (info.min_view, info.max_view):
+                for tangential in (info.min_tangential, info.max_tangential):
+                    ends = need(g.lor_ends(seg, view, axial, tangential))
+                    np.testing.assert_allclose(np.hypot(ends[:, 0], ends[:, 1]), 410)
+                    assert np.abs(ends[:, 2]).max() <= g.axial_length / 2
+
+
+def test_demo_tof_positions_agree_with_the_phantom():
+    """The brightest TOF bin on a hot spot's LOR covers the spot."""
+    # the spot at (-12, 4) in tangential units of 8 mm: view 0 has phi = 0, so its LOR has s = -12 * 8 and u = 4 * 8
+    src = make_demo_source()
+    axial, tangential = 8, -12
+    profile = [src.get_segment(0, k)[0, axial, tangential - src.info.min_tangential] for k in src.info.tof_bins]
+    part = need(need(src.info.geometry).tof_part(0, 0, axial, tangential, int(np.argmax(profile))))
+    assert part[:, 1].min() <= 32 <= part[:, 1].max()
+
+
+def test_info_with_geometry_can_be_compared_and_replaced():
+    a, b = make_demo_source().info, make_demo_source().info
+    assert a == b and dataclasses.replace(a, name="x").geometry == a.geometry
+
+
+def test_a_very_wide_demo_still_fits_its_scanner():
+    g = need(make_demo_source(num_tangential=201).info.geometry)
+    assert max(map(abs, g.s)) == pytest.approx(300)
+
+
+def test_a_demo_with_one_tof_bin_has_no_tof_positions():
+    assert need(make_demo_source(tof_bins=1).info.geometry).k is None
+
+
+def test_shifted_tof_bins_keep_their_positions():
+    g = need(shifted_tof_source(-2).info.geometry)
+    expected = need(small_demo().info.geometry).tof_part(0, 0, 0, 0, 0)
+    np.testing.assert_allclose(need(g.tof_part(0, 0, 0, 0, -2)), need(expected))
+
+
+def test_geometry_fits_only_the_data_it_was_made_for():
+    info = make_demo_source().info
+    g = need(info.geometry)
+    assert info.geometry_fits()
+    changes: tuple[dict[str, Any], ...] = (
+        {"phi": g.phi[:3]},
+        {"min_view": 5},
+        {"min_tangential": 0},
+        {"s": g.s[1:]},
+        {"k": None},
+        {"min_tof": 2},
+        {"min_axial": dict.fromkeys(g.m, 1)},
+    )
+    for wrong in changes:
+        assert not dataclasses.replace(info, geometry=dataclasses.replace(g, **wrong)).geometry_fits(), wrong
+    assert not dataclasses.replace(info, geometry=None).geometry_fits()
+
+
+@pytest.mark.parametrize("size", [{}, {"axial_base": 4}, {"num_segments": 13}])
+def test_every_demo_lor_ends_inside_the_invented_scanner(size):
+    g = need(make_demo_source(**size).info.geometry)
+    assert max(abs(m) + abs(g.h[seg]) for seg, row in g.m.items() for m in row) < g.axial_length / 2
+
+
+def _with_values(values, dtype):
+    arr = np.zeros((2, 4, 3, 5), dtype=dtype)
+    arr[1, 3, 2, : len(values)] = values
+    return arr
+
+
+@pytest.mark.parametrize(
+    ("values", "dtype"),
+    [
+        ([2**24 + 1], np.int32),
+        ([-(2**24) - 1], np.int64),
+        ([2**24 + 1], np.uint32),
+        ([2**24 + 1], ">i8"),
+        ([2**24 + 1], np.float64),
+        ([2**60 + 1], np.int64),  # float64 would round it to the same number as float32
+        ([2**63 - 1], np.int64),  # rounds to 2**63, which int64 does not hold
+        ([2**64 - 1], np.uint64),
+        ([np.nan, np.inf, 2**24 + 1], np.float64),
+    ],
+)
+def test_info_says_when_large_counts_are_rounded(values, dtype):
+    info = ArraySource({0: np.zeros((2, 4, 3, 5)), 1: _with_values(values, dtype)}).info
+    assert info.extra["rounded"] == "some counts above 16,777,216"
+
+
+@pytest.mark.parametrize(
+    ("values", "dtype"),
+    [
+        ([2**24, -(2**24), 2**24 + 2, 2**62], np.int64),
+        ([2**63], np.uint64),
+        ([2**24 + 2, 0.1, np.nan, np.inf, -np.inf], np.float64),  # 0.1 is not exact either, but is no count
+        ([2.0**24 - 0.5], np.float64),
+        ([2**24 + 1], np.float32),  # rounded before the viewer got it
+        ([255], np.uint8),
+    ],
+)
+def test_info_says_nothing_when_no_large_count_is_rounded(values, dtype):
+    assert "rounded" not in ArraySource({0: _with_values(values, dtype)}).info.extra
+
+
+def test_every_file_layout_says_when_counts_are_rounded(tmp_path):
+    arr = np.full((2, 4, 3, 5), 2**24 + 1)
+    np.save(tmp_path / "a.npy", arr)
+    np.savez(tmp_path / "b.npz", segment_0=arr)
+    np.savez(tmp_path / "c.npz", as_array=arr, axial_counts=[4])
+    for name in ("a.npy", "b.npz", "c.npz"):
+        extra = ArraySource.from_file(tmp_path / name).info.extra
+        assert "rounded" in extra, name
+        assert "format" in extra, name
+
+
+def test_a_rounded_segment_is_reported_when_the_next_one_is_exact():
+    segments = {0: np.full((4, 3, 5), 2**24 + 1), 1: np.zeros((4, 3, 5))}
+    assert "rounded" in ArraySource(segments).info.extra
+
+
+def test_lists_of_counts_are_checked_and_complex_ones_refused():
+    assert "rounded" in ArraySource({0: [[[2**24 + 1]]]}).info.extra
+    assert "rounded" in ArraySource.from_stir_as_array([[[2**24 + 1]]], [1]).info.extra
+    with pytest.raises(TypeError, match="complex"):
+        ArraySource({0: [[[1 + 2j]]]})
+    with pytest.raises(TypeError, match="complex"):
+        ArraySource.from_stir_as_array([[[1 + 2j]]], [1])
+
+
+@pytest.mark.parametrize(
+    ("dtype", "what"),
+    [
+        (np.complex64, "complex numbers"),
+        (np.complex128, "complex numbers"),
+        ("M8[D]", "dates or times"),
+        ("m8[s]", "dates or times"),
+        ("U3", "text"),
+        ("S3", "text"),
+        ([("counts", np.float64)], "values of type void64"),
+        (object, "Python objects"),
+    ],
+)
+def test_values_that_are_not_real_numbers_are_refused(dtype, what):
+    """float32 would take them all: a complex number without its imaginary part, a date as a day count."""
+    arr = np.zeros((4, 3, 5), dtype=dtype)
+    message = f"segment 1: holds {what}, but only true/false, whole and real numbers can be shown"
+    with pytest.raises(TypeError, match=message):
+        ArraySource({0: np.zeros((4, 3, 5)), 1: arr})
+    with pytest.raises(TypeError, match=message.replace("segment 1", "segment 0")):
+        ArraySource.from_stir_as_array(arr, [4])
+
+
+@pytest.mark.parametrize("dtype", [bool, np.uint8, ">i2", np.uint64, np.float16, ">f4", np.float64, np.longdouble])
+def test_every_real_number_type_is_shown(dtype):
+    arr = np.ones((4, 3, 5), dtype=dtype)
+    np.testing.assert_array_equal(ArraySource({0: arr}).get_segment(0, 0), np.ones((4, 3, 5), np.float32))
+
+
+@pytest.mark.filterwarnings("error")  # no numpy warning on the terminal either
+@pytest.mark.parametrize("value", [1e300, -1e300, 3.5e38])
+def test_values_beyond_the_float32_range_are_refused(value):
+    with pytest.raises(ValueError, match=r"segment 1: holds values beyond ±3\.4e\+38"):
+        ArraySource({0: np.zeros((2, 4, 3, 5)), 1: _with_values([np.nan, 1, value], np.float64)})
+
+
+def test_infinite_values_and_the_largest_float32_are_shown():
+    values = [np.inf, -np.inf, np.nan, float(np.finfo(np.float32).max)]
+    source = ArraySource({0: _with_values(values, np.float64)})
+    np.testing.assert_array_equal(source.get_sinogram(0, 2, 1)[3, :4], np.array(values, np.float32))
+
+
+def test_every_file_layout_refuses_values_that_cannot_be_shown(tmp_path):
+    for arr, error in ((np.full((2, 4, 3, 5), 1 + 2j), TypeError), (np.full((2, 4, 3, 5), 1e300), ValueError)):
+        np.save(tmp_path / "a.npy", arr)
+        np.savez(tmp_path / "b.npz", segment_0=arr)
+        np.savez(tmp_path / "c.npz", as_array=arr, axial_counts=[4])
+        for name in ("a.npy", "b.npz", "c.npz"):
+            with pytest.raises(error, match="segment 0: holds"):
+                ArraySource.from_file(tmp_path / name)

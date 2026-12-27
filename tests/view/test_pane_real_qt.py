@@ -14,9 +14,8 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from fakes import small_demo
 from helpers import as_is, need
-from pet_projection_data_visualization.model import SliceMode
 from pet_projection_data_visualization.view.window import ViewerWindow
-from pet_projection_data_visualization.viewmodel import Corner, LevelMode, LineMode, ViewerViewModel
+from pet_projection_data_visualization.viewmodel import ImageType, LevelMode, LineMode, ViewerViewModel
 
 
 @pytest.fixture(scope="module")
@@ -79,21 +78,43 @@ def _cursor_at(win: ViewerWindow, fx, fy):
     QtWidgets.QApplication.processEvents()
 
 
+def _mouse_at(win: ViewerWindow, fx, fy):
+    """The mouse itself, at a fraction of the image: the pane also moves the readout out of its way."""
+    box = win.pane.plot.vb.sceneBoundingRect()
+    win.pane._on_mouse_moved(QtCore.QPointF(box.x() + fx * box.width(), box.y() + fy * box.height()))
+    QtWidgets.QApplication.processEvents()
+
+
+def _readout_side(win: ViewerWindow):
+    """(right, bottom): the half of the image the readout is in."""
+    centre = win.pane.readout.geometry().center()
+    box = win.pane.glw.mapFromScene(win.pane.plot.vb.sceneBoundingRect()).boundingRect()
+    return centre.x() > box.center().x(), centre.y() > box.center().y()
+
+
 def test_the_readout_floats_over_the_image_and_avoids_the_cursor(win: ViewerWindow):
     pane = win.pane
     assert pane.readout.isHidden()  # nothing under the cursor yet
-    _cursor_at(win, 0.5, 0.5)
+    _mouse_at(win, 0.5, 0.5)
     assert pane.readout.isVisible() and "Segment" in pane.readout.text() and "Value" in pane.readout.text()
     box = pane.glw.mapFromScene(pane.plot.vb.sceneBoundingRect()).boundingRect()
     geo = pane.readout.geometry()
     assert box.contains(geo.topLeft()) and box.contains(geo.bottomRight())  # inside the image
-    assert geo.center().x() > box.center().x() and geo.center().y() < box.center().y()  # top right
-    _cursor_at(win, 0.95, 0.05)  # the cursor comes close: it moves left
-    assert win.vm.pane.readout_corner is Corner.TOP_LEFT
-    geo = pane.readout.geometry()
-    assert geo.center().x() < box.center().x() and geo.center().y() < box.center().y()
+    assert _readout_side(win) == (True, False)  # top right
+    _mouse_at(win, 0.95, 0.05)  # the cursor comes close: it moves left
+    assert _readout_side(win) == (False, False)
+    _mouse_at(win, 0.5, 0.5)  # and stays there, so that it does not jump about
+    assert _readout_side(win) == (False, False)
     win.vm.pane.hover_leave()
     assert pane.readout.isHidden()
+
+
+def test_the_readout_starts_top_right_again_with_a_new_data_set(win: ViewerWindow):
+    _mouse_at(win, 0.95, 0.05)
+    assert _readout_side(win) == (False, False)
+    win.vm.load(small_demo())
+    _mouse_at(win, 0.5, 0.5)
+    assert _readout_side(win) == (True, False)
 
 
 def test_the_readout_lets_the_mouse_through(win: ViewerWindow):
@@ -356,7 +377,7 @@ def test_a_level_that_could_not_be_applied_does_not_stay_in_its_box(win: ViewerW
 
     edit = win.pane.level_edits["high"]
     before = edit.text()
-    monkeypatch.setattr(win.vm.pane.dataset, "slice", gone)
+    monkeypatch.setattr(win.vm.pane._dataset, "slice", gone)
     edit.setText("777")
     edit.editingFinished.emit()
     assert "drive gone" in need(win.vm.error) and edit.text() == before
@@ -441,7 +462,7 @@ def test_the_captions_never_cut_off_a_plot(win: ViewerWindow, app: QtWidgets.QAp
 
 def test_the_line_plot_says_when_the_frozen_lor_is_not_on_the_image(win: ViewerWindow, app: QtWidgets.QApplication):
     pane = win.vm.pane
-    pane.set_slice_mode(SliceMode.VIEWGRAM)
+    pane.set_slice_mode(ImageType.VIEWGRAM)
     pane.set_value("segment", 0)
     _cursor_at(win, 0.5, 0.97)
     pane.toggle_freeze()
@@ -566,7 +587,7 @@ def test_a_long_slice_title_is_shortened_and_never_widens_the_window(win: Viewer
     for _ in range(5):
         app.processEvents()
     width, pane, label = win.width(), win.pane, win.pane.plot.titleLabel
-    for mode in SliceMode:
+    for mode in ImageType:
         for tof_button in win.tof_mode_control._buttons:
             win.vm.pane.set_slice_mode(mode)
             tof_button.click()
@@ -585,7 +606,7 @@ def test_the_slice_title_is_shortened_again_when_the_axis_takes_more_room(
     win: ViewerWindow, app: QtWidgets.QApplication
 ):
     win.resize(100, 700)  # as narrow as it gets
-    win.vm.pane.set_slice_mode(SliceMode.SINOGRAM)
+    win.vm.pane.set_slice_mode(ImageType.SINOGRAM)
     for _ in range(5):
         app.processEvents()
     label = win.pane.plot.titleLabel

@@ -8,7 +8,9 @@ from fakes import CountingSource, non_tof_source, small_demo
 from helpers import as_is, need
 from pet_projection_data_visualization.model import ProjDataset, Selection, SliceMode, TofMode
 from pet_projection_data_visualization.viewmodel import (
+    ImageType,
     PlayMode,
+    TofDisplay,
     ViewerViewModel,
     next_play_value,
     play_blocker,
@@ -26,7 +28,7 @@ def ticks(vm, n, dim):
     seen = []
     for _ in range(n):
         vm.pane.tick()
-        seen.append(vm.pane.selection.get(dim))
+        seen.append(vm.pane._selection.get(dim))
     return seen
 
 
@@ -79,7 +81,7 @@ def test_tof_cannot_play_while_collapsed_and_the_reason_names_the_mode(tof_mode)
 
 def test_collapsing_tof_keeps_the_tof_row_with_its_play_disabled():
     vm = make_vm()
-    vm.pane.set_tof_mode(TofMode.MEAN)
+    vm.pane.set_tof_mode(TofDisplay.MEAN)
     tof = vm.pane.dimension("tof")
     assert not tof.can_play and not tof.enabled and "Mean" in tof.play_tip
     vm.pane.toggle_play_axis("tof")
@@ -100,13 +102,13 @@ def test_a_rows_play_button_plays_its_axis_and_pressing_it_again_pauses():
 def test_pressing_another_rows_play_switches_to_that_axis():
     vm = make_vm()
     vm.pane.toggle_play_axis("tof")
-    tof = need(vm.pane.selection).tof
+    tof = need(vm.pane._selection).tof
     vm.pane.toggle_play_axis("axial")
     assert vm.pane.play_axis == "axial" and [r.name for r in vm.pane.axis_rows if r.playing] == ["axial"]
-    axial = need(vm.pane.selection).axial
+    axial = need(vm.pane._selection).axial
     vm.pane.tick()
     assert (
-        need(vm.pane.selection).axial == axial + 1 and need(vm.pane.selection).tof == tof
+        need(vm.pane._selection).axial == axial + 1 and need(vm.pane._selection).tof == tof
     )  # only the playing axis moves
 
 
@@ -124,11 +126,11 @@ def test_space_plays_and_pauses_the_axis_played_last():
 def test_space_falls_back_when_the_last_axis_became_an_image_axis():
     vm = make_vm()
     vm.pane.toggle_play_axis("axial")
-    vm.pane.set_slice_mode(SliceMode.VIEWGRAM)  # axial is now an axis of the image
+    vm.pane.set_slice_mode(ImageType.VIEWGRAM)  # axial is now an axis of the image
     assert not vm.pane.playing and vm.pane.play_target == "tof"
     vm = make_vm(non_tof_source())
     vm.pane.toggle_play_axis("axial")
-    vm.pane.set_slice_mode(SliceMode.TANGENTIAL)
+    vm.pane.set_slice_mode(ImageType.TANGENTIAL)
     assert not vm.pane.playing and vm.pane.play_target == "tangential"
     assert vm.pane.space_hint == "Space plays the tangential position"
 
@@ -136,20 +138,20 @@ def test_space_falls_back_when_the_last_axis_became_an_image_axis():
 def test_changing_the_image_type_keeps_tof_and_segment_playing():
     vm = make_vm()
     vm.pane.toggle_play_axis("segment")
-    vm.pane.set_slice_mode(SliceMode.TANGENTIAL)
+    vm.pane.set_slice_mode(ImageType.TANGENTIAL)
     assert vm.pane.play_axis == "segment"
     vm.pane.toggle_play_axis("tof")
-    vm.pane.set_slice_mode(SliceMode.VIEWGRAM)
+    vm.pane.set_slice_mode(ImageType.VIEWGRAM)
     assert vm.pane.play_axis == "tof"
 
 
 def test_collapsing_tof_stops_tof_but_not_another_axis():
     vm = make_vm()
     vm.pane.toggle_play_axis("tof")
-    vm.pane.set_tof_mode(TofMode.SUM)
+    vm.pane.set_tof_mode(TofDisplay.SUM)
     assert not vm.pane.playing and not vm.pane.can_play  # Space would play TOF: disabled
     vm.pane.toggle_play_axis("axial")
-    vm.pane.set_tof_mode(TofMode.MAX)
+    vm.pane.set_tof_mode(TofDisplay.MAX)
     assert vm.pane.play_axis == "axial" and vm.pane.can_play
 
 
@@ -160,7 +162,7 @@ def test_playing_the_segment_keeps_the_axial_position_in_range():
     for _ in range(6):
         vm.pane.tick()
         lo, hi = vm.pane.dimension("axial").lo, vm.pane.dimension("axial").hi
-        assert lo <= need(vm.pane.selection).axial <= hi
+        assert lo <= need(vm.pane._selection).axial <= hi
 
 
 def test_bounce_plays_back_and_forth():
@@ -205,10 +207,10 @@ def test_playing_the_segments_gives_the_axial_position_back():
     pane.set_value("axial", last)
     pane.toggle_play_axis("segment")
     count = pane.dimension("segment").hi - pane.dimension("segment").lo + 1
-    assert ticks(vm, count, "segment")[-1] == 0 and need(pane.selection).axial == last
+    assert ticks(vm, count, "segment")[-1] == 0 and need(pane._selection).axial == last
     pane.set_value("axial", 1)  # the user moves it while the segments play
     ticks(vm, count, "segment")
-    assert need(pane.selection).axial == 1
+    assert need(pane._selection).axial == 1
 
 
 def test_pausing_on_a_short_segment_does_not_lose_the_axial_position():
@@ -219,12 +221,12 @@ def test_pausing_on_a_short_segment_does_not_lose_the_axial_position():
     pane.set_value("axial", last)
     pane.toggle_play_axis("segment")
     ticks(vm, 1, "segment")
-    assert need(pane.selection).axial < last
+    assert need(pane._selection).axial < last
     pane.toggle_play()
     pane.toggle_play()
-    while need(pane.selection).segment != 0:
+    while need(pane._selection).segment != 0:
         pane.tick()
-    assert need(pane.selection).axial == last
+    assert need(pane._selection).axial == last
 
 
 def test_playing_again_does_not_bring_back_an_axial_position_the_user_replaced():
@@ -240,12 +242,12 @@ def test_playing_again_does_not_bring_back_an_axial_position_the_user_replaced()
     pane.set_value("segment", 0)
     pane.set_value("axial", last - 1)
     pane.set_value("segment", 1)
-    clamped = need(pane.selection).axial
+    clamped = need(pane._selection).axial
     assert clamped < last
     pane.toggle_play_axis("segment")
-    while need(pane.selection).segment != 0:
+    while need(pane._selection).segment != 0:
         pane.tick()
-    assert need(pane.selection).axial == clamped
+    assert need(pane._selection).axial == clamped
 
 
 def test_playing_the_axial_positions_moves_where_the_segments_start_from():
@@ -255,13 +257,13 @@ def test_playing_the_axial_positions_moves_where_the_segments_start_from():
     pane.set_value("axial", pane.dimension("axial").hi)
     pane.toggle_play_axis("segment")
     ticks(vm, 1, "segment")
-    clamped, axial = need(pane.selection).axial, pane.dimension("axial")
+    clamped, axial = need(pane._selection).axial, pane.dimension("axial")
     pane.toggle_play_axis("axial")
     assert ticks(vm, axial.hi - axial.lo + 1, "axial")[-1] == clamped  # once round, back at the same position
     pane.toggle_play_axis("segment")
-    while need(pane.selection).segment != 0:
+    while need(pane._selection).segment != 0:
         pane.tick()
-    assert need(pane.selection).axial == clamped
+    assert need(pane._selection).axial == clamped
 
 
 def test_an_unreadable_profile_stops_playback(monkeypatch):
@@ -292,7 +294,7 @@ def test_playing_the_segments_summed_over_tof_reduces_each_segment_once():
     pane = vm.pane
     raw = 4 * int(np.prod(info.expected_shape(0))) * info.num_tof_bins * info.num_segments
     pane.show_dataset(ProjDataset(source, cache_bytes=raw // 4))
-    pane.set_tof_mode(TofMode.SUM)
+    pane.set_tof_mode(TofDisplay.SUM)
     pane.toggle_play_axis("segment")
     ticks(vm, info.num_segments, "segment")
     reads = source.reads
