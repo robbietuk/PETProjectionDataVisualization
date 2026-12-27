@@ -145,12 +145,17 @@ def test_no_tab_without_profile_plots(win: ViewerWindow, app: QtWidgets.QApplica
     _click(win.pane.plot_panel.tab)
     win.vm.pane.set_show_tof_profile(False)
     win.vm.pane.set_show_line_profile(False)
+    win.vm.pane.set_show_scanner_view(False)
     app.processEvents()
     panel = win.pane.plot_panel
     assert not panel.isVisible() and not win.pane.plot_column.isVisible() and not panel._shadow.isVisible()
     win.vm.pane.set_show_line_profile(True)
     app.processEvents()
     assert panel.tab.isVisible() and panel.popped_out
+    win.vm.pane.set_show_line_profile(False)
+    win.vm.pane.set_show_scanner_view(True)  # the scanner view alone keeps the panel, too
+    app.processEvents()
+    assert panel.tab.isVisible() and win.pane.scanner_view.isVisible()
 
 
 def test_the_toolbar_stacks_only_where_it_must(win: ViewerWindow, app: QtWidgets.QApplication):

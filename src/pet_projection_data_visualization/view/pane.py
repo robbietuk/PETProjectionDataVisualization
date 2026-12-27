@@ -4,7 +4,7 @@
 A pane shows what its ``ProjectionPaneViewModel`` holds: the title and context chips, the image with
 its colour bar (histogram) and, beside it, the colour level controls (Adaptive | Locked, Max, Min and
 the global range), the cursor readout floating in a corner of the image, the slice metrics and, in a
-fixed-width column on the right, the profile plots: the TOF profile and the line profile (Row | Column |
+fixed-width column on the right, the 3D scanner view and the profile plots: the TOF profile and the line profile (Row | Column |
 Free, with an optional curve per TOF bin, and the line it reads drawn on the image). A click on the
 image freezes both profiles at that LOR, marked on the image; another click (or the view model's
 ``release_freeze``) releases them. It binds only to its own view model and knows nothing about the window, the rail or the toolbar, so a window can later hold several panes (#20).
@@ -15,6 +15,7 @@ from __future__ import annotations
 import contextlib
 import math
 from collections.abc import Callable, Generator
+from dataclasses import replace
 from typing import ParamSpec
 
 import numpy as np
@@ -22,19 +23,26 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..viewmodel import (
+    ALONG_AXIS,
     LEVEL_MODE_OPTIONS,
     LINE_MODE_OPTIONS,
+    SIDE,
     BindingRegistry,
+    Camera,
     LevelMode,
     LineMode,
     ProjectionPaneViewModel,
+    facing_view,
     level_caption,
 )
+from ..viewmodel.scanner_card import SCANNER_TITLE
+from ..viewmodel.scanner_picture import colour_image
 from . import components as ui
 from ._compat import override
 from .elevation import ShadowedSplitter
 from .folding import FoldingPanel
 from .readout import DEFAULT_CORNER, near_for, readout_corner
+from .scanner_view import ScannerView
 from .styling import (
     disable_gradient_menu,
     fit_graphics_width,
@@ -50,6 +58,7 @@ from .tof_plot import TofViewBox
 
 pg.setConfigOptions(imageAxisOrder="row-major", antialias=True)  # numpy rows -> screen rows
 
+COLOUR_STEPS = 512  # in the colour table; what pyqtgraph takes for an image of floats
 PLOT_COLUMN_WIDTH = (
     300 + 2 * GUTTER
 )  # fixed width of the profile plot column, with room for the shadows of its cards: what the plots show never resizes the image
@@ -104,6 +113,19 @@ class _ImageArea(pg.GraphicsLayoutWidget):
         self.left.emit()
 
 
+class _PlotSplitter(ShadowedSplitter):
+    """The cards of the plot column. While they scroll they would all sit at their minimum height, and the
+    handles between them would do nothing: with the scanner view, the column asks for some height to share."""
+
+    TO_SHARE = 60
+
+    @override
+    def minimumSizeHint(self) -> QtCore.QSize:
+        view = self.findChild(ScannerView)
+        spare = self.TO_SHARE if view is not None and view.isVisibleTo(self) else 0
+        return super().minimumSizeHint() + QtCore.QSize(0, spare)
+
+
 class _PlotCard(ui.Card):
     """A card whose minimum height has room for its wrapped captions: a splitter knows no height-for-width
     and would cut off the bottom of the plot."""
@@ -124,6 +146,8 @@ class _PlotCard(ui.Card):
 
 class ProjectionDataPane(QtWidgets.QWidget):
     """Image, colour bar, readout, metrics and profile plots of one ``ProjectionPaneViewModel``."""
+
+    focusFreed = QtCore.Signal()
 
     def __init__(
         self, vm: ProjectionPaneViewModel, palette: Palette = DARK, parent: QtWidgets.QWidget | None = None
@@ -214,6 +238,8 @@ class ProjectionDataPane(QtWidgets.QWidget):
         disable_gradient_menu(self.hist)
         self.glw.addItem(self.hist, row=0, col=1)
         self.hist.sigLevelChangeFinished.connect(self._on_user_levels)
+        self.hist.sigLevelsChanged.connect(self._on_levels_dragged)
+        self.hist.sigLookupTableChanged.connect(self._paint_scanner_image)
         self.plot.scene().sigMouseMoved.connect(self._on_mouse_moved)
         self.glw.left.connect(self.vm.hover_leave)
         self.plot.scene().sigMouseClicked.connect(self._on_mouse_clicked)
@@ -292,15 +318,16 @@ class ProjectionDataPane(QtWidgets.QWidget):
         return self.level_panel
 
     def _build_plot_column(self) -> QtWidgets.QWidget:
-        """The profile plots, stacked in a vertical splitter so each can be resized, in a column of fixed width:
+        """The scanner view and the profile plots, stacked in a vertical splitter so each can be resized, in a column of fixed width:
         new titles, tick labels or plots never widen it and shrink the image."""
-        self.plot_splitter = ShadowedSplitter(QtCore.Qt.Orientation.Vertical)
+        self.plot_splitter = _PlotSplitter(QtCore.Qt.Orientation.Vertical)
         self.plot_splitter.setHandleWidth(GUTTER)
         self.plot_splitter.setContentsMargins(GUTTER, 4, GUTTER, GUTTER)  # the scroll area clips the shadows
         self.plot_splitter.setChildrenCollapsible(False)
+        self.plot_splitter.addWidget(self._build_scanner_dock())
         self.plot_splitter.addWidget(self._build_tof_dock())
         self.plot_splitter.addWidget(self._build_line_dock())
-        for card in (self.tof_dock, self.line_dock):
+        for card in (self.scanner_dock, self.tof_dock, self.line_dock):
             self.plot_splitter.shadows.add(card)
         # the width is set on a plain widget around the splitter: a QSplitter resets its maximum size when shown
         self.plot_column = QtWidgets.QFrame()
@@ -318,6 +345,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
             see_through.setAutoFillBackground(False)
         holder.addWidget(scroll)
         self.plot_panel = FoldingPanel(self.plot_column, "Profiles")
+        self.plot_panel.focusFreed.connect(self.focusFreed)
         self.plot_panel.openChanged.connect(self._on_plots_popped)
         return self.plot_panel
 
@@ -329,6 +357,48 @@ class ProjectionDataPane(QtWidgets.QWidget):
         label.setObjectName("Muted")
         label.setWordWrap(True)
         return label
+
+    def _build_scanner_dock(self) -> QtWidgets.QWidget:
+        self.scanner_dock = _PlotCard(SCANNER_TITLE)
+        self.scanner_view = ScannerView(self.palette_tokens)
+        self.scanner_note = self._caption("")  # instead of the view: why there is none
+        self.scanner_note.setVisible(False)
+        self.scanner_dock.body.addWidget(self.scanner_view, 1)
+        self.scanner_presets = QtWidgets.QWidget()
+        presets = QtWidgets.QHBoxLayout(self.scanner_presets)
+        presets.setContentsMargins(0, 0, 0, 0)
+        presets.setSpacing(6)
+        self.preset_buttons: dict[str, ui.CompactButton] = {}
+        for label, tip, choose in (
+            ("Along axis", "Look along the scanner's axis, from the bed", lambda: ALONG_AXIS),
+            ("Side", "Look at the scanner from the side", lambda: SIDE),
+            (
+                "Face view",
+                (
+                    "Look along the lines of response of the viewgram on screen, or of the frozen LOR: a "
+                    "viewgram is seen face on. The camera does not follow later views"
+                ),
+                self._facing_current_view,
+            ),
+        ):
+            button = ui.CompactButton(label)
+            button.setProperty("compact", "true")  # the stylesheet's usual padding would cut off the labels
+            button.setToolTip(tip)
+            button.clicked.connect(self._preset_slot(choose))
+            self.preset_buttons[label] = button
+            presets.addWidget(button)
+        presets.addStretch(1)
+        self.scanner_dock.body.addWidget(self.scanner_presets)
+        self.scanner_dock.body.addWidget(self.scanner_note)
+        return self.scanner_dock
+
+    def _facing_current_view(self) -> Camera:
+        angle = self.vm.view_angle
+        return self.scanner_view.camera if angle is None else facing_view(angle)
+
+    def _preset_slot(self, choose: Callable[[], Camera]) -> Callable[[], None]:
+        """Turn the camera to an angle and keep the zoom."""
+        return lambda: self.scanner_view.set_camera(replace(choose(), zoom=self.scanner_view.camera.zoom))
 
     def _build_tof_dock(self) -> QtWidgets.QWidget:
         self.tof_dock = _PlotCard("TOF profile of the LOR under the cursor")
@@ -407,6 +477,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.line_curve.setPen(pg.mkPen(p.curve, width=2))
         for curve in self.overlay_curves:
             curve.setPen(self._overlay_pen())
+        self.scanner_view.set_palette(p)
         self.freeze_marker.setPen(pg.mkPen(p.marker, width=3))
         self.line_path.setPen(pg.mkPen(p.marker, width=1.5, style=QtCore.Qt.PenStyle.DashLine))
         style_line_roi(self.free_roi, p)
@@ -423,6 +494,13 @@ class ProjectionDataPane(QtWidgets.QWidget):
     def _level_bound_slot(self, key: str) -> Callable[[float], None]:
         """A slot for one level box: ``key`` is ``low`` or ``high`` (the keyword of ``set_level_bounds``)."""
         return lambda value: self._run(self.vm.set_level_bounds, **{key: value})
+
+    def _on_levels_dragged(self) -> None:
+        """The image follows a level while it is dragged, so its copy in the 3D view does too."""
+        if not self._applying_levels:
+            lo, hi = self.hist.getLevels()
+            if lo < hi:
+                self._colour_scanner_image((lo, hi))
 
     def _on_user_levels(self) -> None:
         if not self._applying_levels:
@@ -500,6 +578,11 @@ class ProjectionDataPane(QtWidgets.QWidget):
     def _declare_bindings(self) -> None:
         b = self.bindings.bind
         b("title", lambda: self.title_label.setText(self.vm.title))
+        b("scanner_title", lambda: self.scanner_dock.set_title(self.vm.scanner_title))
+        b(("scanner_note", "show_scanner_view"), self._paint_scanner_available)
+        b("scanner_boxes", lambda: self.scanner_view.set_scanner(self.vm.scanner_boxes))
+        b("scanner_scene", lambda: self.scanner_view.set_scene(self.vm.scanner_scene))
+        b(("scanner_scene", "scanner_note", "slice_mode", "frozen_at"), self._paint_face_view)
         b(("tof_available", "show_tof_profile"), self._paint_tof_available)
         b("colormap", self._paint_colormap)
         b("image", self._draw_image)
@@ -513,7 +596,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         )  # one line for screen readers
         b("tof_range", self._paint_tof_range)
         b("tof_profile", self._paint_tof_profile)
-        b(("show_line_profile", "tof_available", "show_tof_profile"), self._paint_line_available)
+        b(("show_line_profile", "tof_available", "show_tof_profile", "show_scanner_view"), self._paint_line_available)
         b("line_mode", lambda: self.line_mode_control.set_choice(self.vm.line_mode))
         b("line_axis_names", self._paint_line_axis_names)
         b(
@@ -527,6 +610,8 @@ class ProjectionDataPane(QtWidgets.QWidget):
         b("tof_marker", self._paint_tof_marker)
         b("metrics", lambda: self.metrics.set_metrics(self.vm.metrics))
         b("context", lambda: self.chips.set_chips(self.vm.context))
+        # last: after an error in one binding the later ones do not run, and the slice does not need this picture
+        b(("image", "levels", "slice_mode", "show_scanner_view", "scanner_note"), self._paint_scanner_image)
 
     def _paint_level_edits(self) -> None:
         levels = self.vm.levels
@@ -601,6 +686,46 @@ class ProjectionDataPane(QtWidgets.QWidget):
             ui.soon(self, self._on_image_resized)  # once the layout has settled
         return False
 
+    def _paint_scanner_available(self) -> None:
+        note = self.vm.scanner_note
+        if not self.vm.show_scanner_view:
+            self._free_focus(self.scanner_dock)
+        elif note:
+            self._free_focus(self.scanner_view, self.scanner_presets)
+        self.scanner_dock.setVisible(self.vm.show_scanner_view)
+        self.scanner_view.setVisible(not note)
+        self.scanner_presets.setVisible(not note)
+        self.scanner_note.setText(note)
+        self.scanner_note.setVisible(bool(note))
+        # a one-line note takes no more height than it needs: the plots get the rest
+        Policy = QtWidgets.QSizePolicy.Policy
+        self.scanner_dock.setSizePolicy(Policy.Preferred, Policy.Maximum if note else Policy.Preferred)
+
+    def _free_focus(self, *going: QtWidgets.QWidget) -> None:
+        """Before ``going`` are hidden or disabled: Qt would hand their focus to the next widget, a button
+        that then gets the keys meant for the slice."""
+        focused = QtWidgets.QApplication.focusWidget()
+        if focused is not None and any(w is focused or w.isAncestorOf(focused) for w in going):
+            self.focusFreed.emit()
+
+    def _paint_face_view(self) -> None:
+        button, on = self.preset_buttons["Face view"], self.vm.view_angle is not None
+        if not on:
+            self._free_focus(button)
+        button.setEnabled(on)
+
+    def _paint_scanner_image(self) -> None:
+        """The viewgram, coloured like the image, for the panel in the 3D view."""
+        self._colour_scanner_image(self.vm.levels)
+
+    def _colour_scanner_image(self, levels: tuple[float, float] | None) -> None:
+        im = self.vm.scanner_image
+        if im is None or levels is None:
+            self.scanner_view.set_image(None)
+        else:
+            # the colour bar's own table, which the image uses too
+            self.scanner_view.set_image(colour_image(im.data, levels, self.hist.getLookupTable(n=COLOUR_STEPS)))
+
     def _on_image_resized(self) -> None:
         self._place_readout()
         self._paint_title()
@@ -620,7 +745,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.line_dock.setVisible(self.vm.show_line_profile)
         self.overlay_switch.setVisible(self.vm.tof_available)
         tof_shown = self.vm.tof_available and self.vm.show_tof_profile
-        shown = tof_shown or self.vm.show_line_profile
+        shown = tof_shown or self.vm.show_line_profile or self.vm.show_scanner_view
         self.plot_panel.set_in_use(shown)  # no plots: the image takes the room
         self._fit_body()
 

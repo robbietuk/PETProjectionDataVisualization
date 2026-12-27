@@ -65,6 +65,7 @@ class FoldingPanel(QtWidgets.QWidget):
     """``content``, a widget of fixed width, docked here or, while ``folded``, behind a tab called ``name``."""
 
     openChanged = QtCore.Signal(bool)
+    focusFreed = QtCore.Signal()  # the content that is about to be put away or moved has the focus: put it elsewhere
 
     def __init__(self, content: QtWidgets.QWidget, name: str, parent: QtWidgets.QWidget | None = None) -> None:
         super().__init__(parent)
@@ -119,6 +120,9 @@ class FoldingPanel(QtWidgets.QWidget):
             self._arrange()
 
     def _arrange(self) -> None:
+        focused = QtWidgets.QApplication.focusWidget()
+        if focused is not None and self._content.isAncestorOf(focused):
+            self.focusFreed.emit()  # Qt would hand it to the next button, which then gets the keys meant for the slice
         host = self.parentWidget()
         floating = self._folded and host is not None
         if floating and self._content.parentWidget() is not host:

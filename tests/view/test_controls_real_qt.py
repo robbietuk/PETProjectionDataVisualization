@@ -110,8 +110,19 @@ def _reach(widget: QtWidgets.QWidget, pos: QtCore.QPoint) -> None:
     assert hit is widget, f"{hit} lies over {widget}"
 
 
+def _scroll_to(widget: QtWidgets.QWidget) -> None:
+    """As a person would: the column with the 3D view and the profile plots is often taller than the window."""
+    parent = widget.parentWidget()
+    while parent is not None:
+        if isinstance(parent, QtWidgets.QScrollArea):
+            parent.ensureWidgetVisible(widget)
+            QtWidgets.QApplication.processEvents()
+        parent = parent.parentWidget()
+
+
 def _click(widget: QtWidgets.QWidget, pos: QtCore.QPoint | None = None) -> None:
     pos = pos or widget.rect().center()
+    _scroll_to(widget)
     _reach(widget, pos)
     QTest.mouseClick(widget, LEFT, pos=pos)
     QtWidgets.QApplication.processEvents()
@@ -319,6 +330,7 @@ def test_moving_over_the_image_reads_the_value_there(win: ViewerWindow):
     QTest.qWait(25)  # pyqtgraph drops a move that comes within 10 ms of the last one
     pos = _at_pixel(win, row, col)  # only now: the first move can still change the layout
     _reach(port, pos)
+    QTest.qWait(25)  # pyqtgraph drops a move that comes within 10 ms of the last one
     QTest.mouseMove(port, pos)
     value = pytest.approx(float(image.data[row, col]), rel=1e-3)
     assert _wait_for(lambda: float(dict(pane.readout).get("Value", "nan")) == value), f"it reads {pane.readout}"

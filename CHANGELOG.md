@@ -110,6 +110,14 @@ first release, everything under Unreleased below is the work since the viewer wa
   an INI file in the user's configuration folder (e.g.
   `~/.config/PETProjectionDataVisualization/viewer.ini` on Linux) and saved when the window closes.
   *Settings* can also hide the line profile; with no plot shown, the image takes the room.
+- **3D scanner view (#54).** A card at the top of the plot column shows the scanner in 3D, with the lines
+  of response of the current sinogram, viewgram or tangential slice, the detectors they end on, and the
+  line under the cursor (or the frozen one). A viewgram is drawn with its image. Drag, the wheel and
+  double-click, or the arrow keys, `+` / `-` and Home, rotate, zoom and reset it; it never changes the
+  slice. It needs STIR data from a cylindrical scanner; other data shows a note, and the demo has an invented scanner.
+  *Settings* hides it, and the choice is remembered. The saved heights of the plots start afresh once.
+  Buttons turn it *Along axis*, to the *Side*, or to *Face view* (along the lines of the current view), and while
+  a single TOF bin is shown, the part of the line it covers is drawn thicker.
 - **STIR setup window.** Opening a `.hs` file when `stir` cannot be imported opens a window that
   says what is missing. It has a path box with Browse, a short how-to for conda and source builds,
   a **Test** button that tries the import and reports a Python-version mismatch, and **Save and open**. Saving
@@ -146,6 +154,8 @@ These came out of two independent code reviews, before the split from STIR:
 - The saved STIR folder is read when an editor added a UTF-8 byte order mark to `config.json`; the file used
   to be ignored, and the next save lost its other settings. If `config.json` is a link, saving
   writes to the file it points to instead of replacing the link (#186).
+- A STIR file whose folder and data file name are 1,000 bytes or longer together is refused with a message that says so.
+  STIR cannot handle such a path, and it ended the viewer (#129).
 - Two viewers that save the STIR folder at the same moment no longer share one temporary file, which could make a
   save fail or damage `config.json` (#184).
 - An `.npz` file that has the same segment twice, such as `segment_1` and `segment_01` or a repeated number in
@@ -164,10 +174,14 @@ These came out of two independent code reviews, before the split from STIR:
   `XDG_CONFIG_HOME`), it then runs without a log file and without saved settings (#183).
 - When another Python module called `stir` is already imported, opening a STIR file says that it is not the STIR
   library and which folder it came from. The message used to be "module 'stir' has no attribute 'ProjData'" (#187).
+- When there is not enough memory to read a segment from a STIR file, the viewer shows an error in almost all cases.
+  Python used to crash if there was memory for STIR's copy of the segment but not for the viewer's (#128).
 - `python -m pet_projection_data_visualization` no longer runs a `stir.py` that lies in the current folder, such as
   beside downloaded data. The `pet-projection-data-visualization` command never did (#182).
 - A right-click on the colour bar no longer opens a second menu of colour maps. It changed the picture but not the
   *Colour map* list, and the name in the list was the one saved for the next session (#124).
+- The Linux app uses the system's font settings. It showed another font, often one with serifs, on every computer
+  except the one that built it (#141).
 - The caches are no longer limited to a fixed number of segments, so data that fits in `--cache-size`
   is read only once.
 - Holding Page Up, Page Down, Left or Right on large data no longer keeps the viewer stepping for seconds after the
