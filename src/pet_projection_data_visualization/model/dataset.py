@@ -56,6 +56,11 @@ class ProjDataset:
         """Bytes currently held by all caches together."""
         return self.budget.nbytes
 
+    def drop_unused(self) -> None:
+        """Free the caches except for what is in use: the segment asked for last and the sinograms of the
+        TOF profile hovered in it. The rest is read again when needed."""
+        self.budget.drop_unpinned()
+
     # ---- raw and reduced segments ---------------------------------------------
     def _read_segment(self, segment: int, tof_bin: int) -> npt.NDArray[np.float32]:
         """One segment from the source, checked but not cached."""

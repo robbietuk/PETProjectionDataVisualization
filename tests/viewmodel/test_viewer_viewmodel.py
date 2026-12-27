@@ -581,3 +581,57 @@ def test_a_document_that_is_not_a_local_file_is_refused_by_name():
     assert vm.error == "Cannot open https://example.org/data.hs: only local files are supported"
     vm.refuse_remote_document("")
     assert vm.error == "Cannot open the document: only local files are supported"
+
+
+# ---- the old data set's memory while another one is opened -------------------------------------
+def _loaded_with_a_full_cache() -> tuple[ViewerViewModel, CountingSource]:
+    source = CountingSource(small_demo())
+    vm, _ = make_vm(source)
+    vm.pane.step("segment", 1)
+    vm.pane.step("segment", -1)
+    return vm, source
+
+
+@pytest.mark.parametrize("mode", [TofDisplay.BIN, TofDisplay.SUM])
+def test_only_the_segment_on_screen_is_kept_while_another_file_is_read(mode):
+    vm, _ = _loaded_with_a_full_cache()
+    vm.pane.set_tof_mode(mode)
+    old = need(vm.pane._dataset)
+    on_screen = 4 * int(np.prod(old.info.expected_shape(need(vm.pane._selection).segment)))
+    assert old.cached_bytes > on_screen
+    held = []
+
+    class Watching(CountingSource):
+        def get_segment(self, segment, tof_bin):
+            held.append(old.cached_bytes)
+            return super().get_segment(segment, tof_bin)
+
+    assert vm.load(Watching(non_tof_source()))
+    assert held[0] == on_screen
+
+
+def test_a_file_whose_data_cannot_be_read_leaves_the_old_picture_without_reading_it_again():
+    vm, source = _loaded_with_a_full_cache()
+    image, reads = vm.pane.image, source.reads
+    broken = CountingSource(non_tof_source())
+    broken.fail = True
+    assert not vm.load(broken)
+    assert vm.pane.image is image
+    vm.pane.step("axial", 1)  # another slice of the segment on screen
+    assert source.reads == reads and vm.error is not None
+    vm.pane.step("segment", 1)  # dropped, so read again
+    assert source.reads == reads + 1
+
+
+def test_a_file_that_cannot_be_opened_leaves_the_whole_cache():
+    def factory(obj):
+        if isinstance(obj, str):
+            raise FileNotFoundError(obj)
+        return obj
+
+    vm = ViewerViewModel(source_factory=factory)
+    assert vm.load(small_demo())
+    vm.pane.step("segment", 1)
+    cached = need(vm.pane._dataset).cached_bytes
+    assert not vm.load("typo.hs")
+    assert need(vm.pane._dataset).cached_bytes == cached
