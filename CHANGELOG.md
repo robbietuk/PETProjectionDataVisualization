@@ -141,8 +141,8 @@ These came out of two independent code reviews, before the split from STIR:
 - The global level range covers every TOF bin, so levels locked to it do not change during playback.
 - The `(segment, tof)` overload of `get_segment_by_view` is used, which every `ProjData` subclass
   has.
-- The saved STIR folder is read when an editor added a byte order mark to `config.json`; the file used to be
-  ignored, and the next save lost its other settings. If `config.json` is a link, saving
+- The saved STIR folder is read when an editor added a UTF-8 byte order mark to `config.json`; the file used
+  to be ignored, and the next save lost its other settings. If `config.json` is a link, saving
   writes to the file it points to instead of replacing the link (#186).
 - An `.npz` file that has the same segment twice, such as `segment_1` and `segment_01` or a repeated number in
   `segment_numbers`, is refused with a message that names the segment. One of the two used to be dropped (#168).
