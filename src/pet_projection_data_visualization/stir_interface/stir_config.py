@@ -152,7 +152,7 @@ def _read_config(file: Path | None) -> dict[str, object]:
     if file is None:  # no config folder, so nothing was saved
         return {}
     try:
-        text = file.read_text(encoding="utf-8")
+        text = file.read_text(encoding="utf-8-sig")  # some Windows editors add a byte order mark
     # guardlint: ignore[exceptions/no-silent-fallback] nothing has been saved yet, which is normal
     except FileNotFoundError:
         return {}
@@ -190,10 +190,12 @@ def save_path(stir_path: str, file: Path | None = None, needs_library_path: bool
     data = _read_config(file)
     data[_STIR_PATH_KEY] = absolute_path(stir_path)
     data[_NEEDS_LIBRARY_PATH_KEY] = needs_library_path
-    file.parent.mkdir(parents=True, exist_ok=True)
-    tmp = file.with_name(file.name + ".tmp")
+    # write to the file that a link points to; replacing the link would cut it off from, say, a dotfiles folder
+    target = Path(os.path.realpath(file))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(target.name + ".tmp")
     tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    tmp.replace(file)  # atomic: a crash never leaves half a file
+    tmp.replace(target)  # atomic: a crash never leaves half a file
     return file
 
 

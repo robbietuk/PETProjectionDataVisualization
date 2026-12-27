@@ -155,6 +155,37 @@ def test_a_broken_config_file_is_ignored_with_a_warning(tmp_path, text, match):
     assert load_saved_path(file) == str(Path("/opt/stir").absolute())
 
 
+def test_a_config_file_with_a_byte_order_mark_is_read(tmp_path):
+    file = tmp_path / "config.json"
+    file.write_text(json.dumps({"stir_path": "/opt/stír", "other": 1}, ensure_ascii=False), encoding="utf-8-sig")
+    assert load_saved_path(file) == "/opt/stír"
+    save_path("/opt/new", file)
+    assert json.loads(file.read_text(encoding="utf-8"))["other"] == 1
+
+
+def symlink(link: Path, target: Path) -> None:
+    try:
+        link.symlink_to(target)
+    except OSError as exc:  # Windows without the right to make links
+        pytest.skip(f"cannot make a symbolic link: {exc}")
+
+
+@pytest.mark.parametrize("exists", [True, False])
+def test_saving_through_a_link_writes_the_file_it_points_to(tmp_path, exists):
+    target = tmp_path / "dotfiles" / "viewer.json"
+    if exists:
+        target.parent.mkdir()
+        target.write_text(json.dumps({"other": 1}), encoding="utf-8")
+    link = tmp_path / "config.json"
+    symlink(link, Path("dotfiles") / "viewer.json")
+    assert save_path("/opt/stir", link) == link
+    assert link.is_symlink()
+    saved = json.loads(target.read_text(encoding="utf-8"))
+    assert saved["stir_path"] == str(Path("/opt/stir").absolute())
+    assert saved.get("other") == (1 if exists else None)
+    assert not list(tmp_path.rglob("*.tmp"))
+
+
 def test_non_string_saved_value_is_ignored(tmp_path):
     file = tmp_path / "config.json"
     file.write_text(json.dumps({"stir_path": 3}), encoding="utf-8")
