@@ -29,6 +29,7 @@ import posixpath
 import re
 import subprocess
 import sys
+import time
 import uuid
 import warnings
 from collections.abc import Callable, Mapping, Sequence
@@ -567,17 +568,17 @@ def restart_viewer(
     python: str = sys.executable,
     exec_fn: ExecFn = os.execve,
     config_file: Path | None = None,
-    tested: bool = True,
+    tested: bool = False,
 ) -> bool:
     """Replace this process with a new viewer that has STIR's library path set, instead of what an earlier
     restart added. Returns False, without doing anything, where that is not possible (see ``can_restart``);
-    with the real ``os.execve`` it does not return otherwise. ``tested``: ``check_stir`` has just passed."""
+    with the real ``os.execve`` it does not return otherwise. ``tested`` is for the mark (see ``StartMark``)."""
     if not can_restart(location, environ, platform):
         return False
     before = without_restart_library_path(os.environ if environ is None else environ, platform)
     env = build_library_env(location, before, platform)
     libraries = env[RESTART_MARKER] = os.pathsep.join(library_dirs(location))
-    write_mark(_mark_path(config_file), StartMark(location.python_dir, libraries, os.getpid(), tested))
+    write_mark(_mark_path(config_file), StartMark(location.python_dir, libraries, os.getpid(), tested, time.time()))
     restart(args, env, python, exec_fn)
     return True
 
@@ -611,26 +612,26 @@ def restart_for_saved_path(
     location, first = candidates[-1].location, candidates[0].location
     if not can_restart(location, env, platform):
         return None
-    tested = False
     if first != location:
         check = check_stir(first.python_dir, env, platform)
         if check.ok and not check.needs_library_path:
             return None
         if check.ok:
-            location, tested = first, True
+            location = first
     if has_library_path(location, env, platform):
         return None
     if not has_stir(Path(location.python_dir)) or python_mismatch(location) is not None:
         return None  # it cannot be used; opening a STIR file says why
     libraries = os.pathsep.join(library_dirs(location))
-    if mark is not None and mark.library_dirs == libraries and mark.failed():
+    failed = mark is not None and mark.library_dirs == libraries and mark.failed()
+    if mark is not None and failed:
         check = _check_at_start(location.python_dir, env, platform)
         if check.ok and not check.needs_library_path:
             return None  # the mark stays: the saved setting still asks for the restart that failed
         if not check.ok or mark.tested:
             return _start_problem(libraries, check, config_file)
-        tested = True  # something else ended that start, such as Ctrl-C, or the libraries have been repaired
-    restart_viewer(location, args, env, platform, exec_fn=exec_fn, config_file=config_file, tested=tested)
+        # else something else ended that start, such as Ctrl-C, or the libraries have been repaired
+    restart_viewer(location, args, env, platform, exec_fn=exec_fn, config_file=config_file, tested=failed)
     return None
 
 
@@ -640,9 +641,11 @@ def _check_at_start(python_dir: str, env: Mapping[str, str], platform: str | Non
 
 def _start_problem(libraries: str, check: StirCheck, config_file: Path | None) -> str:
     """What happened on the first line, and any details below it."""
-    text = f"The viewer didn't start with your STIR's libraries ({libraries}), so it opened without them."
+    text = f"The viewer didn't finish starting with your STIR's libraries ({libraries}), so it opened without them."
     if check.ok:  # the test cannot tell when the libraries fit again
-        return f"{text} To try them again, delete {_mark_path(config_file)}."
+        return (
+            f"{text} To try them again, save the folder in the STIR setup window, or delete {_mark_path(config_file)}."
+        )
     return f"{text} STIR files may not open.\n{check.message}"
 
 

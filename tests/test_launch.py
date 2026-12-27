@@ -392,7 +392,7 @@ def test_an_error_in_the_callers_own_code_does_not_keep_the_viewer(opened, monke
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="sets LD_LIBRARY_PATH")
-@pytest.mark.parametrize("ends_in", ["app", "data"])
+@pytest.mark.parametrize("ends_in", ["app", "data", "nothing"])
 def test_the_command_line_opens_a_window_after_a_start_that_ended_without_one(tmp_path: Path, ends_in: str):
     """The library folder of the saved STIR ends the restarted viewer. A crash while a file is read is another matter."""
     inst, config = fake_install(tmp_path / "inst"), tmp_path / "config"
@@ -414,7 +414,7 @@ from PySide6 import QtCore
 from pet_projection_data_visualization import app
 from pet_projection_data_visualization.view.window import ViewerWindow
 from pet_projection_data_visualization.viewmodel import ViewerViewModel
-if bad:
+if bad and {ends_in!r} == "data":
     ViewerViewModel.load = lambda *_: os.abort()
 def show(self, show=ViewerWindow.show):
     show(self)
@@ -433,6 +433,12 @@ sys.exit(cli.main(sys.argv[1:]))
             [sys.executable, str(script), *args], env=env, capture_output=True, text=True, timeout=60, check=False
         )
 
+    if ends_in == "nothing":  # libraries that fit
+        assert start().returncode == 0 and not (config / "stir-start.json").exists()
+        env = {k: v for k, v in env.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM")}
+        env["XDG_SESSION_TYPE"] = ""
+        assert "there is no display" in start().stderr and not (config / "stir-start.json").exists()
+        return
     first = start("a.npy")
     assert first.returncode == -signal.SIGABRT and "shown" not in first.stdout
     second = start()

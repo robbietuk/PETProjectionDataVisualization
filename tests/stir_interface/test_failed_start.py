@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """A restart with the library folder of the saved STIR that ends the viewer, and the starts after it (#131)."""
 
+import dataclasses
 import os
 import sys
 import types
@@ -10,10 +11,9 @@ import pytest
 from helpers import Exec, fake_install, need
 from pet_projection_data_visualization._library_path import RESTART_MARKER
 from pet_projection_data_visualization.model import StirCheck
-from pet_projection_data_visualization.stir_interface import stir_config
+from pet_projection_data_visualization.stir_interface import start_mark, stir_config
 from pet_projection_data_visualization.stir_interface.start_mark import (
     MARK_FILE_NAME,
-    StartMark,
     read_mark,
     write_mark,
 )
@@ -86,13 +86,33 @@ def test_the_mark_goes_when_the_restarted_viewer_works(failed_start):
     assert len(failed_start.start()[1]) == 1
 
 
-def test_a_viewer_that_is_still_starting_has_not_failed(failed_start):
-    mark = need(read_mark(failed_start.mark))
-    write_mark(failed_start.mark, StartMark(mark.python_dir, mark.library_dirs, os.getppid(), False))
+def test_a_viewer_that_is_still_starting_has_not_failed(failed_start, monkeypatch):
+    mark = dataclasses.replace(need(read_mark(failed_start.mark)), pid=os.getpid() + 1)
+    monkeypatch.setattr(start_mark, "_is_running", lambda _pid: True)
+    write_mark(failed_start.mark, mark)
     finish_restart(failed_start.env, failed_start.file)  # not its mark
     assert failed_start.mark.exists()
-    if sys.platform != "win32":  # no restarts there
-        assert len(failed_start.start()[1]) == 1
+    assert len(failed_start.start()[1]) == 1
+    # one that hangs, and a process number that is in use again
+    write_mark(failed_start.mark, dataclasses.replace(mark, time=mark.time - 100))
+    assert failed_start.start(ABORTS)[0]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="there are no restarts, and os.kill would send Ctrl-C")
+def test_whether_a_process_is_running(monkeypatch):
+    assert start_mark._is_running(os.getpid())
+    for error, running in ((PermissionError, True), (ProcessLookupError, False)):
+        monkeypatch.setattr(os, "kill", lambda *_args, error=error: (_ for _ in ()).throw(error()))
+        assert start_mark._is_running(4) is running
+
+
+def test_one_interrupted_start_after_saving_is_forgiven(failed_start):
+    StirSetupActions(config_file=failed_start.file).save(str(failed_start.inst))
+    save_path(str(failed_start.inst), failed_start.file, needs_library_path=True)
+    location = locate_stir(str(failed_start.inst))
+    assert restart_viewer(location, [], {}, "linux", exec_fn=Exec(), config_file=failed_start.file)
+    problem, calls = failed_start.start(NEEDS)
+    assert problem is None and len(calls) == 1
 
 
 def test_an_undone_restart_is_explained_at_once(failed_start):
@@ -118,6 +138,13 @@ def test_no_restart_for_a_folder_that_stir_has_left(tmp_path):
     inst, file, run = fake_install(tmp_path / "inst"), tmp_path / "c.json", Exec()
     save_path(str(inst / "python"), file, needs_library_path=True)
     (inst / "python" / "stir").rename(tmp_path / "elsewhere")
+    assert restart_for_saved_path([], None, {}, "linux", file, run) is None and not run.calls
+
+
+def test_no_restart_for_a_stir_that_is_now_for_another_python(tmp_path):
+    inst, file, run = fake_install(tmp_path / "inst"), tmp_path / "c.json", Exec()
+    save_path(str(inst), file, needs_library_path=True)
+    (inst / "python" / "_stir.cpython-39-x86_64-linux-gnu.so").touch()
     assert restart_for_saved_path([], None, {}, "linux", file, run) is None and not run.calls
 
 

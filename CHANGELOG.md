@@ -129,7 +129,7 @@ first release, everything under Unreleased below is the work since the viewer wa
 
 ### Fixed
 
-- A saved STIR whose libraries break later no longer stops the viewer at every start. After one start that ends without
+- A saved STIR whose libraries no longer fit the viewer does not stop the viewer at every start. After one start that ends without
   a window, the next one opens without those libraries and says what is wrong. The viewer also no longer restarts for a
   saved folder that STIR has left (#131).
 - The number boxes for the segment, axial position, view, tangential position and TOF bin show their number
