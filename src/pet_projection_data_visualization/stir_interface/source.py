@@ -52,7 +52,8 @@ def open_stir_source(
     """``obj`` is a filename or a ``stir.ProjData``. ``gateway`` defaults to the real SWIG one.
 
     The header of an Interfile file is checked against its data file (see ``interfile_header``). A path that
-    is too long for STIR is refused, and so is TOF data that is too large for it (see ``tof_limit``)."""
+    is too long for STIR or a header without a matrix size is refused, and so is TOF data that is too large for it
+    (see ``tof_limit``)."""
     if gateway is None:
         from .swig_gateway import SwigStirGateway  # imported here so the module can be loaded without stir
 
@@ -66,6 +67,7 @@ def open_stir_source(
     if header is not None:
         header.refuse_too_long_path()
         header.refuse_compressed()
+        header.refuse_missing_matrix_size()
     try:
         source = StirProjDataSource(gateway.open(filename))
     except OSError as exc:
