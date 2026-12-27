@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from pet_projection_data_visualization import _library_path
 from pet_projection_data_visualization.cli import build_parser
 
 
@@ -199,9 +200,13 @@ def test_python_m_keeps_a_current_folder_that_the_user_put_on_the_path(tmp_path)
     assert "ran the file" in _run_as_module(tmp_path, PYTHONPATH=str(tmp_path)).stderr
 
 
-def test_python_m_works_from_the_source_folder():
-    source = Path(__file__).resolve().parents[1] / "src"
+def test_python_m_from_the_source_folder_keeps_it_on_the_path(monkeypatch):
+    source = Path(_library_path.__file__).resolve().parents[1]
     assert _run_as_module(source).returncode == 0
+    monkeypatch.chdir(source)
+    monkeypatch.setattr(sys, "path", [str(source), "rest"])
+    _library_path.drop_current_folder()
+    assert sys.path == [str(source), "rest"]
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows cannot send Ctrl-C to one child process only")
