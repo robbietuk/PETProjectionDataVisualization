@@ -11,6 +11,8 @@
 * ``pr`` when ``## [Unreleased]`` has entries: open or update the release pull request for ``version``;
 * ``none`` otherwise.
 
+It warns when the section of a released version is not the one at its tag (see ``changed_releases``).
+
 ``cut`` moves the Unreleased entries under ``## [version] - date`` and updates the links at the bottom.
 
 Versions are dates, ``YEAR.MONTH.N``: N counts the releases of that month from 0 (2026.12.0, 2026.12.1, 2027.1.0).
@@ -61,6 +63,32 @@ def decide(changelog: str, before: str, tags: Iterable[str], today: datetime.dat
     return "none", ""
 
 
+def _git(repo: pathlib.Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, encoding="utf-8", check=False)
+
+
+def changed_releases(repo: pathlib.Path) -> list[str]:
+    """The released versions whose section in CHANGELOG.md is not the one at their tag.
+
+    A pull request from before a release that is merged after it causes this: its line was under Unreleased, and git
+    puts it, without a conflict, under the released version. Only tags in the history of HEAD count, because a branch
+    from before a release does not have that section yet.
+    """
+    now = (repo / "CHANGELOG.md").read_text(encoding="utf-8")
+    tags = _git(repo, "tag", "--list", "--merged", "HEAD")
+    tags.check_returncode()
+    changed: list[str] = []
+    for tag in tags.stdout.split():
+        if not (m := TAG.match(tag)):
+            continue
+        version = m.group("version")
+        # empty when the tag has no CHANGELOG.md
+        released = changelog_section(_git(repo, "show", f"{tag}:CHANGELOG.md").stdout, version)
+        if released is not None and changelog_section(now, version) != released:
+            changed.append(version)
+    return changed
+
+
 def cut(changelog: str, version: str, today: datetime.date) -> str:
     """The CHANGELOG with its Unreleased entries moved under ``version``."""
     if not has_entries(changelog):
@@ -106,6 +134,12 @@ def main(argv: list[str] | None = None) -> int:
     else:
         before = a.before.read_text(encoding="utf-8") if a.before else ""
         tags = subprocess.run(["git", "tag", "--list"], capture_output=True, text=True, check=True).stdout.split()
+        for changed in changed_releases(pathlib.Path()):
+            print(
+                f"::warning::The CHANGELOG section of {changed} is not the one that was released. Move entries that "
+                "were merged after the release to Unreleased (CONTRIBUTING.md, Releasing).",
+                file=sys.stderr,
+            )
         action, version = decide(text, before, tags, a.today)
         if version and not TAG.match(f"v{version}"):
             print(f"::error::CHANGELOG version {version!r} is not like 2026.12.0", file=sys.stderr)

@@ -4,6 +4,7 @@
 import dataclasses
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 
 from fakes import small_demo
@@ -82,6 +83,51 @@ def test_integers_in_the_wrong_byte_order_are_flagged(size: int):
 @pytest.mark.parametrize("values", [COUNTS, RNG.normal(0, 1, N), RNG.lognormal(0, 0.5, N)])
 def test_floats_read_as_integers_are_flagged(values: np.ndarray):
     assert values_look_misread(values.astype("<f4").view("<i4").astype(np.float32), 4)
+
+
+def _mix(odd: npt.ArrayLike, share: float, usual: npt.ArrayLike = 1.0) -> np.ndarray:
+    """1000 values: ``share`` of them ``odd``, the others ``usual``."""
+    return np.where(np.arange(1000) < round(1000 * share), odd, usual).astype(np.float32)
+
+
+ODD_NUMBERS = 2 * np.arange(1000) + 1  # so that a multiple of 256 is not one of 512 too
+SPREAD = np.linspace(-1e7, 1e7, 1000)
+
+# name: values, integer size, are they flagged? Pairs just inside and just outside each limit.
+LIMITS = {
+    "2 bytes, multiples of 256": (256 * ODD_NUMBERS, 2, True),
+    "2 bytes, multiples of 128": (128 * ODD_NUMBERS, 2, False),
+    "4 bytes, multiples of 65536": (65536 * ODD_NUMBERS, 4, True),
+    "4 bytes, multiples of 32768": (32768 * ODD_NUMBERS, 4, False),
+    "2 bytes, 99.1% swapped": (_mix(256 * ODD_NUMBERS, 0.991), 2, True),
+    "2 bytes, 98.9% swapped": (_mix(256 * ODD_NUMBERS, 0.989), 2, False),
+    "4 bytes, 99.1% swapped": (_mix(65536 * ODD_NUMBERS, 0.991), 4, True),
+    "4 bytes, 98.9% swapped": (_mix(65536 * ODD_NUMBERS, 0.989), 4, False),
+    "swapped, the rest infinite": (_mix(65536 * ODD_NUMBERS, 0.5, np.inf), 4, True),
+    "swapped, the rest NaN": (_mix(65536 * ODD_NUMBERS, 0.5, np.nan), 4, True),
+    "19 swapped integers": (256 * ODD_NUMBERS[:19], 2, False),
+    "20 swapped integers": (256 * ODD_NUMBERS[:20], 2, True),
+    "integers just below where floats end up": (4.8e8 + SPREAD, 4, False),
+    "integers at the low end of floats": (5.2e8 + SPREAD, 4, True),
+    "integers at the high end of floats": (2.18e9 + SPREAD, 4, True),
+    "integers just above where floats end up": (2.22e9 + SPREAD, 4, False),
+    "99.1% where floats end up": (_mix(1e9 + SPREAD, 0.991), 4, True),
+    "98.9% where floats end up": (_mix(1e9 + SPREAD, 0.989), 4, False),
+    "99.1% tiny": (_mix(0.9e-25, 0.991), None, True),
+    "98.9% tiny": (_mix(0.9e-25, 0.989), None, False),
+    "all just not tiny": (_mix(1.1e-25, 1), None, False),
+    "6% huge, 6% tiny": (_mix(1.1e25, 0.06, _mix(0.9e-25, 0.12)), None, True),
+    "4% huge, 8% tiny": (_mix(1.1e25, 0.04, _mix(0.9e-25, 0.12)), None, False),
+    "8% huge, 4% tiny": (_mix(1.1e25, 0.08, _mix(0.9e-25, 0.12)), None, False),
+    "6% not quite huge, 6% tiny": (_mix(0.9e25, 0.06, _mix(0.9e-25, 0.12)), None, False),
+    "6% infinite, 6% tiny": (_mix(np.inf, 0.06, _mix(0.9e-25, 0.12)), None, False),
+}
+
+
+@pytest.mark.parametrize("name", LIMITS)
+def test_the_limits_of_what_is_flagged(name: str):
+    values, size, flagged = LIMITS[name]
+    assert values_look_misread(values.astype(np.float32), size) == flagged
 
 
 def test_large_data_is_not_sampled_in_columns():

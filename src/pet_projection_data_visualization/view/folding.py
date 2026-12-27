@@ -11,6 +11,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ._compat import override
 from .elevation import FloatingShadow
+from .styling import theme_colours
 from .theme import FLOATING, RADIUS_SMALL
 
 TAB_WIDTH = 32
@@ -35,7 +36,7 @@ class FoldTab(QtWidgets.QAbstractButton):
     @override
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:
         role = QtGui.QPalette.ColorRole
-        colours = self.palette()
+        colours = theme_colours(self)
         chosen = self.isChecked()
         line = role.Highlight if chosen or self.hasFocus() else role.PlaceholderText if self.underMouse() else role.Mid
         ink = colours.color(role.HighlightedText if chosen else role.ButtonText)

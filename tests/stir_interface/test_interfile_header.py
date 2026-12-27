@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 """The header check, without STIR."""
 
+import logging
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from fakes import FakeGateway
@@ -15,8 +17,10 @@ from pet_projection_data_visualization.model import (
     HeaderReport,
     UnreadableDataFileError,
 )
+from pet_projection_data_visualization.sources import ArraySource
 from pet_projection_data_visualization.stir_interface import open_stir_source
 from pet_projection_data_visualization.stir_interface.interfile_header import InterfileHeader
+from pet_projection_data_visualization.viewmodel import ViewerViewModel
 
 BINS = 1000
 LINES = {
@@ -255,6 +259,31 @@ def test_open_stir_source_checks_the_file(tmp_path: Path):
     assert source.info.header == HeaderReport((HeaderGuess("number format", "unsigned integer"),), integer_bytes=4)
     with pytest.raises(HeaderMismatchError):
         open_stir_source(write(tmp_path, size=2 * bins), gateway=gateway)
+
+
+@pytest.mark.parametrize("size", [2, 4])
+@pytest.mark.parametrize(("byte_order", "code", "warned"), [("LITTLEENDIAN", "<", False), ("BIGENDIAN", ">", True)])
+def test_integers_in_the_wrong_byte_order_give_a_warning_in_the_window(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, size: int, byte_order: str, code: str, warned: bool
+):
+    """All the way: the header's integer size must reach the check of the values, and that the view model."""
+    counts = np.random.default_rng(0).poisson(5, (6, 4, 7)).astype(f"<i{size}")
+    path = write(
+        tmp_path,
+        size=counts.nbytes,
+        number_format="signed integer",
+        number_of_bytes_per_pixel=str(size),
+        imagedata_byte_order=byte_order,
+    )
+    as_read = ArraySource({0: counts.view(f"{code}i{size}")})  # what STIR makes of the file with this header
+    vm = ViewerViewModel(lambda name: open_stir_source(name, gateway=FakeGateway(as_read)))
+    assert vm.load(path)
+    assert (vm.load_message is not None) == warned
+    assert ("The values do not look like projection data" in caplog.text) == warned
+    if warned:
+        assert need(vm.load_message).text == "Data opened with warnings"
+    else:
+        assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
 
 
 class RefusingGateway(FakeGateway):
