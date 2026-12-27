@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Headless smoke run used by CI: open the real window, load data, step through every slice mode,
-save a screenshot, and exit non-zero on any failure.
+"""Smoke run used by CI: open the real window, load data, step through every slice mode,
+save a screenshot, and exit non-zero on any failure. Headless unless QT_QPA_PLATFORM names another platform.
 
     python scripts/ci_smoke.py --demo [--out shot.png]
     python scripts/ci_smoke.py path/to/file.hs [--out shot.png]
@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import time
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -26,10 +27,10 @@ def main(argv: list[str] | None = None) -> int:
     if not args.demo and not args.path:
         p.error("give a path or --demo")
 
-    from PySide6 import QtWidgets
+    from PySide6 import QtGui, QtWidgets
 
     from pet_projection_data_visualization.app import build
-    from pet_projection_data_visualization.model import SliceMode
+    from pet_projection_data_visualization.viewmodel import ImageType
 
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv[:1])
     vm, window = build()
@@ -39,7 +40,14 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     window.resize(1200, 800)
     window.show()
-    for mode in SliceMode:
+    deadline = time.monotonic() + 30
+    while not ((handle := window.windowHandle()) and handle.isExposed()):  # on a real screen it takes a moment
+        if time.monotonic() > deadline:
+            print("the window did not open", file=sys.stderr)
+            return 1
+        app.processEvents()
+        time.sleep(0.01)
+    for mode in ImageType:
         vm.pane.set_slice_mode(mode)
         app.processEvents()
         if vm.error:
@@ -48,7 +56,7 @@ def main(argv: list[str] | None = None) -> int:
     if not window.grab().save(args.out):
         print(f"could not save {args.out}", file=sys.stderr)
         return 1
-    print(f"ok: {vm.source_label}, screenshot in {args.out}")
+    print(f"ok: {vm.source_label} on {QtGui.QGuiApplication.platformName()}, screenshot in {args.out}")
     window.close()
     return 0
 

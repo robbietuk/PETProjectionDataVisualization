@@ -1,8 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
+from dataclasses import replace
+
 import numpy as np
+import pytest
 
 from fakes import non_tof_source, small_demo
-from pet_projection_data_visualization.model import ProjDataset, Selection, compute_stats
+from pet_projection_data_visualization.model import ProjDataset, Selection, SliceMode, TofMode, compute_stats
 from pet_projection_data_visualization.viewmodel import formatting
 
 
@@ -34,7 +37,7 @@ def test_describe_dataset_non_tof_and_extra_fields():
 def test_describe_slice_reports_stats():
     ds = ProjDataset(small_demo())
     img = ds.slice(Selection.initial(ds.info))
-    text = formatting.describe_slice(img, compute_stats(img.data))
+    text = formatting.describe_slice("title", img, compute_stats(img.data))
     assert "12 x 15  (view x tangential)" in text and "min / max:" in text and "non-zero:" in text
 
 
@@ -52,8 +55,8 @@ def test_format_profile_title():
 def test_numbers_use_compact_notation():
     ds = ProjDataset(small_demo())
     img = ds.slice(Selection.initial(ds.info))
-    img = type(img)(img.data * 1e9, img.title, img.row_axis, img.col_axis, img.row_origin, img.col_origin)
-    assert "e+" in formatting.describe_slice(img, compute_stats(img.data))
+    img = type(img)(img.data * 1e9, img.row_axis, img.col_axis, img.row_origin, img.col_origin)
+    assert "e+" in formatting.describe_slice("title", img, compute_stats(img.data))
     assert np.isfinite(img.data).all()
 
 
@@ -64,3 +67,52 @@ def test_level_lock_chip_is_short_and_hides_negligible_limits():
     assert format_level_lock(6.9e-32, 52.04) == "Levels locked 0 – 52.04"
     assert format_level_lock(1e-9, 2.5e-8) == "Levels locked 1e-09 – 2.5e-08"
     assert format_level_lock(-2.0, 5.0, True).endswith("(log)")
+
+
+def test_slice_title_names_the_fixed_position_and_the_tof_state():
+    info = small_demo().info
+    start = replace(Selection.initial(info), segment=0, axial=3, view=5, tangential=-2, tof=2)
+    title = formatting.slice_title
+    assert title(info, start) == "Sinogram  segment 0, axial 3, TOF bin 2"
+    assert title(info, start.with_slice_mode(SliceMode.VIEWGRAM)) == "Viewgram  segment 0, view 5, TOF bin 2"
+    tangential = start.with_slice_mode(SliceMode.TANGENTIAL).with_tof_mode(TofMode.SUM)
+    assert title(info, tangential) == "Tangential slice  segment 0, tangential -2, sum over tof bins"
+
+
+def test_slice_title_leaves_tof_out_for_non_tof_data():
+    info = non_tof_source().info
+    assert "tof" not in formatting.slice_title(info, Selection.initial(info)).lower()
+
+
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [
+        ("1,000", 1000.0),
+        ("-12,500", -12500.0),
+        ("+1,234,567", 1234567.0),
+        (" 1,000.5 ", 1000.5),
+    ],
+)
+def test_commas_between_groups_of_three_digits_are_thousands_separators(text: str, value: float):
+    assert formatting.parse_number(text) == value
+
+
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [
+        ("1,5", 1.5),
+        ("1,0000", 1.0),
+        ("0,125", 0.125),  # no thousands group starts with 0
+        ("-0,125", -0.125),
+        (",125", 0.125),
+        ("1234,567", 1234.567),  # four digits before the comma: not a group
+        ("1,234e-5", 1.234e-5),
+    ],
+)
+def test_any_other_single_comma_is_a_decimal_comma(text: str, value: float):
+    assert formatting.parse_number(text) == value
+
+
+@pytest.mark.parametrize("text", ["1,000,00", "1,00,000", "1.000,5", "0,000,000", "1,000,", "1,2,3"])
+def test_numbers_with_misplaced_commas_are_refused(text: str):
+    assert formatting.parse_number(text) is None

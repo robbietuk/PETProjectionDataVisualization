@@ -12,11 +12,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6 import QtCore, QtWidgets
 
 from helpers import need
-from pet_projection_data_visualization.model import SliceMode
 from pet_projection_data_visualization.view import components as ui
 from pet_projection_data_visualization.view.styling import apply_theme
 from pet_projection_data_visualization.view.theme import CHIP_HEIGHT, DARK, LIGHT
-from pet_projection_data_visualization.viewmodel import COLORMAP_OPTIONS, SLICE_MODE_OPTIONS
+from pet_projection_data_visualization.viewmodel import COLORMAP_OPTIONS, SLICE_MODE_OPTIONS, ImageType
 
 
 @pytest.fixture(scope="module")
@@ -33,8 +32,8 @@ def test_choice_controls_share_one_contract(app: QtWidgets.QApplication, make):
     ctrl = make()
     seen = []
     ctrl.choiceChanged.connect(seen.append)
-    ctrl.set_choice(SliceMode.VIEWGRAM)
-    assert ctrl.choice() is SliceMode.VIEWGRAM and seen == []  # programmatic updates never emit
+    ctrl.set_choice(ImageType.VIEWGRAM)
+    assert ctrl.choice() is ImageType.VIEWGRAM and seen == []  # programmatic updates never emit
 
 
 def test_segmented_click_emits_the_value(app: QtWidgets.QApplication):
@@ -42,8 +41,8 @@ def test_segmented_click_emits_the_value(app: QtWidgets.QApplication):
     seen = []
     ctrl.choiceChanged.connect(seen.append)
     ctrl._buttons[2].click()
-    assert seen == [SliceMode.TANGENTIAL] and ctrl.choice() is SliceMode.TANGENTIAL
-    ctrl.set_choice_enabled(SliceMode.SINOGRAM, False)
+    assert seen == [ImageType.TANGENTIAL] and ctrl.choice() is ImageType.TANGENTIAL
+    ctrl.set_choice_enabled(ImageType.SINOGRAM, False)
     assert not ctrl._buttons[0].isEnabled()
 
 
@@ -305,3 +304,21 @@ def test_side_panel_widens_past_its_maximum_rather_than_cut_off_wider_content(ap
         app.processEvents()
     assert panel.width() == 500
     holder.close()
+
+
+@pytest.mark.parametrize("buttons", [True, False])
+def test_the_number_in_a_spin_box_has_room(app: QtWidgets.QApplication, buttons):
+    """Qt 6.11.3 and 6.12.0 give the text of a box without buttons one pixel."""
+    apply_theme(app, DARK)
+    box = ui.SpinBox()
+    box.setProperty("compact", "true")
+    if not buttons:
+        box.setButtonSymbols(QtWidgets.QAbstractSpinBox.ButtonSymbols.NoButtons)
+    box.setRange(0, 9999)
+    box.setValue(9999)
+    box.resize(64, 27)
+    box.show()
+    app.processEvents()
+    text = box.lineEdit()
+    assert text.width() >= text.fontMetrics().horizontalAdvance("9999") and box.rect().contains(text.geometry())
+    box.close()

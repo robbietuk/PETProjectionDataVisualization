@@ -10,4 +10,5 @@ dependencies:
   - pyside6         # from conda-forge so the Qt stack matches the rest of the env
   - pyqtgraph>=0.13.7
   - pytest
+  - pytest-xdist
   - pip

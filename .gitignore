@@ -21,3 +21,4 @@ src/pet_projection_data_visualization/_version.py
 .vscode/*
 !.vscode/launch.json
 !.vscode/extensions.json
+ci_smoke.png

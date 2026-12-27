@@ -48,6 +48,8 @@ The self-test runs the frozen executable headless (`QT_QPA_PLATFORM=offscreen`) 
 and also on `--sample` (or `$STIR_TEST_PROJDATA`) when given. It fails unless `stir` is imported
 from inside the bundle. To run it by hand:
 `PETPDV_SELF_TEST=1 QT_QPA_PLATFORM=offscreen <executable> --demo --out shot.png`.
+On Linux, `--installer --x11` also starts the installed app in a real X11 window (`QT_QPA_PLATFORM=xcb`). Without a
+screen, run the build under `xvfb-run -a`.
 
 CI (`.github/workflows/app.yml`) does this on Linux, Windows and macOS (Apple silicon, and Intel except on pull
 requests), using `setup-micromamba`, and uploads the installers as artifacts.
