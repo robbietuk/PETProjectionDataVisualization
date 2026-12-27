@@ -154,6 +154,8 @@ These came out of two independent code reviews, before the split from STIR:
   On 33-bin synthetic data the peak went from about 2.4 GiB to 1.3 GiB.
 - When STIR cannot open a file because its name or folder has a comma, the message says so. It used to name a
   file that nobody asked for, because STIR cuts the path at the first comma (#174).
+- The viewer starts for a user without a home folder, as in some containers. Without `PET_PDV_CONFIG_DIR` (or
+  `XDG_CONFIG_HOME`), it then runs without a log file and without saved settings (#183).
 - When another Python module called `stir` is already imported, opening a STIR file says that it is not the STIR
   library and which folder it came from. The message used to be "module 'stir' has no attribute 'ProjData'" (#187).
 - The caches are no longer limited to a fixed number of segments, so data that fits in `--cache-size`

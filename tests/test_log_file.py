@@ -43,3 +43,11 @@ def test_the_viewer_works_without_a_log(tmp_path: Path):
     (tmp_path / "file").write_text("", "utf-8")
     with pytest.warns(RuntimeWarning, match="cannot write the log"):
         assert start_log(tmp_path / "file") is None
+
+
+def test_without_a_config_folder_there_is_no_log(tmp_path: Path):
+    start_log(tmp_path)
+    before = LOGGER.handlers[:]
+    with pytest.warns(RuntimeWarning, match="no home folder; set PET_PDV_CONFIG_DIR"):
+        assert start_log(None) is None
+    assert len(LOGGER.handlers) == len(before) - 1  # the log of an earlier start has ended
