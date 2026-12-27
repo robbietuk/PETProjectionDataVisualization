@@ -197,6 +197,8 @@ These came out of two independent code reviews, before the split from STIR:
 - *File > Save image* during playback saves the slice that was on screen when it was chosen, not a later one (#310).
 - A right-click on the colour bar no longer opens a second menu of colour maps. It changed the picture but not the
   *Colour map* list, and the name in the list was the one saved for the next session (#124).
+- The *Data* flyout shows the whole path of the STIR in use on Windows. A path without spaces was cut off at the
+  right edge (#300).
 - The Linux app uses the system's font settings. It showed another font, often one with serifs, on every computer
   except the one that built it (#141).
 - After a part of a STIR file could not be read, because the file is cut short or was out of reach for a moment, the
