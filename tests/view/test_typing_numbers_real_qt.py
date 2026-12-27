@@ -125,6 +125,25 @@ def test_playback_leaves_a_level_box_alone_that_was_clicked_into(win: ViewerWind
     assert float(high.text()) == pytest.approx(need(pane.levels)[1], rel=1e-5) != float(before[0])
 
 
+@pytest.mark.parametrize("typed", ["", "250"])
+def test_a_level_box_follows_after_the_window_was_left(win: ViewerWindow, app: QtWidgets.QApplication, typed):
+    pane, high = win.vm.pane, win.level_edits["high"]
+    _start_typing(high, typed)
+    other = QtWidgets.QWidget()
+    other.show()
+    other.activateWindow()
+    app.processEvents()
+    assert not high.hasFocus()
+    other.close()
+    win.activateWindow()
+    app.processEvents()
+    assert high.hasFocus()
+    pane.set_level_mode(LevelMode.ADAPTIVE)
+    _play(win, "tof")
+    pane.tick()
+    assert float(high.text()) == pytest.approx(need(pane.levels)[1], rel=1e-5)
+
+
 def test_a_level_box_follows_again_after_enter(win: ViewerWindow):
     pane, high = win.vm.pane, win.level_edits["high"]
     _start_typing(high, "250")

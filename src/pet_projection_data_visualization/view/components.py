@@ -882,6 +882,12 @@ class NumberEdit(QtWidgets.QLineEdit):
             self.selectAll()  # the next key replaces it
 
     @override
+    def focusInEvent(self, event: QtGui.QFocusEvent) -> None:
+        super().focusInEvent(event)
+        if event.reason() != QtCore.Qt.FocusReason.PopupFocusReason:  # the context menu closed: go on as before
+            self.selectAll()  # as Tab does, also when the window becomes active again; a click then sets the cursor
+
+    @override
     def focusOutEvent(self, event: QtGui.QFocusEvent) -> None:
         super().focusOutEvent(event)  # takes what was typed
         if not self.hasFocus() and not self.isModified() and self.text() == self._text_before:
