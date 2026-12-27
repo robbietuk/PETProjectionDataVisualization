@@ -71,6 +71,15 @@ def test_several_files_at_once_load_only_the_last(app: QtWidgets.QApplication, v
     assert vm.source_path == str(last)
 
 
+def test_a_file_opened_after_an_earlier_one_loaded_is_loaded_too(app: QtWidgets.QApplication, viewer: Viewer, tmp_path):
+    vm, _, _ = viewer
+    for name in ("a.npy", "b.npy"):
+        path = _array_file(tmp_path, name)
+        _open(app, str(path))
+        app.processEvents()
+        assert vm.source_path == str(path)
+
+
 def test_file_open_event_for_a_bad_file_shows_the_error(app: QtWidgets.QApplication, viewer: Viewer, tmp_path):
     vm, _, _ = viewer
     bad = tmp_path / "nonsense.npy"
