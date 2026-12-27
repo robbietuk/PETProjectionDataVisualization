@@ -4,7 +4,7 @@
 import numpy as np
 import pytest
 
-from fakes import CountingSource, non_tof_source, small_demo
+from fakes import CountingSource, non_tof_source, shifted_tof_source, small_demo
 from helpers import as_is, need
 from pet_projection_data_visualization.model import ProjDataset, Selection, SliceMode, TofMode
 from pet_projection_data_visualization.viewmodel import (
@@ -170,6 +170,31 @@ def test_bounce_plays_back_and_forth():
     vm.pane.set_play_mode(PlayMode.BOUNCE)
     vm.pane.toggle_play_axis("tof")  # TOF bins 0..4, from 2
     assert ticks(vm, 8, "tof") == [3, 4, 3, 2, 1, 0, 1, 2]
+
+
+@pytest.mark.parametrize(
+    ("lo", "hi", "mode", "expected"),
+    [
+        (-2, 2, PlayMode.LOOP, [1, 2, -2, -1, 0, 1]),  # from 0
+        (-2, 1, PlayMode.LOOP, [0, 1, -2, -1, 0]),  # from -1
+        (-2, 2, PlayMode.BOUNCE, [1, 2, 1, 0, -1, -2, -1, 0]),
+        (-2, 1, PlayMode.BOUNCE, [0, 1, 0, -1, -2, -1]),
+    ],
+)
+def test_playing_negative_tof_bins_shows_each_bin_in_turn(lo, hi, mode, expected):
+    """STIR numbers TOF bins around zero."""
+    source = shifted_tof_source(lo, tof_bins=hi - lo + 1)
+    vm = make_vm(source)
+    pane = vm.pane
+    assert pane.tof_range == (lo, hi)
+    pane.set_play_mode(mode)
+    pane.toggle_play_axis("tof")
+    for tof in expected:
+        assert ticks(vm, 1, "tof") == [tof]
+        sel = need(pane._selection)
+        # the demo keeps its segments by position: the first bin is number ``lo``
+        sinogram = source._data[sel.segment][tof - lo, :, sel.axial - source.info.axial_range(sel.segment)[0], :]
+        np.testing.assert_array_equal(need(pane.image).data, sinogram)
 
 
 def test_a_new_play_starts_forwards_even_after_bouncing_back():

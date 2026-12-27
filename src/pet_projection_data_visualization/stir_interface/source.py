@@ -48,6 +48,9 @@ class StirProjDataSource:
     def get_sinogram(self, segment: int, axial: int, tof_bin: int) -> npt.NDArray[np.float32]:
         return self._handle.read_sinogram(segment, axial, tof_bin)
 
+    def get_viewgram(self, segment: int, view: int, tof_bin: int) -> npt.NDArray[np.float32]:
+        return self._handle.read_viewgram(segment, view, tof_bin)
+
 
 def open_stir_source(
     obj: object, stir_path: str | None = None, gateway: StirGateway | None = None

@@ -153,6 +153,7 @@ def test_a_stir_export_has_the_tof_bin_numbers_of_stir(tmp_path, bins, numbers):
     for index, tof_bin in enumerate(numbers):
         np.testing.assert_array_equal(src.get_segment(0, tof_bin), exported[index].transpose(1, 0, 2))
         np.testing.assert_array_equal(src.get_sinogram(0, 2, tof_bin), exported[index, 2])
+        np.testing.assert_array_equal(src.get_viewgram(0, 1, tof_bin), src.get_segment(0, tof_bin)[1])
 
 
 def test_tof_bins_of_other_arrays_are_numbered_from_0(tmp_path):

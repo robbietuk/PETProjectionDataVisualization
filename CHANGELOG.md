@@ -292,6 +292,10 @@ These came out of two independent code reviews, before the split from STIR:
   time (#36, phase 6).
 - Playing the TOF bins no longer works out the TOF profile again for each frame, as it does not depend on the bin
   shown. With a very small `--cache-size` that read every bin's sinogram again each time (#188).
+- Moving the mouse over a viewgram of a TOF file no longer waits at every row. The TOF profile reads one viewgram
+  per TOF bin, once for the whole image, instead of one sinogram per TOF bin for every row. In a tangential slice it
+  reads viewgrams too, one set for each view under the mouse. A source of your own can offer `get_viewgram` for
+  this; without it nothing changes (#109).
 - **Breaking:** for code that drives the view model: everything about the data set on screen
   (selection, levels, display, hover, TOF profile, playback) moved from `ViewerViewModel` to its
   projection data pane, `ViewerViewModel.pane` (a `ProjectionPaneViewModel`); for example
