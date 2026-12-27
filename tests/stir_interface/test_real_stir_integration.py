@@ -30,6 +30,7 @@ from pet_projection_data_visualization.stir_interface import open_stir_source  #
 from pet_projection_data_visualization.stir_interface.interfile_header import MAX_PATH_BYTES  # noqa: E402 - for stir
 from pet_projection_data_visualization.stir_interface.swig_gateway import SwigStirGateway  # noqa: E402
 from pet_projection_data_visualization.viewmodel import ViewerViewModel  # noqa: E402
+from test_fake_is_like_stir import check_reads_like_stir  # noqa: E402 - only where stir is there
 from test_gateway_contract import check_handle_contract  # noqa: E402
 
 
@@ -75,6 +76,13 @@ def _stir_segment(pd, segment: int, tof_bin: int):
 
 def test_real_handle_satisfies_the_contract(projdata: str):
     check_handle_contract(SwigStirGateway(stir_module=stir).open(projdata))
+
+
+@pytest.mark.parametrize("num_tangential", [20, 21])
+def test_stir_reads_as_the_stand_in_of_the_other_tests_does(tmp_path: pathlib.Path, num_tangential: int):
+    path = str(tmp_path / "scan.hs")
+    load_script("make_tof_projdata").make_tof_projdata(stir, path, num_tangential=num_tangential)
+    check_reads_like_stir(stir.ProjData.read_from_file(path))
 
 
 def test_axis_order_matches_stirs_own_accessors(projdata: str):

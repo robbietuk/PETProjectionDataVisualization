@@ -60,7 +60,7 @@ def test_tof_profile_read_by_sinogram_or_viewgram_has_the_counts_of_the_segments
     for segment in src.info.segments:
         for axial in range(pd.data[(segment, 0)].shape[1]):
             profile = ProjDataset(src).tof_profile(segment, 3, axial, -1, slice_mode)  # nothing cached
-            np.testing.assert_array_equal(profile, [pd.data[(segment, k)][3, axial, 1] for k in (-1, 0, 1)])
+            np.testing.assert_array_equal(profile, [pd.data[(segment, k)][3, axial, 2] for k in (-1, 0, 1)])
 
 
 def test_info_does_not_alias_handle_metadata():
