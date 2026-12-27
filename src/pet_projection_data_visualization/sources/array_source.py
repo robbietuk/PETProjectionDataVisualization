@@ -6,13 +6,14 @@ from __future__ import annotations
 
 import os
 import re
+import zipfile
 from collections.abc import Mapping
 from pathlib import Path
 
 import numpy as np
 import numpy.typing as npt
 
-from ..model.file_types import NUMPY_ARCHIVE, NUMPY_ARRAY
+from ..model.file_types import ARRAY_FILE_TYPES, NUMPY_ARCHIVE, NUMPY_ARRAY
 from ..model.geometry import ScannerGeometry
 from ..model.info import ProjDataInfo
 
@@ -78,6 +79,22 @@ def _to_float32(original: npt.NDArray[np.generic], seg: int, copy: bool) -> npt.
                 limit = np.finfo(np.float32).max
                 raise ValueError(f"segment {seg}: holds values beyond ±{limit:.1e}, the largest that can be shown")
     return converted
+
+
+_ZIP_STARTS = (b"PK\x03\x04", b"PK\x05\x06")  # the second one is an archive without entries
+
+
+def _refuse_other_file(path: Path, suffix: str) -> None:
+    """Raise if ``path`` does not hold what its name says. numpy would call it pickled data, which it advises to load
+    in an unsafe way."""
+    with path.open("rb") as file:
+        start = file.read(len(np.lib.format.MAGIC_PREFIX))
+    if suffix == NUMPY_ARRAY:
+        as_named = start == np.lib.format.MAGIC_PREFIX
+    else:  # an archive that was cut off has lost the list of its entries, at the end
+        as_named = start.startswith(_ZIP_STARTS) and zipfile.is_zipfile(path)
+    if not as_named:
+        raise ValueError(f"{path.name} is not a numpy {suffix} file, or it is damaged")
 
 
 def _rounds_large_counts(original: npt.NDArray[np.generic], converted: npt.NDArray[np.float32]) -> bool:
@@ -253,6 +270,8 @@ class ArraySource:
         Nothing else uses the arrays read here, so they are not copied."""
         path = Path(path)
         suffix = path.suffix.lower()
+        if suffix in ARRAY_FILE_TYPES:
+            _refuse_other_file(path, suffix)
         if suffix == NUMPY_ARRAY:
             extra = {"format": f"numpy {suffix} (treated as segment 0)"}
             return cls({0: np.load(path)}, name=path.name, extra=extra, copy=False)
