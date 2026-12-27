@@ -123,6 +123,9 @@ first release, everything under Unreleased below is the work since the viewer wa
 
 - The number boxes for the segment, axial position, view, tangential position and TOF bin show their number
   again with PySide6 6.11.3 and 6.12.0, where they were empty (#214).
+- An array with an axis of length 0 is refused with a message that names the axis (#171).
+- `launch(array)` shows a numpy array as segment 0, as for a `.npy` file, with or without STIR. For an object that
+  it cannot show, the message says what it accepts, instead of naming a missing STIR method (#172).
 - The *Data set* panel says when counts above 16,777,216 (2^24) in a numpy file or array are rounded because the
   viewer shows 32-bit values; they used to be rounded without a word (#170).
 
@@ -136,9 +139,6 @@ These came out of two independent code reviews, before the split from STIR:
 - The global level range covers every TOF bin, so levels locked to it do not change during playback.
 - The `(segment, tof)` overload of `get_segment_by_view` is used, which every `ProjData` subclass
   has.
-- An array with an axis of length 0 is refused with a message that names the axis (#171).
-- `launch(array)` shows a numpy array as segment 0, as for a `.npy` file, with or without STIR. For an object that
-  it cannot show, the message says what it accepts, instead of naming a missing STIR method (#172).
 - Hovering reads single sinograms instead of whole segments, and the segment cache is capped at
   about 1 GiB.
 - Memory on large TOF data: the raw and the Sum/Mean/Max caches each had their own 1 GiB, and the

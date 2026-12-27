@@ -70,3 +70,13 @@ def test_a_stir_object_goes_to_the_stir_interface(monkeypatch):
     monkeypatch.setitem(sys.modules, "stir", None)
     with pytest.raises(StirNotFoundError):
         make_source(FakeProjData())
+
+
+def test_a_wrapper_that_forwards_to_a_stir_object_goes_to_the_stir_interface(monkeypatch):
+    class Wrapper:
+        def __getattr__(self, name):
+            return getattr(FakeProjData(), name)
+
+    monkeypatch.setitem(sys.modules, "stir", None)
+    with pytest.raises(StirNotFoundError):
+        make_source(Wrapper())

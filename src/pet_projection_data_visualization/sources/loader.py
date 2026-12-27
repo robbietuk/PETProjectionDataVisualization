@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Protocol, TypeGuard, runtime_checkable
+from typing import TypeGuard
 
 import numpy as np
 
@@ -19,12 +19,10 @@ def _is_source(obj: object) -> TypeGuard[ProjDataSource]:
     return hasattr(obj, "info") and hasattr(obj, "get_segment")
 
 
-@runtime_checkable
-class _StirProjData(Protocol):
-    """What tells a ``stir.ProjData`` from other objects, without importing STIR. A ``stir.ProjDataInfo``, which
-    shares many of its methods, does not have this one."""
-
-    def get_segment_by_view(self, segment: int, tof_bin: int, /) -> object: ...
+def _is_stir_projdata(obj: object) -> bool:
+    """Answered without importing STIR. A ``stir.ProjDataInfo`` shares many methods, but does not have this one."""
+    # guardlint: ignore[attributes/no-dynamic-access] isinstance with a Protocol misses wrappers that use __getattr__
+    return hasattr(obj, "get_segment_by_view")
 
 
 def make_source(obj: object, stir_path: str | None = None) -> ProjDataSource:
@@ -36,7 +34,7 @@ def make_source(obj: object, stir_path: str | None = None) -> ProjDataSource:
         return obj
     if isinstance(obj, np.ndarray):
         return ArraySource({0: obj}, name="numpy array", extra={"format": "numpy array (treated as segment 0)"})
-    if not isinstance(obj, (str, os.PathLike)) and not isinstance(obj, _StirProjData):
+    if not isinstance(obj, (str, os.PathLike)) and not _is_stir_projdata(obj):
         raise TypeError(
             f"cannot show an object of type '{type(obj).__name__}'. Pass a file path, a numpy array (one segment), "
             "a stir.ProjData, or an ArraySource for several segments"

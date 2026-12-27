@@ -238,6 +238,7 @@ Two `.npz` layouts are accepted, plus `.npy`:
   numbers must be contiguous (e.g. -1, 0, 1). All segments must have the same number of views, tangential
   positions and TOF bins; the axial size may differ.
 * `.npy`, or an array passed to `launch`: a single array with the same shape rules, shown as segment 0.
+  The array that `ProjData.as_array()` returns is not in this layout: pass `launch` the `stir.ProjData` itself instead.
 
 Values are shown as 32-bit floats, like STIR's own data. When that rounds a count above 16,777,216 (2^24), the
 *Data set* panel says so.
