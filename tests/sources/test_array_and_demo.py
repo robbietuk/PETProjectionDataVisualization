@@ -95,6 +95,40 @@ def test_npz_with_bad_key_and_unknown_suffix(tmp_path):
         ArraySource.from_file(tmp_path / "d.txt")
 
 
+@pytest.mark.parametrize(
+    ("again", "message"),
+    [
+        ("segment_01", r"segment 1 more than once \('segment_1' and 'segment_01'\)"),
+        ("segment_00", r"segment 0 more than once \('segment_0' and 'segment_00'\)"),
+    ],
+)
+def test_npz_with_two_entries_for_one_segment_is_refused(tmp_path, again, message):
+    """Different names can mean the same segment; neither entry may win silently."""
+    arr = np.zeros((4, 3, 5))
+    entries: dict[str, Any] = {"segment_0": arr, "segment_1": arr, again: arr}
+    np.savez(tmp_path / "twice.npz", **entries)
+    with pytest.raises(ValueError, match=r"twice\.npz has " + message):
+        ArraySource.from_file(tmp_path / "twice.npz")
+
+
+@pytest.mark.parametrize(
+    ("segment_numbers", "message"),
+    [
+        ([0, 1, 1], r"segment 1 is given more than once in the segment numbers \[0, 1, 1\]"),  # a lost minus sign
+        ([0, 0, 0], r"segment 0 is given more than once in the segment numbers \[0, 0, 0\]"),
+    ],
+)
+def test_as_array_npz_with_a_repeated_segment_number_is_refused(tmp_path, segment_numbers, message):
+    np.savez(
+        tmp_path / "export.npz",
+        as_array=np.zeros((1, 7, 4, 5)),
+        axial_counts=[3, 2, 2],
+        segment_numbers=segment_numbers,
+    )
+    with pytest.raises(ValueError, match=message):
+        ArraySource.from_file(tmp_path / "export.npz")
+
+
 # ---- scanner geometry (#54) ---------------------------------------------------------------------------
 def test_numpy_data_has_no_geometry():
     info = non_tof_source().info
