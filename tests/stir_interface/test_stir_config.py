@@ -84,6 +84,36 @@ def test_config_dir_checks_xdg_with_posix_rules_on_any_host(tmp_path):
     )
 
 
+@pytest.fixture
+def no_home(monkeypatch):
+    """A user without a home folder, such as an unknown user in a container without ``$HOME``."""
+
+    def fail(*_args):
+        raise RuntimeError("Could not determine home directory.")
+
+    monkeypatch.setattr(Path, "home", fail)
+    monkeypatch.setattr(Path, "expanduser", fail)
+    for name in (CONFIG_DIR_ENV_VAR, "XDG_CONFIG_HOME", "APPDATA"):
+        monkeypatch.delenv(name, raising=False)
+
+
+@pytest.mark.usefixtures("no_home")
+def test_the_config_folder_without_a_home_folder():
+    assert config_dir({"XDG_CONFIG_HOME": "/x/cfg"}, "linux") == Path("/x/cfg/PETProjectionDataVisualization")
+    assert config_dir({"APPDATA": "/roam"}, "win32") == Path("/roam/PETProjectionDataVisualization")
+    for platform in ("linux", "darwin", "win32"):
+        assert config_dir({}, platform) is None
+    assert config_dir({CONFIG_DIR_ENV_VAR: "~/settings"}, "linux") is None
+
+
+@pytest.mark.usefixtures("no_home")
+def test_without_a_home_folder_nothing_is_saved():
+    assert load_saved_path() is None
+    assert not saved_path_needs_library_path()
+    with pytest.raises(OSError, match="no home folder; set PET_PDV_CONFIG_DIR"):  # the setup window shows OSErrors
+        save_path("/opt/stir")
+
+
 def test_tests_use_a_private_config_folder(tmp_path):
     assert os.environ[CONFIG_DIR_ENV_VAR] in str(config_file_path())  # conftest: never the user's real file
 

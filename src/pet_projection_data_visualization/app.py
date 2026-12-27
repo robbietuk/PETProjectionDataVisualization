@@ -21,7 +21,13 @@ from .model.dataset import DEFAULT_CACHE_BYTES
 from .sources import make_demo_source
 from .sources.loader import make_source
 from .stir_interface import probe_stir
-from .stir_interface.stir_config import CONFIG_DIR_ENV_VAR, StirSetupActions, config_dir, is_frozen
+from .stir_interface.stir_config import (
+    CONFIG_DIR_ENV_VAR,
+    NO_CONFIG_DIR,
+    StirSetupActions,
+    config_dir,
+    is_frozen,
+)
 from .view._compat import override
 from .view.components import soon
 from .view.styling import apply_theme
@@ -39,8 +45,9 @@ def open_settings() -> QtCore.QSettings:
     """Where the viewer remembers its settings between sessions: an INI file in the user's configuration
     folder (e.g. ``~/.config/PETProjectionDataVisualization/viewer.ini`` on Linux), or in
     ``$PET_PDV_CONFIG_DIR``, next to the saved STIR path."""
-    if os.environ.get(CONFIG_DIR_ENV_VAR):
-        return QtCore.QSettings(str(config_dir() / f"{SETTINGS_APPLICATION}.ini"), QtCore.QSettings.Format.IniFormat)
+    folder = config_dir() if os.environ.get(CONFIG_DIR_ENV_VAR) else None
+    if folder is not None:
+        return QtCore.QSettings(str(folder / f"{SETTINGS_APPLICATION}.ini"), QtCore.QSettings.Format.IniFormat)
     return QtCore.QSettings(
         QtCore.QSettings.Format.IniFormat, QtCore.QSettings.Scope.UserScope, SETTINGS_ORGANISATION, SETTINGS_APPLICATION
     )
@@ -79,15 +86,18 @@ def build(
     return vm, ViewerWindow(vm, PALETTES[theme], settings)
 
 
-def start_log(folder: Path) -> Path | None:
+def start_log(folder: Path | None) -> Path | None:
     """Write the package's log messages to a file in ``folder`` from now on, and return its path. None, with
-    a warning, if the file cannot be written: the viewer works without it."""
+    a warning, if there is no folder or the file cannot be written: the viewer works without it."""
     logger = logging.getLogger(__package__)
-    path = folder / LOG_FILE_NAME
     for handler in logger.handlers[:]:
         if isinstance(handler, RotatingFileHandler):  # an earlier ``launch`` of this Python session
             logger.removeHandler(handler)
             handler.close()
+    if folder is None:
+        warnings.warn(f"cannot write a log file: {NO_CONFIG_DIR}", RuntimeWarning, stacklevel=2)
+        return None
+    path = folder / LOG_FILE_NAME
     try:
         folder.mkdir(parents=True, exist_ok=True)
         handler = RotatingFileHandler(
