@@ -100,6 +100,24 @@ def test_arrays_that_someone_else_holds_are_left_alone():
     assert after == before
 
 
+def test_the_first_segment_is_copied_only_once(monkeypatch):
+    """The trial at the first read copies a sinogram twice, not the whole segment, which can be very large."""
+    pd, copies = FakeProjData(), []
+
+    class Counting(FakeArray):
+        def as_array(self):
+            copies.append(self._a.ndim)
+            return self._a.copy()
+
+        def get_sinogram(self, axial):
+            return Counting(self._a[:, axial, :])
+
+    monkeypatch.setattr(pd, "get_segment_by_view", lambda segment, tof=0: Counting(pd.data[(segment, tof)]))
+    handle = SwigStirGateway(stir_module=make_fake_stir(pd)).wrap(pd)
+    np.testing.assert_array_equal(handle.read_segment(0, 0), pd.data[(0, 0)])
+    assert copies.count(3) == 1
+
+
 def test_the_gateway_frees_segments_and_sinograms(monkeypatch):
     pd, freed = FakeProjData(), []
 
