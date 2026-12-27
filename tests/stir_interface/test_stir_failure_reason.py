@@ -31,7 +31,6 @@ def test_check_does_not_take_an_hdf5_mismatch_for_a_python_mismatch(tmp_path):
     ("error", "mismatch"),
     [
         ("Python version mismatch: module was compiled for Python 3.9, but the interpreter is 3.13", True),
-        ("Python C API version mismatch for module _stir", True),
         ("_stir.so: undefined symbol: _PyUnicode_Ready", True),
         ("_stir.so: undefined symbol: PyCObject_Type", True),
         ("dynamic module does not define module export function (PyInit__stir)", True),

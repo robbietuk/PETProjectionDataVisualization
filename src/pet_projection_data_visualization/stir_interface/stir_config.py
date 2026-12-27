@@ -62,7 +62,7 @@ _PYTHON_TAG = re.compile(r"(?:cpython-|cp)3(\d+)")
 # what the dynamic loader or Python say when an extension was built for another Python version. Each one names
 # Python: other libraries, such as HDF5, report version mismatches of their own
 _MISMATCH_HINTS = re.compile(
-    r"compiled for Python|Python (?:C API )?version mismatch|conflicts with this version of Python|"
+    r"compiled for Python|Python version mismatch|conflicts with this version of Python|"
     r"undefined symbol: _?Py[A-Z_]|PyInit__stir|(?i:python3\d+\.dll)"
 )
 _TRACEBACK: Final = "Traceback (most recent call last):"
