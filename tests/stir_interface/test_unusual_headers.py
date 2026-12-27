@@ -74,6 +74,12 @@ def test_a_skipped_line_that_changes_nothing_is_not_reported(tmp_path: Path, lin
     assert data_sets(write(tmp_path, line, PET)) == 1
 
 
+def test_a_skipped_offset_without_room_in_the_file_is_only_a_size_difference(tmp_path: Path):
+    """The data starts at the beginning of the file, so the values are right."""
+    found = report(write(tmp_path, OFFSET, PET))
+    assert found.skipped_offset == 0 and need(found.size_difference) < 0
+
+
 # ---- the scaling factors --------------------------------------------------------------------------
 @pytest.mark.parametrize(
     ("value", "expected"),

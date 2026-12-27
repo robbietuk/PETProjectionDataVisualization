@@ -339,7 +339,7 @@ class InterfileHeader:
             size_difference,
             integer_bytes=self._bytes_per_value if self._number_format.endswith("integer") else None,
             data_sets=1 if only_one else self._data_sets,
-            skipped_offset=self.skipped_offset,
+            skipped_offset=0 if self._starts_at_zero(total_bins) else self.skipped_offset,
             scaling_factors=self._different_scaling_factors,
         )
 
@@ -351,6 +351,10 @@ class InterfileHeader:
         if _standard(byte_order) not in _BYTE_ORDERS and self._bytes_per_value != 1:  # one byte has no order
             guesses.append(HeaderGuess(self._byte_order_keyword, _DEFAULT_BYTE_ORDER, _shown(byte_order)))
         return tuple(guesses)
+
+    def _starts_at_zero(self, total_bins: int) -> bool:
+        """Is the data file exactly as long as the data, so that there is no room for an offset?"""
+        return self._data_path.is_file() and self._data_path.stat().st_size == total_bins * (self._bytes_per_value or 0)
 
     def _size_difference(self, total_bins: int) -> float | None:
         """See ``HeaderReport.size_difference``."""
