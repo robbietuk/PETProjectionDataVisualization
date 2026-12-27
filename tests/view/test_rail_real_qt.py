@@ -248,6 +248,7 @@ def test_settings_flyout_hides_and_shows_the_profile_plots(win: ViewerWindow):
     assert win.tof_profile_switch.isChecked() and win.line_profile_switch.isChecked()
     assert not win.pane.plot_column.isHidden()
     width = win.pane.glw.width()
+    win.scanner_view_switch.setChecked(False)
     win.tof_profile_switch.setChecked(False)
     QtWidgets.QApplication.processEvents()
     assert not win.vm.pane.show_tof_profile and win.pane.tof_dock.isHidden() and not win.pane.plot_column.isHidden()

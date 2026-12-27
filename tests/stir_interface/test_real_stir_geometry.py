@@ -18,9 +18,13 @@ from helpers import need  # noqa: E402 - only with stir
 from pet_projection_data_visualization.model import (  # noqa: E402 - only with stir
     GeometryNote,
     ScannerGeometry,
+    Selection,
+    SliceMode,
 )
 from pet_projection_data_visualization.stir_interface import open_stir_source  # noqa: E402 - only with stir
 from pet_projection_data_visualization.stir_interface.swig_gateway import SwigStirGateway  # noqa: E402 - only with stir
+from pet_projection_data_visualization.viewmodel.scanner_boxes import build_boxes  # noqa: E402 - only with stir
+from pet_projection_data_visualization.viewmodel.scanner_scene import build_slice  # noqa: E402 - only with stir
 
 SRC = pathlib.Path(__file__).resolve().parents[2] / "src"
 
@@ -269,3 +273,45 @@ def test_merged_rings_are_the_ones_stir_merges(name, span, max_ring_difference):
         )
         assert {(min(a, b), max(a, b)) for a, b in zip(first.tolist(), last.tolist(), strict=True)} == rings
         assert np.mean(last - first) * g.h[segment] >= 0
+
+
+@pytest.mark.parametrize("ring_difference", [10, -10])
+def test_the_lit_boxes_are_the_ones_stirs_detector_pairs_are_in(ring_difference):
+    pd, info = make_projdata("Siemens mMR", 10, 1, 344)
+    source = open_stir_source(pd)
+    g = need(source.info.geometry)
+    boxes, n, rings = build_boxes(g), g.detectors_per_ring, np.arange(g.num_rings)
+    sector = boxes.sector_of(g.tilt + 2 * np.pi * np.arange(n) / n - np.pi / 2)
+    cell = boxes.cell_of(np.array([(r - (g.num_rings - 1) / 2) * g.ring_spacing for r in rings]))
+    ring = 30
+    # (view, tangential, detector in ``ring``, the other one) of the bins of one segment and axial position
+    found, where = [], None
+    for a, b in np.ndindex(n, n):
+        if not n // 2 - 180 < (b - a) % n < n // 2 + 180:
+            continue  # beyond the tangential positions; and STIR's answer for a detector with itself is random
+        a_bin = stir.Bin()
+        pair = stir.DetectionPositionPair(
+            stir.DetectionPosition(a, ring, 0), stir.DetectionPosition(b, ring + ring_difference, 0)
+        )
+        if info.get_bin_for_det_pos_pair(a_bin, pair).succeeded() and a_bin.segment_num == 10:
+            where = a_bin.axial_pos_num
+            found.append((a_bin.view_num, a_bin.tangential_pos_num, a, b))
+    bins = np.array([f for f in found if g.min_tangential <= f[1] < g.min_tangential + len(g.s)])
+    base = Selection.initial(source.info).with_value(source.info, "segment", 10)
+
+    def expected(chosen, rings_a, rings_b):
+        lit = np.zeros((boxes.sectors, boxes.cells), dtype=bool)
+        lit[np.ix_(np.unique(sector[chosen[:, 2]]), np.unique(cell[rings_a]))] = True
+        lit[np.ix_(np.unique(sector[chosen[:, 3]]), np.unique(cell[rings_b]))] = True
+        return lit.ravel()
+
+    first = rings[max(0, -ring_difference) : len(rings) - max(0, ring_difference)]
+    for column, dimension, mode in ((0, "view", SliceMode.VIEWGRAM), (1, "tangential", SliceMode.TANGENTIAL)):
+        for value in np.unique(bins[:, column]):
+            sel = base.with_slice_mode(mode).with_value(source.info, dimension, int(value))
+            lit = expected(bins[bins[:, column] == value], first, first + ring_difference)
+            np.testing.assert_array_equal(build_slice(g, boxes, sel).lit, lit, err_msg=f"{dimension} {value}")
+    sel = base.with_slice_mode(SliceMode.SINOGRAM).with_value(source.info, "axial", need(where))
+    np.testing.assert_array_equal(
+        build_slice(g, boxes, sel).lit, expected(bins, np.array([ring]), np.array([ring + ring_difference]))
+    )

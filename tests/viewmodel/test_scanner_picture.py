@@ -1,0 +1,109 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The 3D scanner view as flat shapes: what is painted before what, and the pixels of the viewgram's plane."""
+
+import numpy as np
+import pytest
+
+from fakes import small_demo
+from helpers import need
+from pet_projection_data_visualization.model import ProjDataset
+from pet_projection_data_visualization.viewmodel import (
+    ALONG_AXIS,
+    SIDE,
+    Camera,
+    ImageType,
+    ProjectionPaneViewModel,
+    Role,
+    facing_view,
+)
+from pet_projection_data_visualization.viewmodel.scanner_picture import (
+    SHADES,
+    ScannerPicture,
+    colour_image,
+    draw_scanner,
+    panel_pixels,
+)
+
+GREY = np.repeat(np.arange(256, dtype=np.uint8)[:, None], 4, axis=1)
+
+
+@pytest.fixture
+def vm() -> ProjectionPaneViewModel:
+    vm = ProjectionPaneViewModel()
+    vm.show_dataset(ProjDataset(small_demo()))
+    vm.hover_at(3, 2)
+    return vm
+
+
+def picture(vm: ProjectionPaneViewModel, camera: Camera) -> ScannerPicture:
+    return draw_scanner(need(vm.scanner_boxes), vm.scanner_scene, camera, 300, 260)
+
+
+@pytest.mark.parametrize("camera", [Camera(), ALONG_AXIS, SIDE, Camera(120, -50, 2)])
+def test_every_box_is_in_one_wall(vm, camera):
+    drawn = picture(vm, camera)
+    assert len(drawn.far_wall) + len(drawn.near_wall) == len(need(vm.scanner_boxes))
+    lit = sum(box.lit for box in drawn.far_wall + drawn.near_wall)
+    assert lit == need(vm.scanner_scene).lit.sum() > 0
+    assert all(0 <= box.shade <= SHADES for box in drawn.far_wall)
+
+
+def test_from_inside_the_ends_planes_no_end_is_seen(vm):
+    assert not picture(vm, SIDE).far_end and not picture(vm, SIDE).near_end
+    assert picture(vm, ALONG_AXIS).far_end
+
+
+def test_the_near_wall_is_nearer(vm):
+    boxes = need(vm.scanner_boxes)
+    camera = SIDE
+    screen = camera.project(boxes.outer.mean(axis=1), 300, 260, boxes.extent)
+    near = {tuple(np.round(np.mean(box.corners, axis=0))) for box in picture(vm, camera).near_wall}
+    distance = [z for x, y, z in screen if tuple(np.round((x, y))) in near]
+    assert distance and np.mean(distance) < screen[:, 2].mean()
+
+
+def test_the_panel_covers_only_the_lines_behind_it(vm):
+    vm.set_slice_mode(ImageType.VIEWGRAM)
+    vm.hover_at(3, 2)
+    panel = need(need(vm.scanner_scene).panel)
+    front = facing_view(np.arctan2(-panel.normal[0], panel.normal[1]))
+    back = Camera(front.azimuth + 180, -front.elevation)
+    seen, turned = picture(vm, front), picture(vm, back)
+    assert seen.panel is not None and seen.lines and seen.lines_in_front
+    assert len(seen.lines) == len(turned.lines_in_front) and len(turned.lines) == len(seen.lines_in_front)
+    assert {line.role for line in seen.marks} >= {Role.MARKER}
+    assert not {line.role for line in seen.lines + seen.lines_in_front} & {Role.MARKER, Role.TOF}
+
+
+def test_without_a_slice_only_the_scanner_is_drawn(vm):
+    drawn = draw_scanner(need(vm.scanner_boxes), None, Camera(), 0, 0)  # a widget without a size is fine too
+    assert drawn.far_wall and drawn.near_wall and not (drawn.fills or drawn.lines or drawn.marks or drawn.panel)
+    assert not any(box.lit for box in drawn.far_wall + drawn.near_wall)
+
+
+def test_colours_run_from_the_lower_to_the_upper_level():
+    data = np.array([[np.nan, -1, 0, 5, 10, 99]], np.float32)
+    assert colour_image(data, (0.0, 10.0), GREY)[0, :, 0].tolist() == [0, 0, 0, 128, 255, 255]
+
+
+def test_a_colour_table_without_transparency_is_opaque():
+    pixels = colour_image(np.array([[1, np.nan]], np.float32), (0.0, 1.0), GREY[::64, :3])
+    assert pixels[0].tolist() == [[192, 192, 192, 255], [0, 0, 0, 0]]
+
+
+def test_panel_pixels_need_the_image_of_the_same_slice(vm):
+    vm.set_slice_mode(ImageType.VIEWGRAM)
+    panel, data = need(need(vm.scanner_scene).panel), need(vm.scanner_image).data
+    image = colour_image(data, need(vm.levels), GREY)
+    pixels = need(panel_pixels(image, panel))
+    assert pixels.shape == (len(panel.rows), len(panel.columns), 4)
+    np.testing.assert_array_equal(pixels[-1, 0], image[panel.rows[-1], panel.columns[0]])
+    assert panel_pixels(image[:-1], panel) is None and panel_pixels(image[:, :-1], panel) is None
+
+
+def test_the_image_is_for_a_viewgram_while_the_view_is_shown(vm):
+    assert vm.scanner_image is None  # a sinogram
+    vm.set_slice_mode(ImageType.VIEWGRAM)
+    assert vm.scanner_image is vm.image is not None
+    vm.set_show_scanner_view(False)
+    assert vm.scanner_image is None
