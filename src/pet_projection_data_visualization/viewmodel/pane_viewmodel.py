@@ -234,6 +234,7 @@ class ProjectionPaneViewModel(ObservableObject):
         self._frozen: Lor | None = None  # the LOR the profiles keep while frozen (a click)
         self.data_number = 0  # counts the data sets shown: tells the view one from the next
         self._profile_lor: Lor | None = None  # the LOR the profiles on screen read
+        self._tof_profile_of: tuple[Lor, Selection | None] | None = None  # what ``tof_profile`` was worked out for
         self._tof_profile_failed = False  # the TOF profile of that LOR could not be read: the next hover tries again
         self._bin_images: tuple[SliceImage, ...] | None = None  # the image in every TOF bin, once the overlay needed it
         self._free_line_axes: tuple[str, str] | None = None  # the image axes the free line was drawn on
@@ -317,7 +318,12 @@ class ProjectionPaneViewModel(ObservableObject):
     @_command
     def show_dataset(self, dataset: ProjDataset) -> bool:
         """Show ``dataset`` from its initial selection. Raises if its first slice cannot be read, and then
-        nothing changes. Returns True if colour levels locked on the previous data set were unlocked."""
+        nothing changes on screen. Returns True if colour levels locked on the previous data set were unlocked.
+
+        The previous data set keeps only what is on screen from here on, so that its cache is not in memory
+        together with the segments read from ``dataset``."""
+        if self._dataset is not None:
+            self._dataset.drop_unused()
         selection = Selection.initial(dataset.info)
         rendered = self._render(dataset, selection, None)  # first slice must be readable
         # A new data set starts adaptive: limits locked on another data set (other units, other scale)
@@ -821,8 +827,14 @@ class ProjectionPaneViewModel(ObservableObject):
         if not dataset.info.is_tof or lor is None or not self.show_tof_profile:
             self.tof_profile = None
         else:
+            # The counts depend on the LOR alone; the rest on the selection, but only while TOF is collapsed.
+            # So it stays while the TOF bins play: with a small cache every bin would be read again for each frame.
+            shows = (lor, None if sel.tof_mode is TofMode.BIN else sel)
+            if self.tof_profile is not None and self._tof_profile_of == shows:
+                return
             try:
                 self.tof_profile = tof_profile(dataset, sel, lor)
+                self._tof_profile_of = shows
             except Exception as exc:  # noqa: BLE001 - the image stays, tell the user why
                 self.tof_profile = None  # not the previous LOR's counts
                 self._tof_profile_failed = True

@@ -4,7 +4,7 @@ import pytest
 
 from fakes import small_demo
 from pet_projection_data_visualization.model import ProjDataset, Selection, SliceImage, SliceMode, compute_stats
-from pet_projection_data_visualization.model.cache import LRUCache
+from pet_projection_data_visualization.model.cache import ByteBudget, LRUCache
 
 
 def image(rows=4, cols=6, row0=0, col0=-3):
@@ -116,3 +116,16 @@ def test_the_slices_per_tof_bin_do_not_hold_every_segment_in_memory(mode):
     sel = Selection.initial(dataset.info).with_slice_mode(mode)
     assert len(dataset.tof_slices(sel, dataset.slice(sel))) == inner.info.num_tof_bins
     assert most[0] <= 2
+
+
+@pytest.mark.parametrize("max_bytes", [None, 1000])
+def test_drop_unpinned_keeps_only_the_pinned_entry_of_each_cache(max_bytes):
+    budget = ByteBudget(max_bytes)
+    first, second = (LRUCache(budget=budget) for _ in range(2))
+    for key in range(3):
+        first.put(key, np.zeros(10, np.uint8))
+        second.keep_spare(key, np.zeros(10, np.uint8))
+    first.pinned = 1
+    budget.drop_unpinned()
+    assert 1 in first and len(first) == 1 and len(second) == 0
+    assert budget.nbytes == 10

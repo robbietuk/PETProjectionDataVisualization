@@ -91,7 +91,7 @@ class ArraySource:
 
     ``segments`` maps segment number -> array of shape ``(views, axial, tangential)``
     (non-TOF) or ``(tof, views, axial, tangential)``. All segments must agree on
-    views, tangential positions and number of TOF bins.
+    views, tangential positions and number of TOF bins. ``min_tof`` is the number of the first TOF bin.
 
     The arrays are copied, so changing them later does not change the data shown. ``copy=False`` saves that
     memory for arrays that are float32 already, and leaves a memory-mapped one on disk; they must then not be
@@ -104,6 +104,7 @@ class ArraySource:
         name: str = "array data",
         extra: dict[str, str] | None = None,
         geometry: ScannerGeometry | None = None,
+        min_tof: int = 0,
         *,
         copy: bool = True,
     ) -> None:
@@ -147,8 +148,8 @@ class ArraySource:
             min_tangential=-(n_tang // 2),
             max_tangential=-(n_tang // 2) + n_tang - 1,
             axial_ranges={s: (0, self._data[s].shape[2] - 1) for s in keys},
-            min_tof=0,
-            max_tof=n_tof - 1,
+            min_tof=min_tof,
+            max_tof=min_tof + n_tof - 1,
             extra=extra,
             geometry=geometry,
         )
@@ -182,6 +183,7 @@ class ArraySource:
         ``standard_segment_sequence`` order (0, 1, -1, 2, -2, ...), each segment ``(axial, view, tang)``.
         ``axial_counts`` gives the number of axial positions of each segment in that same order;
         ``segment_numbers`` overrides the order (needed only for non-symmetric segment ranges).
+        The TOF bins get STIR's numbers, which are centred on 0: -2..2 for five bins, -2..1 for four.
         ``copy`` is as for the class.
         """
         arr = np.asarray(data)  # __init__ checks the values and converts them to float32
@@ -213,7 +215,7 @@ class ArraySource:
             # (tof, axial, view, tang) -> (tof, view, axial, tang)
             segments[seg] = arr[:, start : start + n].transpose(0, 2, 1, 3)
             start += n
-        return cls(segments, name=name, extra=extra, copy=copy)
+        return cls(segments, name=name, extra=extra, min_tof=-(arr.shape[0] // 2), copy=copy)
 
     # ---- file loading -------------------------------------------------
     @classmethod

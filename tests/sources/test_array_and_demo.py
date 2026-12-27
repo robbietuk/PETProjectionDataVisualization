@@ -144,6 +144,22 @@ def test_files_are_not_held_in_memory_twice(tmp_path, monkeypatch):
         assert any(np.shares_memory(data, a) for a in read), name
 
 
+@pytest.mark.parametrize(("bins", "numbers"), [(1, [0]), (2, [-1, 0]), (4, [-2, -1, 0, 1]), (5, [-2, -1, 0, 1, 2])])
+def test_a_stir_export_has_the_tof_bin_numbers_of_stir(tmp_path, bins, numbers):
+    exported = np.arange(bins * 3 * 4 * 5).reshape(bins, 3, 4, 5)  # (tof, sinograms, views, tangential)
+    np.savez(tmp_path / "export.npz", as_array=exported, axial_counts=[3])
+    src = ArraySource.from_file(tmp_path / "export.npz")
+    assert list(src.info.tof_bins) == numbers
+    for index, tof_bin in enumerate(numbers):
+        np.testing.assert_array_equal(src.get_segment(0, tof_bin), exported[index].transpose(1, 0, 2))
+        np.testing.assert_array_equal(src.get_sinogram(0, 2, tof_bin), exported[index, 2])
+
+
+def test_tof_bins_of_other_arrays_are_numbered_from_0(tmp_path):
+    np.savez(tmp_path / "segments.npz", segment_0=np.zeros((5, 4, 3, 5)))
+    assert list(ArraySource.from_file(tmp_path / "segments.npz").info.tof_bins) == [0, 1, 2, 3, 4]
+
+
 def test_npy_and_npz_roundtrip(tmp_path):
     arr = small_demo().get_segment(0, 0)
     np.save(tmp_path / "a.npy", arr)

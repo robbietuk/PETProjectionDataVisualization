@@ -19,6 +19,7 @@ stir = pytest.importorskip("stir")
 
 from helpers import load_script, need  # noqa: E402 - only where stir is there
 from pet_projection_data_visualization.model import ProjDataset, Selection, SliceMode, TofMode  # noqa: E402
+from pet_projection_data_visualization.sources import ArraySource  # noqa: E402 - only where stir is there
 from pet_projection_data_visualization.stir_interface import open_stir_source  # noqa: E402
 from pet_projection_data_visualization.stir_interface.swig_gateway import SwigStirGateway  # noqa: E402
 from pet_projection_data_visualization.viewmodel import ViewerViewModel  # noqa: E402
@@ -151,6 +152,23 @@ def test_each_tof_bin_matches_stirs_own_segment(tof_file: tuple[str, bool]):
             np.testing.assert_array_equal(ours, np.asarray(_stir_segment(pd, s, k).as_array(), dtype=np.float32))
             if generated:  # every (segment, TOF bin) holds its own constant: no bin or segment mixed up
                 assert np.all(ours == np.float32(fill_value(s, k)))
+
+
+def test_an_npz_export_shows_the_tof_bins_and_segments_of_stir(tof_file: tuple[str, bool], tmp_path: pathlib.Path):
+    """The export of the README, which does not store STIR's TOF bin numbers."""
+    pd = stir.ProjData.read_from_file(tof_file[0])
+    n = pd.get_num_segments()
+    order = [0, *[s for k in range(1, n) for s in (k, -k)][: n - 1]]
+    axial_counts = [pd.get_num_axial_poss(s) for s in order]
+    np.savez(tmp_path / "export.npz", as_array=pd.as_array(), axial_counts=axial_counts)
+
+    exported = ArraySource.from_file(tmp_path / "export.npz")
+    original = open_stir_source(tof_file[0], gateway=SwigStirGateway(stir_module=stir))
+    assert exported.info.segments == original.info.segments
+    assert list(exported.info.tof_bins) == list(range(pd.get_min_tof_pos_num(), pd.get_max_tof_pos_num() + 1))
+    for s in original.info.segments:
+        for k in original.info.tof_bins:
+            np.testing.assert_array_equal(exported.get_segment(s, k), original.get_segment(s, k))
 
 
 def test_tof_sum_is_the_sum_over_bins_and_the_profile_has_one_value_per_bin(tof_file: tuple[str, bool]):
