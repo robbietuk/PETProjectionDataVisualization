@@ -14,9 +14,8 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from fakes import small_demo
 from helpers import as_is, need
-from pet_projection_data_visualization.model import SliceMode
 from pet_projection_data_visualization.view.window import ViewerWindow
-from pet_projection_data_visualization.viewmodel import Corner, LevelMode, LineMode, ViewerViewModel
+from pet_projection_data_visualization.viewmodel import Corner, ImageType, LevelMode, LineMode, ViewerViewModel
 
 
 @pytest.fixture(scope="module")
@@ -356,7 +355,7 @@ def test_a_level_that_could_not_be_applied_does_not_stay_in_its_box(win: ViewerW
 
     edit = win.pane.level_edits["high"]
     before = edit.text()
-    monkeypatch.setattr(win.vm.pane.dataset, "slice", gone)
+    monkeypatch.setattr(win.vm.pane._dataset, "slice", gone)
     edit.setText("777")
     edit.editingFinished.emit()
     assert "drive gone" in need(win.vm.error) and edit.text() == before
@@ -441,7 +440,7 @@ def test_the_captions_never_cut_off_a_plot(win: ViewerWindow, app: QtWidgets.QAp
 
 def test_the_line_plot_says_when_the_frozen_lor_is_not_on_the_image(win: ViewerWindow, app: QtWidgets.QApplication):
     pane = win.vm.pane
-    pane.set_slice_mode(SliceMode.VIEWGRAM)
+    pane.set_slice_mode(ImageType.VIEWGRAM)
     pane.set_value("segment", 0)
     _cursor_at(win, 0.5, 0.97)
     pane.toggle_freeze()
@@ -566,7 +565,7 @@ def test_a_long_slice_title_is_shortened_and_never_widens_the_window(win: Viewer
     for _ in range(5):
         app.processEvents()
     width, pane, label = win.width(), win.pane, win.pane.plot.titleLabel
-    for mode in SliceMode:
+    for mode in ImageType:
         for tof_button in win.tof_mode_control._buttons:
             win.vm.pane.set_slice_mode(mode)
             tof_button.click()
@@ -585,7 +584,7 @@ def test_the_slice_title_is_shortened_again_when_the_axis_takes_more_room(
     win: ViewerWindow, app: QtWidgets.QApplication
 ):
     win.resize(100, 700)  # as narrow as it gets
-    win.vm.pane.set_slice_mode(SliceMode.SINOGRAM)
+    win.vm.pane.set_slice_mode(ImageType.SINOGRAM)
     for _ in range(5):
         app.processEvents()
     label = win.pane.plot.titleLabel

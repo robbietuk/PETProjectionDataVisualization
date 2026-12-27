@@ -30,7 +30,7 @@ def main(argv: list[str] | None = None) -> int:
     from PySide6 import QtGui, QtWidgets
 
     from pet_projection_data_visualization.app import build
-    from pet_projection_data_visualization.model import SliceMode
+    from pet_projection_data_visualization.viewmodel import ImageType
 
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv[:1])
     vm, window = build()
@@ -47,7 +47,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         app.processEvents()
         time.sleep(0.01)
-    for mode in SliceMode:
+    for mode in ImageType:
         vm.pane.set_slice_mode(mode)
         app.processEvents()
         if vm.error:

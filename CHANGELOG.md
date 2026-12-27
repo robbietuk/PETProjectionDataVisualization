@@ -128,6 +128,9 @@ These came out of two independent code reviews, before the split from STIR:
 
 - A failed load or slice read leaves the previous data, selection and widgets exactly as they were.
 - The TOF profile under a resting cursor updates whenever the slice changes.
+- Whole-number counts up to 16,777,216 (2^24) are shown with every digit in the cursor readout, the slice
+  information and the profile titles; they used to be rounded to 6 digits, so neighbouring pixels could show
+  the same number. The tiles under the image stay short.
 - The global level range covers every TOF bin, so levels locked to it do not change during playback.
 - The `(segment, tof)` overload of `get_segment_by_view` is used, which every `ProjData` subclass
   has.
@@ -139,6 +142,8 @@ These came out of two independent code reviews, before the split from STIR:
   On 33-bin synthetic data the peak went from about 2.4 GiB to 1.3 GiB.
 - The caches are no longer limited to a fixed number of segments, so data that fits in `--cache-size`
   is read only once.
+- A level typed with thousands separators, such as `1,000`, is read as 1000 instead of 1. A decimal comma still
+  works, `1,5` is 1.5 and `0,125` is 0.125, except before exactly three digits: type `2.125`, because `2,125` is 2125.
 - Two tests assumed POSIX paths and failed on Windows.
 - A PySide6 crash during interpreter shutdown no longer fails the Linux/Python 3.11 test run.
 - Python 3.11 with PySide6 6.12.0 on Linux aborted after a few seconds of playback ("deallocating None",

@@ -75,7 +75,11 @@ def test_save_refuses_a_path_that_does_not_work():
     s.set_path("/bad")
     assert not s.save()
     assert svc.saved == [] and s.saved_path is None
-    assert not need(s.result).ok and need(s.result).version_mismatch and "Not saved" in need(s.result).message
+    assert (
+        not need(s.result).ok
+        and "built for Python 3.9" in need(s.result).message
+        and "Not saved" in need(s.result).message
+    )
 
 
 def test_save_stores_a_working_path_and_apply_uses_it():

@@ -17,7 +17,6 @@ class SliceImage:
     """A 2D image plus what is needed to label axes and map pixels to bin indices."""
 
     data: npt.NDArray[np.float32]
-    title: str
     row_axis: str
     col_axis: str
     row_origin: int  # bin index of data[0, :]

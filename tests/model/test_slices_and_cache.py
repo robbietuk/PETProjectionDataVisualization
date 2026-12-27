@@ -8,9 +8,7 @@ from pet_projection_data_visualization.model.cache import LRUCache
 
 
 def image(rows=4, cols=6, row0=0, col0=-3):
-    return SliceImage(
-        np.arange(rows * cols, dtype=np.float32).reshape(rows, cols), "t", "view", "tangential", row0, col0
-    )
+    return SliceImage(np.arange(rows * cols, dtype=np.float32).reshape(rows, cols), "view", "tangential", row0, col0)
 
 
 def test_compute_stats_known_values():
