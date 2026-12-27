@@ -36,3 +36,11 @@ def test_self_test_starts_the_app_on_the_platform_asked_for(build_app, tmp_path,
     app.chmod(0o755)
     build_app.self_test(bundle, ["--demo"], "tag", tmp_path, **options)
     assert f"platform {platform}\n" in (tmp_path / "selftest_tag.txt").read_text(encoding="utf-8")
+
+
+@linux_only
+def test_a_bundled_fontconfig_fails_the_self_test(build_app, tmp_path):
+    report = f"stir._stir loaded from {tmp_path}/_stir.so\nnative library {{}}/libfontconfig.so.1\n"
+    build_app.check_bundle_isolation(report.format("/usr/lib/x86_64-linux-gnu"), tmp_path, "tag")
+    with pytest.raises(SystemExit, match="fontconfig must come from the system"):
+        build_app.check_bundle_isolation(report.format(tmp_path), tmp_path, "tag")
