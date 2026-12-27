@@ -10,7 +10,7 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from fakes import non_tof_source, small_demo
 from helpers import as_is, need
@@ -27,7 +27,7 @@ def app():
 
 @pytest.fixture
 def win(app: QtWidgets.QApplication):
-    vm = ViewerViewModel(as_is)
+    vm = ViewerViewModel(as_is, file_exists=os.path.exists)
     w = ViewerWindow(vm)
     vm.load(small_demo())
     yield w
@@ -473,11 +473,103 @@ def test_a_step_waiting_when_the_window_closes_is_dropped(win: ViewerWindow, ste
     assert steps == []
 
 
+def _save_as(monkeypatch, path) -> None:
+    """The save dialog answers with ``path``."""
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *a, **k: (str(path), ""))
+
+
+def _answer(monkeypatch, button: QtWidgets.QMessageBox.StandardButton) -> list[str]:
+    """The question whether to replace a file is answered with ``button``. Returns the questions asked."""
+    asked: list[str] = []
+
+    def question(_parent, _title, text, *_args):
+        asked.append(text)
+        return button
+
+    monkeypatch.setattr(QtWidgets.QMessageBox, "question", question)
+    return asked
+
+
 def test_save_image_writes_a_png(win: ViewerWindow, tmp_path, monkeypatch):
     out = tmp_path / "slice.png"
-    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *a, **k: (str(out), ""))
+    _save_as(monkeypatch, out)
     win._save_image()
     assert out.exists() and out.stat().st_size > 0
+    assert win.vm.error is None and win.statusBar().currentMessage() == f"Saved {out}"
+
+
+@pytest.mark.parametrize(
+    ("typed", "written"),
+    [("slice", "slice.png"), ("tof_0.5", "tof_0.5.png"), ("SLICE.PNG", "SLICE.PNG"), ("slice.jpg", "slice.jpg")],
+)
+def test_a_name_without_a_picture_ending_is_saved_as_png(win: ViewerWindow, tmp_path, monkeypatch, typed, written):
+    _save_as(monkeypatch, tmp_path / typed)
+    win._save_image()
+    assert [f.name for f in tmp_path.iterdir()] == [written]
+    assert not QtGui.QImage(str(tmp_path / written)).isNull()
+    assert win.vm.error is None and win.vm.status == f"Saved {tmp_path / written}"
+
+
+@pytest.mark.parametrize("replace", [True, False])
+def test_adding_the_ending_does_not_replace_a_file_unasked(win: ViewerWindow, tmp_path, monkeypatch, replace):
+    old = tmp_path / "slice.png"
+    old.write_bytes(b"old")
+    buttons = QtWidgets.QMessageBox.StandardButton
+    asked = _answer(monkeypatch, buttons.Yes if replace else buttons.No)
+    status = win.vm.status
+    _save_as(monkeypatch, tmp_path / "slice")  # the dialog looked for "slice", which does not exist
+    win._save_image()
+    assert len(asked) == 1 and "slice.png" in asked[0]
+    assert (old.read_bytes() != b"old") is replace
+    assert win.vm.error is None and win.vm.status == (f"Saved {old}" if replace else status)
+
+
+def test_a_complete_name_is_not_asked_about_again(win: ViewerWindow, tmp_path, monkeypatch):
+    old = tmp_path / "slice.png"
+    old.write_bytes(b"old")
+    asked = _answer(monkeypatch, QtWidgets.QMessageBox.StandardButton.No)
+    _save_as(monkeypatch, old)  # the dialog itself asked
+    win._save_image()
+    assert asked == [] and old.read_bytes() != b"old"
+
+
+def test_an_image_that_cannot_be_written_is_an_error(win: ViewerWindow, tmp_path, monkeypatch):
+    _save_as(monkeypatch, tmp_path / "gone" / "slice.png")
+    win._save_image()
+    assert "Could not save the image" in (win.vm.error or "") and "slice.png" in (win.vm.error or "")
+    assert win.banner.isVisibleTo(win)
+    _save_as(monkeypatch, tmp_path / "slice.png")
+    win._save_image()
+    assert win.vm.error is None  # the failure is over
+
+
+def test_a_cancelled_save_changes_nothing(win: ViewerWindow, monkeypatch):
+    status = win.vm.status
+    _save_as(monkeypatch, "")
+    win._save_image()
+    assert win.vm.status == status and win.vm.error is None
+
+
+def test_save_image_during_playback_saves_the_slice_that_was_on_screen(win: ViewerWindow, tmp_path, monkeypatch):
+    pane = win.vm.pane
+    pane.set_value("tof", 0)
+    _save_as(monkeypatch, tmp_path / "settle.png")  # the first export settles the plot's layout
+    win._save_image()
+    QtWidgets.QApplication.processEvents()
+    _save_as(monkeypatch, tmp_path / "expected.png")
+    win._save_image()
+    pane.toggle_play_axis("tof")
+
+    def slow_answer(*_args, **_kwargs):
+        for _ in range(2):
+            win._on_timer()  # playback goes on behind the dialog
+        return str(tmp_path / "saved.png"), ""
+
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", slow_answer)
+    win._save_image()
+    assert need(pane._selection).tof != 0 and pane.playing
+    saved, expected = (QtGui.QImage(str(tmp_path / name)) for name in ("saved.png", "expected.png"))
+    assert not saved.isNull() and saved == expected
 
 
 def _view_range(win: ViewerWindow):

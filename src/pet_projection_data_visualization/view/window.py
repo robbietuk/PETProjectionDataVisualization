@@ -669,18 +669,34 @@ class ViewerWindow(QtWidgets.QMainWindow):
             self._run(self.vm.load_path, self.path_edit.text())
 
     def _save_image(self) -> None:
-        path, _ = QtWidgets.QFileDialog.getSaveFileName(
-            self, "Save image", "slice.png", "PNG image (*.png);;All files (*)"
-        )
-        if not path:
-            return
         try:
             from pyqtgraph.exporters import ImageExporter
 
-            with self.pane.guides_hidden():
-                ImageExporter(self.pane.plot).export(path)
+            with self.pane.guides_hidden():  # before the dialog opens: playback goes on behind it
+                picture = ImageExporter(self.pane.plot).export(toBytes=True)
+            chosen, _ = QtWidgets.QFileDialog.getSaveFileName(
+                self, "Save image", "slice.png", "PNG image (*.png);;All files (*)"
+            )
+            if not chosen:
+                return
+            endings = {bytes(f.data()).decode() for f in QtGui.QImageWriter.supportedImageFormats()}
+            file = self.vm.picture_file(chosen, endings)
+            if file.question and not self._confirmed(file.question):
+                return
+            writer = QtGui.QImageWriter(file.path)
+            if writer.write(picture):
+                self.vm.report_saved_image(file.path)
+            else:
+                self.vm.report_error(f"Could not save the image to {file.name}: {writer.errorString()}")
         except Exception as exc:  # noqa: BLE001 - show it in the banner, don't crash the viewer
             self.vm.report_error(f"Could not save the image: {exc}")
+
+    def _confirmed(self, question: str) -> bool:
+        buttons = QtWidgets.QMessageBox.StandardButton
+        answer = QtWidgets.QMessageBox.question(
+            self, "Save image", ui.breakable(question), buttons.Yes | buttons.No, buttons.No
+        )
+        return answer == buttons.Yes
 
     def _on_stir_setup_requested(self) -> None:
         # opened from the event loop, not from inside the load command that asked for it

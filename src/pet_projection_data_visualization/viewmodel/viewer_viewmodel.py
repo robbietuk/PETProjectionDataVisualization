@@ -15,7 +15,7 @@ import functools
 import json
 import logging
 import os
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Concatenate, ParamSpec, TypeVar, cast
@@ -71,6 +71,15 @@ class LoadMessage:
     detail: str = ""  # one line at most
 
 
+@dataclass(frozen=True)
+class PictureFile:
+    """The file to save the image in."""
+
+    path: str
+    name: str
+    question: str = ""  # to ask before writing it: a file would be replaced
+
+
 def _why_stir_failed(exc: Exception) -> str | None:
     """The reason in one sentence, or None when there simply is no ``stir`` module (nothing to add then)."""
     cause = exc.__cause__ or exc
@@ -119,12 +128,14 @@ class ViewerViewModel(ObservableObject):
         cache_bytes: int | None = DEFAULT_CACHE_BYTES,
         log_path: str = "",
         expand_home: Callable[[str], str] = str,
+        file_exists: Callable[[str], bool] = lambda _path: False,
     ) -> None:
         """``stir_probe`` reports whether STIR can be used and where it is (see ``refresh_stir_status``);
         ``stir_setup`` is what the STIR setup window works with (None: no such window). ``cache_bytes`` is
         the memory budget of each loaded data set's caches (None: unlimited). ``log_path`` is the file that
         this package's log messages go to, for pointing the user to it ("": there is none).
-        ``expand_home`` replaces a ``~`` at the start of a typed path (the default keeps it)."""
+        ``expand_home`` replaces a ``~`` at the start of a typed path (the default keeps it).
+        ``file_exists`` tells whether saving the image would replace a file (see ``picture_file``)."""
         super().__init__()
         if cache_bytes is not None and cache_bytes < 0:
             raise ValueError("cache_bytes must be >= 0")
@@ -132,6 +143,7 @@ class ViewerViewModel(ObservableObject):
         self._cache_bytes = cache_bytes
         self._log_path = log_path
         self._expand_home = expand_home
+        self._file_exists = file_exists
         self._demo_factory = demo_factory
         self._stir_probe = stir_probe
         self._stir_service = stir_setup
@@ -312,6 +324,23 @@ class ViewerViewModel(ObservableObject):
         """Let the view report a failure it caused itself (e.g. a failed image export) through the same
         channel as every other error, so the banner state lives in one place."""
         self._report_error(message)
+
+    def picture_file(self, chosen: str, endings: Collection[str]) -> PictureFile:
+        """The file to save the image in, for the name ``chosen`` in the save dialog. It gets ``.png`` unless it
+        ends in one of ``endings``, the picture formats that can be written (``"png"``)."""
+        path = Path(chosen)
+        if path.suffix[1:].lower() in endings:
+            return PictureFile(str(path), path.name)
+        path = path.with_name(f"{path.name}.png")
+        # the dialog only asked about the name without the ending
+        exists = self._file_exists(str(path))
+        return PictureFile(str(path), path.name, f"{path.name} already exists. Replace it?" if exists else "")
+
+    @_command
+    def report_saved_image(self, path: str) -> None:
+        """The view wrote the image to ``path``. An earlier error, such as a failed save, is over."""
+        self.error = None
+        self.status = f"Saved {path}"
 
     # ---- internals ---------------------------------------------------------------------
     def _note_stir(self, stir: StirInUse | None) -> str:

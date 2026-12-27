@@ -84,6 +84,7 @@ def build(
         cache_bytes=cache_bytes,
         log_path=log_path,
         expand_home=expand_home,
+        file_exists=os.path.exists,
     )
     return vm, ViewerWindow(vm, PALETTES[theme], settings)
 

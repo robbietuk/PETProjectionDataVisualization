@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
+from pathlib import Path
+
 from fakes import non_tof_source, small_demo
 from helpers import as_is, need
 from pet_projection_data_visualization.model import ProjDataset, Selection, SliceMode
@@ -50,6 +52,26 @@ def test_error_can_be_dismissed_and_reappears_on_next_failure():
     assert "bad" in need(vm.error)
     vm.clear_error()
     assert vm.error is None
+
+
+def test_a_picture_gets_an_ending_unless_it_has_one_that_can_be_written():
+    vm = ViewerViewModel(as_is, file_exists=lambda _path: True)
+    for chosen, name, asks in (
+        ("slice", "slice.png", True),
+        ("tof_0.5", "tof_0.5.png", True),
+        ("scan.hs", "scan.hs.png", True),
+        ("slice.PNG", "slice.PNG", False),  # the save dialog asked about this very name
+        ("slice.jpg", "slice.jpg", False),
+    ):
+        file = vm.picture_file(str(Path("pictures") / chosen), {"png", "jpg"})
+        assert (file.path, file.name, bool(file.question)) == (str(Path("pictures") / name), name, asks)
+
+
+def test_a_saved_image_is_announced_and_ends_an_earlier_error():
+    vm = make_vm(small_demo())
+    vm.report_error("Could not save the image")
+    vm.report_saved_image("/pictures/slice.png")
+    assert vm.status == "Saved /pictures/slice.png" and vm.error is None
     seen = []
     vm.subscribe(seen.append)
     vm.load("x")
