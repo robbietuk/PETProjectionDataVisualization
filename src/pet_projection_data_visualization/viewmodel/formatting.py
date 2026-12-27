@@ -171,14 +171,14 @@ def describe_format(info: ProjDataInfo, path: str = "") -> str:
 
 
 def data_summary(info: ProjDataInfo | None, path: str = "") -> str:
-    """The Data rail button's hover peek: where the data comes from and its format."""
+    """In short: where the data comes from and its format."""
     if info is None:
         return "No data loaded"
     return f"{path or info.name}\nFormat: {describe_format(info, path)}"
 
 
 def dataset_summary(info: ProjDataInfo) -> str:
-    """The Data set rail button's hover peek: scanner, dimensions and whether it has TOF."""
+    """In short: scanner, dimensions and whether it has TOF."""
     axial = sorted({info.num_axial(s) for s in info.segments})
     axial_text = str(axial[0]) if len(axial) == 1 else f"{axial[0]}-{axial[-1]}"
     tof = f"yes, {info.num_tof_bins} bins" if info.is_tof else "no"

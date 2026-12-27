@@ -205,7 +205,10 @@ def test_the_pane_does_not_depend_on_the_window(rel):
 @pytest.mark.parametrize("path", sorted((ROOT / "viewmodel").glob("*.py")), ids=lambda p: p.name)
 def test_the_view_model_names_no_key_menu_or_flyout(path):
     """They are the view's, which can change them (#154). In comments too: nothing would keep those right."""
-    names = r"\b(Space|Esc|Escape|Enter|Ctrl|Page ?(Up|Down)|Pg(Up|Dn|Down)|[Ss]hortcuts?|[Ff]lyouts?|[Mm]enus?)\b"
+    names = (
+        r"\b(Space|Esc|Escape|Enter|Ctrl|Tab|Home|L|F|Page ?(Up|Down)|Pg(Up|Dn|Down)|Left / Right|[Aa]rrows?"
+        r"|[Ss]hortcuts?|[Ff]lyouts?|[Mm]enus?|rail button|(under|in) Info)\b"
+    )
     text = path.read_text(encoding="utf-8")
-    found = [line for line in text.splitlines() if re.search(names + r"|\b(File|View) > |\bunder Info\b", line)]
+    found = [line for line in text.splitlines() if re.search(names + r"|\b(File|View) > ", line)]
     assert not found
