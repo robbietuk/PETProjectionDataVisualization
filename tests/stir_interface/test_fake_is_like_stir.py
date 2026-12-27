@@ -12,7 +12,7 @@ from fakes import FakeGeProjData, FakeProjData, FakeStreamProjData, ShiftedProjD
 
 
 def check_reads_like_stir(pd) -> None:
-    """``pd`` is a ``stir.ProjData`` or a stand-in for one. Segments that do not exist are not asked for here: for a
+    """``pd`` is a ``stir.ProjData`` (STIR 6.4 or newer) or a stand-in for one. Segments that do not exist are not asked for here: for a
     file, STIR may then allocate many GB before it raises ``RuntimeError``."""
     segment, tof = pd.get_min_segment_num(), pd.get_max_tof_pos_num()
     axial, view = pd.get_max_axial_pos_num(segment), pd.get_max_view_num()
@@ -63,7 +63,7 @@ def test_the_check_covers_both_an_even_and_an_odd_number_of_tangential_positions
 @pytest.mark.parametrize(("segment", "tof"), [(2, 0), (-2, 0), (0, 2), (0, -2)])
 def test_a_segment_that_does_not_exist_is_a_runtime_error(segment: int, tof: int):
     for pd in (FakeProjData(), FakeGeProjData(tof=True)):
-        with pytest.raises(RuntimeError, match="out-of-range"):
+        with pytest.raises(RuntimeError, match="error reading data"):
             pd.get_segment_by_view(segment, tof)
 
 
@@ -71,7 +71,7 @@ def test_a_sinogram_that_a_segment_does_not_have_fails_the_test():
     """STIR does not check the number: it can end the whole process (seen with 6.5, one beyond the last)."""
     segment = FakeProjData().get_segment_by_view(1, 0)
     for axial in (-1, 3):
-        with pytest.raises(pytest.fail.Exception, match="ends the whole process"):
+        with pytest.raises(pytest.fail.Exception, match="can end the whole process"):
             segment.get_sinogram(axial)
 
 

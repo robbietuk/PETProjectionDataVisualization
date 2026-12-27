@@ -277,7 +277,7 @@ class FakeSegment(FakeArray):
     def get_sinogram(self, axial):
         index = axial - self._first_axial
         if not 0 <= index < self._truth.shape[1]:  # not an exception, which the viewer could catch
-            pytest.fail(f"ends the whole process: the segment has no axial position {axial}")
+            pytest.fail(f"can end the whole process: the segment has no axial position {axial}")
         return FakeArray(self._truth[:, index, :])
 
 
@@ -407,8 +407,8 @@ class FakeProjData:
     def get_max_axial_pos_num(self, segment) -> int:
         return 3 + (1 - abs(segment)) - 1
 
-    def _part(self, kind: str, segment: int, tof: int, axial: int | None = None, view: int | None = None):
-        """All of one segment and TOF bin, or STIR's error if it, or this part of it, does not exist."""
+    def _part(self, error: str, segment: int, tof: int, axial: int | None = None, view: int | None = None):
+        """All of one segment and TOF bin. ``RuntimeError``, as in STIR, if it, or this part of it, does not exist."""
         exists = (
             self.get_min_segment_num() <= segment <= self.get_max_segment_num()
             and self.get_min_tof_pos_num() <= tof <= self.get_max_tof_pos_num()
@@ -416,22 +416,24 @@ class FakeProjData:
             and (view is None or self.get_min_view_num() <= view <= self.get_max_view_num())
         )
         if not exists:
-            raise RuntimeError(f"{kind} constructed with out-of-range indices")
+            raise RuntimeError(error)
         return self.data[(segment, tof)]
 
     def get_segment_by_view(self, seg_or_idx, tof=0):
         """Both SWIG overloads: (segment, timing_pos) and (SegmentIndices)."""
         seg, tof = (seg_or_idx, tof) if isinstance(seg_or_idx, int) else (seg_or_idx.seg, seg_or_idx.tof)
-        a = self._part("Segment", seg, tof)
+        a = self._part("ProjDataFromStream: error reading data", seg, tof)
         shown = a.transpose(1, 0, 2).copy() if self.transpose else a
         return FakeSegment(shown, truth=a, first_axial=self.get_min_axial_pos_num(seg))
 
     def get_sinogram(self, axial, segment, make_num_tangential_poss_odd=False, timing_pos=0):
-        a = self._part("Sinogram", segment, timing_pos, axial=axial)[:, axial - self.get_min_axial_pos_num(segment)]
+        a = self._part("Sinogram constructed with out-of-range indices", segment, timing_pos, axial=axial)
+        a = a[:, axial - self.get_min_axial_pos_num(segment)]
         return FakeArray(_with_odd_columns(a, make_num_tangential_poss_odd))
 
     def get_viewgram(self, view, segment, make_num_tangential_poss_odd=False, timing_pos=0):
-        a = self._part("Viewgram", segment, timing_pos, view=view)[view - self.get_min_view_num()]
+        a = self._part("Viewgram constructed with out-of-range indices", segment, timing_pos, view=view)
+        a = a[view - self.get_min_view_num()]
         return FakeArray(_with_odd_columns(a, make_num_tangential_poss_odd))
 
 
