@@ -23,10 +23,11 @@ from ..viewmodel.formatting import format_number, parse_number
 from ..viewmodel.options import ChoiceOptions
 from ._compat import override
 from .styling import theme_colours
-from .theme import CHIP_HEIGHT, GAP, PAD
+from .theme import CHIP_HEIGHT, GAP, PAD, RADIUS_SMALL
 
 T = TypeVar("T", bound=Hashable)
 LONGEST_WORD = 25  # characters; a longer word may not fit in a flyout or a peek
+ZERO_WIDTH_SPACE = "\u200b"  # invisible; a line may break there
 
 
 @contextlib.contextmanager
@@ -74,6 +75,33 @@ class ChoiceControl(QtWidgets.QWidget, Generic[T]):
         raise NotImplementedError
 
 
+def draw_focus_line(button: QtWidgets.QPushButton, inset: float = 2.5) -> None:
+    """Show the keyboard focus on a button filled with the accent colour: a line inside the fill, in the colour of
+    the label. The stylesheet's focus border alone has the colour of the fill in the light theme."""
+    painter = QtGui.QPainter(button)
+    try:
+        painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        painter.setPen(QtGui.QPen(theme_colours(button).color(QtGui.QPalette.ColorRole.HighlightedText), 1))
+        radius = RADIUS_SMALL - inset  # follows the corners of the fill
+        painter.drawRoundedRect(QtCore.QRectF(button.rect()).adjusted(inset, inset, -inset, -inset), radius, radius)
+    finally:
+        painter.end()
+
+
+class PrimaryButton(QtWidgets.QPushButton):
+    """The main action of a page or window, filled with the accent colour."""
+
+    def __init__(self, text: str, parent: QtWidgets.QWidget | None = None) -> None:
+        super().__init__(text, parent)
+        self.setProperty("variant", "primary")
+
+    @override
+    def paintEvent(self, event: QtGui.QPaintEvent) -> None:
+        super().paintEvent(event)
+        if self.hasFocus():
+            draw_focus_line(self)
+
+
 COMPACT_BUTTON_PAD = 10  # each side of a compact button's text, frame included
 
 
@@ -100,6 +128,12 @@ class CompactButton(QtWidgets.QPushButton):
     def minimumSizeHint(self) -> QtCore.QSize:
         hint = super().minimumSizeHint()
         return QtCore.QSize(min(hint.width(), self.text_width()), hint.height())
+
+    @override
+    def paintEvent(self, event: QtGui.QPaintEvent) -> None:
+        super().paintEvent(event)
+        if self.hasFocus() and self.isChecked():
+            draw_focus_line(self, inset=1.5)  # the label nearly fills the height
 
 
 class _SegmentButton(CompactButton):
@@ -436,8 +470,69 @@ class ElidedButton(QtWidgets.QPushButton):
 
 
 def breakable(text: str) -> str:
-    """``text`` for a wrapping label: long words, such as file names, may break anywhere instead of being cut off."""
-    return re.sub(rf"\S{{{LONGEST_WORD},}}", lambda word: "\u200b".join(word[0]), text)
+    """``text`` for a wrapping label: a long path may break after each ``/`` and ``\\``, and other long words, such as
+    file names, anywhere, instead of being cut off. Qt itself never breaks after ``\\``."""
+
+    def with_breaks(word: re.Match[str]) -> str:
+        parts: list[str] = re.findall(r"[^/\\]*[/\\]|[^/\\]+", word[0])
+        return ZERO_WIDTH_SPACE.join(ZERO_WIDTH_SPACE.join(p) if len(p) >= LONGEST_WORD else p for p in parts)
+
+    return re.sub(rf"\S{{{LONGEST_WORD},}}", with_breaks, text)
+
+
+class CopyableLabel(QtWidgets.QLabel):
+    """A wrapping label for a message with a path, which can be selected and copied. The text is ``breakable``;
+    what is copied is the text without the invisible break characters, so that a copied path works."""
+
+    def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWordWrap(True)
+        self.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
+
+    def set_message(self, text: str) -> None:
+        self.setText(breakable(text))
+
+    def _copy(self, mode: QtGui.QClipboard.Mode = QtGui.QClipboard.Mode.Clipboard) -> None:
+        if self.hasSelectedText():
+            text = self.selectedText().replace(ZERO_WIDTH_SPACE, "").replace("\u2029", "\n")  # Qt's line break
+            QtGui.QGuiApplication.clipboard().setText(text, mode)
+
+    def _select_all(self) -> None:
+        key, control = QtCore.Qt.Key.Key_A, QtCore.Qt.KeyboardModifier.ControlModifier
+        self.keyPressEvent(QtGui.QKeyEvent(QtCore.QEvent.Type.KeyPress, key, control))
+
+    def _share_selection(self) -> None:
+        """Linux: what is selected can be pasted with a middle click."""
+        if QtGui.QGuiApplication.clipboard().supportsSelection():
+            self._copy(QtGui.QClipboard.Mode.Selection)
+
+    @override
+    def keyPressEvent(self, event: QtGui.QKeyEvent) -> None:
+        if event.matches(QtGui.QKeySequence.StandardKey.Copy):
+            self._copy()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+        if event.matches(QtGui.QKeySequence.StandardKey.SelectAll):
+            self._share_selection()
+
+    @override
+    def mouseReleaseEvent(self, event: QtGui.QMouseEvent) -> None:
+        super().mouseReleaseEvent(event)
+        if event.button() == QtCore.Qt.MouseButton.LeftButton:
+            self._share_selection()
+
+    @override
+    def contextMenuEvent(self, event: QtGui.QContextMenuEvent) -> None:
+        """The label's own menu, with a Copy that leaves out the break characters."""
+        menu = QtWidgets.QMenu(self)
+        menu.setAttribute(QtCore.Qt.WidgetAttribute.WA_DeleteOnClose)
+        copy = menu.addAction("Copy")
+        copy.setEnabled(self.hasSelectedText())
+        copy.triggered.connect(lambda: self._copy())
+        menu.addAction("Select All").triggered.connect(lambda: self._select_all())
+        menu.popup(event.globalPos())
+        event.accept()
 
 
 class Chip(QtWidgets.QFrame):
@@ -629,9 +724,7 @@ class EmptyState(QtWidgets.QWidget):
         lay.addLayout(self.action_row)
 
     def add_action(self, text: str, slot: Callable[[], object], primary: bool = False) -> QtWidgets.QPushButton:
-        b = QtWidgets.QPushButton(text)
-        if primary:
-            b.setProperty("variant", "primary")
+        b = PrimaryButton(text) if primary else QtWidgets.QPushButton(text)
         b.clicked.connect(lambda _=False: slot())
         self.action_row.addWidget(b)
         return b

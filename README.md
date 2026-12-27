@@ -436,7 +436,7 @@ accepted). The old tool is still part of STIR as `stir.projdata_visualisation` a
 * Memory: segments, Sum/Mean/Max results, single slices and the sinograms or viewgrams of hovered TOF profiles share one cache
   of about 1 GiB (`--cache-size`); beyond that the least recently used ones are dropped and read again when needed. The segment or slice on screen and the
   sinograms or viewgrams under the cursor (one per TOF bin) are always kept, even if they are larger. Sum/Mean/Max and *Global
-  range* keep what they read only while there is room. Peak memory is roughly the cache plus four to six segments'
+  range* keep what they read only while there is room. Mean is worked out from Sum, so the two share one result. Peak memory is roughly the cache plus four to six segments'
   worth of working arrays while whole segments are read (measured with STIR 6.5.0 on Linux, on a file with 27 TOF
   bins; `python scripts/measure_memory.py` measures synthetic data). A single sinogram or viewgram usually needs less than
   one segment, in every reduction. Hovering reads single sinograms or viewgrams, not whole segments.
