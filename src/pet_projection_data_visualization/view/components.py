@@ -696,6 +696,7 @@ class Banner(QtWidgets.QFrame):
 
     def show_message(self, text: str | None) -> None:
         self.label.setText(breakable(text or ""))  # a long file name must not widen the window
+        self.label.setAccessibleName(text or "")  # without the breaks, which a screen reader might read out
         self.setVisible(bool(text))
 
 

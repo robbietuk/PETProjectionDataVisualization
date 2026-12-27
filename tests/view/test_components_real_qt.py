@@ -107,7 +107,7 @@ def test_a_long_name_in_the_banner_breaks_instead_of_widening_it(app: QtWidgets.
     for name in ("patient_0123_" * 20 + ".hs", "C:\\scans\\" + "x" * 300, "/scans/" + "y" * 300):
         b.show_message(f"Could not load {name}")
         assert b.minimumSizeHint().width() <= max(width, 200)
-        assert b.label.text().replace(ZERO_WIDTH_SPACE, "") == f"Could not load {name}"
+        assert b.label.text().replace(ZERO_WIDTH_SPACE, "") == f"Could not load {name}" == b.label.accessibleName()
 
 
 def test_labels_show_a_tag_in_a_file_name_as_it_is(app: QtWidgets.QApplication):
