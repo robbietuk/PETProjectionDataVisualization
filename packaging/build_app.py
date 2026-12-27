@@ -205,6 +205,8 @@ def main() -> None:
     )
     bundle = freeze(args.dist, args.work)
     out_dir = args.work.parent
+    if sys.platform == "win32":
+        import scratch_check; scratch_check.check(executable(bundle))
     self_test(bundle, ["--demo"], "demo", out_dir)
     if args.sample:
         self_test(bundle, [args.sample], "stir", out_dir)
