@@ -243,6 +243,9 @@ These came out of two independent code reviews, before the split from STIR:
 - The Linux installer leaves a `pet-projection-data-visualization` command from pipx or uv as it is, and says so,
   both when it installs and when it uninstalls the app; it used to replace or delete it (#194).
 - The path box shows the loaded file again when the file already open is opened after another path failed to load.
+- The STIR setup window gives the real reason when STIR does not load: a version mismatch of another library, such as
+  HDF5, is no longer called a Python mismatch, the first error is kept when the second test, with STIR's library
+  folder, cannot run, and an error of several lines is shown from its start, not only its last line (#133).
 - The STIR setup window shows a message for a path that is too long or a folder that may not be read; *Test* and
   *Save and open* used to do nothing (#251).
 - Data compressed by a Siemens scanner is refused with a message that says so, and no longer shows as noise. STIR

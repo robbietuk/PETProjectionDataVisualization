@@ -59,12 +59,16 @@ _STIR_PATH_KEY: Final = "stir_path"
 _NEEDS_LIBRARY_PATH_KEY: Final = "stir_needs_library_path"
 _PYTHON_FOLDER = re.compile(r"python(3\.\d+)")
 _PYTHON_TAG = re.compile(r"(?:cpython-|cp)3(\d+)")
-# what the dynamic loader or Python say when an extension was built for another Python version
+# what the dynamic loader or Python say when an extension was built for another Python version. Each one names
+# Python: other libraries, such as HDF5, report version mismatches of their own
 _MISMATCH_HINTS = re.compile(
-    r"compiled for|version mismatch|conflicts with this version of Python|"
-    r"undefined symbol: _?Py|PyInit__stir|python3\d+\.dll",
-    re.IGNORECASE,
+    r"compiled for Python|Python version mismatch|conflicts with this version of Python|"
+    r"undefined symbol: _?Py[A-Z_]|PyInit__stir|(?i:python3\d+\.dll)"
 )
+_TRACEBACK: Final = "Traceback (most recent call last):"
+_REASON_START: Final = 500  # characters of a very long error to show: its start, which names the problem...
+_REASON_END: Final = 200  # ... and its end...
+_REASON_LAST_LINE: Final = 500  # ... or its whole last line, up to this: numpy names the cause only there
 
 
 class StirPathSource(enum.Enum):
@@ -464,20 +468,25 @@ def check_stir(
     # what a new viewer starts with: a restarted one must not hide that the library path is needed
     env = without_restart_library_path(os.environ if environ is None else environ, plat)
     needs_library_path = False
+    retry_problem = ""
     try:
         result = _run_import(python, location, windows_dll_dirs(location) if windows else [], env, False, timeout)
-        if result.returncode != 0 and not windows and library_dirs(location):
-            retry = _run_import(python, location, [], build_library_env(location, env, plat), True, timeout)
-            if _VIEWER_RUNS not in retry.stdout.splitlines():
-                return StirCheck(
-                    False,
-                    "This STIR needs its own library folder, but the viewer can't run with that "
-                    f"folder. Details: {_reason(retry)}",
-                )
-            needs_library_path = retry.returncode == 0
-            result = retry
     except (OSError, subprocess.TimeoutExpired) as exc:
-        return StirCheck(False, f"Couldn't test STIR. Details: {exc}")
+        return StirCheck(False, f"Couldn't test STIR. Details: {_test_problem(exc)}")
+    if result.returncode != 0 and not windows and library_dirs(location):
+        try:
+            retry = _run_import(python, location, [], build_library_env(location, env, plat), True, timeout)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            retry_problem = f"\nA second test, with STIR's own library folder, didn't finish: {_test_problem(exc)}"
+        else:
+            if _VIEWER_RUNS in retry.stdout.splitlines():
+                needs_library_path = retry.returncode == 0
+                result = retry
+            else:  # says nothing about STIR: the first error is still the reason
+                retry_problem = (
+                    "\nSTIR's own library folder might help, but the viewer can't run with that folder: "
+                    f"{_reason(retry)}"
+                )
     if result.returncode == 0:
         where = _last_line(result.stdout) or location.python_dir
         return StirCheck(True, f"STIR works. Found in {Path(where).parent}", needs_library_path=needs_library_path)
@@ -485,14 +494,35 @@ def check_stir(
     if _MISMATCH_HINTS.search(result.stderr):
         return StirCheck(
             False,
-            f"This STIR doesn't match the viewer's Python, {current_python()}. Details: {reason}",
+            f"This STIR doesn't match the viewer's Python, {current_python()}. Details: {reason}{retry_problem}",
             version_mismatch=True,
         )
-    return StirCheck(False, f"STIR is in this folder, but it didn't load. Details: {reason}")
+    return StirCheck(False, f"STIR is in this folder, but it didn't load. Details: {reason}{retry_problem}")
+
+
+def _test_problem(exc: OSError | subprocess.TimeoutExpired) -> str:
+    # its own text holds the whole command, with the script
+    return f"timed out after {exc.timeout:g} seconds" if isinstance(exc, subprocess.TimeoutExpired) else str(exc)
 
 
 def _reason(result: subprocess.CompletedProcess[str]) -> str:
-    return _last_line(result.stderr) or f"exit status {result.returncode}"
+    return _final_message(result.stderr) or f"exit status {result.returncode}"
+
+
+def _final_message(stderr: str) -> str:
+    """The whole message of the exception that ended the child, or, without a traceback (a library ended the
+    process), all it printed. The loader's messages have several lines, and the first names the missing library."""
+    lines = [ln.rstrip() for ln in stderr.splitlines() if ln.strip()]
+    if _TRACEBACK in lines:
+        start = len(lines) - lines[::-1].index(_TRACEBACK)
+        # below the header, the stack is indented and the exception is not
+        message = next((i for i in range(start, len(lines)) if not lines[i][0].isspace()), start)
+        lines = lines[message:]
+    text = " ".join(ln.strip() for ln in lines)  # not one per line: the window would get too high
+    end = max(_REASON_END, min(len(lines[-1].strip()), _REASON_LAST_LINE)) if lines else 0
+    if len(text) <= _REASON_START + end:
+        return text
+    return f"{text[:_REASON_START].rstrip()} ... {text[-end:].lstrip()}"
 
 
 def _last_line(text: str) -> str:
