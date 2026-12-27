@@ -53,6 +53,9 @@ def test_intact_parts_can_be_read_after_a_failed_read():
         with pytest.raises(RuntimeError):
             handle.read_sinogram(1, 0, 1)
         np.testing.assert_array_equal(handle.read_sinogram(0, 2, 0), file.opened[0].data[(0, 0)][:, 2])
+        with pytest.raises(RuntimeError, match=r"^segment 1, TOF bin 1 of scan\.hs cannot be read"):
+            handle.read_viewgram(1, 0, 1)
+        np.testing.assert_array_equal(handle.read_viewgram(0, 2, 0), file.opened[0].data[(0, 0)][2])
 
 
 def test_a_read_that_fails_once_is_not_an_error():

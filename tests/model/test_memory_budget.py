@@ -5,13 +5,14 @@ import gc
 import tracemalloc
 import weakref
 from collections.abc import Callable
+from dataclasses import replace
 
 import numpy as np
 import pytest
 
 from fakes import CountingSource, LazyTofSource, SinogramCountingSource, non_tof_source, small_demo
 from helpers import need
-from pet_projection_data_visualization.model import ProjDataset, ProjDataSource, Selection, TofMode
+from pet_projection_data_visualization.model import ProjDataset, ProjDataSource, Selection, SliceMode, TofMode
 from pet_projection_data_visualization.model.cache import ByteBudget, LRUCache
 from pet_projection_data_visualization.model.dataset import DEFAULT_CACHE_BYTES
 
@@ -102,7 +103,7 @@ def test_budget_arguments_are_checked():
 def test_default_budget_is_one_gib_for_all_caches_together():
     ds = ProjDataset(small_demo())
     assert ds.cache_bytes == DEFAULT_CACHE_BYTES == 1 << 30
-    assert ds._raw.budget is ds._reduced.budget is ds._sinograms.budget is ds.budget
+    assert ds._raw.budget is ds._reduced.budget is ds._planes.budget is ds.budget
 
 
 @pytest.mark.parametrize("segments_in_budget", [0, 1, 3.5, 12])
@@ -113,11 +114,11 @@ def test_all_caches_together_stay_within_the_budget(segments_in_budget):
     worst = []
 
     def check():
-        held = ds._raw.nbytes + ds._reduced.nbytes + ds._sinograms.nbytes
+        held = ds._raw.nbytes + ds._reduced.nbytes + ds._planes.nbytes
         assert held == ds.cached_bytes
         worst.append(held)
         # within the budget, or only what is in use: the last segment and the last TOF profile
-        in_use = len(ds._raw) + len(ds._reduced) <= 1 and len(ds._sinograms) <= 1
+        in_use = len(ds._raw) + len(ds._reduced) <= 1 and len(ds._planes) <= 1
         assert held <= budget or in_use, held
 
     session(ds, check)
@@ -294,6 +295,41 @@ def test_hovering_reads_each_bin_once_per_sinogram_and_keeps_the_displayed_segme
     assert ds.segment_array(0, TofMode.SUM) is shown and src.reads == 0
 
 
+@pytest.mark.parametrize("segments_in_budget", [0, 0.3, 2, 100])
+@pytest.mark.parametrize("slice_mode", [SliceMode.VIEWGRAM, SliceMode.TANGENTIAL])
+def test_hovering_over_other_images_reads_each_bin_once_per_viewgram(slice_mode, segments_in_budget):
+    src = SinogramCountingSource(LazyTofSource())
+    n = src.info.num_tof_bins
+    ds = ProjDataset(src, cache_bytes=int(segments_in_budget * seg_bytes(src)))
+    shown = ds.segment_array(0, TofMode.SUM)
+    src.reads = 0
+    for axial in range(12):
+        want = [src.inner.get_segment(0, k)[3, axial, 32 + axial] for k in src.info.tof_bins]
+        np.testing.assert_array_equal(ds.tof_profile(0, 3, axial, axial, slice_mode), want)
+    assert src.viewgram_reads <= n
+    ds.tof_profile(0, 4, 0, 0, slice_mode)
+    assert src.viewgram_reads <= 2 * n
+    assert src.sinogram_reads == 0 and src.reads == 0 and ds.segment_array(0, TofMode.SUM) is shown
+
+
+def test_a_viewgram_and_a_sinogram_with_the_same_number_are_not_mixed_up():
+    src = SinogramCountingSource(LazyTofSource())
+    ds = ProjDataset(src, cache_bytes=None)
+    for _ in range(2):
+        for mode in SliceMode:
+            want = [src.inner.get_segment(1, k)[5, 5, 30] for k in src.info.tof_bins]
+            np.testing.assert_array_equal(ds.tof_profile(1, 5, 5, -2, mode), want)
+    assert src.viewgram_reads == src.sinogram_reads == src.info.num_tof_bins
+
+
+def test_a_source_with_sinogram_reads_only_is_not_asked_for_whole_segments(monkeypatch):
+    src = SinogramCountingSource(LazyTofSource())
+    monkeypatch.setattr(src, "get_viewgram", None)
+    want = [src.inner.get_segment(0, k)[2, 5, 32] for k in src.info.tof_bins]
+    np.testing.assert_array_equal(ProjDataset(src).tof_profile(0, 2, 5, 0, SliceMode.VIEWGRAM), want)
+    assert src.reads == 0 and src.sinogram_reads == src.info.num_tof_bins
+
+
 def test_hovering_back_over_the_last_sinograms_reads_nothing():
     src = SinogramCountingSource(LazyTofSource())
     ds = ProjDataset(src)
@@ -305,14 +341,15 @@ def test_hovering_back_over_the_last_sinograms_reads_nothing():
     assert (src.reads, src.sinogram_reads) == reads
 
 
-def test_a_profile_without_sinogram_reads_keeps_the_displayed_segment():
+@pytest.mark.parametrize("slice_mode", list(SliceMode))
+def test_a_profile_without_sinogram_reads_keeps_the_displayed_segment(slice_mode):
     src = CountingSource(LazyTofSource())  # no get_sinogram: whole segments are read
     ds = ProjDataset(src, cache_bytes=0)
     shown = ds.segment_array(0, TofMode.SUM)
     src.reads = 0
     want = [src.inner.get_segment(0, k)[2, 5, 32] for k in src.info.tof_bins]
     for _ in range(3):
-        np.testing.assert_array_equal(ds.tof_profile(0, 2, 5, 0), want)
+        np.testing.assert_array_equal(ds.tof_profile(0, 2, 5, 0, slice_mode), want)
     assert src.reads == src.info.num_tof_bins and ds.segment_array(0, TofMode.SUM) is shown
 
 
@@ -342,6 +379,56 @@ def test_a_failing_bin_does_not_make_hovering_read_the_others_again():
         np.testing.assert_array_equal(ds.tof_profile(0, 2, axial, 0), want)
 
 
+def test_a_failing_bin_does_not_make_hovering_over_a_viewgram_read_the_others_again(monkeypatch):
+    src = SinogramCountingSource(LazyTofSource())
+    good, last, broken = src.get_viewgram, src.info.max_tof, [True]
+
+    def get_viewgram(segment, view, tof_bin):
+        out = good(segment, view, tof_bin)
+        if broken[0] and tof_bin == last:
+            raise OSError("truncated")
+        return out
+
+    monkeypatch.setattr(src, "get_viewgram", get_viewgram)
+    ds = ProjDataset(src)
+    for axial in range(5):
+        with pytest.raises(OSError, match="truncated"):
+            ds.tof_profile(0, 2, axial, 0, SliceMode.VIEWGRAM)
+    assert src.viewgram_reads == src.info.num_tof_bins + 4  # the last is tried again
+    broken[0] = False
+    want = [src.inner.get_segment(0, k)[2, 5, 32] for k in src.info.tof_bins]
+    np.testing.assert_array_equal(ds.tof_profile(0, 2, 5, 0, SliceMode.VIEWGRAM), want)
+    assert src.viewgram_reads == src.info.num_tof_bins + 5
+
+
+@pytest.mark.parametrize("slice_mode", list(SliceMode))
+def test_moving_along_the_views_reads_whole_segments_once_if_the_source_has_nothing_smaller(slice_mode):
+    src = CountingSource(LazyTofSource())
+    ds = ProjDataset(src, cache_bytes=0)
+    for view in range(5):
+        ds.tof_profile(0, view, 5, 0, slice_mode)
+    assert src.reads == src.info.num_tof_bins
+
+
+@pytest.mark.parametrize("slice_mode", list(SliceMode))
+def test_a_profile_from_a_mix_of_cached_and_read_bins_with_views_that_do_not_start_at_0(slice_mode):
+    src = LazyTofSource()
+    src.info = replace(src.info, min_view=2, max_view=src.info.max_view + 2)
+    ds = ProjDataset(src)
+    ds.segment_array(1, TofMode.BIN, 0)
+    want = [src.get_segment(1, k)[5, 3, 32] for k in src.info.tof_bins]
+    np.testing.assert_array_equal(ds.tof_profile(1, 7, 3, 0, slice_mode), want)
+
+
+def test_the_overlay_leaves_room_for_the_viewgrams_of_a_profile():
+    src = LazyTofSource(tof_bins=3, views=4, rings=24, max_segment=0)  # a viewgram is larger than a sinogram
+    room = 3 * seg_bytes(src) + 3 * 24 * src.info.num_tangential * 4
+    sel = Selection.initial(src.info).with_slice_mode(SliceMode.VIEWGRAM)
+    assert sel.tof_mode is TofMode.BIN
+    assert ProjDataset(src, cache_bytes=room).tof_slices_are_cheap(sel)
+    assert not ProjDataset(src, cache_bytes=room - 1).tof_slices_are_cheap(sel)
+
+
 def test_what_was_in_use_is_dropped_when_it_no_longer_fits():
     src = SinogramCountingSource(LazyTofSource())
     ds = ProjDataset(src, cache_bytes=seg_bytes(src))
@@ -353,16 +440,17 @@ def test_what_was_in_use_is_dropped_when_it_no_longer_fits():
     assert ds.cached_bytes <= need(ds.cache_bytes)
 
 
-def test_changing_segment_releases_the_profile_and_a_failed_read_keeps_the_view():
+@pytest.mark.parametrize("slice_mode", list(SliceMode))
+def test_changing_segment_releases_the_profile_and_a_failed_read_keeps_the_view(slice_mode):
     src = SinogramCountingSource(LazyTofSource())
     ds = ProjDataset(src, cache_bytes=0)
     ds.segment_array(0, TofMode.BIN, 0)
-    ds.tof_profile(0, 0, 5, 0)
+    ds.tof_profile(0, 1, 5, 0, slice_mode)
     src.fail = True
     with pytest.raises(OSError, match="disk went away"):
         ds.segment_array(1, TofMode.BIN, 0)
     ds.segment_array(0, TofMode.BIN, 0)  # still cached
-    ds.tof_profile(0, 1, 5, 0)
+    ds.tof_profile(0, 1, 5, 1, slice_mode)
     src.fail = False
     one = ds.segment_array(1, TofMode.BIN, 0)
     assert ds.cached_bytes == one.nbytes
