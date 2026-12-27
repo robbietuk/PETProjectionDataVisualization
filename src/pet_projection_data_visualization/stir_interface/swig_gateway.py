@@ -180,7 +180,7 @@ def _find_stir(
             path = choice.location.python_dir
             if missing is None and (where is None or _same_folder(where, path)):
                 break
-            known = missing or (None if explicit else _failed.get(choice))
+            known = missing or _failed.get(choice)
             if known is not None:
                 not_used.append(known)
                 continue

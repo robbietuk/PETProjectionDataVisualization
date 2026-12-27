@@ -50,7 +50,7 @@ def describe_dataset(info: ProjDataInfo) -> str:
     if info.stir is not None and (stir := describe_stir(info.stir)):
         lines.append(f"STIR:        {stir}")
     if info.stir is not None:
-        lines += [f"             not as chosen: {' '.join(why.split())}" for why in info.stir.not_used]
+        lines += [f"             not used: {' '.join(why.split())}" for why in info.stir.not_used]
     return "\n".join(lines)
 
 

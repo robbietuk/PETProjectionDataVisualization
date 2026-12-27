@@ -12,7 +12,7 @@ from pet_projection_data_visualization.model import HeaderReport, StirInUse
 from pet_projection_data_visualization.sources import ArraySource
 from pet_projection_data_visualization.viewmodel import ViewerViewModel
 
-DETAIL = "It was read with another STIR than the one you chose."
+DETAIL = "It was read with another STIR than the one set to be used first."
 CHOSEN = StirInUse("/opt/stir/python", (6, 5))
 OTHER = StirInUse("/conda", (6, 4), ("could not import 'stir' from /mine:\n  broken build",))
 
@@ -26,7 +26,7 @@ def read_by(stir: StirInUse | None, header: HeaderReport | None = None) -> Array
 def test_the_expected_stir_is_named_in_the_data_set_panel_only(caplog: pytest.LogCaptureFixture):
     vm = ViewerViewModel(as_is)
     assert vm.load(read_by(CHOSEN)) and vm.load_message is None and "STIR" not in vm.status
-    assert "STIR:        6.5, from /opt/stir/python\n" in vm.pane.info_text and "chosen" not in vm.pane.info_text
+    assert "STIR:        6.5, from /opt/stir/python\n" in vm.pane.info_text and "not used" not in vm.pane.info_text
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
 
 
@@ -55,7 +55,7 @@ def test_another_stir_is_announced_once_and_named_for_every_file(caplog: pytest.
     assert vm.load(read_by(OTHER)) and vm.load_message is None  # no pop-up at every file
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
     assert "another STIR" in vm.status
-    assert "not as chosen: could not import 'stir' from /mine: broken build\n" in vm.pane.info_text
+    assert "not used: could not import 'stir' from /mine: broken build\n" in vm.pane.info_text
     assert vm.load(read_by(dataclasses.replace(OTHER, not_used=("another reason",))))
     assert need(vm.load_message).detail == DETAIL
 
@@ -85,3 +85,12 @@ def test_the_stir_status_names_the_stir_in_use_after_loading():
     assert "/mine" in vm.stir_status
     vm.load(read_by(OTHER))
     assert vm.stir_status == "STIR loaded from /conda"
+
+
+def test_the_stir_status_is_right_after_a_file_that_does_not_open_too():
+    def refuse(_path: object) -> ArraySource:
+        raise OSError("STIR could not read it")
+
+    answers = iter([(True, "STIR found in /mine; loaded when a file needs it"), (True, "STIR loaded from /conda")])
+    vm = ViewerViewModel(refuse, stir_probe=lambda: next(answers))
+    assert not vm.load("scan.hs") and vm.stir_status == "STIR loaded from /conda"

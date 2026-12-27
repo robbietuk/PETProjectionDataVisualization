@@ -9,6 +9,7 @@ import pytest
 
 from fakes import FakeGateway
 from helpers import fake_install, fake_stir
+from pet_projection_data_visualization.model import StirInUse
 from pet_projection_data_visualization.stir_interface import stir_config, swig_gateway
 from pet_projection_data_visualization.stir_interface.source import open_stir_source
 from pet_projection_data_visualization.stir_interface.stir_config import ENV_VAR, STIR_CONFIG_ENV_VAR, save_path
@@ -103,3 +104,39 @@ def test_a_link_to_the_stir_in_use_is_the_same_stir(tmp_path):
 def test_the_data_set_carries_the_stir_that_read_it(obj):
     gateway = FakeGateway()
     assert open_stir_source(obj, gateway=gateway).info.stir == gateway.stir_in_use
+
+
+def test_an_object_of_the_callers_own_stir_has_nothing_to_explain():
+    gateway = FakeGateway()
+    gateway.stir_in_use = StirInUse("/conda", (6, 4), ("already imported",))
+    assert open_stir_source(object(), gateway=gateway).info.stir == StirInUse("/conda", (6, 4))
+    # unless the caller asked for another one, or it is a file
+    assert open_stir_source(object(), "/mine", gateway).info.stir == gateway.stir_in_use
+    assert open_stir_source("scan.hs", gateway=gateway).info.stir == gateway.stir_in_use
+
+
+def test_the_log_names_another_stir_that_could_not_read_the_file(caplog: pytest.LogCaptureFixture):
+    gateway = FakeGateway()
+    with pytest.raises(OSError, match="cannot read"):
+        open_stir_source("missing.hs", gateway=gateway)
+    assert not caplog.records
+    gateway.stir_in_use = StirInUse("/conda", (6, 4), ("broken build",))
+    with pytest.raises(OSError, match="cannot read"):
+        open_stir_source("missing.hs", gateway=gateway)
+    assert "Another STIR was used" in caplog.text and "broken build" in caplog.text
+
+
+def test_only_the_choice_that_would_have_been_used_is_explained_when_stir_is_already_imported(tmp_path, monkeypatch):
+    SwigStirGateway(stir_path=str(fake_install(tmp_path / "loaded")))
+    monkeypatch.setenv(ENV_VAR, str(fake_install(tmp_path / "env")))
+    save_path(str(fake_install(tmp_path / "saved")))
+    (why,) = SwigStirGateway().stir_in_use.not_used
+    assert str(tmp_path / "env") in why
+
+
+def test_an_explicit_folder_warns_at_every_call(tmp_path):
+    SwigStirGateway(stir_path=str(fake_install(tmp_path / "loaded")))
+    other = str(fake_install(tmp_path / "other"))
+    for _ in range(2):
+        with pytest.warns(RuntimeWarning, match="already imported"):
+            SwigStirGateway(stir_path=other)

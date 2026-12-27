@@ -187,6 +187,7 @@ class ViewerViewModel(ObservableObject):
         except Exception as exc:  # noqa: BLE001 - any loader failure is reported, not raised
             shown = path or type(obj).__name__
             _log.error("Could not load %s: %s", shown, exc)
+            self.refresh_stir_status()  # another STIR than expected may have been loaded for it
             detail = next((reason for kind, reason in _REFUSALS if isinstance(exc, kind)), None)
             if detail is not None:
                 self._show_load_message("Error loading data", shown, detail)
@@ -314,19 +315,19 @@ class ViewerViewModel(ObservableObject):
 
     # ---- internals ---------------------------------------------------------------------
     def _note_stir(self, stir: StirInUse | None) -> str:
-        """Say which STIR read the data, if it is not the one the user chose. The status line says so for every
+        """Say which STIR read the data, if it is not the one that is set to be used first. The status line says so for every
         file, and the log and the pop-up, whose line this returns, only when there is something new to say."""
         if stir is None:
             return ""
         self.refresh_stir_status()  # it named the STIR that was expected
         if stir.not_used:
-            self.status += "  (read with another STIR than the one you chose)"
+            self.status += "  (read with another STIR than the one set to be used first)"
         known, self._stir_not_used = self._stir_not_used, stir.not_used
         if not stir.not_used or stir.not_used == known:
             return ""
         reasons = "".join(f"\n- {why}" for why in stir.not_used)
         _log.warning("The data was read with another STIR (%s).%s", formatting.describe_stir(stir), reasons)
-        return "It was read with another STIR than the one you chose."
+        return "It was read with another STIR than the one set to be used first."
 
     def _show_load_message(self, text: str, path: str, detail: str = "") -> None:
         self.load_message = LoadMessage(text, path, self._log_path, detail)
