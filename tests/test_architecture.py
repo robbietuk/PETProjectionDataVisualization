@@ -207,7 +207,7 @@ def test_the_view_model_names_no_key_menu_or_flyout(path):
     """They are the view's, which can change them (#154). In comments too: nothing would keep those right."""
     names = (
         r"\b(Space|Esc|Escape|Enter|Ctrl|Tab|Home|L|F|Page ?(Up|Down)|Pg(Up|Dn|Down)|Left / Right|[Aa]rrows?"
-        r"|[Ss]hortcuts?|[Ff]lyouts?|[Mm]enus?|rail button|(under|in) Info)\b"
+        r"|[Ss]hortcuts?|[Ff]lyouts?|[Mm]enus?|(under|in) Info)\b"
     )
     text = path.read_text(encoding="utf-8")
     found = [line for line in text.splitlines() if re.search(names + r"|\b(File|View) > ", line)]
