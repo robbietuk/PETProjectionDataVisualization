@@ -4,6 +4,7 @@ Real PySide6, offscreen."""
 
 import gc
 import os
+import signal
 import subprocess
 import sys
 import weakref
@@ -19,7 +20,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6 import QtCore, QtWidgets
 
 from fakes import small_demo
+from helpers import fake_install
 from pet_projection_data_visualization import app as app_module
+from pet_projection_data_visualization.stir_interface.stir_config import save_path
 from pet_projection_data_visualization.view.window import ViewerWindow
 from pet_projection_data_visualization.viewmodel import LoadMessage
 
@@ -386,3 +389,55 @@ def test_an_error_in_the_callers_own_code_does_not_keep_the_viewer(opened, monke
     app_module.launch(small_demo())
     assert len(last) == 1
     assert _all_freed(opened)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="sets LD_LIBRARY_PATH")
+@pytest.mark.parametrize("ends_in", ["app", "data"])
+def test_the_command_line_opens_a_window_after_a_start_that_ended_without_one(tmp_path: Path, ends_in: str):
+    """The library folder of the saved STIR ends the restarted viewer. A crash while a file is read is another matter."""
+    inst, config = fake_install(tmp_path / "inst"), tmp_path / "config"
+    save_path(str(inst), config / "config.json", needs_library_path=True)
+    script = tmp_path / "viewer.py"
+    script.write_text(
+        f"""
+import os, sys
+from pet_projection_data_visualization import _library_path, cli
+from pet_projection_data_visualization.stir_interface import stir_config
+from pet_projection_data_visualization.model import StirCheck
+
+_library_path.restart_command = lambda args, python: [python, __file__, *args]
+stir_config.check_stir = lambda *a, **k: StirCheck(False, "the libraries do not fit")
+bad = {str(inst / "lib")!r} in os.environ.get("LD_LIBRARY_PATH", "")
+if bad and {ends_in!r} == "app":
+    os.abort()
+from PySide6 import QtCore
+from pet_projection_data_visualization import app
+from pet_projection_data_visualization.view.window import ViewerWindow
+from pet_projection_data_visualization.viewmodel import ViewerViewModel
+if bad:
+    ViewerViewModel.load = lambda *_: os.abort()
+def show(self, show=ViewerWindow.show):
+    show(self)
+    print("shown", self.vm.error, flush=True)  # with the path of the libraries, and the reason in the log
+    QtCore.QTimer.singleShot(100, self.close)
+ViewerWindow.show = show
+sys.exit(cli.main(sys.argv[1:]))
+""",
+        encoding="utf-8",
+    )
+    env = {**os.environ, "PET_PDV_CONFIG_DIR": str(config), "QT_QPA_PLATFORM": "offscreen"}
+    env.pop("LD_LIBRARY_PATH", None)
+
+    def start(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, str(script), *args], env=env, capture_output=True, text=True, timeout=60, check=False
+        )
+
+    first = start("a.npy")
+    assert first.returncode == -signal.SIGABRT and "shown" not in first.stdout
+    second = start()
+    assert second.returncode == 0, second.stderr
+    assert "shown" in second.stdout
+    log = (config / "viewer.log").read_text(encoding="utf-8")
+    for text, where in ((str(inst / "lib"), second.stdout), ("the libraries do not fit", log)):
+        assert (text in where) == (ends_in == "app")

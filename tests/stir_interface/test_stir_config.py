@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from helpers import fake_install, fake_stir, need
+from helpers import Exec, fake_install, fake_stir, need
 from pet_projection_data_visualization._library_path import (
     RESTART_MARKER,
     restart_command,
@@ -23,6 +23,7 @@ from pet_projection_data_visualization._library_path import (
 )
 from pet_projection_data_visualization.model import StirCheck, StirNotFoundError
 from pet_projection_data_visualization.stir_interface import stir_config, swig_gateway
+from pet_projection_data_visualization.stir_interface.start_mark import MARK_FILE_NAME, remove_mark
 from pet_projection_data_visualization.stir_interface.stir_config import (
     CONFIG_DIR_ENV_VAR,
     ENV_VAR,
@@ -714,16 +715,6 @@ def test_check_does_not_try_a_library_path_on_windows(tmp_path, monkeypatch):
 
 
 # ---- restart ---------------------------------------------------------------------------------
-class Exec:
-    """Stands in for os.execve."""
-
-    def __init__(self):
-        self.calls = []
-
-    def __call__(self, exe, argv, env):
-        self.calls.append((exe, argv, env))
-
-
 def test_restart_only_on_linux_and_macos_and_only_once_per_library_folder(tmp_path, monkeypatch):
     a, b = (locate_stir(str(fake_install(tmp_path / n))) for n in "ab")
     assert can_restart(a, {}, "linux") and can_restart(a, {}, "darwin")
@@ -783,9 +774,10 @@ def test_a_later_start_restarts_for_a_saved_path_that_needs_the_library_path(tmp
     inst, file, run = fake_install(tmp_path / "inst"), tmp_path / "c.json", Exec()
     save_path(str(inst), file)
     assert not saved_path_needs_library_path(file)
-    assert not restart_for_saved_path(["a.hs"], None, {}, "linux", file, run)  # not needed
+    restart_for_saved_path(["a.hs"], None, {}, "linux", file, run)
+    assert not run.calls  # not needed
     save_path(str(inst), file, needs_library_path=True)
-    assert restart_for_saved_path(["a.hs"], None, {}, "linux", file, run)
+    assert restart_for_saved_path(["a.hs"], None, {}, "linux", file, run) is None
     ((_, argv, env),) = run.calls
     assert argv[-1] == "a.hs" and env["LD_LIBRARY_PATH"] == str(inst / "lib")
     # not again in the restarted viewer, not on Windows, and not when another STIR is asked for
@@ -805,7 +797,8 @@ def test_a_later_start_restarts_although_the_env_var_is_set(tmp_path):
     broken = fake_install(tmp_path / "broken", BROKEN)
     for value in (inst / "python", broken):  # the same STIR, and one that does not work
         run = Exec()
-        assert restart_for_saved_path([], None, {**os.environ, ENV_VAR: str(value)}, "linux", file, run)
+        remove_mark(file.with_name(MARK_FILE_NAME))  # as the restarted viewer does
+        restart_for_saved_path([], None, {**os.environ, ENV_VAR: str(value)}, "linux", file, run)
         assert run.calls[0][2]["LD_LIBRARY_PATH"].split(os.pathsep)[0] == str(inst / "lib")
 
 
@@ -815,7 +808,7 @@ def test_a_later_start_restarts_for_the_env_vars_stir_if_that_needs_it(tmp_path,
     saved, env, file = fake_install(tmp_path / "saved"), fake_install(tmp_path / "env", NEEDS_LIB), tmp_path / "c.json"
     save_path(str(saved), file, needs_library_path=True)
     run = Exec()
-    assert restart_for_saved_path([], None, {**os.environ, ENV_VAR: str(env)}, None, file, run)
+    restart_for_saved_path([], None, {**os.environ, ENV_VAR: str(env)}, None, file, run)
     assert run.calls[0][2][RESTART_MARKER] == str(env / "lib")
 
 

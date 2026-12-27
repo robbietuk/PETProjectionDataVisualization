@@ -85,6 +85,26 @@ def test_context_chips_without_tof():
     assert chips[0] == "Tangential" and chips[2].startswith("tangential") and len(chips) == 3
 
 
+def test_a_problem_before_the_window_opened_follows_the_error_of_the_file():
+    vm = ViewerViewModel(as_is)
+    vm.report_start_problem("the libraries do not fit")
+    assert vm.error == "the libraries do not fit"
+    vm.report_error("no such file")
+    vm.report_start_problem("the libraries do not fit")
+    assert vm.error == "no such file the libraries do not fit"
+    vm.clear_error()
+    assert vm.error is None
+
+
+@pytest.mark.parametrize(
+    ("log_path", "shown"), [("/viewer.log", "It failed. The log says why."), ("", "It failed. Qt")]
+)
+def test_the_details_of_a_problem_before_the_window_opened_are_in_the_log(caplog, log_path, shown):
+    vm = ViewerViewModel(as_is, log_path=log_path)
+    vm.report_start_problem("It failed.\nQt")
+    assert vm.error == shown and "It failed.\nQt" in caplog.text
+
+
 def test_report_error_uses_the_same_channel_and_can_be_dismissed():
     vm = make_vm(small_demo())
     seen = []

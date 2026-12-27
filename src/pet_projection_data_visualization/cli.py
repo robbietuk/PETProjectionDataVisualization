@@ -87,7 +87,8 @@ def main(argv: list[str] | None = None) -> int:
         try:
             from .stir_interface.stir_config import restart_for_saved_path
 
-            restart_for_saved_path(given, args.stir_path)  # does not return if the saved STIR needs a library path
+            # does not return if the saved STIR needs a library path, unless the viewer does not start with that
+            start_problem = restart_for_saved_path(given, args.stir_path)
             from .app import NoDisplayError, launch  # imported here so --help works without Qt
         except ImportError:
             restart_without_library_path(given)  # does not return if that library path is the cause
@@ -100,6 +101,7 @@ def main(argv: list[str] | None = None) -> int:
                 theme=args.theme,
                 restart_on_save=True,
                 cache_bytes=args.cache_size * (1 << 20),
+                start_problem=start_problem,
             )
         except NoDisplayError as exc:
             print(exc, file=sys.stderr)

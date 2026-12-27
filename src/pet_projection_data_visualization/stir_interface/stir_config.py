@@ -47,6 +47,7 @@ from .._library_path import (
     without_restart_library_path,
 )
 from ..model.stir_setup import StirCheck
+from .start_mark import MARK_FILE_NAME, StartMark, read_mark, remove_mark, write_mark
 
 ENV_VAR: Final = "STIR_PYTHON_PATH"
 CONFIG_DIR_ENV_VAR: Final = "PET_PDV_CONFIG_DIR"  # overrides the config folder (tests, portable setups)
@@ -66,6 +67,7 @@ _MISMATCH_HINTS = re.compile(
     r"undefined symbol: _?Py[A-Z_]|PyInit__stir|(?i:python3\d+\.dll)"
 )
 _TRACEBACK: Final = "Traceback (most recent call last):"
+_START_TEST_TIMEOUT: Final = 20.0  # seconds: nothing is on screen during a test at start-up
 _REASON_START: Final = 500  # characters of a very long error to show: its start, which names the problem...
 _REASON_END: Final = 200  # ... and its end...
 _REASON_LAST_LINE: Final = 500  # ... or its whole last line, up to this: numpy names the cause only there
@@ -172,6 +174,12 @@ def config_dir(
 def config_file_path(environ: Mapping[str, str] | None = None, platform: str | None = None) -> Path | None:
     folder = config_dir(environ, platform)
     return None if folder is None else folder / CONFIG_FILE_NAME
+
+
+def _mark_path(config_file: Path | None = None) -> Path | None:
+    """The mark of a restart (see ``start_mark``) is next to the config file."""
+    file = config_file_path() if config_file is None else config_file
+    return None if file is None else file.with_name(MARK_FILE_NAME)
 
 
 def _read_config(file: Path | None) -> dict[str, object]:
@@ -558,15 +566,18 @@ def restart_viewer(
     platform: str | None = None,
     python: str = sys.executable,
     exec_fn: ExecFn = os.execve,
+    config_file: Path | None = None,
+    tested: bool = True,
 ) -> bool:
     """Replace this process with a new viewer that has STIR's library path set, instead of what an earlier
     restart added. Returns False, without doing anything, where that is not possible (see ``can_restart``);
-    with the real ``os.execve`` it does not return otherwise."""
+    with the real ``os.execve`` it does not return otherwise. ``tested``: ``check_stir`` has just passed."""
     if not can_restart(location, environ, platform):
         return False
     before = without_restart_library_path(os.environ if environ is None else environ, platform)
     env = build_library_env(location, before, platform)
-    env[RESTART_MARKER] = os.pathsep.join(library_dirs(location))
+    libraries = env[RESTART_MARKER] = os.pathsep.join(library_dirs(location))
+    write_mark(_mark_path(config_file), StartMark(location.python_dir, libraries, os.getpid(), tested))
     restart(args, env, python, exec_fn)
     return True
 
@@ -578,32 +589,70 @@ def restart_for_saved_path(
     platform: str | None = None,
     config_file: Path | None = None,
     exec_fn: ExecFn = os.execve,
-) -> bool:
+) -> str | None:
     """At start-up: restart once if the saved STIR needs its library folder, unless ``$STIR_PYTHON_PATH`` names
-    another STIR that works. If that one needs its own library folder, the restart is for that one."""
+    another STIR that works. If that one needs its own library folder, the restart is for that one.
+
+    If the last such restart ended before the viewer worked, the libraries are tested first, and the restart is
+    left out if they fail. Returns what to tell the user then, else None."""
     env = os.environ if environ is None else environ
-    if (
-        (cli_path and cli_path.strip())
-        or is_frozen()
-        or env.get(RESTART_MARKER)
-        or not saved_path_needs_library_path(config_file)
-    ):
-        return False
+    mark = read_mark(_mark_path(config_file))
+    if env.get(RESTART_MARKER):
+        # started again without the folders, because Qt or numpy did not load with them
+        undone = mark is not None and mark.library_dirs == env[RESTART_MARKER] and mark.failed()
+        if mark is None or not undone or has_restart_library_path(env, platform):
+            return None
+        return _start_problem(mark.library_dirs, _check_at_start(mark.python_dir, env, platform), config_file)
+    if (cli_path and cli_path.strip()) or is_frozen() or not saved_path_needs_library_path(config_file):
+        return None
     candidates = stir_candidates(None, env, load_saved_path(config_file))
     if not candidates or candidates[-1].source is not StirPathSource.CONFIG:
-        return False
+        return None
     location, first = candidates[-1].location, candidates[0].location
     if not can_restart(location, env, platform):
-        return False
+        return None
+    tested = False
     if first != location:
         check = check_stir(first.python_dir, env, platform)
         if check.ok and not check.needs_library_path:
-            return False
+            return None
         if check.ok:
-            location = first
+            location, tested = first, True
     if has_library_path(location, env, platform):
-        return False
-    return restart_viewer(location, args, env, platform, exec_fn=exec_fn)
+        return None
+    if not has_stir(Path(location.python_dir)) or python_mismatch(location) is not None:
+        return None  # it cannot be used; opening a STIR file says why
+    libraries = os.pathsep.join(library_dirs(location))
+    if mark is not None and mark.library_dirs == libraries and mark.failed():
+        check = _check_at_start(location.python_dir, env, platform)
+        if check.ok and not check.needs_library_path:
+            return None  # the mark stays: the saved setting still asks for the restart that failed
+        if not check.ok or mark.tested:
+            return _start_problem(libraries, check, config_file)
+        tested = True  # something else ended that start, such as Ctrl-C, or the libraries have been repaired
+    restart_viewer(location, args, env, platform, exec_fn=exec_fn, config_file=config_file, tested=tested)
+    return None
+
+
+def _check_at_start(python_dir: str, env: Mapping[str, str], platform: str | None) -> StirCheck:
+    return check_stir(python_dir, env, platform, timeout=_START_TEST_TIMEOUT)
+
+
+def _start_problem(libraries: str, check: StirCheck, config_file: Path | None) -> str:
+    """What happened on the first line, and any details below it."""
+    text = f"The viewer didn't start with your STIR's libraries ({libraries}), so it opened without them."
+    if check.ok:  # the test cannot tell when the libraries fit again
+        return f"{text} To try them again, delete {_mark_path(config_file)}."
+    return f"{text} STIR files may not open.\n{check.message}"
+
+
+def finish_restart(environ: Mapping[str, str] | None = None, config_file: Path | None = None) -> None:
+    """The viewer works with the library folders that a restart gave it, if any: remove the mark of that restart."""
+    file = _mark_path(config_file)
+    mark = read_mark(file)
+    # not the mark of another viewer that is just starting
+    if mark is not None and mark.pid == os.getpid() and has_restart_library_path(environ or os.environ):
+        remove_mark(file)
 
 
 class StirSetupActions:
@@ -642,7 +691,9 @@ class StirSetupActions:
 
     def save(self, path: str) -> str:
         path = expand_home(path)
-        return str(save_path(path, self._config_file, needs_library_path=path == self._needs_library_path))
+        file = save_path(path, self._config_file, needs_library_path=path == self._needs_library_path)
+        remove_mark(_mark_path(self._config_file))  # the path has just been tested
+        return str(file)
 
     def apply(self, path: str, file: str) -> str | None:
         """Use ``path`` from now on. Where the library path of this process does not fit it, restart (this does

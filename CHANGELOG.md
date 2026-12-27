@@ -129,6 +129,9 @@ first release, everything under Unreleased below is the work since the viewer wa
 
 ### Fixed
 
+- A saved STIR whose libraries break later no longer stops the viewer at every start. After one start that ends without
+  a window, the next one opens without those libraries and says what is wrong. The viewer also no longer restarts for a
+  saved folder that STIR has left (#131).
 - The number boxes for the segment, axial position, view, tangential position and TOF bin show their number
   again with PySide6 6.11.3 and 6.12.0, where they were empty (#214).
 - An array with an axis of length 0 is refused with a message that names the axis (#171).

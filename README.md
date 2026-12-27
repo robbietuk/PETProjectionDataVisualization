@@ -192,7 +192,8 @@ the file. The packaged app has its own STIR: it ignores the saved path and has n
 After saving, the file opens. Some source builds also need `<prefix>/lib` on the library path
 (`LD_LIBRARY_PATH` on Linux, `DYLD_LIBRARY_PATH` on macOS), which is read only when a process starts. **Test** finds
 out whether yours does. If so, a viewer started from the command line restarts itself with that path, after saving and at
-every later start. A viewer opened with `launch()` tells you what to set instead. On Windows, STIR's `bin` and `lib`
+every later start. If the viewer doesn't start with that path, the next start tests it, leaves it out if it still doesn't
+work and says why; once STIR is repaired, the path is used again. A viewer opened with `launch()` tells you what to set instead. On Windows, STIR's `bin` and `lib`
 folders are registered with `os.add_dll_directory`. `PET_PDV_CONFIG_DIR` overrides the
 config folder, which also holds the settings remembered between sessions (`viewer.ini`) and the log (`viewer.log`).
 

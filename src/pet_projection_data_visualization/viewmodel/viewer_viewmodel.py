@@ -349,6 +349,17 @@ class ViewerViewModel(ObservableObject):
         self._save_error = message
         self._report_error(message)
 
+    @_command
+    def report_start_problem(self, message: str) -> None:
+        """Say what went wrong before the window opened: the first line of ``message``, and the rest too if there is
+        no log for it. An error of the file given at the start stays, before it."""
+        _log.warning("%s", message)
+        summary, _, details = message.partition("\n")
+        if details:
+            message = f"{summary} The log says why." if self._log_path else f"{summary} {details}"
+        self.error = f"{self.error} {message}" if self.error else message
+        self._mark_changed("error")
+
     def picture_file(self, chosen: str, endings: Collection[str]) -> PictureFile:
         """The file to save the image in, for the name ``chosen`` in the save dialog. It gets ``.png`` unless it
         ends in one of ``endings``, the picture formats that can be written (``"png"``)."""
