@@ -53,12 +53,13 @@ def test_macos_distribution_offers_a_per_user_install_for_one_processor():
 
 @pytest.fixture
 def make(tmp_path):
-    """make(version): an installer for a stand-in app that prints its version."""
+    """make(version, libraries): an installer for a stand-in app that prints its version and holds these libraries."""
 
-    def build(version):
+    def build(version, libraries=()):
         bundle = tmp_path / version / mi.NAME
         (bundle / "_internal").mkdir(parents=True)
-        (bundle / "_internal" / version).touch()
+        for name in (version, *libraries):
+            (bundle / "_internal" / name).touch()
         exe = bundle / mi.NAME
         exe.write_text(f"#!/bin/sh\necho {version}\n", encoding="utf-8")
         exe.chmod(0o755)
@@ -69,9 +70,13 @@ def make(tmp_path):
     return build
 
 
-def _sh(*args, home):
+def _sh(*args, home, **env):
     return subprocess.run(
-        ["sh", *map(str, args)], check=False, capture_output=True, text=True, env={**os.environ, "HOME": str(home)}
+        ["sh", *map(str, args)],
+        check=False,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "HOME": str(home), **env},
     )
 
 
@@ -129,3 +134,31 @@ def test_a_damaged_linux_installer_changes_nothing(tmp_path, make):
     run.write_bytes(run.read_bytes()[:-100])
     assert _sh(run, "--prefix", tmp_path / "p", home=tmp_path).returncode != 0
     assert not list((tmp_path / "p" / "opt").iterdir())
+
+
+@linux_only
+@pytest.mark.parametrize(
+    ("bundled", "system", "missing", "packages"),
+    [
+        (["libxcb-cursor.so.0"], ["libEGL.so.1", "libGL.so.1", "libOpenGL.so.0"], "", ""),
+        (["libxcb-cursor.so.0"], ["libGL.so.1"], "libEGL.so.1 libOpenGL.so.0", "libegl1 libopengl0"),
+        ([], ["libEGL.so.1", "libGL.so.1", "libOpenGL.so.0"], "libxcb-cursor.so.0", "libxcb-cursor0"),
+    ],
+)
+def test_linux_installer_names_only_libraries_that_nothing_provides(tmp_path, make, bundled, system, missing, packages):
+    """Issue #193: it asked for libraries that are inside the app."""
+    always_bundled = ["libxkbcommon.so.0", "libfontconfig.so.1", "libdbus-1.so.3"]
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    ldconfig = tools / "ldconfig"  # stands in for the libraries of the computer the test runs on
+    listing = "\n".join(f"\t{lib} (libc6,x86-64) => /usr/lib/{lib}" for lib in system)
+    ldconfig.write_text(f"#!/bin/sh\ncat <<'EOF'\n{listing}\nEOF\n", encoding="utf-8")
+    ldconfig.chmod(0o755)
+    run = make("2026.12.0", [*always_bundled, *bundled])
+    r = _sh(run, home=tmp_path, PATH=f"{tools}:{os.environ['PATH']}")
+    assert r.returncode == 0, r.stderr
+    if missing:
+        assert f"seem to be missing: {missing}\n" in r.stdout
+        assert f"sudo apt-get install {packages}\n" in r.stdout
+    else:
+        assert "missing" not in r.stdout and "apt-get" not in r.stdout
