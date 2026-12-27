@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from fakes import FakeArray, FakeProjData, make_fake_stir
-from pet_projection_data_visualization.stir_interface import leaked_arrays
+from pet_projection_data_visualization.stir_interface import leaked_arrays, swig_gateway
 from pet_projection_data_visualization.stir_interface.leaked_arrays import ArrayReader, returns_leaked_arrays
 from pet_projection_data_visualization.stir_interface.swig_gateway import SwigStirGateway
 
@@ -219,7 +219,7 @@ def test_the_gateway_frees_segments_and_sinograms(monkeypatch):
     assert freed and all(a() is None for a in freed)
 
 
-# more than any computer can address, so making such an array fails for real, on every system
+# 4 PB, more than a computer has, so making such an array fails for real, on every system
 TOO_LARGE = (10**5, 10**5, 10**5)
 
 
@@ -271,3 +271,33 @@ def test_the_gateway_checks_the_memory_for_segments_and_sinograms(monkeypatch):
         handle.read_segment(0, 0)
     with pytest.raises(MemoryError):
         handle.read_sinogram(0, 0, 0)
+
+
+def test_every_array_stir_makes_for_the_first_segment_is_checked_for_just_before(monkeypatch):
+    pd, log = FakeProjData(), []
+
+    class Logging(FakeArray):
+        def as_array(self):
+            log.append(("made", self._a.shape))
+            return self._a.copy()
+
+        as_array.__module__ = "stir"
+
+        def get_sinogram(self, axial):
+            return Logging(self._a[:, axial, :])
+
+    for module in (leaked_arrays, swig_gateway):
+        monkeypatch.setattr(module, "check_memory", lambda shape: log.append(("checked", shape)))
+    monkeypatch.setattr(pd, "get_segment_by_view", lambda segment, tof=0: Logging(pd.data[(segment, tof)]))
+    SwigStirGateway(stir_module=make_fake_stir(pd)).wrap(pd).read_segment(1, 0)
+    segment, sinogram = (4, 3, 5), (4, 5)
+    assert log == [
+        ("checked", segment),
+        ("checked", (2, *sinogram)),  # the trial has two at the same time
+        ("made", sinogram),
+        ("made", sinogram),
+        ("checked", segment),
+        ("made", segment),
+        ("checked", sinogram),  # the check of the axis order
+        ("made", sinogram),
+    ]

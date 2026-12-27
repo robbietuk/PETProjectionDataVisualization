@@ -58,7 +58,7 @@ def _is_stirs_own(as_array: Callable[[], object]) -> bool:
 def check_memory(shape: tuple[int, ...]) -> None:
     """Raise ``MemoryError`` if there is no memory for a float32 array of this shape now. It is made and let go
     of at once, never filled, so this costs next to nothing. Other threads can still take the memory before STIR
-    does, and a system that promises more memory than it has never refuses."""
+    does, and a system that promises more memory than it has may not refuse."""
     np.empty(shape, dtype=np.float32)
 
 

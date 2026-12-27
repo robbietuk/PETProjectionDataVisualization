@@ -32,7 +32,7 @@ import numpy.typing as npt
 
 from ..model.geometry import GeometryNote, ScannerGeometry
 from .gateway import ProjDataLayout, StirNotFoundError
-from .leaked_arrays import ArrayReader
+from .leaked_arrays import ArrayReader, check_memory
 from .stir_config import (
     ENV_VAR,
     ResolvedStirPath,
@@ -454,7 +454,13 @@ class SwigProjData:
         # read at most once: a cheap stand-in for the segment in the reader's trial, and for the axis check
         first_sinogram = functools.cache(lambda: seg.get_sinogram(a_lo))
         expected = (lay.max_view - lay.min_view + 1, a_hi - a_lo + 1, lay.max_tangential - lay.min_tangential + 1)
-        arr = self._arrays.read(seg.as_array, trial=lambda: first_sinogram().as_array, shape=expected)
+
+        def trial() -> Callable[[], object]:
+            as_array: Callable[[], object] = first_sinogram().as_array
+            check_memory((2, expected[0], expected[2]))  # more than the segment itself, if that is very short
+            return as_array
+
+        arr = self._arrays.read(seg.as_array, trial=trial, shape=expected)
         if arr.shape != expected:
             raise RuntimeError(
                 f"unexpected array shape {arr.shape} for segment {segment}, expected {expected} "
