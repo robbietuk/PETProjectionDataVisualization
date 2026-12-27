@@ -244,8 +244,13 @@ class ViewerViewModel(ObservableObject):
         if self.source_path:
             self._remember(self.source_path)
         self.status = f"Loaded {dataset.info.name}" + ("  (colour levels unlocked)" if was_locked else "")
+        if data_set := formatting.describe_data_set(dataset.info.header):
+            self.status += f"  (data set {data_set})"
         if size := formatting.describe_size_difference(dataset.info.header):
             self.status += f"  (the data file is {size})"
+        wrong_values = formatting.describe_wrong_values(dataset.info.header)
+        if wrong_values:
+            self.status += "  (values are wrong)"
         if warned := dataset.info.warnings:
             count = "a warning" if len(warned) == 1 else f"{len(warned)} warnings"
             self.status += f"  (STIR gave {count}, listed under Info)"
@@ -259,7 +264,7 @@ class ViewerViewModel(ObservableObject):
             _log.warning("%s may be shown wrongly.\n%s", path or dataset.info.name, notes)
         header_warning = formatting.needs_attention(dataset.info.header, misread)
         if header_warning or other_stir:
-            details = (f"The data file is {size}." if size else "", other_stir)
+            details = (wrong_values, f"The data file is {size}." if size else "", other_stir)
             shown = path or dataset.info.name
             self._show_load_message("Data opened with warnings", shown, " ".join(d for d in details if d))
         return True

@@ -201,6 +201,13 @@ These came out of two independent code reviews, before the split from STIR:
   and new data in slices, Sum, Mean, Max, the global range and TOF profiles. The viewer keeps what it has read and says
   that the file has changed; open it again to see the new data. A file that is still being written or copied may
   not open, or stops being readable, until that is done (#104).
+- A header with its `data offset in bytes` line above `!type of data := PET` opens with a pop-up that says that the
+  values are wrong. STIR skips the line there, so every value comes from the wrong place, and the viewer did not say
+  so. The log says how to correct the header (#289).
+- A header with different values in `image scaling factor[1]` opens with a pop-up that says that some values are
+  wrong. STIR uses one factor for all of the data, and the viewer did not say so (#290).
+- A file with several data sets, such as time frames, energy windows, or prompts and randoms, says in the status bar
+  and under *Data set* that the first one is shown, such as "data set 1 of 2" (#291).
 - The caches are no longer limited to a fixed number of segments, so data that fits in `--cache-size`
   is read only once.
 - Holding Page Up, Page Down, Left or Right on large data no longer keeps the viewer stepping for seconds after the
