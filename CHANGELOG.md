@@ -240,6 +240,8 @@ These came out of two independent code reviews, before the split from STIR:
   to it, it moves to another corner.
 - `--theme` (and `launch(theme=...)`) now defaults to the theme used last, and dark the first
   time (#36, phase 6).
+- Playing the TOF bins no longer works out the TOF profile again for each frame, as it does not depend on the bin
+  shown. With a very small `--cache-size` that read every bin's sinogram again each time (#188).
 - **Breaking:** for code that drives the view model: everything about the data set on screen
   (selection, levels, display, hover, TOF profile, playback) moved from `ViewerViewModel` to its
   projection data pane, `ViewerViewModel.pane` (a `ProjectionPaneViewModel`); for example

@@ -270,6 +270,59 @@ def test_frozen_profiles_keep_their_lor_while_the_slice_changes():
     assert need(pane.tof_profile).y == need(tof).y
 
 
+def _pane_without_cache_room():
+    source = SinogramCountingSource(small_demo())
+    pane = ProjectionPaneViewModel()
+    pane.show_dataset(ProjDataset(source, cache_bytes=0))
+    return pane, source
+
+
+@pytest.mark.parametrize("frozen", [False, True])
+@pytest.mark.parametrize("slice_mode", list(ImageType))
+def test_playing_the_tof_bins_reads_no_sinograms_for_the_profile(slice_mode, frozen):
+    pane, source = _pane_without_cache_room()
+    pane.set_slice_mode(slice_mode)
+    (x, y), (row, col) = _centre(pane)
+    (pane.click_at if frozen else pane.hover_at)(x, y)
+    lor, tof, sinograms = _lor(pane, row, col), pane.tof_profile, source.sinogram_reads
+    pane.toggle_play_axis("tof")
+    for _ in range(source.info.num_tof_bins + 1):
+        reads = source.reads
+        pane.tick()
+        assert source.reads == reads + 1  # the segment of the bin on screen
+        assert pane.tof_profile == tof and pane.tof_marker == need(pane._selection).tof
+        assert need(pane.line_profile).y  # still follows the image
+    assert pane.playing and source.sinogram_reads == sinograms
+    assert need(tof).y == tuple(need(pane._dataset).tof_profile(**lor))
+
+
+def test_the_kept_tof_profile_is_replaced_when_what_it_shows_changes():
+    pane, _ = _pane_without_cache_room()
+    (x, y), (row, col) = _centre(pane)
+    pane.hover_at(x, y)
+    first = need(pane.tof_profile)
+    pane.set_tof_mode(TofDisplay.SUM)
+    assert need(pane.tof_profile).reference == pytest.approx(sum(first.y))
+    pane.set_tof_mode(TofDisplay.BIN)
+    assert pane.tof_profile == first
+    pane.step("axial", 1)
+    assert need(pane.tof_profile).y == tuple(need(pane._dataset).tof_profile(**_lor(pane, row, col)))
+    pane.show_dataset(ProjDataset(small_demo(seed=7), cache_bytes=0))
+    assert pane.tof_profile is None
+    pane.hover_at(x, y)
+    assert need(pane.tof_profile).y == tuple(need(pane._dataset).tof_profile(**_lor(pane, row, col))) != first.y
+
+
+def test_a_frozen_tof_profile_says_when_the_image_moves_to_another_slice():
+    pane, _ = _pane_without_cache_room()
+    pane.set_tof_mode(TofDisplay.SUM)
+    (x, y), _ = _centre(pane)
+    pane.click_at(x, y)
+    assert "another slice" not in need(pane.tof_profile).context
+    pane.step("axial", 1)
+    assert "another slice" in need(pane.tof_profile).context
+
+
 def test_esc_or_another_click_releases_the_profiles():
     pane, status = _pane()
     (x, y), _ = _centre(pane)
