@@ -105,24 +105,60 @@ def card(app: QtWidgets.QApplication, request: pytest.FixtureRequest) -> Iterato
     app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
 
 
-def _label_pixels(button: QtWidgets.QPushButton, card: ui.Card) -> set[int]:
-    """The pixels of ``card``, numbered as in ``_colours``, in the box around the button's label."""
-    box = QtCore.QRect(0, 0, button.fontMetrics().horizontalAdvance(button.text()), button.fontMetrics().capHeight())
-    box.moveCenter(button.mapTo(card, button.rect().center()))
-    return {
-        y * card.width() + x for y in range(box.top(), box.bottom() + 1) for x in range(box.left(), box.right() + 1)
-    }
-
-
 def _colours(widget: QtWidgets.QWidget) -> list[str]:
     image = widget.grab().toImage().convertToFormat(QtGui.QImage.Format.Format_RGB32)
     return [image.pixelColor(x, y).name() for y in range(image.height()) for x in range(image.width())]
 
 
+def _picture(button: QtWidgets.QPushButton) -> QtGui.QImage:
+    """The button as it looks in its window, with what shows through it."""
+    window = button.window()
+    return window.grab(QtCore.QRect(button.mapTo(window, QtCore.QPoint(0, 0)), button.size())).toImage()
+
+
+def _around_label(button: QtWidgets.QPushButton) -> set[tuple[int, int]]:
+    """The pixels of the button's label as it is drawn, and those next to them."""
+    button.setFixedSize(button.size())  # without its label the button would shrink
+    text, image = button.text(), _picture(button)
+    button.setText("")
+    empty = _picture(button)
+    button.setText(text)
+    label = [
+        (x, y)
+        for y in range(image.height())
+        for x in range(image.width())
+        if contrast_ratio(image.pixelColor(x, y).name(), empty.pixelColor(x, y).name()) > 1.5
+    ]
+    assert label
+    return {(x + dx, y + dy) for x, y in label for dx in (-1, 0, 1) for dy in (-1, 0, 1)}
+
+
+@pytest.mark.parametrize("name", [name for name in CONTROLS if "button" in name or "segment" in name])
+def test_the_focus_line_keeps_clear_of_the_label(app: QtWidgets.QApplication, card: ui.Card, name: str):
+    control = CONTROLS[name]()
+    card.body.addWidget(control, 0, QtCore.Qt.AlignmentFlag.AlignLeft)  # no wider than it needs to be
+    card.show()
+    card.activateWindow()
+    target = card.findChild(QtWidgets.QPushButton)
+    assert isinstance(target, QtWidgets.QPushButton)
+    app.processEvents()
+    target.clearFocus()
+    app.processEvents()
+    label, without = _around_label(target), _picture(target)
+
+    target.setFocus(QtCore.Qt.FocusReason.TabFocusReason)
+    app.processEvents()
+    focused = _picture(target)
+    assert target.hasFocus()
+    assert focused != without
+    touched = [at for at in label if focused.valid(*at) and focused.pixelColor(*at) != without.pixelColor(*at)]
+    assert not touched, "the focus line touches the label"
+
+
 @pytest.mark.parametrize("name", CONTROLS)
 def test_a_control_shows_that_it_has_the_focus(app: QtWidgets.QApplication, card: ui.Card, name: str):
     control = CONTROLS[name]()
-    card.body.addWidget(control, 0, QtCore.Qt.AlignmentFlag.AlignLeft)  # no wider than it needs to be
+    card.body.addWidget(control)
     card.show()
     card.activateWindow()
     target = control if control.focusPolicy() else need(control.findChild(QtWidgets.QPushButton))
@@ -138,5 +174,3 @@ def test_a_control_shows_that_it_has_the_focus(app: QtWidgets.QApplication, card
     clear = sum(ratio >= MIN_CONTRAST for ratio in changed.values())
     assert clear >= MIN_PIXELS, f"{len(changed)} pixels change, {clear} of them clearly"
     assert target.sizeHint() == size, "the focus must not move the controls"
-    if isinstance(target, QtWidgets.QPushButton):
-        assert not changed.keys() & _label_pixels(target, card), "the focus line touches the label"

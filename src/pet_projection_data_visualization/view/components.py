@@ -22,7 +22,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from ..viewmodel.formatting import format_number, parse_number
 from ..viewmodel.options import ChoiceOptions
 from ._compat import override
-from .theme import CHIP_HEIGHT, GAP, PAD
+from .theme import CHIP_HEIGHT, GAP, PAD, RADIUS_SMALL
 
 T = TypeVar("T", bound=Hashable)
 LONGEST_WORD = 25  # characters; a longer word may not fit in a flyout or a peek
@@ -73,14 +73,15 @@ class ChoiceControl(QtWidgets.QWidget, Generic[T]):
         raise NotImplementedError
 
 
-def draw_focus_line(button: QtWidgets.QPushButton) -> None:
+def draw_focus_line(button: QtWidgets.QPushButton, inset: float = 2.5) -> None:
     """Show the keyboard focus on a button filled with the accent colour: a line inside the fill, in the colour of
     the label. The stylesheet's focus border alone has the colour of the fill in the light theme."""
     painter = QtGui.QPainter(button)
     try:
         painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
         painter.setPen(QtGui.QPen(button.palette().color(QtGui.QPalette.ColorRole.HighlightedText), 1))
-        painter.drawRoundedRect(QtCore.QRectF(button.rect()).adjusted(2.5, 2.5, -2.5, -2.5), 4, 4)
+        radius = RADIUS_SMALL - inset  # follows the corners of the fill
+        painter.drawRoundedRect(QtCore.QRectF(button.rect()).adjusted(inset, inset, -inset, -inset), radius, radius)
     finally:
         painter.end()
 
@@ -130,7 +131,7 @@ class CompactButton(QtWidgets.QPushButton):
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:
         super().paintEvent(event)
         if self.hasFocus() and self.isChecked():
-            draw_focus_line(self)
+            draw_focus_line(self, inset=1.5)  # the label nearly fills the height
 
 
 class _SegmentButton(CompactButton):
