@@ -4,7 +4,10 @@
 
 from __future__ import annotations
 
+import gc
 import math
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -15,8 +18,22 @@ from .theme import DEFAULT_PALETTE, FONT_SIZE, SHADOW_ALPHA, Palette, build_styl
 LEVEL_RANGE_ALPHA = 45  # 0-255: the fill of the level range beside the colour bar
 
 
+@contextmanager
+def without_garbage_collection() -> Iterator[None]:
+    """Keep Python's garbage collector from running inside the block.
+
+    To restyle, Qt walks a list of all widgets, and calls Python on the way. A collection at that moment deletes the
+    widgets of a closed window that only a reference cycle kept, and Qt crashes when it gets to one of them."""
+    was_on = gc.isenabled()
+    gc.disable()
+    try:
+        yield
+    finally:
+        if was_on:
+            gc.enable()
+
+
 def apply_theme(app: QtWidgets.QApplication, palette: Palette = DEFAULT_PALETTE) -> None:
-    app.setStyle("Fusion")  # consistent base on every OS; the stylesheet does the rest
     qp = QtGui.QPalette()
     role = QtGui.QPalette.ColorRole
     for r, colour in (
@@ -42,8 +59,10 @@ def apply_theme(app: QtWidgets.QApplication, palette: Palette = DEFAULT_PALETTE)
     shadow = QtGui.QColor(palette.shadow)
     shadow.setAlpha(SHADOW_ALPHA[palette.name])
     qp.setColor(role.Shadow, shadow)  # read by elevation.Shadows
-    app.setPalette(qp)
-    app.setStyleSheet(build_stylesheet(palette))
+    with without_garbage_collection():
+        app.setStyle("Fusion")  # consistent base on every OS; the stylesheet does the rest
+        app.setPalette(qp)
+        app.setStyleSheet(build_stylesheet(palette))
 
 
 def style_plot(plot_item: pg.PlotItem, palette: Palette) -> None:

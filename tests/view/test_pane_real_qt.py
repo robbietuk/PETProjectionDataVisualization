@@ -17,7 +17,7 @@ from fakes import non_tof_source, small_demo
 from helpers import as_is, need
 from pet_projection_data_visualization.app import write_file
 from pet_projection_data_visualization.model import GeometryNote
-from pet_projection_data_visualization.view.styling import apply_theme
+from pet_projection_data_visualization.view.styling import apply_theme, without_garbage_collection
 from pet_projection_data_visualization.view.theme import LIGHT
 from pet_projection_data_visualization.view.window import ViewerWindow
 from pet_projection_data_visualization.viewmodel import (
@@ -666,9 +666,10 @@ def themed(app):
     old = app.styleSheet(), app.palette(), app.font()
     apply_theme(app, LIGHT)
     yield
-    app.setStyleSheet(old[0])
-    app.setPalette(old[1])
-    app.setFont(old[2])
+    with without_garbage_collection():
+        app.setStyleSheet(old[0])
+        app.setPalette(old[1])
+        app.setFont(old[2])
 
 
 def test_preset_labels_are_not_cut_off_with_the_applications_stylesheet(themed, win, app):

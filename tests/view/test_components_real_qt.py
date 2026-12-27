@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Reusable components under real PySide6 (offscreen). Skipped where Qt is not installed."""
 
+import gc
 import os
 
 import pytest
@@ -13,7 +14,7 @@ from PySide6 import QtCore, QtWidgets
 
 from helpers import need
 from pet_projection_data_visualization.view import components as ui
-from pet_projection_data_visualization.view.styling import apply_theme
+from pet_projection_data_visualization.view.styling import apply_theme, without_garbage_collection
 from pet_projection_data_visualization.view.theme import CHIP_HEIGHT, DARK, LIGHT
 from pet_projection_data_visualization.viewmodel import COLORMAP_OPTIONS, SLICE_MODE_OPTIONS, ImageType
 
@@ -105,8 +106,9 @@ def test_compact_buttons_are_as_wide_as_their_text_in_any_style(app: QtWidgets.Q
     if style.lower() not in [k.lower() for k in QtWidgets.QStyleFactory.keys()]:  # noqa: SIM118 - a static method of Qt, not a dict
         pytest.skip(f"no {style} style here")
     old_style, old_sheet = app.style().name(), app.styleSheet()
-    app.setStyleSheet("")
-    app.setStyle(style)
+    with without_garbage_collection():
+        app.setStyleSheet("")
+        app.setStyle(style)
     try:
         for text in ("‹", "›", ui.PLAY_TEXT, ui.PAUSE_TEXT, "Bin"):
             plain, compact = QtWidgets.QPushButton(text), ui.CompactButton(text)
@@ -118,12 +120,14 @@ def test_compact_buttons_are_as_wide_as_their_text_in_any_style(app: QtWidgets.Q
         for b in (row._prev, row._next, row.play_button):
             assert isinstance(b, ui.CompactButton) and b.sizeHint().width() < 60
         # the stylesheet's own (smaller) width is kept
-        app.setStyleSheet("QPushButton { padding: 0 1px; min-width: 4px; border: 1px solid gray; }")
+        with without_garbage_collection():
+            app.setStyleSheet("QPushButton { padding: 0 1px; min-width: 4px; border: 1px solid gray; }")
         b, plain = ui.CompactButton("Bin"), QtWidgets.QPushButton("Bin")
         assert b.sizeHint().width() == plain.sizeHint().width()
     finally:
-        app.setStyle(old_style)
-        app.setStyleSheet(old_sheet)
+        with without_garbage_collection():
+            app.setStyle(old_style)
+            app.setStyleSheet(old_sheet)
 
 
 def test_empty_state_actions_call_back(app: QtWidgets.QApplication):
@@ -181,6 +185,29 @@ def test_apply_theme_sets_disabled_text_colour(app: QtWidgets.QApplication):
     apply_theme(app, DARK)
     c = app.palette().color(QtGui.QPalette.ColorGroup.Disabled, QtGui.QPalette.ColorRole.WindowText)
     assert c.name() == DARK.text_muted
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_no_garbage_is_collected_while_qt_restyles_the_widgets(app: QtWidgets.QApplication, on):
+    """A collection then can delete widgets that Qt still has to restyle, which is a segmentation fault."""
+    collector_on = []
+
+    class Restyled(QtWidgets.QWidget):
+        def changeEvent(self, event):
+            collector_on.append(gc.isenabled())
+            super().changeEvent(event)
+
+    widget = Restyled()
+    was_on = gc.isenabled()
+    try:
+        gc.enable() if on else gc.disable()
+        apply_theme(app, LIGHT)
+        apply_theme(app, DARK)
+        assert gc.isenabled() is on  # as it was before
+    finally:
+        gc.enable() if was_on else gc.disable()
+    assert collector_on and not any(collector_on)
+    widget.close()
 
 
 def _settle(app: QtWidgets.QApplication, widget):
