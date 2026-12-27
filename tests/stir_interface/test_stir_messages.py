@@ -90,15 +90,15 @@ def test_without_a_usable_stderr_nothing_is_captured(
 
 
 def test_a_full_disk_is_noticed_before_stirs_output_goes_there(
-    monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
 ):
-    class FullDisk(io.BytesIO):
+    class FullDisk(io.FileIO):
         def write(self, _data: object) -> int:
             return 100
 
     console = ConsoleOutput()
     with monkeypatch.context() as patch:
-        patch.setattr(tempfile, "TemporaryFile", lambda **_: FullDisk())
+        patch.setattr(tempfile, "TemporaryFile", lambda **_: FullDisk(tmp_path / "output", "w+"))
         with capture_console(console):
             os.write(2, b"WARNING: seen\n")
     assert console.messages() == () and capfd.readouterr().err == "WARNING: seen\n"
