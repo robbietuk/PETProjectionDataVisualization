@@ -1,9 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
+from pathlib import Path
+
 from fakes import non_tof_source, small_demo
 from helpers import as_is, need
 from pet_projection_data_visualization.model import ProjDataset, Selection, SliceMode
 from pet_projection_data_visualization.model.slices import SliceStats
 from pet_projection_data_visualization.viewmodel import ImageType, TofDisplay, ViewerViewModel, formatting
+from pet_projection_data_visualization.viewmodel.viewer_viewmodel import PictureFile
 
 
 def make_vm(src=None):
@@ -90,3 +93,67 @@ def test_report_error_uses_the_same_channel_and_can_be_dismissed():
     assert vm.error == "export failed" and vm.status == "export failed" and any("error" in n for n in seen)
     vm.clear_error()
     assert vm.error is None
+
+
+def test_a_picture_gets_an_ending_unless_it_has_one_that_can_be_written():
+    vm = ViewerViewModel(as_is, file_exists=lambda _path: True)
+    for chosen, name, asks in (
+        ("slice", "slice.png", True),
+        ("png", "png.png", True),
+        ("tof_0.5", "tof_0.5.png", True),
+        ("scan.hs", "scan.hs.png", True),
+        ("slice.PNG", "slice.PNG", False),  # the save dialog asked about this very name
+        ("slice.jpg", "slice.jpg", False),
+        (".png", ".png", False),
+    ):
+        file = vm.picture_file(str(Path("pictures") / chosen), {"png", "jpg"})
+        assert (file.path, file.name, bool(file.question)) == (str(Path("pictures") / name), name, asks)
+        assert file.format == name.rpartition(".")[2].lower()
+
+
+def _saver(outcomes: list[str]) -> ViewerViewModel:
+    """A view model whose saves fail with the reasons in ``outcomes``, or work for ""."""
+
+    def write_file(_path: str, _data: bytes) -> None:
+        if reason := outcomes.pop(0):
+            raise OSError(reason)
+
+    return ViewerViewModel(as_is, write_file=write_file)
+
+
+SLICE = PictureFile("/pictures/slice.png", "slice.png", "png")
+
+
+def test_a_saved_picture_is_announced_every_time():
+    vm = _saver(["", ""])
+    assert vm.save_picture(SLICE, b"") and vm.status == "Saved /pictures/slice.png" and vm.error is None
+    seen = []
+    vm.subscribe(seen.append)
+    assert vm.save_picture(SLICE, b"")  # the status bar may have been cleared since
+    assert any("status" in names for names in seen)
+
+
+def test_a_save_that_works_ends_the_error_of_an_earlier_one():
+    vm = _saver(["disk full", ""])
+    assert not vm.save_picture(SLICE, b"")
+    assert vm.error == vm.status == "Could not save the image to slice.png: disk full"
+    assert vm.save_picture(SLICE, b"") and vm.error is None
+
+
+def test_a_save_that_works_keeps_an_error_about_something_else():
+    vm = _saver(["disk full", ""])
+    vm.save_picture(SLICE, b"")
+    vm.refuse_remote_document("http://x/a.hs")
+    assert vm.save_picture(SLICE, b"")
+    assert vm.status == "Saved /pictures/slice.png" and "http://x/a.hs" in (vm.error or "")
+
+
+def test_a_save_that_works_ends_an_error_that_the_view_reported():
+    vm = _saver([""])
+    vm.report_error("Could not save the image: no memory")
+    assert vm.save_picture(SLICE, b"") and vm.error is None
+
+
+def test_a_view_model_without_a_way_to_write_says_so():
+    vm = ViewerViewModel(as_is)
+    assert not vm.save_picture(SLICE, b"") and "no way to write" in (vm.error or "")

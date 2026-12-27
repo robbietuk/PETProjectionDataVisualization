@@ -33,7 +33,7 @@ import numpy.typing as npt
 from ..model.geometry import GeometryNote, ScannerGeometry
 from ..model.stir_setup import StirInUse
 from .gateway import ProjDataLayout, StirNotFoundError
-from .interfile_header import file_identity
+from .interfile_header import FILE_CHANGED, FileWatch, file_identity
 from .leaked_arrays import ArrayReader, check_memory
 from .stir_config import (
     ENV_VAR,
@@ -50,6 +50,7 @@ from .stir_config import (
     stir_candidates,
     windows_dll_dirs,
 )
+from .stir_messages import ConsoleOutput, capture_console
 
 __all__ = ["ENV_VAR", "SwigProjData", "SwigStirGateway", "import_stir"]
 
@@ -60,6 +61,8 @@ StirObject: TypeAlias = Any  # pyrefly: ignore[explicit-any]  # SWIG has no type
 
 _T = TypeVar("_T")
 _log = logging.getLogger(__name__)
+_UNKNOWN_KEYWORD = "unrecognized keyword"
+_MAX_MESSAGES, _MAX_MESSAGE = 3, 300  # of STIR in one error: how many, and how long
 
 
 def _add_windows_dll_dirs(location: StirLocation) -> list[Callable[[], object]]:
@@ -284,6 +287,21 @@ def _try(fn: Callable[[], _T]) -> _T | None:
         return None
 
 
+def _why_not_read(exc: RuntimeError, messages: tuple[str, ...]) -> str:
+    """STIR's reason, short enough for the window. The exception often says only "unsupported file format"; the
+    warnings before it then tell what is wrong, the last ones best. Unknown keywords do not stop STIR."""
+    said = " ".join(str(exc).removeprefix("\nERROR: ").split())
+    warned = [message for message in messages if message not in said and _UNKNOWN_KEYWORD not in message]
+    if not warned:
+        return said
+    shown = [m if len(m) <= _MAX_MESSAGE else f"{m[:_MAX_MESSAGE]}…" for m in warned[-_MAX_MESSAGES:]]
+    if len(warned) > _MAX_MESSAGES:
+        shown.append(f"the log has {len(warned) - _MAX_MESSAGES} more")
+    if "Unsupported file format" not in said:
+        shown.insert(0, said)
+    return "; ".join(shown)
+
+
 def _ring_differences(info: StirObject, h: dict[int, float]) -> dict[int, tuple[int, int]]:
     """The lowest and highest ring difference merged in each segment, with the sign of ``h``. Fails with older
     versions of STIR (6.3, for one), whose Python class for the data of an opened file has no such methods."""
@@ -319,7 +337,8 @@ def _is_out_of_memory(exc: Exception) -> bool:
 
 
 class SwigProjData:
-    """Handle for one ``stir.ProjData``. ``reopen`` gives a new one for the same file, if there is a file."""
+    """Handle for one ``stir.ProjData``. If there is a file, ``reopen`` gives a new one for it and ``watch``
+    notices that it was written to."""
 
     def __init__(
         self,
@@ -327,11 +346,15 @@ class SwigProjData:
         projdata: StirObject,
         name: str,
         reopen: Callable[[], StirObject] | None = None,
+        watch: FileWatch | None = None,
+        warnings: tuple[str, ...] = (),
     ) -> None:
         self._stir = stir_module
         self._pd = projdata
         self._reopen = reopen
+        self._watch = watch
         self.name = name
+        self.warnings = warnings
         self._layout = self._read_layout(projdata)
         self._layout_checked = False
         self._arrays = ArrayReader()  # frees what as_array() returns, where STIR itself does not
@@ -465,6 +488,24 @@ class SwigProjData:
             raise IndexError(f"view {view} is outside {lay.min_view}..{lay.max_view}")
 
     def _read(self, read: Callable[[], StirObject], segment: int, tof_bin: int, axial: int | None = None) -> StirObject:
+        """``read()``, but only while the file is the one that was opened: what was read before is still in use, and
+        must not be mixed with another scan. Checked afterwards too, for a file written to during the read."""
+        self._refuse_changed(segment, tof_bin, axial)
+        part = self._read_or_reopen(read, segment, tof_bin, axial)
+        self._refuse_changed(segment, tof_bin, axial)
+        return part
+
+    def _refuse_changed(self, segment: int, tof_bin: int, axial: int | None) -> None:
+        if self._watch is None:
+            return
+        try:
+            self._watch.refuse_changed()
+        except OSError as exc:
+            raise self._unreadable(exc, segment, tof_bin, axial) from exc
+
+    def _read_or_reopen(
+        self, read: Callable[[], StirObject], segment: int, tof_bin: int, axial: int | None
+    ) -> StirObject:
         """``read()``, which asks ``self._pd`` for this part. STIR never clears the error of its file stream, so
         after one failed read that object cannot read anything any more: open the file again and retry once."""
         try:
@@ -477,7 +518,7 @@ class SwigProjData:
         try:
             pd = self._reopen()
             if self._read_layout(pd) != self._layout:  # STIR does not check bin numbers, see _check_exists
-                raise OSError("the file has changed since it was opened")
+                raise OSError(FILE_CHANGED)
             self._pd = pd
             return read()
         except (RuntimeError, OSError) as exc:
@@ -600,23 +641,30 @@ class SwigStirGateway:
 
     def open(self, filename: str) -> SwigProjData:
         name = os.fspath(filename)
+        watch = _try(lambda: FileWatch(name))  # before STIR reads the header
+        console = ConsoleOutput()
         try:
-            pd = self._stir.ProjData.read_from_file(name)
+            with capture_console(console):
+                pd = self._stir.ProjData.read_from_file(name)
         except RuntimeError as exc:  # STIR reports I/O problems as RuntimeError
+            if messages := console.messages():
+                _log.warning("STIR could not open %s and said:\n%s", name, "\n".join(f"- {m}" for m in messages))
+            why = _why_not_read(exc, messages)
             if "," in name and Path(name).exists():
                 raise OSError(
                     f"STIR could not read '{name}'. It looks for a file named by the part before the first comma, "
-                    f"so rename the file or folder without the comma. STIR's message: {exc}"
+                    f"so rename the file or folder without the comma. STIR's message: {why}"
                 ) from exc
-            raise OSError(f"STIR could not read '{name}': {exc}") from exc
+            raise OSError(f"STIR could not read '{name}': {why}") from exc
         identity = _try(lambda: file_identity(name))
 
         def reopen() -> StirObject:
             if file_identity(name) != identity:  # another scan must not be mixed with what was read before
-                raise OSError("the file has changed since it was opened")
+                raise OSError(FILE_CHANGED)
             return self._stir.ProjData.read_from_file(name)
 
-        return SwigProjData(self._stir, pd, name, reopen if identity is not None else None)
+        can_reopen = reopen if identity is not None else None
+        return SwigProjData(self._stir, pd, name, can_reopen, watch, console.messages())
 
     def wrap(self, projdata: StirObject) -> SwigProjData:
         return SwigProjData(self._stir, projdata, "ProjData object")

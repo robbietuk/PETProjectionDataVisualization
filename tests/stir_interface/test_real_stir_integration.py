@@ -316,6 +316,20 @@ def test_the_longest_path_that_is_let_through_does_not_end_the_program(tof_file,
         open_stir_source(_edited(tof_file, tmp_path, name, "x" * (room + 1)))
 
 
+def test_a_file_written_to_while_open_is_not_mixed_with_the_old_one(tof_file, tmp_path):
+    path = _edited(tof_file, tmp_path, "number format", "number format")
+    data = next(tmp_path.glob("*.s"))
+    os.utime(data, (1e9, 1e9))  # a while ago: the write changes the time also where clocks are coarse
+    dataset = ProjDataset(open_stir_source(path))
+    old = dataset.segment_array(0, TofMode.BIN, 0).copy()
+    np.ones(data.stat().st_size // 4, np.float32).tofile(data)
+    with pytest.raises(RuntimeError, match="changed since it was opened"):
+        dataset.segment_array(0, TofMode.SUM)
+    np.testing.assert_array_equal(dataset.segment_array(0, TofMode.BIN, 0), old)
+    dataset = ProjDataset(open_stir_source(path))
+    assert np.all(dataset.segment_array(0, TofMode.SUM) == dataset.info.num_tof_bins)
+
+
 def test_a_header_without_a_matrix_size_is_refused_and_does_not_end_the_program(tof_file, tmp_path):
     for axis in range(1, 6):
         with pytest.raises(OSError, match=rf"does not give '!matrix size \[{axis}\]'"):
@@ -323,6 +337,61 @@ def test_a_header_without_a_matrix_size_is_refused_and_does_not_end_the_program(
     whole = open_stir_source(tof_file[0]).info
     respelled = _edited(tof_file, tmp_path, "!matrix size [3] := ", "Matrix_size[ 03 ]=+")  # STIR reads this one
     assert open_stir_source(respelled).info.num_views == whole.num_views
+
+
+def _numbered(path: str, in_front: int = 0) -> None:
+    """Replaces the data by 0, 1, 2, ..., with ``in_front`` other bytes before it."""
+    data = next(pathlib.Path(path).parent.glob("*.s"))
+    data.write_bytes(b"\xff" * in_front + np.arange(data.stat().st_size // 4, dtype="<f4").tobytes())
+
+
+def test_a_data_offset_is_used_below_the_type_of_data_and_reported_above(tof_file, tmp_path):
+    kind, offset = "!type of data := PET\n", "data offset in bytes[1] := 32\n"
+    plain = _edited(tof_file, tmp_path, kind, kind)
+    _numbered(plain)
+    expected = open_stir_source(plain).get_segment(0, 0)
+    below = _edited(tof_file, tmp_path, kind, kind + offset)
+    _numbered(below, in_front=32)
+    np.testing.assert_array_equal(open_stir_source(below).get_segment(0, 0), expected)
+    above = _edited(tof_file, tmp_path, kind, offset + kind)
+    _numbered(above, in_front=32)
+    skipped = open_stir_source(above)
+    assert need(skipped.info.header).skipped_offset == 32
+    # if this fails, STIR has learned to use the line, and the viewer must not warn any more
+    assert not np.array_equal(skipped.get_segment(0, 0), expected)
+
+
+def test_one_scaling_factor_is_used_and_different_ones_are_reported(tof_file, tmp_path):
+    plain = _edited(tof_file, tmp_path, "!END OF", "!END OF")
+    _numbered(plain)
+    expected = open_stir_source(plain).get_segment(0, 1)
+
+    def scaled(factors: str) -> str:
+        path = _edited(tof_file, tmp_path, "!END OF", f"image scaling factor[1] := {factors}\n!END OF")
+        _numbered(path)
+        return path
+
+    for factors in ("2", "{2,2,2,2,2}"):
+        np.testing.assert_array_equal(open_stir_source(scaled(factors)).get_segment(0, 1), 2 * expected)
+    different = open_stir_source(scaled("{1,2,3,4,5}"))
+    assert need(different.info.header).scaling_factors == (1, 2)
+    # if this fails, STIR has learned to use them all, and the viewer must not warn any more
+    np.testing.assert_array_equal(different.get_segment(0, 1), expected)
+
+
+def test_the_first_of_two_time_frames_is_shown_with_its_own_factor(tof_file, tmp_path):
+    lines = "number of time frames := 2\nimage scaling factor[1] := 2\nimage scaling factor[2] := 3\n"
+    plain = _edited(tof_file, tmp_path, "!END OF", "!END OF")
+    _numbered(plain)
+    expected = 2 * open_stir_source(plain).get_segment(0, 0)
+    path = _edited(tof_file, tmp_path, "!END OF", f"{lines}!END OF")
+    _numbered(path)
+    vm = ViewerViewModel(open_stir_source)
+    assert vm.load(path) and "data set" not in vm.status  # the file has only one frame
+    with next(tmp_path.glob("*.s")).open("r+b") as data:
+        data.write(data.read())  # at the end, so the data is there twice
+    assert vm.load(path) and "data set 1 of 2" in vm.status
+    np.testing.assert_array_equal(open_stir_source(path).get_segment(0, 0), expected)
 
 
 def test_small_mismatches_open_and_show_the_message(tof_file, tmp_path):
@@ -339,3 +408,18 @@ def test_small_mismatches_open_and_show_the_message(tof_file, tmp_path):
     assert vm.load(path) and "longer than the header says" in need(vm.load_message).detail
     data.write_bytes(whole[: int(len(whole) * 0.97)])
     assert vm.load(path) and "3.0% shorter than the header says" in need(vm.load_message).detail
+
+
+def test_stirs_warnings_and_reasons_are_passed_on(tof_file: tuple[str, bool], tmp_path: pathlib.Path):
+    text = pathlib.Path(tof_file[0]).read_text(encoding="utf-8")
+    if "!END OF INTERFILE" not in text or "maximum ring difference per segment := {" not in text:
+        pytest.skip("another kind of header than STIR writes")
+    data = pathlib.Path(tof_file[0]).with_suffix(".s")
+    text = text.replace(data.name, str(data))
+    odd = tmp_path / "odd.hs"
+    odd.write_text(text.replace("!END OF INTERFILE", "some odd key := 3\n!END OF INTERFILE"), encoding="utf-8")
+    assert any("some odd key" in w for w in open_stir_source(str(odd)).info.warnings)
+    key = "maximum ring difference per segment := {"
+    odd.write_text(text.replace(key, f"{key} 1 }}\n;"), encoding="utf-8")
+    with pytest.raises(OSError, match="per-segment information is inconsistent"):
+        open_stir_source(str(odd))
