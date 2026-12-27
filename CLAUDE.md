@@ -10,7 +10,7 @@ in comments, Claude Code on the web, and local Claude Code sessions. People foll
 PETProjectionDataVisualization is a PySide6 + pyqtgraph viewer for STIR projection data (sinograms,
 viewgrams, TOF). Python 3.11 or newer. The package is `src/pet_projection_data_visualization/`.
 
-It has strict MVVM layers, enforced by `tests/test_architecture.py`:
+It has strict MVVM layers, enforced by the guardlint rules in `lint/mvvm_rules.py` and by `tests/test_architecture.py`:
 
 | Layer | May import from the package | Notes |
 | --- | --- | --- |
@@ -18,7 +18,7 @@ It has strict MVVM layers, enforced by `tests/test_architecture.py`:
 | `sources/` | `model`, `stir_interface` | numpy files and the demo; reaches `stir_interface` lazily |
 | `stir_interface/` | `model` | The only code that imports `stir` |
 | `viewmodel/` | `model` | Observable state and commands, no Qt |
-| `view/` | `model`, `viewmodel` | PySide6 + pyqtgraph. No `sources`: data is injected through the view model |
+| `view/` | `viewmodel` | PySide6 + pyqtgraph. Nothing from `model`, not even its enums, and no `sources`: everything comes through the view model. It calls commands and never writes view-model state |
 | `app.py`, `cli.py` | anything | Wiring and the command line |
 
 Put the logic in `model/` or `viewmodel/` and test it there; keep `view/` thin.
