@@ -30,7 +30,14 @@ def standard_segment_sequence(num_segments: int) -> list[int]:
 _MAX_EXACT_COUNT = 2**24  # float32 holds every whole number up to here
 
 
-_REFUSED_KINDS = {"c": "complex numbers", "M": "dates or times", "m": "dates or times", "U": "text", "S": "text"}
+_REFUSED_KINDS = {
+    "c": "complex numbers",
+    "M": "dates or times",
+    "m": "dates or times",
+    "U": "text",
+    "S": "text",
+    "O": "Python objects",  # also whole numbers of 2**64 or more, which no numpy integer type holds
+}
 
 
 def _to_float32(original: npt.NDArray[np.generic], seg: int) -> npt.NDArray[np.float32]:
@@ -42,8 +49,8 @@ def _to_float32(original: npt.NDArray[np.generic], seg: int) -> npt.NDArray[np.f
     with np.errstate(over="ignore"):  # checked below
         converted = np.asarray(original, dtype=np.float32)
     if dtype.kind == "f" and not np.can_cast(dtype, np.float32):
-        for before, after in zip(original, converted, strict=True):  # in parts, to need little extra memory
-            if np.any(np.isinf(after) & np.isfinite(before)):
+        for index in np.ndindex(converted.shape[:2]):  # in small parts, to need little extra memory
+            if np.any(np.isinf(converted[index]) & np.isfinite(original[index])):
                 limit = np.finfo(np.float32).max
                 raise ValueError(f"segment {seg}: holds values beyond ±{limit:.1e}, the largest that can be shown")
     return converted

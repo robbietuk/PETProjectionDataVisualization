@@ -165,7 +165,7 @@ def test_lists_of_counts_are_checked_and_complex_ones_refused():
         ("U3", "text"),
         ("S3", "text"),
         ([("counts", np.float64)], "values of type void64"),
-        (object, "values of type object"),
+        (object, "Python objects"),
     ],
 )
 def test_values_that_are_not_real_numbers_are_refused(dtype, what):
