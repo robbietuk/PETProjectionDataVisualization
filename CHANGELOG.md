@@ -154,6 +154,8 @@ These came out of two independent code reviews, before the split from STIR:
   On 33-bin synthetic data the peak went from about 2.4 GiB to 1.3 GiB.
 - When STIR cannot open a file because its name or folder has a comma, the message says so. It used to name a
   file that nobody asked for, because STIR cuts the path at the first comma (#174).
+- When another Python module called `stir` is already imported, opening a STIR file says that it is not the STIR
+  library and which folder it came from. The message used to be "module 'stir' has no attribute 'ProjData'" (#187).
 - The caches are no longer limited to a fixed number of segments, so data that fits in `--cache-size`
   is read only once.
 - A level typed with thousands separators, such as `1,000`, is read as 1000 instead of 1. A decimal comma still
@@ -192,6 +194,7 @@ These came out of two independent code reviews, before the split from STIR:
   size difference, when STIR had to guess the number format or the byte order, or when the values are impossible for
   projection data, noisy or not, it opens with a warning. A pop-up names the file, and its *Open log* button opens the
   new log file (`viewer.log` in the config folder), which explains what is wrong.
+- `launch()` accepts a `pathlib.Path` as `stir_path`, not only a string (#185).
 - Closing the window stops playback. In a program that goes on after the close, the hidden window kept reading and
   drawing slices (#180).
 - *Locked* on an empty slice, or any slice where every bin has the same value, no longer freezes a tiny colour
@@ -199,6 +202,8 @@ These came out of two independent code reviews, before the split from STIR:
 - Empty slices are drawn with the levels 0 to 1, and no longer fill the console with overflow warnings.
 - The Linux installer no longer asks for system libraries that are inside the app, such as `libxcb-cursor`, and
   its `apt-get` line names only the packages for libraries that are missing.
+- The Linux installer leaves a `pet-projection-data-visualization` command from pipx or uv as it is, and says so,
+  both when it installs and when it uninstalls the app; it used to replace or delete it (#194).
 - The path box shows the loaded file again when the file already open is opened after another path failed to load.
 - Data compressed by a Siemens scanner is refused with a message that says so, and no longer shows as noise. STIR
   cannot uncompress it. The log says what to do.

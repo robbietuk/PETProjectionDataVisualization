@@ -2,10 +2,13 @@
 """STIR lookup, the saved setting, the Test import and the restart, all without real STIR (fake ``stir``
 packages in ``tmp_path``)."""
 
+import importlib
 import json
 import os
+import re
 import subprocess
 import sys
+import types
 import warnings
 from pathlib import Path
 
@@ -352,6 +355,30 @@ def test_a_stir_module_without_projdata_is_not_stir(tmp_path, clean_stir):
     with pytest.raises(StirNotFoundError, match="no ProjData"):
         swig_gateway.import_stir(str(tmp_path / "other"))
     assert "stir" not in sys.modules
+    sys.path.insert(0, str(tmp_path / "other"))  # found by a plain ``import stir``: the message says where
+    with pytest.raises(StirNotFoundError, match=re.escape(str(tmp_path / "other")) + ".*not the STIR library"):
+        swig_gateway.import_stir()
+
+
+@pytest.mark.parametrize("kind", ["file", "package", "bare folder", "made in memory"])
+def test_another_module_called_stir_that_is_already_imported_is_explained(tmp_path, clean_stir, monkeypatch, kind):
+    if kind == "file":
+        (tmp_path / "stir.py").write_text("x = 1\n", encoding="utf-8")
+    elif kind != "made in memory":
+        (tmp_path / "stir").mkdir()
+        if kind == "package":
+            (tmp_path / "stir" / "__init__.py").write_text("x = 1\n", encoding="utf-8")
+    sys.path.insert(0, str(tmp_path))
+    other = types.ModuleType("stir") if kind == "made in memory" else importlib.import_module("stir")
+    sys.modules.pop("stir", None)  # so that monkeypatch leaves nothing behind
+    monkeypatch.setitem(sys.modules, "stir", other)
+    with pytest.raises(ImportError, match="not the STIR library") as e:
+        swig_gateway.import_stir()
+    assert "Restart Python" in str(e.value)
+    assert (str(tmp_path) in str(e.value)) == (kind != "made in memory")
+    # no setup window for this: another STIR folder cannot replace the imported module
+    assert not isinstance(e.value, StirNotFoundError)
+    assert sys.modules["stir"] is other
 
 
 def test_an_explicit_folder_without_stir_never_uses_another_stir(tmp_path, clean_stir):
