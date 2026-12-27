@@ -374,7 +374,7 @@ def test_the_packaged_app_ignores_the_saved_path(tmp_path, clean_stir, monkeypat
 
 
 def test_a_config_file_that_is_not_utf8_is_ignored(tmp_path, clean_stir):
-    config_file_path().write_bytes(json.dumps({"stir_path": "x"}).encode("utf-16"))
+    need(config_file_path()).write_bytes(json.dumps({"stir_path": "x"}).encode("utf-16"))
     sys.path.insert(0, str(fake_stir(tmp_path / "site", "MARK = 'environment'\n")))
     with pytest.warns(RuntimeWarning, match="cannot read the settings file"):
         assert swig_gateway.import_stir().MARK == "environment"
