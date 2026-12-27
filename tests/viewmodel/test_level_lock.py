@@ -221,6 +221,43 @@ def test_levels_locked_in_log_scale_come_back_exactly():
     assert vm.pane.levels == (0.2, 1.1)
 
 
+@pytest.mark.parametrize(
+    ("log_display", "low", "high"),
+    [
+        (True, 0.0, 88.8),  # just beyond float32 in counts
+        (True, 0.0, 1000.0),  # beyond float64 too
+        (True, -1e308, 1.0),
+        (False, 0.0, 1e39),
+        (False, -1e39, 1.0),
+    ],
+)
+def test_levels_beyond_any_pixel_value_are_refused(log_display: bool, low: float, high: float):
+    vm = make_vm()
+    vm.pane.set_log_display(log_display)
+    before = vm.pane.levels
+    announced: list[frozenset[str]] = []
+    vm.pane.subscribe(announced.append)
+    vm.pane.set_manual_levels(low, high)
+    assert vm.pane.levels == before and vm.pane.level_mode is LevelMode.ADAPTIVE
+    assert frozenset({"levels"}) in announced  # the box drops the typed value
+    assert vm.status.startswith("Ignored level range") and ("log(1 + x)" in vm.status) is log_display
+
+
+@pytest.mark.parametrize("log_display", [False, True])
+def test_the_largest_levels_stay_finite_and_editable_in_both_scales(log_display: bool):
+    largest = float(np.finfo(np.float32).max)
+    vm = make_vm()
+    vm.pane.set_log_display(log_display)
+    vm.pane.set_manual_levels(0.0, float(np.log1p(largest)) if log_display else largest)
+    assert vm.pane.level_mode is LevelMode.LOCKED
+    for shown in (not log_display, log_display):
+        vm.pane.set_log_display(shown)
+        assert np.isfinite(np.asarray(need(vm.pane.levels), dtype=np.float32)).all()
+    vm.pane.set_log_display(True)
+    vm.pane.set_level_bounds(low=0.5)  # the other level is still accepted
+    assert need(vm.pane.levels)[0] == 0.5
+
+
 def test_negative_locked_levels_still_give_a_valid_log_range():
     vm = make_vm()
     vm.pane.set_manual_levels(-3.0, -1.0)

@@ -119,6 +119,9 @@ class _Rendered:
     stats: SliceStats
 
 
+_LARGEST_VALUE = float(np.finfo(np.float32).max)  # of a pixel, about 3.4e38
+
+
 @dataclass(frozen=True)
 class _LevelLock:
     """Locked colour levels, kept in the display scale they were set in (``log`` = log(1 + x) display).
@@ -586,10 +589,17 @@ class ProjectionPaneViewModel(ObservableObject):
     @_command
     def set_manual_levels(self, lo: float, hi: float) -> None:
         """The user dragged the histogram region or typed a limit: lock the levels at (lo, hi) in the
-        displayed scale (this locks them if they were adaptive). An empty, inverted or non-finite range is
-        rejected; ``levels`` is then re-announced so the view puts its widgets back."""
+        displayed scale (this locks them if they were adaptive). A range that is empty, inverted or not
+        finite, or that marks values beyond float32, is rejected; ``levels`` is then re-announced so the
+        view puts its widgets back."""
         if not (np.isfinite(lo) and np.isfinite(hi)) or hi <= lo:
             self._on_status(f"Ignored level range {lo:g} .. {hi:g}: the minimum must be below the maximum")
+            self._mark_changed("levels")
+            return
+        # No pixel is beyond float32, and switching the log display off would make such a level infinite
+        largest = float(np.log1p(_LARGEST_VALUE)) if self.log_display else _LARGEST_VALUE
+        if hi > largest or lo < -_LARGEST_VALUE:
+            self._on_status(formatting.level_too_large(lo, hi, largest, self.log_display))
             self._mark_changed("levels")
             return
         if self._ready():

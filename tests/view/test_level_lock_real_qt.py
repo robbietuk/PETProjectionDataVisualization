@@ -65,6 +65,28 @@ def _colour_bar(win: ViewerWindow):
     return tuple(win.pane.hist.getLevels()), tuple(win.pane.hist.getHistogramRange())
 
 
+def test_a_level_too_large_for_the_log_display_is_dropped(win: ViewerWindow):
+    pane, box = win.vm.pane, win.level_edits["high"]
+    pane.set_log_display(True)
+    before, text = pane.levels, box.text()
+    box.setText("1000")
+    _press(box, Key.Key_Return)
+    assert pane.levels == before and box.text() == text
+    pane.set_log_display(False)  # used to raise "Cannot set range [0.0, inf]"
+    assert tuple(win.pane.hist.getLevels()) == pytest.approx(need(pane.levels))
+
+
+def test_the_level_boxes_say_when_they_are_in_log_units(win: ViewerWindow):
+    captions, width = win.pane.level_captions, win.pane.level_panel.width()
+    assert [captions[key].text() for key in ("high", "low")] == ["Max", "Min"]
+    win.vm.pane.set_log_display(True)
+    QtWidgets.QApplication.processEvents()
+    assert [captions[key].text() for key in ("high", "low")] == ["Max, log(1 + x)", "Min, log(1 + x)"]
+    assert win.pane.level_panel.width() == width  # the image does not move
+    win.vm.pane.set_log_display(False)
+    assert [captions[key].text() for key in ("high", "low")] == ["Max", "Min"]
+
+
 def test_toggle_drives_the_view_model_and_follows_it(win: ViewerWindow):
     assert win.level_control.choice() is LevelMode.ADAPTIVE
     _button(win, LevelMode.LOCKED).click()

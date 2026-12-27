@@ -234,6 +234,20 @@ def context_chips(info: ProjDataInfo, sel: Selection) -> tuple[str, ...]:
     return tuple(chips)
 
 
+def level_caption(name: str, log_display: bool) -> str:
+    """Caption of a level box (``name`` is Max or Min), with the unit when the levels are not counts."""
+    return f"{name}, {LOG_CHIP}" if log_display else name
+
+
+def level_too_large(lo: float, hi: float, largest: float, log_display: bool) -> str:
+    """Why a level range was not used. ``largest`` is the highest level in the displayed scale."""
+    if log_display:
+        return (
+            f"Ignored level range {lo:g} .. {hi:g}: with the log display, levels are {LOG_CHIP}, at most {largest:.3g}"
+        )
+    return f"Ignored level range {lo:g} .. {hi:g}: levels must be within ±{largest:.2g}"
+
+
 def format_level_lock(lo: float, hi: float, log_display: bool = False) -> str:
     """Chip shown while the colour levels are locked, e.g. ``Levels locked 0 – 3.86``. A limit that is
     negligible next to the other (a float32 denormal above zero, say) is shown as 0."""
