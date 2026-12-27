@@ -5,9 +5,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
-from helpers import need
 from pet_projection_data_visualization import _library_path
 from pet_projection_data_visualization.cli import build_parser
 
@@ -133,7 +133,8 @@ def test_build_wires_the_stir_setup_and_the_home_folder_into_the_view_model(monk
         assert service.python_version == "{}.{}".format(*sys.version_info)
         monkeypatch.setenv("HOME", str(tmp_path))  # POSIX
         monkeypatch.setenv("USERPROFILE", str(tmp_path))  # Windows
-        assert not vm.load_path("~/missing.npy") and str(tmp_path) in need(vm.error)
+        np.save(tmp_path / "a.npy", np.zeros((4, 3, 5), dtype=np.float32))
+        assert vm.load_path("~/a.npy") and Path(vm.source_path) == tmp_path / "a.npy"
     finally:
         win.close()
 
