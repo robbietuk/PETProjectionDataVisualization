@@ -131,8 +131,6 @@ first release, everything under Unreleased below is the work since the viewer wa
 
 - The number boxes for the segment, axial position, view, tangential position and TOF bin show their number
   again with PySide6 6.11.3 and 6.12.0, where they were empty (#214).
-- Switching the theme could crash Python when a script that opened the viewer had closed windows of its own that
-  were not freed yet (#242).
 - An array with an axis of length 0 is refused with a message that names the axis (#171).
 - `launch` with an object that it cannot show, such as a numpy array, says what it accepts, instead of naming a
   missing STIR method or asking for STIR (#172).
@@ -189,6 +187,11 @@ These came out of two independent code reviews, before the split from STIR:
   Python used to crash if there was memory for STIR's copy of the segment but not for the viewer's (#128).
 - `python -m pet_projection_data_visualization` no longer runs a `stir.py` that lies in the current folder, such as
   beside downloaded data. The `pet-projection-data-visualization` command never did (#182).
+- A colour level that is being typed is no longer overwritten during playback, which could lock a wrong value. The same
+  goes for the number boxes of the axes, where a typed `-` disappeared (#293). A number that changes in a box with the
+  cursor is selected, so typing replaces it (#364).
+- A number typed into the box of an axis, or into *Speed*, counts at Enter or when the focus leaves the box. Typing 12
+  used to load slice 1 and then slice 12 (#299).
 - *File > Save image* says where it saved the picture, and shows an error when it could not, such as in a folder
   that may not be written to. It used to say nothing in both cases. A name without a picture ending gets `.png` (#294).
 - *File > Save image* during playback saves the slice that was on screen when it was chosen, not a later one (#310).
@@ -212,6 +215,10 @@ These came out of two independent code reviews, before the split from STIR:
   and under *Data set* that the first one is shown, such as "data set 1 of 2" (#291).
 - The caches are no longer limited to a fixed number of segments, so data that fits in `--cache-size`
   is read only once.
+- `launch()` leaves the look of the Qt program that calls it alone. It replaced that program's style, colours and
+  stylesheet, and did not put them back. Two open viewers can now also have different themes (#296).
+- Importing `launch` no longer changes pyqtgraph's defaults, which transposed the images that the same script made
+  with pyqtgraph afterwards. The viewer no longer depends on those defaults either (#295).
 - Holding Page Up, Page Down, Left or Right on large data no longer keeps the viewer stepping for seconds after the
   key is released. The key presses that wait while a slice is read are now drawn as one step (#126). The same goes for
   an arrow key held on a slider or in its number box (#277).
@@ -310,6 +317,9 @@ These came out of two independent code reviews, before the split from STIR:
   per TOF bin, once for the whole image, instead of one sinogram per TOF bin for every row. In a tangential slice it
   reads viewgrams too, one set for each view under the mouse. A source of your own can offer `get_viewgram` for
   this; without it nothing changes (#109).
+- The first sinogram or viewgram of a segment, TOF bin or Sum/Mean/Max is read on its own instead of as a whole
+  segment, which takes much less time and memory. So do opening a file, choosing another segment or TOF reduction, and
+  playing the TOF bins or segments. Moving on to another slice of the same segment reads the whole segment, as before (#108).
 - **Breaking:** for code that drives the view model: everything about the data set on screen
   (selection, levels, display, hover, TOF profile, playback) moved from `ViewerViewModel` to its
   projection data pane, `ViewerViewModel.pane` (a `ProjectionPaneViewModel`); for example

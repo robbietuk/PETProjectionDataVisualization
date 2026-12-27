@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Reusable components under real PySide6 (offscreen). Skipped where Qt is not installed."""
 
-import gc
 import os
 
 import pytest
@@ -12,10 +11,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6 import QtCore, QtWidgets
 
-from helpers import need
+from helpers import need, without_garbage_collection
 from pet_projection_data_visualization.view import components as ui
-from pet_projection_data_visualization.view.styling import apply_theme, without_garbage_collection
-from pet_projection_data_visualization.view.theme import CHIP_HEIGHT, DARK, LIGHT
+from pet_projection_data_visualization.view.styling import apply_theme, theme_colours
+from pet_projection_data_visualization.view.theme import CHIP_HEIGHT, DARK, LIGHT, SHADOW_ALPHA
 from pet_projection_data_visualization.viewmodel import COLORMAP_OPTIONS, SLICE_MODE_OPTIONS, ImageType
 
 
@@ -172,42 +171,23 @@ def test_axis_row_shows_playing_disabled_and_the_ends_of_the_range(app: QtWidget
     assert ctrl.play_button.toolTip() == "choose Bin" and not ctrl._prev.isEnabled()
 
 
-def test_apply_theme_installs_stylesheet_and_palette(app: QtWidgets.QApplication):
+def test_apply_theme_installs_stylesheet_and_colours(app: QtWidgets.QApplication):
+    window = QtWidgets.QWidget()
+    inside = QtWidgets.QWidget(window)
     for pal in (DARK, LIGHT):
-        apply_theme(app, pal)
-        assert pal.accent in app.styleSheet()
-        assert app.palette().window().color().name() == pal.canvas
+        apply_theme(window, pal)
+        assert pal.accent in window.styleSheet()
+        assert theme_colours(inside).window().color().name() == pal.canvas
+        assert theme_colours(inside).shadow().color().alpha() == SHADOW_ALPHA[pal.name]
 
 
 def test_apply_theme_sets_disabled_text_colour(app: QtWidgets.QApplication):
     from PySide6 import QtGui
 
-    apply_theme(app, DARK)
-    c = app.palette().color(QtGui.QPalette.ColorGroup.Disabled, QtGui.QPalette.ColorRole.WindowText)
+    window = QtWidgets.QWidget()
+    apply_theme(window, DARK)
+    c = theme_colours(window).color(QtGui.QPalette.ColorGroup.Disabled, QtGui.QPalette.ColorRole.WindowText)
     assert c.name() == DARK.text_muted
-
-
-@pytest.mark.parametrize("on", [True, False])
-def test_no_garbage_is_collected_while_qt_restyles_the_widgets(app: QtWidgets.QApplication, on):
-    """A collection then can delete widgets that Qt still has to restyle, which is a segmentation fault."""
-    collector_on = []
-
-    class Restyled(QtWidgets.QWidget):
-        def changeEvent(self, event):
-            collector_on.append(gc.isenabled())
-            super().changeEvent(event)
-
-    widget = Restyled()
-    was_on = gc.isenabled()
-    try:
-        gc.enable() if on else gc.disable()
-        apply_theme(app, LIGHT)
-        apply_theme(app, DARK)
-        assert gc.isenabled() is on  # as it was before
-    finally:
-        gc.enable() if was_on else gc.disable()
-    assert collector_on and not any(collector_on)
-    widget.close()
 
 
 def _settle(app: QtWidgets.QApplication, widget):
@@ -218,8 +198,8 @@ def _settle(app: QtWidgets.QApplication, widget):
 
 @pytest.mark.parametrize("text", ["axial 11", "Sinogram segment -12, axial 140, TOF bin 33 of 33 (Sum)"])
 def test_chip_is_never_smaller_than_its_text(app: QtWidgets.QApplication, text):
-    apply_theme(app, DARK)
     chip = ui.Chip(text)
+    apply_theme(chip, DARK)
     _settle(app, chip)
     metrics = chip.label.fontMetrics()
     assert chip.sizeHint().height() >= max(CHIP_HEIGHT, metrics.height())
@@ -230,8 +210,8 @@ def test_chip_is_never_smaller_than_its_text(app: QtWidgets.QApplication, text):
 
 
 def test_chip_row_keeps_its_size_beside_a_long_title(app: QtWidgets.QApplication):
-    apply_theme(app, DARK)
     header = QtWidgets.QWidget()
+    apply_theme(header, DARK)
     row = QtWidgets.QHBoxLayout(header)
     title = ui.ElidedLabel("a very long data set title " * 8)
     chips = ui.ChipRow()
@@ -261,8 +241,8 @@ def test_elided_label_keeps_its_text_and_only_elides_when_short_of_space(app: Qt
 
 
 def test_metric_grid_reflows_into_balanced_rows_when_narrow(app: QtWidgets.QApplication):
-    apply_theme(app, DARK)
     holder = QtWidgets.QWidget()  # a top-level layout would pin the grid's minimum
+    apply_theme(holder, DARK)
     grid = ui.MetricGrid(columns=6, parent=holder)
     grid.set_metrics([(f"Name {i}", f"{i * 1000.5:.4g}") for i in range(6)])
     grid.resize(1200, 80)
@@ -281,13 +261,13 @@ def test_metric_grid_reflows_into_balanced_rows_when_narrow(app: QtWidgets.QAppl
 
 
 def test_side_panel_narrows_to_its_content_but_never_cuts_it_off(app: QtWidgets.QApplication):
-    apply_theme(app, DARK)
     content = QtWidgets.QWidget()
     col = QtWidgets.QVBoxLayout(content)
     wide = QtWidgets.QWidget()
     wide.setMinimumWidth(250)  # explicit, so the test does not depend on the font
     col.addWidget(wide)
     panel = ui.SidePanel(content, max_width=500)
+    apply_theme(panel, DARK)
     assert panel.horizontalScrollBarPolicy() == QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff
     assert panel.minimumWidth() == 0 and panel.maximumWidth() == 500  # not a fixed width
     assert content.minimumSizeHint().width() < panel.minimumSizeHint().width() <= 500
@@ -306,13 +286,13 @@ def test_side_panel_narrows_to_its_content_but_never_cuts_it_off(app: QtWidgets.
 
 def test_side_panel_widens_past_its_maximum_rather_than_cut_off_wider_content(app: QtWidgets.QApplication):
     """With large fonts the content can need more than ``max_width``: the panel grows instead of clipping."""
-    apply_theme(app, DARK)
     content = QtWidgets.QWidget()
     col = QtWidgets.QVBoxLayout(content)
     wide = QtWidgets.QWidget()
     wide.setMinimumWidth(600)
     col.addWidget(wide)
     panel = ui.SidePanel(content, max_width=500)
+    apply_theme(panel, DARK)
     holder = QtWidgets.QWidget()
     row = QtWidgets.QHBoxLayout(holder)
     row.addWidget(panel)
@@ -336,8 +316,8 @@ def test_side_panel_widens_past_its_maximum_rather_than_cut_off_wider_content(ap
 @pytest.mark.parametrize("buttons", [True, False])
 def test_the_number_in_a_spin_box_has_room(app: QtWidgets.QApplication, buttons):
     """Qt 6.11.3 and 6.12.0 give the text of a box without buttons one pixel."""
-    apply_theme(app, DARK)
     box = ui.SpinBox()
+    apply_theme(box, DARK)
     box.setProperty("compact", "true")
     if not buttons:
         box.setButtonSymbols(QtWidgets.QAbstractSpinBox.ButtonSymbols.NoButtons)

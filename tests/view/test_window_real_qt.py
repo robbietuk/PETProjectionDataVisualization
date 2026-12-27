@@ -17,7 +17,6 @@ from fakes import non_tof_source, small_demo
 from helpers import as_is, need
 from pet_projection_data_visualization.app import write_file
 from pet_projection_data_visualization.view import window
-from pet_projection_data_visualization.view.styling import apply_theme
 from pet_projection_data_visualization.view.window import ViewerWindow
 from pet_projection_data_visualization.viewmodel import ImageType, LevelMode, LineMode, TofDisplay, ViewerViewModel
 
@@ -678,7 +677,6 @@ def test_level_boxes_are_not_fixed_width(win: ViewerWindow):
 
 
 def test_narrow_window_does_not_cut_off_the_plot_or_the_header(win: ViewerWindow, app: QtWidgets.QApplication):
-    apply_theme(app)
     win.show()
     win.resize(760, 600)
     _settle(app)
@@ -692,7 +690,6 @@ def test_narrow_window_does_not_cut_off_the_plot_or_the_header(win: ViewerWindow
 def test_plot_minimum_follows_the_scene_when_its_layout_changes_later(win: ViewerWindow, app: QtWidgets.QApplication):
     """Tick-label widths (and fonts) change after a render, e.g. on a resize or a range change: the view's
     minimum must follow, or a narrow window cuts off the histogram."""
-    apply_theme(app)
     win.show()
     win.resize(760, 600)
     _settle(app)

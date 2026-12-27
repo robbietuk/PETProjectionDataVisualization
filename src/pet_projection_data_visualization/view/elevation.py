@@ -7,7 +7,7 @@ which is what a live ``QGraphicsDropShadowEffect`` would do on every mouse move 
 
 ``Shadows`` paints them for the widget that holds the surfaces, underneath them; ``ShadowedWidget`` and
 ``ShadowedSplitter`` are such holders, and ``FloatingShadow`` is one for a panel that floats over others.
-The colour is the ``Shadow`` role of the Qt palette, which ``apply_theme`` sets from the active ``Palette``.
+The colour is the ``Shadow`` role of ``styling.theme_colours``, from the active ``Palette``.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ._compat import override
+from .styling import theme_colours
 from .theme import CARD, Elevation
 
 
@@ -85,7 +86,7 @@ class Shadows:
             painter.end()
 
     def _tile(self, host: QtWidgets.QWidget, level: Elevation) -> QtGui.QImage:
-        colour = host.palette().color(QtGui.QPalette.ColorRole.Shadow)
+        colour = theme_colours(host).color(QtGui.QPalette.ColorRole.Shadow)
         key = (level, colour.rgba(), host.devicePixelRatioF())
         if key not in self._tiles:
             self._tiles = {k: tile for k, tile in self._tiles.items() if k[1:] == key[1:]}  # drop the other theme's

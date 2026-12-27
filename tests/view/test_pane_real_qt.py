@@ -17,7 +17,6 @@ from fakes import non_tof_source, small_demo
 from helpers import as_is, need
 from pet_projection_data_visualization.app import write_file
 from pet_projection_data_visualization.model import GeometryNote
-from pet_projection_data_visualization.view.styling import apply_theme, without_garbage_collection
 from pet_projection_data_visualization.view.theme import LIGHT
 from pet_projection_data_visualization.view.window import ViewerWindow
 from pet_projection_data_visualization.viewmodel import (
@@ -661,18 +660,8 @@ def test_face_view_looks_along_the_lors_once(win):
     assert view.camera == camera
 
 
-@pytest.fixture
-def themed(app):
-    old = app.styleSheet(), app.palette(), app.font()
-    apply_theme(app, LIGHT)
-    yield
-    with without_garbage_collection():
-        app.setStyleSheet(old[0])
-        app.setPalette(old[1])
-        app.setFont(old[2])
-
-
-def test_preset_labels_are_not_cut_off_with_the_applications_stylesheet(themed, win, app):
+def test_preset_labels_are_not_cut_off_in_the_light_theme(win, app):
+    win.set_palette(LIGHT)
     app.processEvents()
     for button in win.pane.preset_buttons.values():
         option = QtWidgets.QStyleOptionButton()
