@@ -10,6 +10,7 @@ header, or that this reader does not understand, is left to STIR.
 
 from __future__ import annotations
 
+import errno
 import locale
 import os
 import re
@@ -43,6 +44,7 @@ _MATRIX_SIZE = "matrix size"
 _RING_DIFFERENCES = ("minimum ring difference per segment", "maximum ring difference per segment")
 _BLANKS = " \t\n\v\f\r"  # in C++; Python has more, such as the no-break space
 _COUNTS = ("number of time frames", "number of scan data types", "number of energy windows")  # of data sets
+_NO_SUCH_FILE = (errno.ENOENT, errno.ENOTDIR, errno.EINVAL, errno.ENAMETOOLONG)  # also names that cannot exist
 _BYTE_ORDERS = ("littleendian", "bigendian")
 # what STIR uses when the line is missing (``MinimalInterfileHeader`` and ``InterfileHeader`` constructors)
 _DEFAULT_NUMBER_FORMAT = "unsigned integer"
@@ -275,11 +277,14 @@ class InterfileHeader:
                 with data.open("rb"):
                     return None
             problem, why = "is not a file", "is not a file"
-        # guardlint: ignore[exceptions/no-silent-fallback] the result says so. ValueError: a zero byte in the name
-        except (FileNotFoundError, NotADirectoryError, ValueError):
+        # guardlint: ignore[exceptions/no-silent-fallback] the result says so
+        except ValueError:  # a zero byte in the name
             problem, why = "is missing", "does not exist"
         except OSError as exc:
-            problem, why = "cannot be read", f"cannot be read ({exc.strerror})"
+            if exc.errno in _NO_SUCH_FILE:
+                problem, why = "is missing", "does not exist"
+            else:
+                problem, why = "cannot be read", f"cannot be read ({exc.strerror})"
         return UnreadableDataFileError(
             f"the header {header} names the data file '{_shown(data)}', which {why}",
             f"The data file {_short(_shown(data.name))} {problem}.",

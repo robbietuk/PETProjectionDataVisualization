@@ -61,6 +61,7 @@ StirObject: TypeAlias = Any  # pyrefly: ignore[explicit-any]  # SWIG has no type
 
 _T = TypeVar("_T")
 _log = logging.getLogger(__name__)
+_UNKNOWN_KEYWORD = "unrecognized keyword"
 _MAX_MESSAGES, _MAX_MESSAGE = 3, 300  # of STIR in one error: how many, and how long
 
 
@@ -288,14 +289,14 @@ def _try(fn: Callable[[], _T]) -> _T | None:
 
 def _why_not_read(exc: RuntimeError, messages: tuple[str, ...]) -> str:
     """STIR's reason, short enough for the window. The exception often says only "unsupported file format"; the
-    warnings before it then tell what is wrong."""
+    warnings before it then tell what is wrong, the last ones best. Unknown keywords do not stop STIR."""
     said = " ".join(str(exc).removeprefix("\nERROR: ").split())
-    warned = [message for message in messages if message not in said]
+    warned = [message for message in messages if message not in said and _UNKNOWN_KEYWORD not in message]
     if not warned:
         return said
-    shown = [m if len(m) <= _MAX_MESSAGE else f"{m[:_MAX_MESSAGE]}…" for m in warned[:_MAX_MESSAGES]]
+    shown = [m if len(m) <= _MAX_MESSAGE else f"{m[:_MAX_MESSAGE]}…" for m in warned[-_MAX_MESSAGES:]]
     if len(warned) > _MAX_MESSAGES:
-        shown.append(f"and {len(warned) - _MAX_MESSAGES} more")
+        shown.append(f"the log has {len(warned) - _MAX_MESSAGES} more")
     if "Unsupported file format" not in said:
         shown.insert(0, said)
     return "; ".join(shown)

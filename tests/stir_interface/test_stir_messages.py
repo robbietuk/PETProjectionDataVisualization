@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import io
 import os
 import sys
 import tempfile
@@ -17,7 +18,9 @@ from pet_projection_data_visualization.stir_interface import open_stir_source, s
 from pet_projection_data_visualization.stir_interface.stir_messages import ConsoleOutput, capture_console
 from pet_projection_data_visualization.stir_interface.swig_gateway import SwigStirGateway
 
-UNSUPPORTED = "\nERROR: ProjData::read_from_file could not read projection data x.hs.\nUnsupported file format? Aborting.\n"
+UNSUPPORTED = (
+    "\nERROR: ProjData::read_from_file could not read projection data x.hs.\nUnsupported file format? Aborting.\n"
+)
 
 
 def gateway(says: str, error: str = "") -> SwigStirGateway:
@@ -45,11 +48,9 @@ def test_messages_are_one_line_each_without_repeats_or_other_output():
     )
 
 
-def test_what_is_captured_still_reaches_the_console(
-    capfd: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
-):
+def test_what_is_captured_still_reaches_the_console(capfd: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch):
     console = ConsoleOutput()
-    monkeypatch.setattr(sys, "stderr", os.fdopen(2, "w", closefd=False))
+    monkeypatch.setattr(sys, "stderr", os.fdopen(2, "w", newline="\n", closefd=False))
     with capture_console(console):
         os.write(2, b"\nWARNING: from C++\n")
         print("from Python", file=sys.stderr)
@@ -61,9 +62,14 @@ def test_what_is_captured_still_reaches_the_console(
 
 def test_stderr_is_restored_after_an_error(capfd: pytest.CaptureFixture[str]):
     console = ConsoleOutput()
-    with pytest.raises(RuntimeError), capture_console(console):
-        os.write(2, b"WARNING: before\n")
-        raise RuntimeError
+
+    def crash() -> None:
+        with capture_console(console):
+            os.write(2, b"WARNING: before\n")
+            raise RuntimeError
+
+    with pytest.raises(RuntimeError):
+        crash()
     os.write(2, b"after\n")
     assert console.messages() == ("before",) and capfd.readouterr().err == "WARNING: before\nafter\n"
 
@@ -72,7 +78,7 @@ def test_stderr_is_restored_after_an_error(capfd: pytest.CaptureFixture[str]):
 def test_without_a_usable_stderr_nothing_is_captured(
     monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str], broken: str
 ):
-    def fail(*_args: object) -> None:
+    def fail(*_args: object, **_kwargs: object) -> None:
         raise OSError(9, "Bad file descriptor")
 
     with monkeypatch.context() as patch:
@@ -81,6 +87,45 @@ def test_without_a_usable_stderr_nothing_is_captured(
         with capture_console(console):
             os.write(2, b"WARNING: seen\n")
     assert console.messages() == () and capfd.readouterr().err == "WARNING: seen\n"
+
+
+def test_a_full_disk_is_noticed_before_stirs_output_goes_there(
+    monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+):
+    class FullDisk(io.BytesIO):
+        def write(self, _data: object) -> int:
+            return 100
+
+    console = ConsoleOutput()
+    with monkeypatch.context() as patch:
+        patch.setattr(tempfile, "TemporaryFile", lambda **_: FullDisk())
+        with capture_console(console):
+            os.write(2, b"WARNING: seen\n")
+    assert console.messages() == () and capfd.readouterr().err == "WARNING: seen\n"
+
+
+def test_more_output_than_the_reserved_space(capfd: pytest.CaptureFixture[str]):
+    console = ConsoleOutput()
+    with capture_console(console):
+        for n in range(2000):
+            os.write(2, f"\nWARNING: {n} {'w' * 80}\n".encode())
+    assert len(console.messages()) == 2000 and "\0" not in console.text
+    assert "WARNING: 1999" in capfd.readouterr().err
+
+
+@pytest.mark.parametrize("encoded", ["café".encode(), "café".encode("latin-1")])
+def test_accents_in_the_output(encoded: bytes, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(stir_messages.locale, "getencoding", lambda: "latin-1")
+    console = ConsoleOutput()
+    with capture_console(console):
+        os.write(2, b"WARNING: " + encoded + b"\n")
+    assert console.messages() == ("café",)
+
+
+def test_a_stand_in_for_stderr_without_flush(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(sys, "stderr", object())
+    with capture_console(ConsoleOutput()):
+        pass
 
 
 def test_no_python_stderr_as_in_a_windowed_app(monkeypatch: pytest.MonkeyPatch):
@@ -140,6 +185,15 @@ def test_the_warnings_replace_unsupported_file_format(caplog: pytest.LogCaptureF
     assert "- Interfile error: per-segment\n- parsing failed\n- ProjData::read_from_file could" in caplog.text
 
 
+def test_unknown_keywords_do_not_hide_the_reason(caplog: pytest.LogCaptureFixture):
+    noise = "".join(f"\nWARNING: KeyParser warning: unrecognized keyword: k{n}\n\n" for n in range(6))
+    with pytest.raises(OSError, match="could not read") as caught:
+        gateway(noise + "\nWARNING: Interfile error: per-segment\n", UNSUPPORTED).open("x.hs")
+    assert str(caught.value) == "STIR could not read 'x.hs': Interfile error: per-segment" and "k5" in caplog.text
+    with pytest.raises(OSError, match="Unsupported file format"):
+        gateway(noise, UNSUPPORTED).open("x.hs")
+
+
 def test_another_error_is_kept_beside_the_warnings():
     with pytest.raises(OSError, match="could not read") as caught:
         gateway("WARNING: odd\n", "\nERROR: no config file\n").open("x.hs")
@@ -150,6 +204,6 @@ def test_another_error_is_kept_beside_the_warnings():
 
 def test_many_or_long_warnings_are_cut_short_in_the_message_only(caplog: pytest.LogCaptureFixture):
     says = "".join(f"\nWARNING: {n} {'w' * 1000} end{n}\n" for n in range(5))
-    with pytest.raises(OSError, match="and 2 more") as caught:
+    with pytest.raises(OSError, match="the log has 2 more") as caught:
         gateway(says, UNSUPPORTED).open("x.hs")
-    assert len(str(caught.value)) < 1100 and "end0" not in str(caught.value) and "end4" in caplog.text
+    assert len(str(caught.value)) < 1100 and "0 www" not in str(caught.value) and "end0" in caplog.text

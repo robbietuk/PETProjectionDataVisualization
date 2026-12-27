@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from typing import IO
 
 _STDERR = 2
+_RESERVED = 1 << 16  # bytes; STIR writes a few kB at most
 _lock = threading.RLock()  # two captures at a time would restore each other's stderr
 
 
@@ -43,7 +44,7 @@ class ConsoleOutput:
 
 def _flush() -> None:
     if sys.stderr is not None:  # None in a windowed Windows app
-        with contextlib.suppress(OSError, ValueError):  # closed, or its terminal is gone
+        with contextlib.suppress(OSError, ValueError, AttributeError):  # closed, or a stand-in without it
             sys.stderr.flush()
 
 
@@ -54,7 +55,11 @@ def _redirect() -> tuple[int, IO[bytes]] | None:
         try:
             real = os.dup(_STDERR)
             undo.callback(os.close, real)
-            file = undo.enter_context(tempfile.TemporaryFile())
+            file = undo.enter_context(tempfile.TemporaryFile(buffering=0))
+            # take the space first: after one failed write, on a full disk, C++ writes nothing to stderr ever again
+            if file.write(bytes(_RESERVED)) < _RESERVED:
+                return None
+            file.seek(0)
             _flush()
             os.dup2(file.fileno(), _STDERR)
         # guardlint: ignore[exceptions/no-silent-fallback] STIR's messages then go to the console only
@@ -70,11 +75,16 @@ def _restore(real: int, file: IO[bytes]) -> str:
     os.dup2(real, _STDERR)
     os.close(real)
     with file:
+        size = file.tell()  # stderr moved this position along
         file.seek(0)
-        data = file.read()
-    with contextlib.suppress(OSError), open(_STDERR, "wb", closefd=False) as stderr:  # noqa: PTH123 - not a path
+        data = file.read(size)
+    with contextlib.suppress(OSError), open(_STDERR, "wb", closefd=False) as stderr:
         stderr.write(data)
-    return data.decode(locale.getencoding() if sys.platform == "win32" else "utf-8", "replace")
+    try:
+        return data.decode("utf-8")  # as Python passes file names to STIR
+    # guardlint: ignore[exceptions/no-silent-fallback] the other encoding gives the text, so nothing is lost
+    except UnicodeDecodeError:  # names from a header are in the system's encoding
+        return data.decode(locale.getencoding(), "replace")
 
 
 @contextlib.contextmanager
