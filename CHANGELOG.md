@@ -148,6 +148,8 @@ These came out of two independent code reviews, before the split from STIR:
   save fail or damage `config.json` (#184).
 - An `.npz` file that has the same segment twice, such as `segment_1` and `segment_01` or a repeated number in
   `segment_numbers`, is refused with a message that names the segment. One of the two used to be dropped (#168).
+- The TOF bins of a STIR export (an `.npz` file with `as_array`) have the same numbers as in STIR, such as -2 to 2
+  for five bins. They were numbered from 0 (#167).
 - Hovering reads single sinograms instead of whole segments, and the segment cache is capped at
   about 1 GiB.
 - Memory on large TOF data: the raw and the Sum/Mean/Max caches each had their own 1 GiB, and the
