@@ -197,6 +197,10 @@ These came out of two independent code reviews, before the split from STIR:
 - After a part of a STIR file could not be read, because the file is cut short or was out of reach for a moment, the
   rest of it can still be read. Nothing could be read until the file was opened again. The message now names the
   segment and TOF bin (#105).
+- A STIR file that is written to while it is open, for example by running a script again, no longer gives a mix of old
+  and new data in slices, Sum, Mean, Max, the global range and TOF profiles. The viewer keeps what it has read and says
+  that the file has changed; open it again to see the new data. A file that is still being written or copied may
+  not open, or stops being readable, until that is done (#104).
 - A header with its `data offset in bytes` line above `!type of data := PET` opens with a pop-up that says that the
   values are wrong. STIR skips the line there, so every value comes from the wrong place, and the viewer did not say
   so. The log says how to correct the header (#289).
