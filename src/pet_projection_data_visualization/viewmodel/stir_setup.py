@@ -9,6 +9,8 @@ The real work (testing an import, writing the config file, restarting) is inject
 from __future__ import annotations
 
 import sys
+from collections.abc import Generator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -75,6 +77,7 @@ class StirSetupResult:
 class StirSetupViewModel(ObservableObject):
     path: Observed[str] = Observed("")
     result: Observed[StirSetupResult | None] = Observed(None)  # the last Test (or failed Save) result
+    testing: Observed[bool] = Observed(False)  # Test or Save is at work; ``result`` is still the previous one
     saved_path: Observed[str | None] = Observed(None)  # set by a successful Save
 
     def __init__(self, service: StirSetupService, file: str, problem: str | None = None) -> None:
@@ -94,20 +97,27 @@ class StirSetupViewModel(ObservableObject):
             self.path = text
             self.result = None
 
+    @contextmanager
+    def _test_running(self) -> Generator[None, None, None]:
+        """``testing`` is announced before the work starts, and its end together with the new result."""
+        self.testing = True
+        with self.transaction():
+            try:
+                yield
+            finally:
+                self.testing = False
+
     def test(self) -> StirSetupResult:
         path = clean_path(self.path)
-        check = self._service.test(path)
-        result = StirSetupResult(check.ok, check.message)
-        with self.transaction():
-            self.result = result
-            self._mark_changed("result")  # re-announced even if unchanged: the view showed "Testing..." meanwhile
+        with self._test_running():
+            check = self._service.test(path)
+            result = self.result = StirSetupResult(check.ok, check.message)
         return result
 
     def save(self) -> bool:
         """Test, then store the path if STIR imports from it. Returns True when saved (the window closes)."""
         path = clean_path(self.path)
-        with self.transaction():
-            self._mark_changed("result")
+        with self._test_running():
             check = self._service.test(path)
             if not check.ok:
                 self.result = StirSetupResult(False, f"Not saved. {check.message}")
