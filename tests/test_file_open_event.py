@@ -12,7 +12,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from pet_projection_data_visualization.app import build, install_file_open_handler
+from pet_projection_data_visualization.app import build
+from pet_projection_data_visualization.view.file_open import install_file_open_handler
 from pet_projection_data_visualization.view.window import ViewerWindow
 from pet_projection_data_visualization.viewmodel import ViewerViewModel
 

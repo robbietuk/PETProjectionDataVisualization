@@ -92,7 +92,7 @@ exe = EXE(
     exclude_binaries=True,
     name=NAME,
     console=False,          # windowed (no terminal window on Windows/macOS)
-    argv_emulation=False,   # macOS documents arrive as QFileOpenEvent instead (app.FileOpenHandler)
+    argv_emulation=False,   # macOS documents arrive as QFileOpenEvent instead (view/file_open.py)
     codesign_identity=None,
     upx=False,
 )
