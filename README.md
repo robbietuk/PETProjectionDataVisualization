@@ -213,7 +213,7 @@ launch("my_sinogram.hs", stir_path="/opt/stir/python", theme="light")
 **To make an in-memory object like one you already have, copy it** with `stir.ProjDataInMemory(proj_data)`. This copies the
 counts too, and `fill` replaces them. An object made with
 `stir.ProjDataInMemory(proj_data.get_exam_info(), proj_data.get_proj_data_info())` works only as long as `proj_data`
-exists: once that is deleted, or the function that made it returns, using the new object can crash Python, with or
+exists: once `proj_data` is deleted or goes out of scope, using the new object can crash Python, with or
 without the viewer. Keeping only the result of `get_proj_data_info()` does not help. This was seen with STIR 6.5.
 
 ### numpy layout
