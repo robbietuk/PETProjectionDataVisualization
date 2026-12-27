@@ -331,7 +331,7 @@ def _numbered(path: str, in_front: int = 0) -> None:
     data.write_bytes(b"\xff" * in_front + np.arange(data.stat().st_size // 4, dtype="<f4").tobytes())
 
 
-def test_a_data_offset_is_used_below_the_type_of_data_and_refused_above(tof_file, tmp_path):
+def test_a_data_offset_is_used_below_the_type_of_data_and_reported_above(tof_file, tmp_path):
     kind, offset = "!type of data := PET\n", "data offset in bytes[1] := 32\n"
     plain = _edited(tof_file, tmp_path, kind, kind)
     _numbered(plain)
@@ -341,14 +341,13 @@ def test_a_data_offset_is_used_below_the_type_of_data_and_refused_above(tof_file
     np.testing.assert_array_equal(open_stir_source(below).get_segment(0, 0), expected)
     above = _edited(tof_file, tmp_path, kind, offset + kind)
     _numbered(above, in_front=32)
-    with pytest.raises(OSError, match="reads from the start of the data file"):
-        open_stir_source(above)
-    # if this fails, STIR has learned to use the line, and the viewer need not refuse it any more
-    ignored = SwigStirGateway(stir_module=stir).open(above).read_segment(0, 0)
-    assert not np.array_equal(ignored, expected)
+    skipped = open_stir_source(above)
+    assert need(skipped.info.header).skipped_offset == 32
+    # if this fails, STIR has learned to use the line, and the viewer must not warn any more
+    assert not np.array_equal(skipped.get_segment(0, 0), expected)
 
 
-def test_one_scaling_factor_is_used_and_different_ones_are_refused(tof_file, tmp_path):
+def test_one_scaling_factor_is_used_and_different_ones_are_reported(tof_file, tmp_path):
     plain = _edited(tof_file, tmp_path, "!END OF", "!END OF")
     _numbered(plain)
     expected = open_stir_source(plain).get_segment(0, 1)
@@ -360,11 +359,10 @@ def test_one_scaling_factor_is_used_and_different_ones_are_refused(tof_file, tmp
 
     for factors in ("2", "{2,2,2,2,2}"):
         np.testing.assert_array_equal(open_stir_source(scaled(factors)).get_segment(0, 1), 2 * expected)
-    different = scaled("{1,2,3,4,5}")
-    with pytest.raises(OSError, match="STIR would use 1 for all of the data"):
-        open_stir_source(different)
-    # if this fails, STIR has learned to use them all, and the viewer need not refuse the file any more
-    np.testing.assert_array_equal(SwigStirGateway(stir_module=stir).open(different).read_segment(0, 1), expected)
+    different = open_stir_source(scaled("{1,2,3,4,5}"))
+    assert need(different.info.header).scaling_factors == (1, 2)
+    # if this fails, STIR has learned to use them all, and the viewer must not warn any more
+    np.testing.assert_array_equal(different.get_segment(0, 1), expected)
 
 
 def test_the_first_of_two_time_frames_is_shown_with_its_own_factor(tof_file, tmp_path):

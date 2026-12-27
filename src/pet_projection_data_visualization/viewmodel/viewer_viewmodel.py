@@ -26,8 +26,6 @@ from ..model import (
     PathTooLongError,
     ProjDataset,
     ProjDataSource,
-    ScalingFactorsError,
-    SkippedOffsetError,
     StirInUse,
     StirNotFoundError,
     TofTooLargeError,
@@ -54,8 +52,6 @@ StirProbe = Callable[[], tuple[bool, str]]
 # data that is refused with a pop-up, and the reason in one line ("": only the log says why). The first match counts
 _REFUSALS: tuple[tuple[type[Exception], str], ...] = (
     (CompressedDataError, "The data is compressed."),
-    (SkippedOffsetError, "The data offset is above 'type of data' in the header."),
-    (ScalingFactorsError, "Parts of the data have different scaling factors."),
     (TofTooLargeError, "The TOF data is too large for this version of STIR."),
     (PathTooLongError, "The path of the data file is too long for STIR."),
     (HeaderMismatchError, ""),
@@ -228,6 +224,9 @@ class ViewerViewModel(ObservableObject):
             self.status += f"  (data set {data_set})"
         if size := formatting.describe_size_difference(dataset.info.header):
             self.status += f"  (the data file is {size})"
+        wrong_values = formatting.describe_wrong_values(dataset.info.header)
+        if wrong_values:
+            self.status += "  (values are wrong)"
         other_stir = self._note_stir(dataset.info.stir)
         misread = self.pane.looks_misread()
         _log.info("Loaded %s", path or dataset.info.name)
@@ -235,7 +234,7 @@ class ViewerViewModel(ObservableObject):
             _log.warning("%s may be shown wrongly.\n%s", path or dataset.info.name, notes)
         header_warning = formatting.needs_attention(dataset.info.header, misread)
         if header_warning or other_stir:
-            details = (f"The data file is {size}." if size else "", other_stir)
+            details = (wrong_values, f"The data file is {size}." if size else "", other_stir)
             shown = path or dataset.info.name
             self._show_load_message("Data opened with warnings", shown, " ".join(d for d in details if d))
         return True

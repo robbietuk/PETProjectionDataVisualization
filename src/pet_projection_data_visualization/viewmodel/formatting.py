@@ -45,6 +45,8 @@ def describe_dataset(info: ProjDataInfo) -> str:
     ]
     if data_set := describe_data_set(info.header):
         lines.append(f"Data set:    {data_set}  (only the first is read)")
+    if wrong_values := describe_wrong_values(info.header):
+        lines.append(f"Warning:     {wrong_values}")
     if size := describe_size_difference(info.header):
         lines.append(f"Data file:   {size}")
     elif info.header is not None and info.header.size_difference is None:
@@ -79,6 +81,16 @@ def describe_data_set(header: HeaderReport | None) -> str:
     return f"1 of {header.data_sets:,}" if header is not None and header.data_sets > 1 else ""
 
 
+def describe_wrong_values(header: HeaderReport | None) -> str:
+    """Why values are wrong, for header lines that STIR does not follow; empty when there are none."""
+    parts: list[str] = []
+    if header is not None and header.skipped_offset:
+        parts.append("The values are wrong: STIR skipped the data offset in the header.")
+    if header is not None and header.scaling_factors:
+        parts.append("Some values are wrong: STIR used one scaling factor for all of the data.")
+    return " ".join(parts)
+
+
 def describe_size_difference(header: HeaderReport | None) -> str:
     """How the data file's size differs from what the header says; empty when it does not or is unknown."""
     if header is None or not header.size_difference:
@@ -92,7 +104,10 @@ def describe_size_difference(header: HeaderReport | None) -> str:
 
 def needs_attention(header: HeaderReport | None, misread: bool) -> bool:
     """Is it likely enough that the data is shown wrongly to interrupt the user?"""
-    return misread or (header is not None and (bool(header.guesses) or bool(header.size_difference)))
+    return misread or (
+        header is not None
+        and (bool(header.guesses) or bool(header.size_difference) or bool(describe_wrong_values(header)))
+    )
 
 
 def describe_header_check(header: HeaderReport | None, misread: bool) -> str:
@@ -102,6 +117,20 @@ def describe_header_check(header: HeaderReport | None, misread: bool) -> str:
         for guess in header.guesses:
             why = f"has the value '{guess.found}', which STIR does not know" if guess.found else "is missing"
             parts.append(f"The header line '{guess.keyword}' {why}: STIR read the data as {guess.assumed}.")
+        if header.skipped_offset:
+            parts.append(
+                f"The header line 'data offset in bytes' ({header.skipped_offset:,}) is not below '!type of data := "
+                "PET', where STIR skips it: STIR read the data from the start of the file. Move the line below "
+                f"'!type of data := PET', written as 'data offset in bytes[1] := {header.skipped_offset}'. If the "
+                "data does start at the beginning of the file, the values are right: remove the line."
+            )
+        if header.scaling_factors:
+            used, other = header.scaling_factors
+            parts.append(
+                "The header line 'image scaling factor[1]' has different values, such as "
+                f"{used:.9g} and {other:.9g}. STIR uses only one factor for all of the data, so other parts have "
+                "wrong values. Multiply the data by its factors, and then remove the line from the header."
+            )
         if size := describe_size_difference(header):
             parts.append(
                 f"The data file is {size}. Check the matrix sizes, the number of bytes per pixel and the data "

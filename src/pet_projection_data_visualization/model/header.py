@@ -25,14 +25,6 @@ class CompressedDataError(HeaderMismatchError):
     """The data file is compressed, so its bytes are not the values that the header describes."""
 
 
-class SkippedOffsetError(HeaderMismatchError):
-    """The header gives a data offset where the library that reads the file skips the line."""
-
-
-class ScalingFactorsError(HeaderMismatchError):
-    """The data has several scaling factors, and the library that reads it uses the first one for everything."""
-
-
 class PathTooLongError(OSError):
     """The path of the data file is longer than the library that reads it can handle."""
 
@@ -55,6 +47,9 @@ class HeaderReport:
     size_difference: float | None = 0.0
     integer_bytes: int | None = None  # bytes per value if the header says integers
     data_sets: int = 1  # in the file, such as time frames; only the first one is read
+    # Lines that the library reading the file does not follow, so that its values are wrong:
+    skipped_offset: int = 0  # the data offset in the header, if it was read from the start of the file instead
+    scaling_factors: tuple[float, float] | None = None  # the one used for all of the data, and another in the header
 
 
 def values_look_misread(values: npt.NDArray[np.float32], integer_bytes: int | None = None) -> bool:

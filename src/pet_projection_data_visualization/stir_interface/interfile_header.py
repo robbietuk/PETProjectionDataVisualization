@@ -26,8 +26,6 @@ from ..model.header import (
     HeaderMismatchError,
     HeaderReport,
     PathTooLongError,
-    ScalingFactorsError,
-    SkippedOffsetError,
 )
 
 SIZE_TOLERANCE = 0.05  # a data file this much shorter than expected still opens, with a warning
@@ -266,6 +264,14 @@ class InterfileHeader:
         siemens = any(keyword.startswith("%sms-mi") for keyword in self.values)
         return "image data byte order" if siemens else "imagedata byte order"
 
+    @property
+    def _different_scaling_factors(self) -> tuple[float, float] | None:
+        """The first scaling factor, which STIR uses for all of the data, and one that differs from it by more than
+        the rounding of the float32 values. None if there is none."""
+        first, *others = self.scaling_factors or (1.0,)
+        other = next((factor for factor in others if not math.isclose(factor, first, rel_tol=1e-6)), None)
+        return None if other is None else (first, other)
+
     def _offset(self, data_set: int) -> int | None:
         """Where a data set (counted from 1) starts in the data file, or None if the header does not say."""
         return _int(self.values.get(f"{_OFFSET}[{data_set}]"))
@@ -301,29 +307,6 @@ class InterfileHeader:
                 f"already, change '{_COMPRESSION}' to 'off' in the header"
             )
 
-    def refuse_skipped_offset(self) -> None:
-        """Raises ``SkippedOffsetError`` if STIR would read from the start of the data file although the header gives
-        an offset: it says so only on the console."""
-        if self.skipped_offset:
-            raise SkippedOffsetError(
-                f"the header {_shown(self.path.name)} has a '{_OFFSET}' line ({self.skipped_offset:,}) that is not "
-                f"below '!{_TYPE_OF_DATA} := PET'. STIR skips it there and reads from the start of the data file. "
-                f"Move it below that line (add the line if there is none), written as '{_OFFSET}[1] := "
-                f"{self.skipped_offset}'. If the data starts at the beginning of the file, remove it"
-            )
-
-    def refuse_different_scaling_factors(self) -> None:
-        """Raises ``ScalingFactorsError`` if parts of the data have different factors: STIR multiplies all of it by the
-        first one, with only a warning on the console."""
-        first, *others = self.scaling_factors or (1.0,)
-        other = next((factor for factor in others if not math.isclose(factor, first, rel_tol=1e-6)), None)
-        if other is not None:  # by more than the rounding of the float32 values
-            raise ScalingFactorsError(
-                f"the header {_shown(self.path.name)} gives different values in '{_SCALING_FACTORS}[1]', such as "
-                f"{first:.9g} and {other:.9g}. STIR would use {first:.9g} for all of the data. Multiply the data by "
-                "its factors first, and then remove the line from the header"
-            )
-
     def refuse_missing_matrix_size(self) -> None:
         """Raises ``HeaderMismatchError`` if an axis has no matrix size: STIR uses it without a check, which ends the
         program."""
@@ -356,6 +339,8 @@ class InterfileHeader:
             size_difference,
             integer_bytes=self._bytes_per_value if self._number_format.endswith("integer") else None,
             data_sets=1 if only_one else self._data_sets,
+            skipped_offset=self.skipped_offset,
+            scaling_factors=self._different_scaling_factors,
         )
 
     def _guesses(self) -> tuple[HeaderGuess, ...]:

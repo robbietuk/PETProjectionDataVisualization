@@ -7,7 +7,7 @@ import pytest
 
 from fakes import FakeGateway
 from helpers import need
-from pet_projection_data_visualization.model import HeaderMismatchError, ScalingFactorsError, SkippedOffsetError
+from pet_projection_data_visualization.model import HeaderReport
 from pet_projection_data_visualization.stir_interface import open_stir_source
 
 PET = "!type of data := PET"
@@ -24,18 +24,15 @@ def write(folder: Path, *body: str, extra: int = 0) -> str:
     return str(folder / "scan.hs")
 
 
-def assert_refused(path: str, error: type[HeaderMismatchError], message: str) -> None:
-    gateway = FakeGateway()
-    with pytest.raises(error, match=message):
-        open_stir_source(path, gateway=gateway)
-    assert gateway.opened == []  # before STIR reads anything
+def report(path: str) -> HeaderReport:
+    return need(open_stir_source(path, gateway=FakeGateway()).info.header)
 
 
 def data_sets(path: str) -> int:
-    gateway = FakeGateway()
-    source = open_stir_source(path, gateway=gateway)
-    assert gateway.opened == [path]
-    return need(source.info.header).data_sets
+    """For a header with nothing that makes values wrong."""
+    found = report(path)
+    assert found.skipped_offset == 0 and found.scaling_factors is None
+    return found.data_sets
 
 
 # ---- the data offset ------------------------------------------------------------------------------
@@ -53,8 +50,8 @@ def data_sets(path: str) -> int:
         ("%sms-mi version number :=", OFFSET, PET),
     ],
 )
-def test_an_offset_that_stir_skips_is_refused(tmp_path: Path, body: tuple[str, ...]):
-    assert_refused(write(tmp_path, *body, extra=32), SkippedOffsetError, r"scan\.hs has a .* \(32\).* := 32'")
+def test_an_offset_that_stir_skips_is_reported(tmp_path: Path, body: tuple[str, ...]):
+    assert report(write(tmp_path, *body, extra=32)).skipped_offset == 32
 
 
 @pytest.mark.parametrize(
@@ -68,25 +65,35 @@ def test_an_offset_that_stir_skips_is_refused(tmp_path: Path, body: tuple[str, .
         ("data offset in bytes := 32", "!imaging modality := nucmed", "!type of data := Tomographic"),
     ],
 )
-def test_an_offset_that_stir_uses_opens(tmp_path: Path, body: tuple[str, ...]):
+def test_an_offset_that_stir_uses_is_not_reported(tmp_path: Path, body: tuple[str, ...]):
     assert data_sets(write(tmp_path, *body, extra=32)) == 1
 
 
 @pytest.mark.parametrize("line", ["data offset in bytes[1] := 0", "data offset in bytes[1] :=", "; " + OFFSET])
-def test_a_skipped_line_that_changes_nothing_opens(tmp_path: Path, line: str):
+def test_a_skipped_line_that_changes_nothing_is_not_reported(tmp_path: Path, line: str):
     assert data_sets(write(tmp_path, line, PET)) == 1
 
 
 # ---- the scaling factors --------------------------------------------------------------------------
 @pytest.mark.parametrize(
-    "value",
-    ["{1,10,100}", "{ 1.0, 1e1 }", "{2,2,.5}", "{1 10 100}", "1,10,100", "{1,10", "{0,0,1}", "{-1,1}", "{1,1.00001}"],
+    ("value", "expected"),
+    [
+        ("{1,10,100}", (1, 10)),
+        ("{ 1.0, 1e1 }", (1, 10)),
+        ("{2,2,.5}", (2, 0.5)),
+        ("{1 10 100}", (1, 10)),
+        ("1,10,100", (1, 10)),
+        ("{1,10", (1, 10)),
+        ("{0,0,1}", (0, 1)),
+        ("{-1,1}", (-1, 1)),
+        ("{1,1.00001}", (1, 1.00001)),
+    ],
 )
-def test_different_scaling_factors_are_refused(tmp_path: Path, value: str):
-    path = write(tmp_path, f"!Image_Scaling factor [1] := {value}")
-    assert_refused(path, ScalingFactorsError, r"scan\.hs gives different values")
-    text = f"image scaling factor[1] := {value}", "image scaling factor[1] := none"  # STIR ignores the second line
-    assert_refused(write(tmp_path, *text), ScalingFactorsError, "different values")
+def test_different_scaling_factors_are_reported(tmp_path: Path, value: str, expected: tuple[float, float]):
+    line = f"!Image_Scaling factor [1] := {value}"
+    assert report(write(tmp_path, line)).scaling_factors == expected
+    ignored = "image scaling factor[1] := none"  # by STIR, as it has no number
+    assert report(write(tmp_path, line, ignored)).scaling_factors == expected
 
 
 @pytest.mark.parametrize(
@@ -101,7 +108,7 @@ def test_different_scaling_factors_are_refused(tmp_path: Path, value: str):
         ("image scaling factor[1] :=",),
     ],
 )
-def test_equal_scaling_factors_open(tmp_path: Path, lines: tuple[str, ...]):
+def test_equal_scaling_factors_are_not_reported(tmp_path: Path, lines: tuple[str, ...]):
     assert data_sets(write(tmp_path, *lines)) == 1
 
 

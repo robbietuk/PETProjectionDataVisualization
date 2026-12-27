@@ -16,8 +16,6 @@ from pet_projection_data_visualization.model import (
     HeaderMismatchError,
     HeaderReport,
     PathTooLongError,
-    ScalingFactorsError,
-    SkippedOffsetError,
     TofTooLargeError,
 )
 from pet_projection_data_visualization.sources import ArraySource
@@ -112,22 +110,37 @@ def test_a_too_long_path_is_named_on_screen_and_explained_in_the_log(caplog: pyt
 
 
 @pytest.mark.parametrize(
-    ("error", "short"),
+    ("report", "short", "explanation"),
     [
-        (SkippedOffsetError, "The data offset is above 'type of data' in the header."),
-        (ScalingFactorsError, "Parts of the data have different scaling factors."),
+        (
+            HeaderReport(skipped_offset=3200),
+            "The values are wrong: STIR skipped the data offset in the header.",
+            "written as 'data offset in bytes[1] := 3200'",
+        ),
+        (
+            HeaderReport(scaling_factors=(1.0, 0.5)),
+            "Some values are wrong: STIR used one scaling factor for all of the data.",
+            "such as 1 and 0.5.",
+        ),
     ],
 )
-def test_a_header_that_gives_wrong_values_is_refused_with_the_reason(
-    caplog: pytest.LogCaptureFixture, error: type[HeaderMismatchError], short: str
+def test_wrong_values_open_with_a_pop_up_that_says_so(
+    caplog: pytest.LogCaptureFixture, report: HeaderReport, short: str, explanation: str
 ):
-    def refuse(_path: object) -> ArraySource:
-        raise error("change the header")
+    vm = vm_opening(with_header(small_demo(), report))
+    assert vm.load("scan.hs") and vm.loaded and vm.error is None
+    path = str(Path("scan.hs").absolute())
+    assert vm.load_message == LoadMessage("Data opened with warnings", path, "/logs/viewer.log", short)
+    assert vm.status.endswith("(values are wrong)")  # still there when the pop-up is closed
+    assert f"Warning:     {short}" in vm.pane.info_text
+    assert "may be shown wrongly" in caplog.text and explanation in caplog.text
 
-    vm = ViewerViewModel(refuse, log_path="/logs/viewer.log")
-    assert not vm.load("scan.hs") and not vm.loaded
-    assert need(vm.load_message).detail == short and vm.error == f"Could not load scan.hs. {short}"
-    assert "change the header" in caplog.text
+
+def test_the_pop_up_names_wrong_values_before_the_size():
+    vm = vm_opening(with_header(small_demo(), HeaderReport(size_difference=1.0, skipped_offset=32)))
+    assert vm.load("scan.hs")
+    detail = need(vm.load_message).detail
+    assert detail.startswith("The values are wrong") and detail.endswith("2.0 times as long as the header says.")
 
 
 def test_the_first_of_several_data_sets_is_named_without_a_pop_up(caplog: pytest.LogCaptureFixture):
@@ -138,6 +151,7 @@ def test_the_first_of_several_data_sets_is_named_without_a_pop_up(caplog: pytest
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
     vm = vm_opening(with_header(small_demo(), HeaderReport()))
     assert vm.load("scan.hs") and "data set" not in (vm.status + vm.pane.info_text).lower()
+    assert "wrong" not in vm.status and "Warning:" not in vm.pane.info_text
 
 
 def test_a_refused_object_is_named_by_its_type():
