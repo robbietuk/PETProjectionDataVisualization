@@ -30,6 +30,7 @@ from .stir_interface.stir_config import (
     expand_home,
     is_frozen,
 )
+from .view.display import require_display
 from .view.file_open import install_file_open_handler
 from .view.theme import DEFAULT_PALETTE, PALETTES
 from .view.window import ViewerWindow, saved_theme
@@ -206,7 +207,8 @@ def launch(
     freed, first.
     ``restart_on_save`` is for the command line, see ``build``.
 
-    Raises ``RuntimeError`` when called from a thread other than the main one, where Qt's windows can crash Python.
+    Raises ``RuntimeError`` when called from a thread other than the main one, where Qt's windows can crash Python,
+    and on Linux when there is no display, where Qt would end Python.
     """
     if threading.current_thread() is not threading.main_thread():
         raise RuntimeError(
@@ -214,6 +216,8 @@ def launch(
             "prompt while the viewer is open, start the viewer from a terminal instead."
         )
     protect_singletons()  # Python 3.11 + PySide6 6.12 would otherwise abort mid-session (see the module)
+    if QtWidgets.QApplication.instance() is None:
+        require_display()
     # an existing instance is the GUI application of the caller (e.g. an IPython Qt event loop)
     app = cast(QtWidgets.QApplication, QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv[:1]))
     settings = open_settings()

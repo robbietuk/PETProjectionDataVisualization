@@ -89,17 +89,22 @@ def main(argv: list[str] | None = None) -> int:
 
             restart_for_saved_path(given, args.stir_path)  # does not return if the saved STIR needs a library path
             from .app import launch  # imported here so --help works without Qt
+            from .view.display import NoDisplayError
         except ImportError:
             restart_without_library_path(given)  # does not return if that library path is the cause
             raise
-        return launch(
-            args.filename or args.path,
-            stir_path=args.stir_path,
-            demo=args.demo,
-            theme=args.theme,
-            restart_on_save=True,
-            cache_bytes=args.cache_size * (1 << 20),
-        )
+        try:
+            return launch(
+                args.filename or args.path,
+                stir_path=args.stir_path,
+                demo=args.demo,
+                theme=args.theme,
+                restart_on_save=True,
+                cache_bytes=args.cache_size * (1 << 20),
+            )
+        except NoDisplayError as exc:
+            print(exc, file=sys.stderr)
+            return 1
 
 
 if __name__ == "__main__":
