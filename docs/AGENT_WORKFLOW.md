@@ -123,9 +123,16 @@ This is a public repository, so anyone can open an issue or a pull request.
 - **Pull requests that change the agent workflows** are reviewed by `main`'s copy of them, so the change
   itself is not in use yet. A draft made ready after CI has finished is the exception: the Claude action refuses
   to run a changed copy, and the review says so. Look at all of those by hand as well.
-- **Agents cannot merge.** The review agent has read-only tools. `gh pr merge` and `gh api` are blocked
-  for the agents that write, and the Claude GitHub App cannot change `.github/workflows/`. Branch
-  protection on `main` is the hard limit: without it, an agent with a push token could reach `main`.
+- **The review agent can only read files**, in the checkout and, for a fork, in the copy of its files. It has no
+  shell, because even `git log` can write files (`--output=.git/config`), and git runs commands that its
+  configuration names. The workflow writes the change, its commits and the logs of failed CI to files for it,
+  and redacts anything that looks like a token from the review it posts.
+- **The README agent** can edit only `README.md` and the Markdown files in `docs/`. The only command it is
+  given is a script that commits those, pushes them to its own branch and opens the pull request. Claude Code
+  itself also allows simple commands that only read, such as `ls` and `cat`, but `git` is blocked.
+- **Agents cannot merge.** `gh pr merge` and `gh api` are blocked for the implement and fix agents, and the
+  Claude GitHub App cannot change `.github/workflows/`. Branch protection on `main` is the hard limit:
+  without it, an agent with a push token could reach `main`.
 - **Tool lists are a guard rail, not a sandbox.** The implement and fix agents run the project's tests,
   so they execute the code they write. Their limits are the token's scope, branch protection and your
   approval of the plan.
