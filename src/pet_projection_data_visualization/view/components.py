@@ -253,11 +253,6 @@ class Switch(QtWidgets.QCheckBox):
 _SpinPart = QtWidgets.QStyle.SubControl
 
 
-def _all_selected(line: QtWidgets.QLineEdit) -> bool:
-    """Is the whole text selected, so that the next key replaces it?"""
-    return line.hasSelectedText() and line.selectedText() == line.text()
-
-
 class SpinBox(QtWidgets.QSpinBox):
     """A spin box with small chevrons for its buttons (Fusion draws broken lines once a stylesheet gives the
     box a border, and a stylesheet can only draw arrows from image files).
@@ -285,18 +280,18 @@ class SpinBox(QtWidgets.QSpinBox):
         typing = self.hasFocus() and line.isModified()
         if typing and (lo, hi, value) == (self.minimum(), self.maximum(), self.value()):
             return
-        typed, cursor, all_selected = line.text(), line.cursorPosition(), _all_selected(line)
+        text, cursor = line.text(), line.cursorPosition()
         start, length = line.selectionStart(), line.selectionLength()
         self.setRange(lo, hi)
         self.setValue(value)
         if typing:  # setValue replaced the text
-            line.setText(typed)
+            line.setText(text)
             line.setCursorPosition(cursor)
             if length:
                 line.setSelection(start, length)
             line.setModified(True)
-        elif all_selected:
-            line.selectAll()  # the user is about to type over it
+        elif self.hasFocus() and line.text() != text:
+            line.selectAll()  # the next key replaces the number, instead of adding to one that has just changed
 
     @override
     def event(self, event: QtCore.QEvent) -> bool:
@@ -858,8 +853,8 @@ class NumberEdit(QtWidgets.QLineEdit):
     A ``QDoubleSpinBox`` has a fixed number of decimals, so small values (normalisation factors,
     scatter estimates) would display as zero. ``valueEdited(float)`` fires when the user commits a
     valid number (Enter or focus-out); invalid text is put back to the last shown value.
-    ``set_value`` updates the text without firing ``valueEdited``. The text stays as it is from the moment the user
-    clicks into it until Enter or focus-out; only a box whose whole text is selected, ready to be typed over, follows.
+    ``set_value`` updates the text without firing ``valueEdited``; while the user types, the text stays, and
+    the new value is what invalid text is put back to.
     """
 
     valueEdited = QtCore.Signal(float)
@@ -872,36 +867,23 @@ class NumberEdit(QtWidgets.QLineEdit):
 
     def set_value(self, value: float) -> None:
         self._value_text = format_number(value)
-        if not self.hasFocus() or (_all_selected(self) and not self.isModified()):  # else the user edits the text
+        if not (self.hasFocus() and self.isModified()):
             self._show_value()
 
     def _show_value(self) -> None:
+        self.setModified(False)
         self._text_before = self._value_text
+        if self.text() == self._value_text:
+            return
         silently(self, lambda: self.setText(self._value_text))
         if self.hasFocus():
-            self.selectAll()  # the next key replaces it
-
-    @override
-    def focusInEvent(self, event: QtGui.QFocusEvent) -> None:
-        super().focusInEvent(event)
-        if event.reason() != QtCore.Qt.FocusReason.PopupFocusReason:  # the context menu closed: go on as before
-            self.selectAll()  # as Tab does, also when the window becomes active again; a click then sets the cursor
-
-    @override
-    def focusOutEvent(self, event: QtGui.QFocusEvent) -> None:
-        super().focusOutEvent(event)  # takes what was typed
-        if not self.hasFocus() and not self.isModified() and self.text() == self._text_before:
-            self._show_value()  # the value may have changed since the user clicked into the box
+            self.selectAll()  # the next key replaces the number, instead of adding to one that has just changed
 
     def _commit(self) -> None:
         text = self.text().strip()
         value = parse_number(text)
-        # retyping the level of now changes nothing; retyping the one before it, still in the box, asks for that one
-        unchanged = self._value_text if self.isModified() else self._text_before
-        if text == unchanged or value is None:
+        if text == self._text_before or value is None:  # focus-out without an edit, or not a number
             self._show_value()
             return
         self.setModified(False)  # typing is done: the answer to valueEdited is shown
-        if self.hasFocus():
-            self.selectAll()
         self.valueEdited.emit(value)

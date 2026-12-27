@@ -109,20 +109,44 @@ def test_a_step_between_selecting_and_typing_a_level(win: ViewerWindow):
 
 
 @pytest.mark.parametrize("clicks", [1, 2])  # the second selects a part of the number
-def test_playback_leaves_a_level_box_alone_that_was_clicked_into(win: ViewerWindow, clicks):
+def test_typing_replaces_a_level_that_changed_after_a_click_into_the_box(win: ViewerWindow, clicks):
     pane, high = win.vm.pane, win.level_edits["high"]
     _play(win, "tof")
-    high.setFocus()
-    win.pages.setFocus()  # from here on Qt reports no end of editing until the text changes
     click = QTest.mouseClick if clicks == 1 else QTest.mouseDClick
     click(high, QtCore.Qt.MouseButton.LeftButton, pos=QtCore.QPoint(16, high.height() // 2))
-    before = high.text(), high.cursorPosition(), high.selectedText()
-    assert before[2] != before[0]
+    assert high.selectedText() != high.text()
     pane.tick()
-    assert (high.text(), high.cursorPosition(), high.selectedText()) == before
-    win.pages.setFocus()  # nothing typed: the box follows again
-    assert pane.level_mode is LevelMode.ADAPTIVE
-    assert float(high.text()) == pytest.approx(need(pane.levels)[1], rel=1e-5) != float(before[0])
+    assert float(high.text()) == pytest.approx(need(pane.levels)[1], rel=1e-5)  # nothing typed: the box follows
+    QTest.keyClicks(high, "2")
+    assert high.text() == "2"
+
+
+def test_typing_replaces_an_axis_number_that_changed_after_a_click_into_the_box(win: ViewerWindow):
+    pane, box = win.vm.pane, win.dim_controls["axial"]._spin
+    pane.set_value("axial", 1)
+    box.setFocus()
+    box.lineEdit().deselect()
+    pane.set_value("segment", 1)  # its own number stays: the cursor does too
+    assert not box.lineEdit().hasSelectedText()
+    _play(win, "axial")
+    pane.tick()
+    assert box.text() == "2"
+    QTest.keyClicks(box, "1")
+    assert box.text() == "1"
+
+
+@pytest.mark.parametrize("moved_by", ["click", "Tab"])
+def test_a_level_box_entered_from_a_half_typed_axis_box_shows_the_new_slice(win: ViewerWindow, moved_by):
+    """The slice is read while the focus moves."""
+    pane, high = win.vm.pane, win.level_edits["high"]
+    before = high.text()
+    _start_typing(win.dim_controls["axial"]._spin, "1")
+    if moved_by == "click":
+        QTest.mouseClick(high, QtCore.Qt.MouseButton.LeftButton)
+    else:
+        high.setFocus(QtCore.Qt.FocusReason.TabFocusReason)
+    assert _selected(win, "axial") == 1
+    assert float(high.text()) == pytest.approx(need(pane.levels)[1], rel=1e-5) != float(before)
 
 
 @pytest.mark.parametrize("typed", ["", "250"])
@@ -167,22 +191,14 @@ def test_a_step_between_selecting_and_typing_an_axis_number(win: ViewerWindow, f
     assert _selected(win, "axial") == 5
 
 
-def test_retyping_the_level_in_the_box_locks_it_when_the_levels_have_moved_on(win: ViewerWindow):
-    pane, high = win.vm.pane, win.level_edits["high"]
-    _play(win, "tof")
-    number = high.text()
-    QTest.mouseClick(high, QtCore.Qt.MouseButton.LeftButton)
-    pane.tick()
-    _start_typing(high, number)
-    _enter(win, high)
-    assert pane.level_mode is LevelMode.LOCKED and need(pane.levels)[1] == float(number)
-
-
 def test_retyping_the_level_of_now_changes_nothing(win: ViewerWindow):
     high = win.level_edits["high"]
     _start_typing(high, high.text())
     _enter(win, high)
     assert win.vm.pane.level_mode is LevelMode.ADAPTIVE
+    _play(win, "tof")
+    win.vm.pane.tick()  # typing is done: the box follows
+    assert float(high.text()) == pytest.approx(need(win.vm.pane.levels)[1], rel=1e-5)
 
 
 def test_the_context_menu_leaves_the_cursor_where_it_was(win: ViewerWindow):
