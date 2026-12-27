@@ -119,7 +119,9 @@ class _Rendered:
     stats: SliceStats
 
 
-_LARGEST_VALUE = float(np.finfo(np.float32).max)  # of a pixel, about 3.4e38
+# Of a level, in data units: the largest pixel value (about 3.4e38), and a little more because rounding and
+# ``_min_span`` can put the levels of such a pixel just above it
+_LARGEST_VALUE = float(np.finfo(np.float32).max) * (1 + 1e-4)
 
 
 @dataclass(frozen=True)

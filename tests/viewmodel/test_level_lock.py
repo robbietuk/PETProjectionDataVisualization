@@ -6,6 +6,7 @@ import pytest
 
 from fakes import CountingSource, non_tof_source, one_value_at_axial_0, small_demo
 from helpers import as_is, need
+from pet_projection_data_visualization.sources import ArraySource
 from pet_projection_data_visualization.viewmodel import (
     LEVEL_MODE_OPTIONS,
     ImageType,
@@ -224,7 +225,7 @@ def test_levels_locked_in_log_scale_come_back_exactly():
 @pytest.mark.parametrize(
     ("log_display", "low", "high"),
     [
-        (True, 0.0, 88.8),  # just beyond float32 in counts
+        (True, 0.0, 88.73),  # just beyond float32 in counts
         (True, 0.0, 1000.0),  # beyond float64 too
         (True, -1e308, 1.0),
         (False, 0.0, 1e39),
@@ -256,6 +257,20 @@ def test_the_largest_levels_stay_finite_and_editable_in_both_scales(log_display:
     vm.pane.set_log_display(True)
     vm.pane.set_level_bounds(low=0.5)  # the other level is still accepted
     assert need(vm.pane.levels)[0] == 0.5
+
+
+@pytest.mark.parametrize("constant", [False, True])
+@pytest.mark.parametrize("log_display", [False, True])
+def test_min_can_be_typed_when_the_data_reaches_the_largest_value(log_display: bool, constant: bool):
+    data = np.full((4, 3, 5), np.finfo(np.float32).max if constant else 1.0, dtype=np.float32)
+    data[:, 0, 0] = np.finfo(np.float32).max
+    vm = make_vm(ArraySource({0: data}))
+    vm.pane.set_log_display(log_display)
+    vm.pane.set_level_bounds(low=0.5)
+    assert need(vm.pane.levels)[0] == 0.5 and vm.pane.level_mode is LevelMode.LOCKED
+    vm.pane.set_log_display(not log_display)
+    vm.pane.set_level_bounds(low=0.25)  # the other level was mapped, and rounded
+    assert need(vm.pane.levels)[0] == 0.25
 
 
 def test_negative_locked_levels_still_give_a_valid_log_range():
