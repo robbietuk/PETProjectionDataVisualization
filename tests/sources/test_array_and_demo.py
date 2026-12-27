@@ -196,7 +196,7 @@ _NPZ = _saved(np.savez, segment_0=np.ones((2, 3, 4), np.float32))
     ],
 )
 def test_a_file_that_is_not_what_its_name_says_is_called_that(tmp_path, name, content):
-    """numpy says "pickled data" for most of these, and how to load it unsafely."""
+    """numpy says "pickled data" for some of these, and how to load it unsafely."""
     (tmp_path / name).write_bytes(content)
     with pytest.raises(ValueError, match=rf"^{name} is not a numpy {name[-4:]} file, or it is damaged$"):
         ArraySource.from_file(tmp_path / name)
