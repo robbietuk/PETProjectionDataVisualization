@@ -27,6 +27,34 @@ def standard_segment_sequence(num_segments: int) -> list[int]:
     return seq[:num_segments]
 
 
+_MAX_EXACT_COUNT = 2**24  # float32 holds every whole number up to here
+
+
+def _rounds_large_counts(original: npt.NDArray[np.generic], converted: npt.NDArray[np.float32]) -> bool:
+    """Did the conversion to float32 change a value beyond ``_MAX_EXACT_COUNT``?
+
+    Smaller values with decimals are rounded too, but by far less than one count. Values that became
+    infinite are not rounded, so they do not count here.
+    """
+    dtype = original.dtype
+    if dtype.kind not in "iuf" or np.can_cast(dtype, np.float32):
+        return False
+    # float32 can round an integer up to one more than its type holds, which cannot be converted back
+    limit = float(np.iinfo(dtype.str).max) if dtype.kind in "iu" else np.inf
+    for index in np.ndindex(converted.shape[:2]):  # one TOF bin and view at a time, to need little extra memory
+        before, after = original[index], converted[index]
+        large = np.isfinite(after) & (np.abs(after) >= _MAX_EXACT_COUNT)
+        if not large.any():
+            continue
+        exact, rounded = before[large], after[large]
+        too_large = rounded >= limit
+        back = np.where(too_large, 0, rounded).astype(dtype)
+        beyond = (exact > _MAX_EXACT_COUNT) | (exact < -_MAX_EXACT_COUNT)
+        if np.any(beyond & (too_large | (back != exact))):
+            return True
+    return False
+
+
 class ArraySource:
     """Projection data held in numpy arrays.
 
@@ -41,13 +69,16 @@ class ArraySource:
         if not segments:
             raise ValueError("need at least one segment")
         self._data: dict[int, npt.NDArray[np.float32]] = {}
-        for seg, arr in segments.items():
-            arr = np.asarray(arr, dtype=np.float32)
+        rounded = False
+        for seg, values in segments.items():
+            original = np.asarray(values)
+            arr = np.asarray(original, dtype=np.float32)
             if arr.ndim == 3:
                 arr = arr[np.newaxis]
             if arr.ndim != 4:
                 raise ValueError(f"segment {seg}: expected 3D or 4D array, got {arr.ndim}D")
             self._data[int(seg)] = arr
+            rounded = rounded or _rounds_large_counts(original.reshape(arr.shape), arr)
 
         keys = sorted(self._data)
         ref = self._data[keys[0]]
@@ -58,6 +89,9 @@ class ArraySource:
                     f"segment {seg} has shape {a.shape}, inconsistent with segment {keys[0]} {ref.shape} "
                     "(TOF bins, views and tangential positions must match)"
                 )
+        extra = dict(extra or {})
+        if rounded:
+            extra["rounded"] = f"some counts above {_MAX_EXACT_COUNT:,}"
         n_tof, n_view, _, n_tang = (int(n) for n in ref.shape)
         self.info = ProjDataInfo(
             name=name,
@@ -71,7 +105,7 @@ class ArraySource:
             axial_ranges={s: (0, self._data[s].shape[2] - 1) for s in keys},
             min_tof=0,
             max_tof=n_tof - 1,
-            extra=dict(extra or {}),
+            extra=extra,
         )
         if keys != list(range(keys[0], keys[-1] + 1)):
             raise ValueError(f"segment numbers must be contiguous, got {keys}")
@@ -102,7 +136,7 @@ class ArraySource:
         ``axial_counts`` gives the number of axial positions of each segment in that same order;
         ``segment_numbers`` overrides the order (needed only for non-symmetric segment ranges).
         """
-        arr = np.asarray(data, dtype=np.float32)
+        arr = np.asarray(data)  # __init__ converts it to float32, and notes counts that this rounds
         if arr.ndim == 3:
             arr = arr[np.newaxis]
         if arr.ndim != 4:
@@ -122,7 +156,7 @@ class ArraySource:
                 f"axial counts add up to {sum(counts)} sinograms, but the array has "
                 f"{arr.shape[1]} (shape {arr.shape}: expected (tof, sinograms, views, tangential))"
             )
-        segments: dict[int, npt.NDArray[np.float32]] = {}
+        segments: dict[int, npt.NDArray[np.generic]] = {}
         start = 0
         for seg, n in zip(segs, counts, strict=True):
             # (tof, axial, view, tang) -> (tof, view, axial, tang)

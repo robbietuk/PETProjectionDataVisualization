@@ -123,6 +123,8 @@ first release, everything under Unreleased below is the work since the viewer wa
 
 - The number boxes for the segment, axial position, view, tangential position and TOF bin show their number
   again with PySide6 6.11.3 and 6.12.0, where they were empty (#214).
+- The *Data set* panel says when counts above 16,777,216 (2^24) in a numpy file or array are rounded because the
+  viewer shows 32-bit values; they used to be rounded without a word (#170).
 
 These came out of two independent code reviews, before the split from STIR:
 
