@@ -313,6 +313,16 @@ def test_the_kept_tof_profile_is_replaced_when_what_it_shows_changes():
     assert need(pane.tof_profile).y == tuple(need(pane._dataset).tof_profile(**_lor(pane, row, col))) != first.y
 
 
+def test_the_tof_profile_comes_back_when_it_is_shown_again():
+    pane, _ = _pane_without_cache_room()
+    pane.hover_at(*_centre(pane)[0])
+    before = need(pane.tof_profile)
+    pane.set_show_tof_profile(False)
+    assert pane.tof_profile is None
+    pane.set_show_tof_profile(True)
+    assert pane.tof_profile == before
+
+
 def test_a_frozen_tof_profile_says_when_the_image_moves_to_another_slice():
     pane, _ = _pane_without_cache_room()
     pane.set_tof_mode(TofDisplay.SUM)
