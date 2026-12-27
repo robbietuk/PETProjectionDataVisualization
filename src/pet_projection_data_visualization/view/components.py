@@ -896,7 +896,9 @@ class NumberEdit(QtWidgets.QLineEdit):
     def _commit(self) -> None:
         text = self.text().strip()
         value = parse_number(text)
-        if text == self._text_before or value is None:  # Enter or focus-out without an edit, or not a number
+        # retyping the level of now changes nothing; retyping the one before it, still in the box, asks for that one
+        unchanged = self._value_text if self.isModified() else self._text_before
+        if text == unchanged or value is None:
             self._show_value()
             return
         self.setModified(False)  # typing is done: the answer to valueEdited is shown

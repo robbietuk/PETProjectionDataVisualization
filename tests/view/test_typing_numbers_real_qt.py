@@ -167,11 +167,41 @@ def test_a_step_between_selecting_and_typing_an_axis_number(win: ViewerWindow, f
     assert _selected(win, "axial") == 5
 
 
-@pytest.mark.parametrize("typed", ["-", "unchanged"])
-def test_a_level_box_left_without_a_new_number_shows_the_level_of_now(win: ViewerWindow, typed):
+def test_retyping_the_level_in_the_box_locks_it_when_the_levels_have_moved_on(win: ViewerWindow):
     pane, high = win.vm.pane, win.level_edits["high"]
     _play(win, "tof")
-    _start_typing(high, high.text() if typed == "unchanged" else typed)
+    number = high.text()
+    QTest.mouseClick(high, QtCore.Qt.MouseButton.LeftButton)
+    pane.tick()
+    _start_typing(high, number)
+    _enter(win, high)
+    assert pane.level_mode is LevelMode.LOCKED and need(pane.levels)[1] == float(number)
+
+
+def test_retyping_the_level_of_now_changes_nothing(win: ViewerWindow):
+    high = win.level_edits["high"]
+    _start_typing(high, high.text())
+    _enter(win, high)
+    assert win.vm.pane.level_mode is LevelMode.ADAPTIVE
+
+
+def test_the_context_menu_leaves_the_cursor_where_it_was(win: ViewerWindow):
+    high = win.level_edits["high"]
+    _start_typing(high, "25")
+    QTest.keyClick(high, Key.Key_Left)
+    menu = high.createStandardContextMenu()
+    menu.popup(high.mapToGlobal(high.rect().center()))
+    assert menu.isVisible()
+    menu.close()
+    menu.deleteLater()
+    QTest.keyClicks(high, "5")
+    assert high.text() == "255"
+
+
+def test_a_level_box_left_without_a_number_shows_the_level_of_now(win: ViewerWindow):
+    pane, high = win.vm.pane, win.level_edits["high"]
+    _play(win, "tof")
+    _start_typing(high, "-")
     pane.tick()
     win.pages.setFocus()
     assert pane.level_mode is LevelMode.ADAPTIVE
@@ -319,3 +349,15 @@ def test_closing_does_not_read_the_typed_slice(win: ViewerWindow, asked: list[tu
     win.close()
     assert not win._step_timer.isActive() and asked == []
     assert row._spin.value() == row._slider.value() == _selected(win, "axial") != 2
+
+
+@pytest.mark.parametrize("typing", [False, True])
+def test_space_plays_in_a_window_that_is_shown_again(win: ViewerWindow, app: QtWidgets.QApplication, typing):
+    if typing:
+        _start_typing(win.dim_controls["axial"]._spin, "2")
+    win.close()
+    win.show()
+    win.activateWindow()
+    app.processEvents()
+    QTest.keyClick(need(win.focusWidget()), Key.Key_Space)
+    assert win.vm.pane.playing

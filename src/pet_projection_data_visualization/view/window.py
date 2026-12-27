@@ -624,10 +624,12 @@ class ViewerWindow(QtWidgets.QMainWindow):
         # final (launch then destroys the window), so do not emit it for a close that is refused.
         self.closed.emit()
         self._take_waiting_steps()  # dropped
-        if (focus := self.focusWidget()) is not None:
+        focus = self.focusWidget()
+        if isinstance(focus, (QtWidgets.QLineEdit, QtWidgets.QAbstractSpinBox)):
             focus.clearFocus()  # takes a number still being typed: the speed is saved below,
             if self._take_waiting_steps() is not None:  # and a slice must not be read once the window is closed
                 self._paint_rows()  # the box shows the slice on screen again, for a window that is shown again
+            self.pages.setFocus()  # and Space plays there, instead of pressing a button
         self.vm.pane.stop_playing()  # a closed window is only hidden: its timer would go on reading slices
         self._was_closed = True
         if self.load_message_dialog is not None:
