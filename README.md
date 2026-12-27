@@ -210,6 +210,12 @@ launch(demo=True)                                # the synthetic demo
 launch("my_sinogram.hs", stir_path="/opt/stir/python", theme="light")
 ```
 
+**To make an in-memory object like one you already have, copy it** with `stir.ProjDataInMemory(proj_data)`. This copies the
+counts too, and `fill` replaces them. An object made with
+`stir.ProjDataInMemory(proj_data.get_exam_info(), proj_data.get_proj_data_info())` works only as long as `proj_data`
+exists: once `proj_data` is deleted or goes out of scope, using the new object can crash Python, with or
+without the viewer. Keeping only the result of `get_proj_data_info()` does not help. This was seen with STIR 6.5.
+
 ### numpy layout
 
 Two `.npz` layouts are accepted, plus `.npy`:
@@ -330,8 +336,8 @@ stir module ─▶ stir_interface ─▶ model ◀─ viewmodel ◀─ view (PyS
 | `model/` | numpy only | `ProjDataInfo`, immutable `Selection`, `ProjDataset` (slices, TOF reduction, caches, stats), line profiles through a slice (`profiles.py`) |
 | `sources/` | model | numpy `.npy/.npz` source, synthetic TOF demo, `make_source` |
 | `stir_interface/` | model, `stir` | `StirGateway`/`StirProjDataHandle` protocols, `SwigStirGateway` (the only file importing `stir`), `StirProjDataSource` adapter |
-| `viewmodel/` | model | `ViewerViewModel` (files, title, status, errors) owning a `ProjectionPaneViewModel` (`vm.pane`: everything about the data set on screen): observable properties + command methods, formatting, playback steps (`playback.py`), what the profile plots read (`profiles.py`), the readout's corner (`readout.py`), the settings remembered between sessions; shared `ChoiceOptions` and `BindingRegistry`; no Qt |
-| `view/` | viewmodel, Qt | `ViewerWindow` arranges the icon rail (`rail.py`), the self-contained `ProjectionDataPane` (`pane.py`: image, colour bar, readout, profile plots) and the slice toolbar, built from reusable `components`; `theme` (colour scheme) is Qt-free; knows nothing about sources or STIR |
+| `viewmodel/` | model | `ViewerViewModel` (files, title, status, errors) owning a `ProjectionPaneViewModel` (`vm.pane`: everything about the data set on screen): observable properties + command methods, formatting, playback steps (`playback.py`), what the profile plots read (`profiles.py`), the settings remembered between sessions; shared `ChoiceOptions` and `BindingRegistry`; no Qt |
+| `view/` | viewmodel, Qt | `ViewerWindow` arranges the icon rail (`rail.py`), the self-contained `ProjectionDataPane` (`pane.py`: image, colour bar, readout, profile plots) and the slice toolbar, built from reusable `components`; `theme` (colour scheme) and `readout` (the readout's corner) are Qt-free; knows nothing about sources or STIR |
 | `app.py` | everything | composition root: wires loader, demo data, the STIR probe, view model, window and the `QSettings` file |
 
 The guardlint rules in `lint/mvvm_rules.py` and `tests/test_architecture.py` enforce these import rules, and the rules

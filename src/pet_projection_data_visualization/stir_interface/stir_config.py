@@ -22,12 +22,14 @@ the install prefix itself, or a conda environment; ``locate_stir`` works out whi
 from __future__ import annotations
 
 import enum
+import errno
 import json
 import os
 import posixpath
 import re
 import subprocess
 import sys
+import uuid
 import warnings
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -86,14 +88,34 @@ class ResolvedStirPath:
 
 
 # Paths the user gives. pathlib would change what these do: Path.resolve() follows links, so another folder would be
-# used and saved; Path.expanduser() raises for an unknown user; Path.is_dir() and is_file() raise for a folder that
-# may not be read (before Python 3.14).
+# used and saved; Path.expanduser() raises for an unknown user, and also rewrites the rest of the path; Path.is_dir()
+# and is_file() raise for a folder that may not be read and for a path that is too long (before Python 3.14).
+def expand_home(path: str) -> str:
+    return os.path.expanduser(path)  # noqa: PTH111 - see above
+
+
 def absolute_path(path: str) -> str:
-    return os.path.abspath(os.path.expanduser(path))  # noqa: PTH100, PTH111 - see above
+    return os.path.abspath(expand_home(path))  # noqa: PTH100 - see above
 
 
 def is_dir(path: str) -> bool:
     return os.path.isdir(path)  # noqa: PTH112 - see above
+
+
+def is_file(path: Path) -> bool:
+    return os.path.isfile(path)  # noqa: PTH113 - see above
+
+
+def is_too_long(path: str) -> bool:
+    """Whether the file system refuses ``path`` for its length (Windows reports it as a missing folder)."""
+    try:
+        os.stat(path)  # noqa: PTH116 - see above
+    except OSError as exc:
+        return exc.errno == errno.ENAMETOOLONG
+    # guardlint: ignore[exceptions/no-silent-fallback] the caller then reports a missing folder
+    except ValueError:  # a null character in the path
+        return False
+    return False
 
 
 def current_python() -> str:
@@ -193,9 +215,13 @@ def save_path(stir_path: str, file: Path | None = None, needs_library_path: bool
     # write to the file that a link points to; replacing the link would cut it off from, say, a dotfiles folder
     target = Path(os.path.realpath(file))
     target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.with_name(target.name + ".tmp")
-    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    tmp.replace(target)  # atomic: a crash never leaves half a file
+    # a name of its own: another viewer may be saving at the same moment
+    tmp = target.with_name(f"{target.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        tmp.replace(target)  # atomic: a crash never leaves half a file
+    finally:
+        tmp.unlink(missing_ok=True)  # still there only if the save failed
     return file
 
 
@@ -203,7 +229,7 @@ def save_path(stir_path: str, file: Path | None = None, needs_library_path: bool
 def has_stir(folder: Path) -> bool:
     """Whether ``import stir`` with ``folder`` on ``sys.path`` finds a ``stir`` module there."""
     # a bare directory called "stir" (e.g. a conda environment) would import as an empty namespace package
-    return (folder / "stir" / "__init__.py").is_file() or (folder / "stir.py").is_file()
+    return is_file(folder / "stir" / "__init__.py") or is_file(folder / "stir.py")
 
 
 def locate_stir(path: str) -> StirLocation:
@@ -218,11 +244,14 @@ def locate_stir(path: str) -> StirLocation:
             return StirLocation(str(p), str(p.parents[up]))
         return StirLocation(str(p), str(p.parent))
     site = f"python{current_python()}"
+    lib = p / "lib"
+    # glob() raises for a path that is too long (before Python 3.13)
+    other_pythons = sorted(lib.glob("python3.*/site-packages")) if is_dir(str(lib)) else []
     for candidate in (
         p / "python",
         p / "lib" / site / "site-packages",
         p / "Lib" / "site-packages",
-        *sorted(p.glob("lib/python3.*/site-packages")),
+        *other_pythons,
     ):
         if has_stir(candidate):
             return StirLocation(str(candidate), str(p))
@@ -418,6 +447,8 @@ def check_stir(
         return StirCheck(False, "Choose the folder where STIR is installed.")
     plat = sys.platform if platform is None else platform
     location = locate_stir(text)
+    if is_too_long(location.python_dir):
+        return StirCheck(False, "This path is too long. Choose the folder where STIR is installed.")
     if not is_dir(location.python_dir):
         return StirCheck(False, f"This folder doesn't exist: {location.python_dir}")
     if not has_stir(Path(location.python_dir)):
@@ -563,22 +594,26 @@ class StirSetupActions:
         self._restart_without = restart_without
         self._config_file = config_file
         self._needs_library_path: str | None = None  # the last tested path that does
+        self.python_version = current_python()
 
     def initial_path(self) -> str:
         return self.stir_path or os.environ.get(ENV_VAR) or load_saved_path(self._config_file) or ""
 
     def test(self, path: str) -> StirCheck:
+        path = expand_home(path)
         check = check_stir(path)
         self._needs_library_path = path if check.needs_library_path else None
         return check
 
     def save(self, path: str) -> str:
+        path = expand_home(path)
         return str(save_path(path, self._config_file, needs_library_path=path == self._needs_library_path))
 
     def apply(self, path: str, file: str) -> str | None:
         """Use ``path`` from now on. Where the library path of this process does not fit it, restart (this does
         not return), or return what the user has to do if that is not possible. Otherwise the caller loads
         ``file`` again."""
+        path = expand_home(path)
         self.stir_path = path  # beats a wrong --stir-path or $STIR_PYTHON_PATH in this session
         location = locate_stir(path)
         args = [

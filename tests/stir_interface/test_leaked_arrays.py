@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from fakes import FakeArray, FakeProjData, make_fake_stir
+from pet_projection_data_visualization.stir_interface import leaked_arrays
 from pet_projection_data_visualization.stir_interface.leaked_arrays import ArrayReader, returns_leaked_arrays
 from pet_projection_data_visualization.stir_interface.swig_gateway import SwigStirGateway
 
@@ -22,6 +23,32 @@ def leaky(dtype=np.float32):
     return out
 
 
+def stirs(function):
+    """``function`` as the ``as_array`` of an object whose class is STIR's own."""
+
+    def as_array(self):
+        return function()
+
+    as_array.__module__ = "stir"
+    return type("FloatArray3D", (), {"__module__": "stir", "as_array": as_array})().as_array
+
+
+@pytest.fixture
+def given_back(monkeypatch) -> list[object]:
+    """What the reader gives a reference of back. It is only recorded: doing it wrongly would crash the tests."""
+    recorded: list[object] = []
+    monkeypatch.setattr(leaked_arrays, "_give_back", recorded.append)
+    return recorded
+
+
+class KeepsItsLastArray:
+    """Looks like the leak: each call returns another array, with one reference more than a new one has."""
+
+    def as_array(self):
+        self.last = np.ones((2, 3), np.float32)
+        return self.last
+
+
 def test_leaked_arrays_are_freed_and_correct():
     reader, arrays = ArrayReader(), []
 
@@ -31,7 +58,7 @@ def test_leaked_arrays_are_freed_and_correct():
         return out
 
     for _ in range(3):
-        got = reader.read(as_array)
+        got = reader.read(stirs(as_array))
         np.testing.assert_array_equal(got, [[0, 1, 2], [3, 4, 5]])
         del got
     assert len(arrays) == 5 and all(a() is None for a in arrays)  # two of them in the trial
@@ -45,7 +72,7 @@ def test_a_leaked_array_of_another_type_is_freed_after_conversion():
         freed.append(weakref.ref(out))
         return out
 
-    got = ArrayReader().read(as_array)
+    got = ArrayReader().read(stirs(as_array))
     assert got.dtype == np.float32 and got[1, 2] == 5 and all(a() is None for a in freed)
 
 
@@ -60,7 +87,7 @@ def test_a_failing_trial_does_not_fail_the_read():
         freed.append(weakref.ref(out))
         return out
 
-    got = ArrayReader().read(as_array, trial=broken)
+    got = ArrayReader().read(stirs(as_array), trial=broken)
     assert got.dtype == np.float32
     del got
     assert len(freed) == 3 and all(a() is None for a in freed)
@@ -73,7 +100,7 @@ def test_correct_arrays_are_left_alone():
     assert not returns_leaked_arrays(as_array)
     reader, made = ArrayReader(), []
     for _ in range(3):
-        got = reader.read(as_array)
+        got = reader.read(stirs(as_array))
         same = np.ones((2, 3), np.float32)
         made.append((sys.getrefcount(got), sys.getrefcount(same)))
         np.testing.assert_array_equal(got, same)
@@ -86,18 +113,80 @@ def test_arrays_that_someone_else_holds_are_left_alone():
     before = sys.getrefcount(kept)
     reader = ArrayReader()
     for _ in range(5):
-        reader.read(FakeArray(kept).as_array)
+        reader.read(stirs(lambda: kept))
     after = sys.getrefcount(kept)  # counted outside the assert, which adds some itself
     assert after == before
 
     leaking = ArrayReader()
-    leaking.read(leaky)  # the trial shows the fault ...
-    leaking.read(lambda: np.ones(3, np.float32))  # ... but this array has nothing to give back
+    leaking.read(stirs(leaky))  # the trial shows the fault ...
+    leaking.read(stirs(lambda: np.ones(3, np.float32)))  # ... but this array has nothing to give back
     held = [np.ones(3, np.float32)] * 3
     before = sys.getrefcount(held[0])
-    leaking.read(lambda: held[0])
+    leaking.read(stirs(lambda: held[0]))
     after = sys.getrefcount(held[0])
     assert after == before
+
+
+def test_an_object_that_keeps_its_last_array_is_left_alone(given_back):
+    keeper, reader = KeepsItsLastArray(), ArrayReader()
+    for _ in range(3):
+        np.testing.assert_array_equal(reader.read(keeper.as_array), np.ones((2, 3)))
+    assert not given_back
+
+
+def test_only_arrays_from_stirs_own_as_array_are_given_back(given_back):
+    """Also once STIR's own arrays have shown the fault, and for a class built on one of STIR's."""
+    reader = ArrayReader()
+    reader.read(stirs(np.empty(1).copy))  # no fault here, so nothing is given back ...
+    assert not given_back
+    reader = ArrayReader()
+    reader.read(stirs(leaky))  # ... and here there is: two arrays of the trial and the one that was read
+    assert len(given_back) == 3
+
+    class Derived(type(stirs(leaky).__self__)):
+        as_array = KeepsItsLastArray.as_array
+
+    reader.read(Derived().as_array)
+    reader.read(KeepsItsLastArray().as_array)
+    keeper = KeepsItsLastArray()
+    reader.read(lambda: keeper.as_array())
+    assert len(given_back) == 3
+
+
+def test_a_read_that_is_not_stirs_does_not_decide_for_stirs_own(given_back):
+    reader = ArrayReader()
+    reader.read(KeepsItsLastArray().as_array)
+    reader.read(stirs(leaky))
+    assert len(given_back) == 3
+
+
+def test_a_trial_that_is_not_stirs_is_not_used(given_back):
+    ArrayReader().read(stirs(lambda: np.ones(3, np.float32)), trial=lambda: KeepsItsLastArray().as_array)
+    assert not given_back
+
+
+@pytest.mark.parametrize("leaks", [False, True])
+def test_the_first_segment_is_copied_only_once(monkeypatch, leaks):
+    """The trial at the first read copies a sinogram twice, not the whole segment, which can be very large."""
+    pd, copies = FakeProjData(), []
+
+    class Counting(FakeArray):
+        def as_array(self):
+            copies.append(self._a.ndim)
+            out = self._a.copy()
+            if leaks:
+                ctypes.pythonapi.Py_IncRef(ctypes.py_object(out))
+            return out
+
+        as_array.__module__ = "stir"
+
+        def get_sinogram(self, axial):
+            return Counting(self._a[:, axial, :])
+
+    monkeypatch.setattr(pd, "get_segment_by_view", lambda segment, tof=0: Counting(pd.data[(segment, tof)]))
+    handle = SwigStirGateway(stir_module=make_fake_stir(pd)).wrap(pd)
+    np.testing.assert_array_equal(handle.read_segment(0, 0), pd.data[(0, 0)])
+    assert copies.count(3) == 1
 
 
 def test_the_gateway_frees_segments_and_sinograms(monkeypatch):
@@ -109,6 +198,8 @@ def test_the_gateway_frees_segments_and_sinograms(monkeypatch):
             ctypes.pythonapi.Py_IncRef(ctypes.py_object(out))
             freed.append(weakref.ref(out))
             return out
+
+        as_array.__module__ = "stir"
 
         def get_sinogram(self, axial):
             return Leaky(self._a[:, axial, :])

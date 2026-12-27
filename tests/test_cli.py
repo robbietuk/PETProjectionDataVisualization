@@ -5,6 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from pet_projection_data_visualization import _library_path
@@ -33,7 +34,7 @@ def test_help_names_every_file_type():
     from pet_projection_data_visualization.model import FILE_TYPES
 
     text = build_parser().format_help()
-    assert [t.suffix for t in FILE_TYPES if t.suffix not in text] == []
+    assert [suffix for suffix in FILE_TYPES if suffix not in text] == []
 
 
 def test_theme_option():
@@ -114,7 +115,7 @@ def test_the_filename_option_wins_over_the_positional_path(monkeypatch):
     assert opened == ["option.hs"]
 
 
-def test_build_wires_the_stir_setup_into_the_view_model(monkeypatch):
+def test_build_wires_the_stir_setup_and_the_home_folder_into_the_view_model(monkeypatch, tmp_path: Path):
     pytest.importorskip("PySide6")
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     from PySide6 import QtWidgets
@@ -129,6 +130,11 @@ def test_build_wires_the_stir_setup_into_the_view_model(monkeypatch):
         assert isinstance(service, StirSetupActions)
         assert service.stir_path == "/cli/stir" and service._restartable and service.initial_path() == "/cli/stir"
         assert service._cache_mib == 5 and vm._cache_bytes == 5 << 20
+        assert service.python_version == "{}.{}".format(*sys.version_info)
+        monkeypatch.setenv("HOME", str(tmp_path))  # POSIX
+        monkeypatch.setenv("USERPROFILE", str(tmp_path))  # Windows
+        np.save(tmp_path / "a.npy", np.zeros((4, 3, 5), dtype=np.float32))
+        assert vm.load_path("~/a.npy") and Path(vm.source_path) == tmp_path / "a.npy"
     finally:
         win.close()
 

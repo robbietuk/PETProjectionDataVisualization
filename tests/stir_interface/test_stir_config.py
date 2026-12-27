@@ -10,6 +10,7 @@ import subprocess
 import sys
 import types
 import warnings
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -35,6 +36,7 @@ from pet_projection_data_visualization.stir_interface.stir_config import (
     config_dir,
     config_file_path,
     current_python,
+    expand_home,
     extension_python_versions,
     find_stir_tables,
     load_saved_path,
@@ -184,6 +186,38 @@ def test_saving_through_a_link_writes_the_file_it_points_to(tmp_path, exists):
     assert saved["stir_path"] == str(Path("/opt/stir").absolute())
     assert saved.get("other") == (1 if exists else None)
     assert not list(tmp_path.rglob("*.tmp"))
+
+
+def test_two_saves_at_the_same_moment_do_not_share_a_temporary_file(tmp_path, monkeypatch):
+    file = tmp_path / "config.json"
+    real_replace = Path.replace
+    seen = []
+
+    def replace_after_another_save(self, target):
+        monkeypatch.setattr(Path, "replace", real_replace)
+        save_path("/opt/second", file)  # another viewer saves between this one's write and swap
+        seen.append(load_saved_path(file))
+        return real_replace(self, target)
+
+    monkeypatch.setattr(Path, "replace", replace_after_another_save)
+    save_path("/opt/first", file)
+    assert seen == [str(Path("/opt/second").absolute())]
+    assert load_saved_path(file) == str(Path("/opt/first").absolute())
+    assert [f.name for f in tmp_path.iterdir()] == ["config.json"]
+
+
+def test_a_failed_save_keeps_the_old_file_and_leaves_no_temporary_file(tmp_path, monkeypatch):
+    file = tmp_path / "config.json"
+    save_path("/opt/old", file)
+
+    def refuse(self, target):
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(Path, "replace", refuse)
+    with pytest.raises(PermissionError, match="in use"):  # the setup window shows it
+        save_path("/opt/new", file)
+    assert load_saved_path(file) == str(Path("/opt/old").absolute())
+    assert [f.name for f in tmp_path.iterdir()] == ["config.json"]
 
 
 def test_non_string_saved_value_is_ignored(tmp_path):
@@ -454,6 +488,14 @@ def test_find_stir_tables_takes_the_newest_version(tmp_path):
     assert find_stir_tables(str(tmp_path)) == str(newest)
 
 
+def test_find_stir_tables_looks_in_condas_library_folder_on_windows(tmp_path):
+    older = tables(tmp_path / "Library", "6.4")
+    assert find_stir_tables(str(tmp_path)) == str(older)
+    newest = tables(tmp_path / "Library", "6.5")
+    tables(tmp_path, "6.3")
+    assert find_stir_tables(str(tmp_path)) == str(newest)
+
+
 def test_import_stir_points_stir_at_its_tables(tmp_path, clean_stir, monkeypatch):
     inst = fake_install(tmp_path / "inst")
     folder = tables(inst, "6.5")
@@ -509,7 +551,31 @@ def test_check_needs_a_path(path, match):
 
 def test_check_reports_a_missing_folder_and_a_folder_without_stir(tmp_path):
     assert "doesn't exist" in check_stir(str(tmp_path / "nope")).message
+    assert "doesn't exist" in check_stir(str(tmp_path / "null\0character")).message
     r = check_stir(str(tmp_path))
+    assert not r.ok and "STIR isn't in this folder" in r.message
+
+
+@pytest.mark.parametrize("tail", ["x" * 300, "/".join(["folder"] * 1000)], ids=["name", "whole path"])
+def test_a_path_that_is_too_long_is_reported(tmp_path, tail):
+    path = f"{tmp_path}/{tail}"
+    actions = StirSetupActions(config_file=tmp_path / "config.json")
+    r = actions.test(path)
+    # Windows does not tell such a path from a missing folder
+    assert not r.ok and ("doesn't exist" if sys.platform == "win32" else "This path is too long") in r.message
+    assert actions.apply(path, "scan.hs") is None
+    with pytest.warns(RuntimeWarning, match="is not a directory"):
+        assert stir_candidates(None, {}, path) == []
+
+
+@pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0, reason="every folder can be read")
+def test_a_folder_that_may_not_be_read_is_reported(tmp_path):
+    folder = tmp_path / "private"
+    folder.mkdir(mode=0)
+    try:
+        r = check_stir(str(folder))
+    finally:
+        folder.chmod(0o700)  # so that pytest can remove it
     assert not r.ok and "STIR isn't in this folder" in r.message
 
 
@@ -626,6 +692,38 @@ def test_check_refuses_a_library_path_that_breaks_the_viewer(tmp_path, monkeypat
     monkeypatch.setattr(stir_config, "VIEWER_MODULES", ("viewer_part",))
     r = check_stir(str(inst), {**os.environ, "PYTHONPATH": str(tmp_path / "mods")})
     assert not r.ok and "viewer can't run with that folder" in r.message and shown in r.message
+
+
+def test_check_registers_the_dll_folders_of_a_windows_conda_environment(tmp_path, monkeypatch):
+    env = tmp_path / "env"
+    (env / "Library" / "bin").mkdir(parents=True)
+    # like Windows, this STIR loads only once the folder with its DLLs is registered
+    fake_stir(
+        env / "Lib" / "site-packages",
+        "import os\nif not any(d.endswith(os.path.join('Library', 'bin')) for d in os.dll_folders):\n"
+        "    raise ImportError('DLL load failed while importing _stir')\n",
+    )
+    # a viewer module that gives the child process, on every system, a stand-in for Windows' function
+    (tmp_path / "mods").mkdir()
+    (tmp_path / "mods" / "stand_in.py").write_text(
+        "import os\nos.dll_folders = []\nos.add_dll_directory = os.dll_folders.append\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(stir_config, "VIEWER_MODULES", ("stand_in",))
+    r = check_stir(str(env), {**os.environ, "PYTHONPATH": str(tmp_path / "mods")}, "win32")
+    assert r.ok, r.message
+
+
+def test_check_does_not_try_a_library_path_on_windows(tmp_path, monkeypatch):
+    commands = []
+
+    def failed(command, **_):
+        commands.append(command)
+        return subprocess.CompletedProcess(command, 1, "", "ImportError: DLL load failed while importing _stir")
+
+    monkeypatch.setattr(stir_config.subprocess, "run", failed)
+    r = check_stir(str(fake_install(tmp_path / "inst")), {}, "win32")
+    assert not r.ok and not r.needs_library_path and "DLL load failed" in r.message
+    assert len(commands) == 1  # a new viewer with another library path would not help there
 
 
 # ---- restart ---------------------------------------------------------------------------------
@@ -793,6 +891,31 @@ def test_actions_test_save_and_apply_with_restart(tmp_path, monkeypatch):
     ((loc, args),) = restarts
     assert loc == locate_stir(str(inst))
     assert args == ["--stir-path", str(inst), "--theme", "light", "--", "-odd name.hs"]
+
+
+def test_actions_take_a_path_in_the_home_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    needs_library_path(monkeypatch)
+    monkeypatch.setenv("HOME", str(tmp_path))  # POSIX
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))  # Windows
+    inst = str(fake_install(tmp_path / "inst"))
+    restarts = list[Sequence[str]]()
+    actions = StirSetupActions(
+        restartable=True, config_file=tmp_path / "c.json", restart=lambda _loc, args: restarts.append(args) or True
+    )
+    typed = str(Path("~") / "inst")
+    assert actions.test(typed).ok
+    actions.save(typed)
+    assert load_saved_path(tmp_path / "c.json") == inst and saved_path_needs_library_path(tmp_path / "c.json")
+    assert actions.apply(typed, "a.hs") is None
+    assert actions.stir_path == inst and restarts == [["--stir-path", inst, "--", "a.hs"]]
+
+
+def test_expand_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("HOME", str(tmp_path))  # POSIX
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))  # Windows
+    assert Path(expand_home("~/a b.hs")) == tmp_path / "a b.hs"
+    assert expand_home("~no-such-user-here/x.hs") == "~no-such-user-here/x.hs"  # kept, not an error
+    assert expand_home("data/../x.hs") == "data/../x.hs"
 
 
 def test_a_restart_keeps_the_cache_size(tmp_path, monkeypatch):
