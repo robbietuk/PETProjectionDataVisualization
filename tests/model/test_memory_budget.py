@@ -5,6 +5,7 @@ import gc
 import tracemalloc
 import weakref
 from collections.abc import Callable
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -398,6 +399,34 @@ def test_a_failing_bin_does_not_make_hovering_over_a_viewgram_read_the_others_ag
     want = [src.inner.get_segment(0, k)[2, 5, 32] for k in src.info.tof_bins]
     np.testing.assert_array_equal(ds.tof_profile(0, 2, 5, 0, SliceMode.VIEWGRAM), want)
     assert src.viewgram_reads == src.info.num_tof_bins + 5
+
+
+@pytest.mark.parametrize("slice_mode", list(SliceMode))
+def test_moving_along_the_views_reads_whole_segments_once_if_the_source_has_nothing_smaller(slice_mode):
+    src = CountingSource(LazyTofSource())
+    ds = ProjDataset(src, cache_bytes=0)
+    for view in range(5):
+        ds.tof_profile(0, view, 5, 0, slice_mode)
+    assert src.reads == src.info.num_tof_bins
+
+
+@pytest.mark.parametrize("slice_mode", list(SliceMode))
+def test_a_profile_from_a_mix_of_cached_and_read_bins_with_views_that_do_not_start_at_0(slice_mode):
+    src = LazyTofSource()
+    src.info = replace(src.info, min_view=2, max_view=src.info.max_view + 2)
+    ds = ProjDataset(src)
+    ds.segment_array(1, TofMode.BIN, 0)
+    want = [src.get_segment(1, k)[5, 3, 32] for k in src.info.tof_bins]
+    np.testing.assert_array_equal(ds.tof_profile(1, 7, 3, 0, slice_mode), want)
+
+
+def test_the_overlay_leaves_room_for_the_viewgrams_of_a_profile():
+    src = LazyTofSource(tof_bins=3, views=4, rings=24, max_segment=0)  # a viewgram is larger than a sinogram
+    room = 3 * seg_bytes(src) + 3 * 24 * src.info.num_tangential * 4
+    sel = Selection.initial(src.info).with_slice_mode(SliceMode.VIEWGRAM)
+    assert sel.tof_mode is TofMode.BIN
+    assert ProjDataset(src, cache_bytes=room).tof_slices_are_cheap(sel)
+    assert not ProjDataset(src, cache_bytes=room - 1).tof_slices_are_cheap(sel)
 
 
 def test_what_was_in_use_is_dropped_when_it_no_longer_fits():

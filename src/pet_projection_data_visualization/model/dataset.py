@@ -327,7 +327,7 @@ class ProjDataset:
         """Counts versus TOF bin for one LOR; length = number of TOF bins.
 
         ``slice_mode`` is that of the image the LOR is picked in. It only decides what is read and kept for the
-        next LOR: the sinograms of all bins, or for the other two images the viewgrams. In a viewgram those hold
+        next LOR: the sinograms of all bins, or for the other two images the viewgrams if the source can read them. In a viewgram those hold
         every LOR of the image. A tangential slice has one row per view, and a viewgram is a quicker read than a
         sinogram for the usual order of the values in a file."""
         i = self.info
@@ -347,8 +347,6 @@ class ProjDataset:
         cached = [b for b in bins if b is not None]
         if len(cached) == len(bins):  # nothing to read: no need for a copy of the planes
             return np.array([b[v, axial - a_lo, t] for b in cached], dtype=np.float64)
-        by_view = slice_mode is not SliceMode.SINOGRAM and (
-            self._viewgram_reader() is not None or self._sinogram_reader() is None
-        )
+        by_view = slice_mode is not SliceMode.SINOGRAM and self._viewgram_reader() is not None
         planes = self._profile_planes(segment, by_view, view if by_view else axial)
         return planes[:, axial - a_lo if by_view else v, t].astype(np.float64)
