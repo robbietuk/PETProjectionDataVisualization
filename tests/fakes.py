@@ -502,7 +502,6 @@ class FakeGeProjData(FakeProjData):
         super().__init__()
         self.sinograms_asked = self.segments_read = 0
         if not tof:
-            # pyrefly: ignore[bad-override]  # the type of the parent's lambdas is their one number
             self.get_min_tof_pos_num = self.get_max_tof_pos_num = lambda: 0
             self.data = {(segment, k): a for (segment, k), a in self.data.items() if k == 0}
 
@@ -514,8 +513,7 @@ class FakeGeProjData(FakeProjData):
 
     def get_segment_by_view(self, seg_or_idx, tof=0):
         self.segments_read += 1
-        a = self.data[(seg_or_idx, tof)]
-        return FakeSegment(a, truth=np.pad(a, ((0, 0), (1, 0), (0, 0))))  # numbered from 1
+        return super().get_segment_by_view(seg_or_idx, tof)
 
     def get_sinogram(self, axial, segment, make_num_tangential_poss_odd=False, timing_pos=0):
         self.sinograms_asked += 1
