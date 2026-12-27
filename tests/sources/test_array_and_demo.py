@@ -70,6 +70,31 @@ def test_array_source_validation(segments, message):
         ArraySource(segments)
 
 
+@pytest.mark.parametrize(
+    ("shape", "missing"),
+    [
+        ((4, 0, 5), "0 axial positions"),
+        ((0, 3, 5), "0 views"),
+        ((4, 3, 0), "0 tangential positions"),
+        ((0, 4, 3, 5), "0 TOF bins"),
+        ((4, 0, 0), "0 axial positions and 0 tangential positions"),
+    ],
+)
+def test_an_empty_array_is_refused_with_the_name_of_the_empty_axis(shape, missing):
+    with pytest.raises(ValueError, match=rf"^segment 0 is empty: its array has {missing}$"):
+        ArraySource({0: np.zeros(shape)})
+
+
+def test_the_empty_segment_is_named_among_full_ones():
+    with pytest.raises(ValueError, match=r"^segment 1 is empty: its array has 0 views$"):
+        ArraySource({0: np.zeros((4, 3, 5)), 1: np.zeros((0, 3, 5))})
+
+
+def test_an_empty_stir_export_names_the_axis_in_its_own_layout():
+    with pytest.raises(ValueError, match=r"^segment 0 is empty: its array has 0 views$"):
+        ArraySource.from_stir_as_array(np.zeros((1, 3, 0, 5)), [3])  # (tof, sinograms, views, tangential)
+
+
 def test_array_source_returns_float32_and_respects_tof_offset():
     arr = np.arange(2 * 3 * 2 * 4, dtype=np.float64).reshape(2, 3, 2, 4)
     src = ArraySource({0: arr})

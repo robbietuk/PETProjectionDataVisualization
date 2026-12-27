@@ -4,7 +4,7 @@ import sys
 import numpy as np
 import pytest
 
-from fakes import small_demo
+from fakes import FakeProjData, small_demo
 from pet_projection_data_visualization.sources.loader import make_source
 from pet_projection_data_visualization.stir_interface import StirNotFoundError
 
@@ -40,7 +40,37 @@ def test_missing_file_is_reported_as_missing_not_as_missing_stir(monkeypatch, tm
         make_source(tmp_path / "typo.hs")
 
 
-def test_arbitrary_object_is_treated_as_stir_projdata(monkeypatch):
+@pytest.mark.parametrize(
+    ("obj", "kind"),
+    [(5, "int"), (object(), "object"), (np.zeros((4, 3, 5)), "ndarray"), ({0: np.zeros((4, 3, 5))}, "dict")],
+)
+def test_an_unsupported_object_is_refused_with_what_is_accepted(monkeypatch, obj, kind):
+    monkeypatch.setitem(sys.modules, "stir", None)  # the answer must not be to install STIR
+    with pytest.raises(TypeError, match=rf"type '{kind}'.*file path.*stir\.ProjData.*ArraySource"):
+        make_source(obj)
+
+
+def test_projection_data_information_is_not_projection_data():
+    class ProjDataInfo:  # STIR's has the ranges of the data too, but no counts
+        def get_min_segment_num(self):
+            return 0
+
+    with pytest.raises(TypeError, match="type 'ProjDataInfo'"):
+        make_source(ProjDataInfo())
+
+
+def test_a_stir_object_goes_to_the_stir_interface(monkeypatch):
     monkeypatch.setitem(sys.modules, "stir", None)
     with pytest.raises(StirNotFoundError):
-        make_source(object())
+        make_source(FakeProjData())
+
+
+def test_a_wrapper_that_forwards_to_a_stir_object_goes_to_the_stir_interface(monkeypatch):
+    class Wrapper:
+        def __getattr__(self, name):
+            # guardlint: ignore[attributes/no-dynamic-access] forwarding any name is what is tested
+            return getattr(FakeProjData(), name)
+
+    monkeypatch.setitem(sys.modules, "stir", None)
+    with pytest.raises(StirNotFoundError):
+        make_source(Wrapper())
