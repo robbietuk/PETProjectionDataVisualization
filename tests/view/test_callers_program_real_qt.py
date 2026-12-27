@@ -156,8 +156,7 @@ def test_a_stylesheet_of_the_caller_does_not_hide_the_viewers_texts(
     def pictures() -> dict[str, QtGui.QImage]:
         window = open_viewer(theme)
         window.rail.open("display")
-        menu = need(window.menu_bar.actions()[0].menu())
-        assert isinstance(menu, QtWidgets.QMenu)
+        menu = window.menu_bar.findChildren(QtWidgets.QMenu)[0]  # QAction.menu() loses it in PySide6 before 6.11.3
         menu.popup(QtCore.QPoint(0, 0))
         menu.setActiveAction(menu.actions()[0])
         app.processEvents()

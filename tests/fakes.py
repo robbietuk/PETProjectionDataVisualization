@@ -158,6 +158,7 @@ class FakeHandle:
 
     def __init__(self, source: ArraySource, name: str = "fake.hs", meta: dict | None = None):
         self._src, self.name, self._meta, self.reads = source, name, meta or {}, 0
+        self.warnings: tuple[str, ...] = ()
 
     def layout(self) -> ProjDataLayout:
         return layout_of(self._src.info)

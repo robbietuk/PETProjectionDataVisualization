@@ -50,6 +50,7 @@ from .stir_config import (
     stir_candidates,
     windows_dll_dirs,
 )
+from .stir_messages import ConsoleOutput, capture_console
 
 __all__ = ["ENV_VAR", "SwigProjData", "SwigStirGateway", "import_stir"]
 
@@ -60,6 +61,8 @@ StirObject: TypeAlias = Any  # pyrefly: ignore[explicit-any]  # SWIG has no type
 
 _T = TypeVar("_T")
 _log = logging.getLogger(__name__)
+_UNKNOWN_KEYWORD = "unrecognized keyword"
+_MAX_MESSAGES, _MAX_MESSAGE = 3, 300  # of STIR in one error: how many, and how long
 
 
 def _add_windows_dll_dirs(location: StirLocation) -> list[Callable[[], object]]:
@@ -284,6 +287,21 @@ def _try(fn: Callable[[], _T]) -> _T | None:
         return None
 
 
+def _why_not_read(exc: RuntimeError, messages: tuple[str, ...]) -> str:
+    """STIR's reason, short enough for the window. The exception often says only "unsupported file format"; the
+    warnings before it then tell what is wrong, the last ones best. Unknown keywords do not stop STIR."""
+    said = " ".join(str(exc).removeprefix("\nERROR: ").split())
+    warned = [message for message in messages if message not in said and _UNKNOWN_KEYWORD not in message]
+    if not warned:
+        return said
+    shown = [m if len(m) <= _MAX_MESSAGE else f"{m[:_MAX_MESSAGE]}…" for m in warned[-_MAX_MESSAGES:]]
+    if len(warned) > _MAX_MESSAGES:
+        shown.append(f"the log has {len(warned) - _MAX_MESSAGES} more")
+    if "Unsupported file format" not in said:
+        shown.insert(0, said)
+    return "; ".join(shown)
+
+
 def _ring_differences(info: StirObject, h: dict[int, float]) -> dict[int, tuple[int, int]]:
     """The lowest and highest ring difference merged in each segment, with the sign of ``h``. Fails with older
     versions of STIR (6.3, for one), whose Python class for the data of an opened file has no such methods."""
@@ -327,11 +345,13 @@ class SwigProjData:
         projdata: StirObject,
         name: str,
         reopen: Callable[[], StirObject] | None = None,
+        warnings: tuple[str, ...] = (),
     ) -> None:
         self._stir = stir_module
         self._pd = projdata
         self._reopen = reopen
         self.name = name
+        self.warnings = warnings
         self._layout = self._read_layout(projdata)
         self._layout_checked = False
         self._arrays = ArrayReader()  # frees what as_array() returns, where STIR itself does not
@@ -600,15 +620,20 @@ class SwigStirGateway:
 
     def open(self, filename: str) -> SwigProjData:
         name = os.fspath(filename)
+        console = ConsoleOutput()
         try:
-            pd = self._stir.ProjData.read_from_file(name)
+            with capture_console(console):
+                pd = self._stir.ProjData.read_from_file(name)
         except RuntimeError as exc:  # STIR reports I/O problems as RuntimeError
+            if messages := console.messages():
+                _log.warning("STIR could not open %s and said:\n%s", name, "\n".join(f"- {m}" for m in messages))
+            why = _why_not_read(exc, messages)
             if "," in name and Path(name).exists():
                 raise OSError(
                     f"STIR could not read '{name}'. It looks for a file named by the part before the first comma, "
-                    f"so rename the file or folder without the comma. STIR's message: {exc}"
+                    f"so rename the file or folder without the comma. STIR's message: {why}"
                 ) from exc
-            raise OSError(f"STIR could not read '{name}': {exc}") from exc
+            raise OSError(f"STIR could not read '{name}': {why}") from exc
         identity = _try(lambda: file_identity(name))
 
         def reopen() -> StirObject:
@@ -616,7 +641,7 @@ class SwigStirGateway:
                 raise OSError("the file has changed since it was opened")
             return self._stir.ProjData.read_from_file(name)
 
-        return SwigProjData(self._stir, pd, name, reopen if identity is not None else None)
+        return SwigProjData(self._stir, pd, name, reopen if identity is not None else None, console.messages())
 
     def wrap(self, projdata: StirObject) -> SwigProjData:
         return SwigProjData(self._stir, projdata, "ProjData object")

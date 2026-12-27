@@ -165,6 +165,10 @@ These came out of two independent code reviews, before the split from STIR:
   `segment_numbers`, is refused with a message that names the segment. One of the two used to be dropped (#168).
 - The TOF bins of a STIR export (an `.npz` file with `as_array`) have the same numbers as in STIR, such as -2 to 2
   for five bins. They were numbered from 0 (#167).
+- STIR's own warnings about a file, which went to the console only, are listed in the *Info* panel and in the log,
+  and the status bar says that there are some. When STIR cannot open a file, the message gives those reasons instead of
+  "Unsupported file format". A data file that is missing or cannot be read is named in the pop-up. The Windows app
+  has no console output to read STIR's warnings from, so there they are still not shown (#107).
 - A STIR header that lacks a `!matrix size` line, or has it after the ring differences, is refused with a message that
   names the line. STIR crashed on such a header, which ended the viewer and any Python session that used it (#106).
 - Hovering reads single sinograms instead of whole segments, and the segment cache is capped at
@@ -183,6 +187,9 @@ These came out of two independent code reviews, before the split from STIR:
   Python used to crash if there was memory for STIR's copy of the segment but not for the viewer's (#128).
 - `python -m pet_projection_data_visualization` no longer runs a `stir.py` that lies in the current folder, such as
   beside downloaded data. The `pet-projection-data-visualization` command never did (#182).
+- *File > Save image* says where it saved the picture, and shows an error when it could not, such as in a folder
+  that may not be written to. It used to say nothing in both cases. A name without a picture ending gets `.png` (#294).
+- *File > Save image* during playback saves the slice that was on screen when it was chosen, not a later one (#310).
 - A right-click on the colour bar no longer opens a second menu of colour maps. It changed the picture but not the
   *Colour map* list, and the name in the list was the one saved for the next session (#124).
 - The Linux app uses the system's font settings. It showed another font, often one with serifs, on every computer
@@ -190,6 +197,13 @@ These came out of two independent code reviews, before the split from STIR:
 - After a part of a STIR file could not be read, because the file is cut short or was out of reach for a moment, the
   rest of it can still be read. Nothing could be read until the file was opened again. The message now names the
   segment and TOF bin (#105).
+- A header with its `data offset in bytes` line above `!type of data := PET` opens with a pop-up that says that the
+  values are wrong. STIR skips the line there, so every value comes from the wrong place, and the viewer did not say
+  so. The log says how to correct the header (#289).
+- A header with different values in `image scaling factor[1]` opens with a pop-up that says that some values are
+  wrong. STIR uses one factor for all of the data, and the viewer did not say so (#290).
+- A file with several data sets, such as time frames, energy windows, or prompts and randoms, says in the status bar
+  and under *Data set* that the first one is shown, such as "data set 1 of 2" (#291).
 - The caches are no longer limited to a fixed number of segments, so data that fits in `--cache-size`
   is read only once.
 - `launch()` leaves the look of the Qt program that calls it alone. It replaced that program's style, colours and

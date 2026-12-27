@@ -28,6 +28,7 @@ from PySide6.QtTest import QTest
 
 from fakes import small_demo
 from helpers import need
+from pet_projection_data_visualization.app import write_file
 from pet_projection_data_visualization.model import SliceMode
 from pet_projection_data_visualization.sources import ArraySource
 from pet_projection_data_visualization.view.window import ViewerWindow
@@ -79,7 +80,7 @@ def files():
 @pytest.fixture
 def empty_win(app: QtWidgets.QApplication, files: Files):
     """The window before any data is loaded, in the theme the viewer starts with."""
-    w = ViewerWindow(ViewerViewModel(files.as_source, demo_factory=files.demo))
+    w = ViewerWindow(ViewerViewModel(files.as_source, demo_factory=files.demo, write_file=write_file))
     w.resize(1320, 840)
     w.show()
     app.processEvents()

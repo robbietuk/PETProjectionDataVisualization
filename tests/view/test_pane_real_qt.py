@@ -15,6 +15,7 @@ from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
 from fakes import non_tof_source, small_demo
 from helpers import as_is, need
+from pet_projection_data_visualization.app import write_file
 from pet_projection_data_visualization.model import GeometryNote
 from pet_projection_data_visualization.view.theme import LIGHT
 from pet_projection_data_visualization.view.window import ViewerWindow
@@ -35,7 +36,7 @@ def app():
 
 @pytest.fixture
 def win(app: QtWidgets.QApplication):
-    vm = ViewerViewModel(as_is)
+    vm = ViewerViewModel(as_is, write_file=write_file)
     w = ViewerWindow(vm)
     vm.load(small_demo())
     w.resize(1320, 840)
