@@ -17,7 +17,7 @@ logic, no data access, no formatting; colours come from the active ``Palette``.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from functools import partial
 from pathlib import Path
 from typing import NamedTuple, ParamSpec, TypeVar, cast
@@ -28,7 +28,6 @@ from ..viewmodel import (
     COLORMAP_OPTIONS,
     EMPTY_PAGE_HINT,
     FILE_DIALOG_FILTER,
-    KEYBOARD_SHORTCUTS,
     MAX_FPS,
     MIN_FPS,
     PATH_PLACEHOLDER,
@@ -42,9 +41,11 @@ from ..viewmodel import (
 from . import components as ui
 from ._compat import override
 from .elevation import ShadowedWidget
+from .keys import BACK_KEY, LOCK_KEY, PLAY_KEY, key_name, keys_text
 from .load_message_dialog import LoadMessageDialog
 from .pane import ProjectionDataPane
 from .rail import IconRail
+from .scanner_view import KEY_HELP as SCANNER_KEY_HELP
 from .scanner_view import ScannerView
 from .stir_setup_dialog import StirSetupDialog
 from .styling import apply_theme
@@ -82,7 +83,7 @@ def _uses_key(widget: QtWidgets.QWidget, key: QtCore.Qt.Key) -> bool:
     text_entry = (QtWidgets.QLineEdit, QtWidgets.QAbstractSpinBox, QtWidgets.QPlainTextEdit, QtWidgets.QTextEdit)
     if key == Key.Key_Space:  # presses a button reached with Tab (see _buttons_focus_by_tab_only)
         return isinstance(widget, (*text_entry, QtWidgets.QAbstractButton))
-    if key == Key.Key_Escape:  # closes the flyout or releases the profiles, wherever the focus is
+    if key == BACK_KEY:  # closes the flyout or releases the profiles, wherever the focus is
         return False
     if key in (Key.Key_L, Key.Key_F):  # a letter: typed into text fields, type-ahead in combo boxes
         return isinstance(widget, (QtWidgets.QComboBox, *text_entry))
@@ -135,6 +136,13 @@ class _Waiting(NamedTuple):
     is_value: bool = False
 
 
+class _KeyRow(NamedTuple):
+    """One line of the keyboard help: what its keys do, and what each of them runs."""
+
+    what: str
+    commands: Mapping[QtCore.Qt.Key, Callable[[], None]]
+
+
 class ViewerWindow(QtWidgets.QMainWindow):
     PAGE_EMPTY, PAGE_VIEWER = 0, 1
     closed = QtCore.Signal()
@@ -151,6 +159,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self._stir_setup_dialog: StirSetupDialog | None = None  # while open
         self.load_message_dialog: LoadMessageDialog | None = None  # while open
         self._was_closed = False  # closed and not shown again: open no pop-up
+        self._window_keys = self._list_window_keys()
         self._build_menu()
         self._build_layout()
         self._timer = QtCore.QTimer(self)
@@ -391,7 +400,8 @@ class ViewerWindow(QtWidgets.QMainWindow):
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setHorizontalSpacing(12)
         grid.setVerticalSpacing(4)
-        for i, (keys, action) in enumerate(KEYBOARD_SHORTCUTS):
+        help_rows = [*((keys_text(row.commands), row.what) for row in self._window_keys), SCANNER_KEY_HELP]
+        for i, (keys, action) in enumerate(help_rows):
             key_label = QtWidgets.QLabel(keys)
             key_label.setObjectName("Key")
             action_label = QtWidgets.QLabel(action)
@@ -439,9 +449,9 @@ class ViewerWindow(QtWidgets.QMainWindow):
             QtWidgets.QSizePolicy.Policy.Preferred,
         )
         left.addWidget(self.mode_control)
-        self.space_hint = QtWidgets.QLabel("")
-        self.space_hint.setObjectName("Muted")
-        left.addWidget(self.space_hint)
+        self.play_hint = QtWidgets.QLabel("")
+        self.play_hint.setObjectName("Muted")
+        left.addWidget(self.play_hint)
         left.addStretch(1)
 
         rows = QtWidgets.QVBoxLayout()
@@ -470,23 +480,40 @@ class ViewerWindow(QtWidgets.QMainWindow):
         """A slot for a row's ``stepRequested(delta)``: ``command()(dim, delta)``."""
         return lambda n: self._run(command(), dim, n)
 
+    def _list_window_keys(self) -> tuple[_KeyRow, ...]:
+        """The window-wide keys, in the order of the help. Both the shortcuts and the help are made from this."""
+        Key = QtCore.Qt.Key
+        pane = self.vm.pane
+        return (
+            _KeyRow("Play or pause the axis played last", {PLAY_KEY: lambda: self._run(pane.toggle_play)}),
+            _KeyRow(
+                "Step the fixed axis (axial, view or tangential)",
+                {Key.Key_Left: lambda: self._step_later(None, -1), Key.Key_Right: lambda: self._step_later(None, +1)},
+            ),
+            _KeyRow(
+                "Next or previous segment",
+                {
+                    Key.Key_PageUp: lambda: self._step_later("segment", +1),
+                    Key.Key_PageDown: lambda: self._step_later("segment", -1),
+                },
+            ),
+            _KeyRow("Lock or unlock the colour levels", {LOCK_KEY: lambda: self._run(pane.toggle_level_lock)}),
+            _KeyRow(
+                "Freeze the profiles at the cursor, or release them (like a click on the image)",
+                {Key.Key_F: lambda: self._run(pane.toggle_freeze)},
+            ),
+            _KeyRow(
+                "Close the open flyout; otherwise release frozen profiles; otherwise close the profile pop-out",
+                {BACK_KEY: self._on_escape},
+            ),
+        )
+
     def _install_shortcuts(self) -> None:
         """Window-wide keys. A QShortcut pre-empts the focused widget, so when the focus is on a widget that
         uses the key itself (a slider or spin box for arrows/PgUp/PgDn, a text field for Space), the key
         is passed on to that widget instead of running the shortcut: Right on a focused segment slider
         moves the segment, not the axial position."""
-        Key = QtCore.Qt.Key
-        pane = self.vm.pane
-        self._shortcut_commands: dict[QtCore.Qt.Key, Callable[[], None]] = {
-            Key.Key_Space: lambda: self._run(pane.toggle_play),
-            Key.Key_Left: lambda: self._step_later(None, -1),
-            Key.Key_Right: lambda: self._step_later(None, +1),
-            Key.Key_PageUp: lambda: self._step_later("segment", +1),
-            Key.Key_PageDown: lambda: self._step_later("segment", -1),
-            Key.Key_L: lambda: self._run(pane.toggle_level_lock),
-            Key.Key_F: lambda: self._run(pane.toggle_freeze),
-            Key.Key_Escape: self._on_escape,
-        }
+        self._shortcut_commands = {key: command for row in self._window_keys for key, command in row.commands.items()}
         self._shortcuts: dict[QtCore.Qt.Key, QtGui.QShortcut] = {}
         for key in self._shortcut_commands:
             sc = QtGui.QShortcut(QtGui.QKeySequence(key), self)
@@ -758,7 +785,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
     def _declare_bindings(self) -> None:
         b = self.bindings.bind
         b("window_title", lambda: self.setWindowTitle(self.vm.window_title))
-        b("status", lambda: self.statusBar().showMessage(self.vm.status))
+        b("status", self._paint_status)
         b("source_path", lambda: self.path_edit.setText(self.vm.source_path))  # a real path or empty
         b("source_label", lambda: self.loaded_label.setText(ui.breakable(self.vm.source_label)))
         b("loaded", self._show_page)
@@ -796,7 +823,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         p("axis_rows", self._paint_rows)
         p("slice_mode", lambda: self.mode_control.set_choice(pane.slice_mode))
         p("tof_mode", lambda: self.tof_mode_control.set_choice(pane.tof_mode))
-        p(("space_hint", "can_play"), self._paint_space_hint)
+        p(("play_noun", "playing", "can_play"), self._paint_play_hint)
         p("fps", self._paint_fps)
         p(("playing", "play_axis"), self._paint_playing)
         p("play_mode", lambda: self.play_mode_control.set_choice(pane.play_mode))
@@ -840,9 +867,15 @@ class ViewerWindow(QtWidgets.QMainWindow):
                 )
             ctrl.setVisible(row is not None)
 
-    def _paint_space_hint(self) -> None:
-        self.space_hint.setText(self.vm.pane.space_hint)
-        self.space_hint.setEnabled(self.vm.pane.can_play)
+    def _paint_play_hint(self) -> None:
+        pane = self.vm.pane
+        does = "pauses" if pane.playing else "plays"
+        self.play_hint.setText(f"{key_name(PLAY_KEY)} {does} the {pane.play_noun}" if pane.play_noun else "")
+        self.play_hint.setEnabled(pane.can_play)
+
+    def _paint_status(self) -> None:
+        how = f" (click again or press {key_name(BACK_KEY)} to release)" if self.vm.status_says_frozen else ""
+        self.statusBar().showMessage(self.vm.status + how)
 
     def _paint_stir_available(self) -> None:
         available = self.vm.stir_available

@@ -41,6 +41,7 @@ from . import components as ui
 from ._compat import override
 from .elevation import ShadowedSplitter
 from .folding import FoldingPanel
+from .keys import BACK_KEY, LOCK_KEY, key_name
 from .readout import DEFAULT_CORNER, near_for, readout_corner
 from .scanner_view import ScannerView
 from .styling import (
@@ -63,12 +64,13 @@ PLOT_COLUMN_WIDTH = (
 FOLD_BELOW = 1000  # a pane narrower than this folds the plot column away, so that the image keeps its room
 NO_PROFILE = "hover over the image"
 NO_LINE_PROFILE = "hover over the image, or choose Free and drag the line"
-FROZEN_ELSEWHERE = "the frozen LOR is not on this image (Esc releases it)"
+FROZEN_ELSEWHERE = f"the frozen LOR is not on this image ({key_name(BACK_KEY)} releases it)"
+FROZEN_TITLE = f"TOF profile of the frozen LOR (click or {key_name(BACK_KEY)} releases)"
 REFERENCE_ROOM = 3.0  # the TOF plot shows its reference line up to this many times the highest bin
 OVERLAY_ALPHA = 70  # 0-255: the per-TOF-bin curves are faint, behind the profile of the image
 READOUT_MARGIN = 8  # between the readout and the edges of the image
 LEVEL_LOCK_TIP = (
-    "Colour levels (L): Adaptive recomputes Min/Max for every slice; Locked keeps Min/Max and the "
+    f"Colour levels ({key_name(LOCK_KEY)}): Adaptive recomputes Min/Max for every slice; Locked keeps Min/Max and the "
     "colour bar constant while you change view, axial position, segment, TOF bin, slice mode or "
     "log display. Typing a level or dragging the histogram locks at the new values."
 )
@@ -811,11 +813,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
     def _paint_frozen(self) -> None:
         at = self.vm.frozen_at
         self.freeze_marker.setData([] if at is None else [at[0]], [] if at is None else [at[1]])
-        self.tof_dock.set_title(
-            "TOF profile of the frozen LOR (click or Esc releases)"
-            if at is not None
-            else "TOF profile of the LOR under the cursor"
-        )
+        self.tof_dock.set_title(FROZEN_TITLE if at is not None else "TOF profile of the LOR under the cursor")
 
     def _paint_levels(self) -> None:
         """Levels into the colour bar. While locked its axis is pinned too, so it stays exactly the same

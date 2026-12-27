@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """What the icon rail shows (#36, phase 2), without Qt: the hover summaries, recent files, the STIR
-status, the profile plot switch and the shortcut list."""
+status and the profile plot switch."""
 
 import dataclasses
 from pathlib import Path
@@ -10,7 +10,6 @@ import pytest
 from fakes import non_tof_source, small_demo
 from pet_projection_data_visualization.model import ProjDataset
 from pet_projection_data_visualization.viewmodel import (
-    KEYBOARD_SHORTCUTS,
     ProjectionPaneViewModel,
     ViewerViewModel,
     formatting,
@@ -184,10 +183,3 @@ def test_the_tof_profile_can_be_hidden_and_shown():
     assert pane.show_tof_profile is False
     pane.set_show_tof_profile(True)
     assert pane.show_tof_profile is True
-
-
-def test_the_shortcut_list_names_every_window_key():
-    keys = " ".join(k for k, _ in KEYBOARD_SHORTCUTS)
-    for key in ("Space", "Left", "Right", "Page Up", "Page Down", "L", "Esc"):
-        assert key in keys
-    assert all(action for _, action in KEYBOARD_SHORTCUTS)

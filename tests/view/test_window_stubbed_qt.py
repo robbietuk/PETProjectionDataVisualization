@@ -392,15 +392,15 @@ def test_row_buttons_go_through_view_model_commands(window_module):
     assert called == [("step", ("view", -1)), ("set_value", ("tof", 3))]
 
 
-def test_space_hint_follows_the_play_target(window_module):
+def test_the_play_hint_follows_the_play_target(window_module):
     h = Harness(window_module, small_demo())
     texts, enabled = [], []
-    h.win.space_hint.setText = texts.append
-    h.win.space_hint.setEnabled = enabled.append
+    h.win.play_hint.setText = texts.append
+    h.win.play_hint.setEnabled = enabled.append
     h.vm.pane.set_tof_mode(TofDisplay.SUM)
-    assert texts[-1] == "Space plays the TOF bin" and enabled[-1] is False
+    assert texts[-1].endswith(" plays the TOF bin") and enabled[-1] is False
     h.vm.pane.toggle_play_axis("axial")
-    assert texts[-1] == "Space pauses the axial position" and enabled[-1] is True
+    assert texts[-1].endswith(" pauses the axial position") and enabled[-1] is True
 
 
 def test_slice_toolbar_and_image_display_controls_are_disabled_until_loaded(window_module):

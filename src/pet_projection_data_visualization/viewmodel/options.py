@@ -99,14 +99,3 @@ LEVEL_MODE_OPTIONS = ChoiceOptions.from_enum(LevelMode, {LevelMode.ADAPTIVE: "Ad
 COLORMAP_OPTIONS = ChoiceOptions.from_values(COLORMAPS)
 PLAY_MODE_OPTIONS = ChoiceOptions.from_enum(PlayMode)
 LINE_MODE_OPTIONS = ChoiceOptions.from_enum(LineMode)
-
-# (keys, what they do), listed in the Profiles and settings flyout
-KEYBOARD_SHORTCUTS: Final = (
-    ("Space", "Play or pause the axis played last"),
-    ("Left / Right", "Step the fixed axis (axial, view or tangential)"),
-    ("Page Up / Page Down", "Next or previous segment"),
-    ("L", "Lock or unlock the colour levels"),
-    ("F", "Freeze the profiles at the cursor, or release them (like a click on the image)"),
-    ("Arrows, + / -, Home", "Rotate, zoom or reset the scanner view, once it is clicked"),
-    ("Esc", "Close the open flyout; otherwise release frozen profiles; otherwise close the profile pop-out"),
-)

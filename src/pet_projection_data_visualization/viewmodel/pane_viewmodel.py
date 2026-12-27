@@ -10,9 +10,10 @@ a click freezes them at one LOR, ``release_freeze`` lets them follow the cursor 
 
 The slice toolbar has one row (``axis_rows``) per axis not shown in the image: the segment, the fixed
 axis of the image type and, for TOF data, the TOF bin. Each row can play its axis; only one plays at a
-time (``play_axis``), and Space (``toggle_play``) plays or pauses the axis played last. It knows nothing about files or the window; the window-level view model
-hands it a ``ProjDataset`` with ``show_dataset`` and receives its status and error messages through
-the ``on_status``/``on_error`` callbacks. Several panes can later share one window (#20).
+time (``play_axis``), and ``toggle_play`` plays or pauses the axis played last. It knows nothing about
+files or the window; the window-level view model hands it a ``ProjDataset`` with ``show_dataset`` and
+receives its status and error messages through the ``on_status``/``on_error`` callbacks. Several panes
+can later share one window (#20).
 """
 
 from __future__ import annotations
@@ -203,11 +204,11 @@ class ProjectionPaneViewModel(ObservableObject):
     tof_mode: Observed[TofDisplay] = Observed(TofDisplay.BIN)
     tof_available: Observed[bool] = Observed(False)
     tof_range: Observed[tuple[int, int] | None] = Observed(None)  # (first, last) TOF bin; None for non-TOF data
-    can_play: Observed[bool] = Observed(False)  # Space (``toggle_play``) can play the axis played last
+    can_play: Observed[bool] = Observed(False)  # ``toggle_play`` can play the axis played last
     playing: Observed[bool] = Observed(False)
     play_axis: Observed[str | None] = Observed(None)  # the axis playing; only one plays at a time
     play_mode: Observed[PlayMode] = Observed(PlayMode.LOOP)
-    space_hint: Observed[str] = Observed("")  # what Space does now, e.g. "Space plays TOF bin"
+    play_noun: Observed[str] = Observed("")  # the axis ``toggle_play`` pauses or plays now, e.g. "TOF bin"
     fps: Observed[int] = Observed(4)
     tof_marker: Observed[int | None] = Observed(None)  # TOF bin to mark in the profile plot, or None
     colormap: Observed[str] = Observed(COLORMAPS[0])
@@ -286,7 +287,7 @@ class ProjectionPaneViewModel(ObservableObject):
 
     @property
     def play_target(self) -> str | None:
-        """The axis Space plays: the one played last while it still has a toolbar row; otherwise TOF for
+        """The axis ``toggle_play`` plays: the one played last while it still has a toolbar row; otherwise TOF for
         TOF data, else the fixed axis of the image type. None before data is loaded."""
         current = self._current()
         if current is None:
@@ -296,6 +297,15 @@ class ProjectionPaneViewModel(ObservableObject):
         if self._last_play_axis in axes:
             return self._last_play_axis
         return "tof" if "tof" in axes else sel.active_dimension
+
+    @property
+    def frozen_text(self) -> str:
+        """The bins of the LOR the profiles are frozen at, as the status line gives them; "" if they are not frozen."""
+        if self._frozen is None:
+            return ""
+        return "Profiles frozen at segment {segment}, view {view}, axial {axial}, tangential {tangential}".format(
+            **self._frozen
+        )
 
     def settings(self) -> dict[str, object]:
         """The user's display, profile and animation choices, as plain JSON-able values, to restore in a
@@ -420,7 +430,7 @@ class ProjectionPaneViewModel(ObservableObject):
 
     @_command
     def set_playing(self, playing: bool) -> None:
-        """Play the axis Space plays (``play_target``), or pause whatever plays."""
+        """Play ``play_target``, or pause whatever plays."""
         if not playing:
             self._pause()
         elif (target := self.play_target) is not None:
@@ -428,7 +438,7 @@ class ProjectionPaneViewModel(ObservableObject):
 
     @_command
     def toggle_play(self) -> None:
-        """Space: pause, or play the axis played last."""
+        """Pause, or play the axis played last."""
         self.set_playing(not self.playing)
 
     @_command
@@ -517,7 +527,7 @@ class ProjectionPaneViewModel(ObservableObject):
 
     @_command
     def toggle_freeze(self) -> None:
-        """The keyboard's click: release, or freeze at the cursor (the centre of the image without one)."""
+        """As a click, without a mouse: release, or freeze at the cursor (the centre of the image without one)."""
         if self._frozen is not None:
             self.release_freeze()
         elif (im := self.image) is not None:
@@ -526,7 +536,7 @@ class ProjectionPaneViewModel(ObservableObject):
 
     @_command
     def release_freeze(self) -> None:
-        """Esc: the profiles follow the cursor again."""
+        """The profiles follow the cursor again."""
         if self._frozen is None:
             return
         self._frozen = None
@@ -598,7 +608,7 @@ class ProjectionPaneViewModel(ObservableObject):
 
     @_command
     def toggle_level_lock(self) -> None:
-        """Adaptive <-> Locked (the view's keyboard shortcut)."""
+        """Adaptive <-> Locked."""
         self.set_level_mode(LevelMode.ADAPTIVE if self.level_mode is LevelMode.LOCKED else LevelMode.LOCKED)
 
     @_command
@@ -817,7 +827,7 @@ class ProjectionPaneViewModel(ObservableObject):
             self._update_line_profile()  # with the curves per TOF bin that playback left out
 
     def _start_playing(self, dim: str) -> None:
-        """Play ``dim`` (instead of any other axis) if it can be played; remember it for Space."""
+        """Play ``dim`` (instead of any other axis) if it can be played; remember it for ``toggle_play``."""
         current = self._current()
         if current is None or play_blocker(current[0].info, current[1], dim) is not None:
             return
@@ -842,10 +852,8 @@ class ProjectionPaneViewModel(ObservableObject):
         self.axis_rows = tuple(rows)
         target = self.play_target
         self.can_play = target is not None and play_blocker(info, sel, target) is None
-        if self.play_axis is not None:
-            self.space_hint = f"Space pauses the {DIM_NOUNS[self.play_axis]}"
-        elif target is not None:
-            self.space_hint = f"Space plays the {DIM_NOUNS[target]}"
+        if (dim := self.play_axis or target) is not None:
+            self.play_noun = DIM_NOUNS[dim]
 
     def _display_values(self, data: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:
         if self.log_display:
@@ -982,8 +990,5 @@ class ProjectionPaneViewModel(ObservableObject):
         assert image is not None, "a slice is shown whenever data is loaded"
         self._frozen = lor
         self.frozen_at = image_position(image, lor)
-        self._on_status(
-            "Profiles frozen at segment {segment}, view {view}, axial {axial}, tangential {tangential}"
-            " (click again or press Esc to release)".format(**lor)
-        )
+        self._on_status(self.frozen_text)
         self._update_profiles()

@@ -31,7 +31,7 @@ EMPTY_PAGE_HINT = (
     f"Open an Interfile header ({INTERFILE}), a {'/'.join(ARRAY_FILE_TYPES)} array, or try the synthetic TOF demo."
 )
 _MAX_WARNINGS = 5  # more would push the slice information far down
-_WARNING_WIDTH = 33  # characters that fit in the Info flyout, which does not wrap its lines
+_WARNING_WIDTH = 33  # characters that fit where the view shows ``info_text``, which does not wrap its lines
 
 
 def describe_dataset(info: ProjDataInfo) -> str:

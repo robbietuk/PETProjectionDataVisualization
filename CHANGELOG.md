@@ -304,6 +304,9 @@ These came out of two independent code reviews, before the split from STIR:
 
 ### Changed
 
+- **Keyboard help.** The list of keys under *Profiles and settings*, and every hint that names a key, are now made
+  from the keys that are bound, so they cannot disagree. The keys of the scanner view are the last line of the list,
+  and the first status line reads "Open a file or load the demo data" (#154).
 - **Layered look.** The viewer has depth: the image lies on one sheet, and the profile plots and the slice
   toolbar are raised above it with soft shadows, in new neutral gray (dark) and blue-gray (light) palettes
   with a teal accent. The image and the slice metrics lost their boxes, the check boxes are drawn as switches

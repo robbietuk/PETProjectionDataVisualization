@@ -7,6 +7,7 @@ Dynamic check: import the Qt-free layers in a clean interpreter and look at ``sy
 
 import ast
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -199,3 +200,12 @@ def test_the_pane_does_not_depend_on_the_window(rel):
     tree = ast.parse((ROOT / rel).read_text(encoding="utf-8"))
     imported = {a.name for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) for a in node.names}
     assert not imported & WINDOW_NAMES, f"{rel} imports {sorted(imported & WINDOW_NAMES)}"
+
+
+@pytest.mark.parametrize("path", sorted((ROOT / "viewmodel").glob("*.py")), ids=lambda p: p.name)
+def test_the_view_model_names_no_key_menu_or_flyout(path):
+    """They are the view's, which can change them (#154). In comments too: nothing would keep those right."""
+    names = r"\b(Space|Esc|Escape|Enter|Ctrl|Page ?(Up|Down)|Pg(Up|Dn|Down)|[Ss]hortcuts?|[Ff]lyouts?|[Mm]enus?)\b"
+    text = path.read_text(encoding="utf-8")
+    found = [line for line in text.splitlines() if re.search(names + r"|\b(File|View) > |\bunder Info\b", line)]
+    assert not found

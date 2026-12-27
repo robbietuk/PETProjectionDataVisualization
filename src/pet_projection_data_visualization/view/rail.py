@@ -19,6 +19,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from . import components as ui
 from ._compat import override
 from .elevation import FloatingShadow
+from .keys import BACK_KEY
 from .theme import CARD, FLOATING
 
 RAIL_WIDTH = 76
@@ -219,7 +220,7 @@ class IconRail(QtWidgets.QFrame):
             return False  # combo-box popups, dialogs, other windows: theirs
         kind = event.type()
         if kind == QtCore.QEvent.Type.KeyPress:
-            return cast(QtGui.QKeyEvent, event).key() == QtCore.Qt.Key.Key_Escape
+            return cast(QtGui.QKeyEvent, event).key() == BACK_KEY
         if kind == QtCore.QEvent.Type.MouseButtonPress:
             # where the press is, not who receives it: a press a child ignores propagates to its parents
             at = cast(QtGui.QMouseEvent, event).globalPosition().toPoint()

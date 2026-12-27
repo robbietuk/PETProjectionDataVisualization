@@ -19,7 +19,7 @@ from helpers import need
 from pet_projection_data_visualization.view.rail import IconRail
 from pet_projection_data_visualization.view.theme import DARK, LIGHT
 from pet_projection_data_visualization.view.window import ViewerWindow
-from pet_projection_data_visualization.viewmodel import KEYBOARD_SHORTCUTS, ViewerViewModel
+from pet_projection_data_visualization.viewmodel import ViewerViewModel
 
 Key = QtCore.Qt.Key
 
@@ -356,9 +356,24 @@ def test_the_tof_profile_switch_is_disabled_for_non_tof_data(win: ViewerWindow):
 
 def test_settings_flyout_lists_the_keyboard_shortcuts(win: ViewerWindow):
     labels = [w.text() for w in win.shortcut_list.findChildren(QtWidgets.QLabel)]
-    for keys, action in KEYBOARD_SHORTCUTS:
-        assert keys in labels and action in labels
-    assert win.rail.pages["settings"].isAncestorOf(win.fps_spin)
+    assert dict(zip(labels[::2], labels[1::2], strict=True)) == {
+        "Space": "Play or pause the axis played last",
+        "Left / Right": "Step the fixed axis (axial, view or tangential)",
+        "Page Up / Page Down": "Next or previous segment",
+        "L": "Lock or unlock the colour levels",
+        "F": "Freeze the profiles at the cursor, or release them (like a click on the image)",
+        "Esc": "Close the open flyout; otherwise release frozen profiles; otherwise close the profile pop-out",
+        "Arrows, + / -, Home": "Rotate, zoom or reset the scanner view, once it is clicked",
+    }
+    assert win.rail.pages["settings"].isAncestorOf(win.shortcut_list)
+
+
+def test_every_key_bound_in_the_window_is_in_the_shortcut_list(win: ViewerWindow):
+    labels = {w.text() for w in win.shortcut_list.findChildren(QtWidgets.QLabel, "Key")}
+    listed = {name for text in labels for name in text.split(" / ")}
+    bound = {shortcut.key().toString() for shortcut in win.findChildren(QtGui.QShortcut)}  # Qt's own names
+    assert bound == {"Space", "Left", "Right", "PgUp", "PgDown", "L", "F", "Esc"}
+    assert {name.replace("Pg", "Page ") for name in bound} <= listed
 
 
 @pytest.mark.parametrize("key", ["data", "info", "display", "settings"])
