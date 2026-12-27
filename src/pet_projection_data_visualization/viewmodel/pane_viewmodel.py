@@ -237,6 +237,7 @@ class ProjectionPaneViewModel(ObservableObject):
         self.readout_share = (0.0, 0.0)  # see set_readout_share
         self.data_number = 0  # counts the data sets shown: tells the view one from the next
         self._profile_lor: Lor | None = None  # the LOR the profiles on screen read
+        self._tof_profile_failed = False  # the TOF profile of that LOR could not be read: the next hover tries again
         self._bin_images: tuple[SliceImage, ...] | None = None  # the image in every TOF bin, once the overlay needed it
         self._free_line_axes: tuple[str, str] | None = None  # the image axes the free line was drawn on
         self._free_line_drawn: FreeLine | None = None  # the free line as drawn, before a smaller image cut it
@@ -636,7 +637,7 @@ class ProjectionPaneViewModel(ObservableObject):
             return
         self.pixel_text = formatting.format_pixel(image, row, col, value)
         self.readout = formatting.format_readout(dataset.info, sel, image, row, col, value)
-        if (row, col) != self._last_pixel:
+        if (row, col) != self._last_pixel or self._tof_profile_failed:
             self._last_pixel = (row, col)
             if self._frozen is None:  # frozen profiles keep their LOR while the cursor moves
                 self._update_profiles()
@@ -830,6 +831,7 @@ class ProjectionPaneViewModel(ObservableObject):
     def _update_tof_profile(self) -> None:
         dataset, sel = self._loaded()
         lor = self._profile_lor
+        self._tof_profile_failed = False
         if not dataset.info.is_tof or lor is None or not self.show_tof_profile:
             self.tof_profile = None
         else:
@@ -837,6 +839,7 @@ class ProjectionPaneViewModel(ObservableObject):
                 self.tof_profile = tof_profile(dataset, sel, lor)
             except Exception as exc:  # noqa: BLE001 - the image stays, tell the user why
                 self.tof_profile = None  # not the previous LOR's counts
+                self._tof_profile_failed = True
                 self._profile_failed(f"TOF profile unavailable: {exc}")
 
     def _update_line_profile(self) -> None:
