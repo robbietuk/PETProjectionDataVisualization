@@ -73,9 +73,18 @@ def test_an_explicit_path_without_stir_is_final_but_the_variable_falls_back(tmp_
 def test_an_imported_stir_is_reported_where_it_was_loaded_from(monkeypatch, tmp_path):
     module = types.ModuleType("stir")
     module.__file__ = str(tmp_path / "python" / "stir" / "__init__.py")
+    monkeypatch.setattr(module, "ProjData", object, raising=False)
     monkeypatch.setitem(sys.modules, "stir", module)
     ok, text = probe_stir(str(tmp_path / "other"))
     assert ok and f"loaded from {tmp_path / 'python'}" in text
+
+
+def test_an_imported_module_that_is_not_stir_is_not_available(monkeypatch, tmp_path):
+    module = types.ModuleType("stir")
+    module.__file__ = str(tmp_path / "stir.py")
+    monkeypatch.setitem(sys.modules, "stir", module)
+    ok, text = probe_stir()
+    assert not ok and "not the STIR library" in text and str(tmp_path) in text
 
 
 def test_a_folder_named_stir_is_not_stir(tmp_path, monkeypatch):
