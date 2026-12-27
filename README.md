@@ -285,6 +285,11 @@ import numpy as np
 np.savez("data.npz", segment_0=seg0, **{"segment_-1": seg_m1, "segment_1": seg_p1})
 ```
 
+In a script, `ArraySource` also takes numpy masked arrays. It shows their masked bins as NaN, which leaves them out of
+the levels and statistics, and the *Data set* panel says how many there are. A Sum, Mean or Max over the TOF bins is
+NaN wherever one of them is masked.
+`np.savez` drops a mask without saying so, so save `arr.astype(float).filled(np.nan)` instead of a masked `arr`.
+
 ## Using the window
 
 How each slice is laid out on screen (which axis is up and which way it runs) is described in

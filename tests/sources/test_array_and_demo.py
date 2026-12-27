@@ -344,6 +344,73 @@ def test_a_rounded_segment_is_reported_when_the_next_one_is_exact():
     assert "rounded" in ArraySource(segments).info.extra
 
 
+def _masked(dtype=np.float32, hidden=1e6):
+    """Two TOF bins that count 0 to 3, with one bin of the last one masked."""
+    arr = np.ma.masked_array(np.arange(2 * 4 * 3 * 5).reshape(2, 4, 3, 5) % 4, dtype=dtype)
+    arr[1, 3, 2, 4] = hidden
+    arr[1, 3, 2, 4] = np.ma.masked
+    return arr
+
+
+def _assert_masked_bin_is_nan(source, tof_bin=1):
+    expected = (np.arange(2 * 4 * 3 * 5).reshape(2, 4, 3, 5) % 4).astype(np.float32)
+    expected[1, 3, 2, 4] = np.nan
+    np.testing.assert_array_equal(source.get_segment(0, tof_bin - 1), expected[0])
+    np.testing.assert_array_equal(source.get_segment(0, tof_bin), expected[1])
+    assert source.info.extra["masked"] == "1 bin, shown as NaN"
+
+
+@pytest.mark.parametrize("copy", [True, False])
+@pytest.mark.parametrize(
+    ("dtype", "hidden"),
+    [
+        (np.float32, 1e6),
+        (np.int16, 9999),
+        (np.int64, 2**24 + 1),  # would be reported as rounded
+        (np.float64, 1e300),  # would be refused
+    ],
+)
+def test_masked_values_are_shown_as_nan(dtype, hidden, copy):
+    arr = _masked(dtype, hidden)
+    source = ArraySource({0: arr}, copy=copy)
+    _assert_masked_bin_is_nan(source)
+    assert "rounded" not in source.info.extra
+    assert arr.data[1, 3, 2, 4] == dtype(hidden)  # the caller's array is left alone
+
+
+def test_masked_values_in_lists_are_shown_as_nan():
+    arr = _masked()
+    _assert_masked_bin_is_nan(ArraySource({0: [arr[0], arr[1]]}))
+    _assert_masked_bin_is_nan(ArraySource({0: [list(tof) for tof in arr]}))
+    _assert_masked_bin_is_nan(ArraySource({0: [arr.data[0], arr[1]]}))
+    row: Any = [1, np.ma.masked, 3]
+    np.testing.assert_array_equal(ArraySource({0: [[row]]}).get_segment(0, 0), [[[1, np.nan, 3]]])
+
+
+def test_masked_values_in_stirs_layout_are_shown_as_nan():
+    _assert_masked_bin_is_nan(ArraySource.from_stir_as_array(_masked().transpose(0, 2, 1, 3), [3]), tof_bin=0)
+
+
+def test_info_counts_the_masked_bins_of_all_segments():
+    masked = np.ma.masked_equal(np.zeros((40, 3, 10)), 0)
+    assert ArraySource({0: masked, 1: masked}).info.extra["masked"] == "2,400 bins, shown as NaN"
+
+
+def test_an_array_that_masks_nothing_is_like_a_plain_one():
+    values = np.ones((4, 3, 5), dtype=np.float32)
+    source = ArraySource({0: np.ma.masked_array(values, mask=False)}, copy=False)
+    assert "masked" not in source.info.extra
+    assert type(source.get_segment(0, 0)) is np.ndarray
+    assert np.shares_memory(source.get_segment(0, 0), values)
+
+
+def test_a_masked_array_of_an_unsupported_type_is_refused():
+    fields = np.ma.masked_array(np.zeros((4, 3, 5), dtype=[("a", "f4")]), mask=True)
+    for values in (fields, np.ma.masked_equal(np.zeros((4, 3, 5), dtype=complex), 0)):
+        with pytest.raises(TypeError, match="only true/false, whole and real numbers"):
+            ArraySource({0: values})
+
+
 def test_lists_of_counts_are_checked_and_complex_ones_refused():
     assert "rounded" in ArraySource({0: [[[2**24 + 1]]]}).info.extra
     assert "rounded" in ArraySource.from_stir_as_array([[[2**24 + 1]]], [1]).info.extra

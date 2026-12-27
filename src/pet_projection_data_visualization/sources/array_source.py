@@ -49,13 +49,34 @@ def _refuse_other_kinds(dtype: np.dtype[np.generic], seg: int) -> None:
         raise TypeError(f"segment {seg}: holds {what}, but only true/false, whole and real numbers can be shown")
 
 
+def _holds_mask(values: npt.ArrayLike) -> bool:
+    """Is this a masked array, or a (nested) list with one in it?"""
+    return isinstance(values, np.ma.MaskedArray) or (
+        isinstance(values, (list, tuple)) and any(_holds_mask(part) for part in values)
+    )
+
+
+def _as_array(values: npt.ArrayLike) -> npt.NDArray[np.generic]:
+    """``np.asarray``, but masks are kept, also those of masked arrays in a (nested) list."""
+    if isinstance(values, np.ma.MaskedArray):
+        return values
+    if isinstance(values, (list, tuple)) and _holds_mask(values):
+        return np.ma.stack([_as_array(part) for part in values])
+    return np.asarray(values)
+
+
 def _to_float32(original: npt.NDArray[np.generic], seg: int, copy: bool) -> npt.NDArray[np.float32]:
     """Convert to the type that the viewer shows, or raise if that would show something else than the data.
-    ``copy``: return a new array even if ``original`` has that type already."""
+    Masked values become NaN. ``copy``: return a new array even if ``original`` has that type already."""
     dtype = original.dtype
     _refuse_other_kinds(dtype, seg)
+    mask = np.ma.getmask(original)
+    masked = bool(np.any(mask))
+    original = np.asarray(original)
     with np.errstate(over="ignore"):  # checked below
-        converted = original.astype(np.float32, copy=copy)
+        converted = original.astype(np.float32, copy=copy or masked)  # never write NaN into the caller's array
+    if masked:
+        converted[mask] = np.nan  # before the check: what a mask hides need not fit
     if dtype.kind == "f" and not np.can_cast(dtype, np.float32):
         for index in np.ndindex(converted.shape[:2]):  # in small parts, to need little extra memory
             if np.any(np.isinf(converted[index]) & np.isfinite(original[index])):
@@ -98,6 +119,7 @@ class ArraySource:
     ``segments`` maps segment number -> array of shape ``(views, axial, tangential)``
     (non-TOF) or ``(tof, views, axial, tangential)``. All segments must agree on
     views, tangential positions and number of TOF bins. ``min_tof`` is the number of the first TOF bin.
+    The masked values of a numpy masked array are shown as NaN.
 
     The arrays are copied, so changing them later does not change the data shown. ``copy=False`` saves that
     memory for arrays that are float32 already, and leaves a memory-mapped one on disk; they must then not be
@@ -121,19 +143,21 @@ class ArraySource:
             raise ValueError("need at least one segment")
         self._data: dict[int, npt.NDArray[np.float32] | StoredSegment] = {}
         rounded = False
+        masked = 0
         for seg, values in segments.items():
             if isinstance(values, StoredSegment):
                 _refuse_other_kinds(values.dtype, seg)
                 self._data[int(seg)] = values
                 continue
-            original = np.asarray(values)
+            original = _as_array(values)
             if original.ndim == 3:
                 original = original[np.newaxis]
             if original.ndim != 4:
                 raise ValueError(f"segment {seg}: expected 3D or 4D array, got {original.ndim}D")
             arr = _to_float32(original, seg, copy)
             self._data[int(seg)] = arr
-            rounded = rounded or _rounds_large_counts(original, arr)
+            rounded = rounded or _rounds_large_counts(np.asarray(original), arr)
+            masked += int(np.count_nonzero(np.ma.getmask(original)))
 
         keys = sorted(self._data)
         ref = self._data[keys[0]]
@@ -150,6 +174,8 @@ class ArraySource:
         extra = dict(extra or {})
         if rounded:
             extra["rounded"] = _ROUNDED
+        if masked:
+            extra["masked"] = f"{masked:,} {'bin' if masked == 1 else 'bins'}, shown as NaN"
         n_tof, n_view, _, n_tang = (int(n) for n in ref.shape)
         self.info = ProjDataInfo(
             name=name,
@@ -184,9 +210,8 @@ class ArraySource:
         original = data.read(tof, views, axials)[np.newaxis]
         converted = _to_float32(original, segment, copy=False)
         if "rounded" not in self.info.extra and _rounds_large_counts(original, converted):
-            self.info.extra["rounded"] = (
-                _ROUNDED  # only known now; the information panel has it from the next slice shown
-            )
+            # only known now; the information panel has it from the next slice shown
+            self.info.extra["rounded"] = _ROUNDED
         part: npt.NDArray[np.float32] = converted[0]
         return part
 
@@ -224,9 +249,8 @@ class ArraySource:
         The TOF bins get STIR's numbers, which are centred on 0: -2..2 for five bins, -2..1 for four.
         ``copy`` is as for the class.
         """
-        arr = (
-            data if isinstance(data, StoredArray) else np.asarray(data)
-        )  # __init__ checks the values and converts them to float32
+        # __init__ checks the values and converts them to float32
+        arr = data if isinstance(data, StoredArray) else _as_array(data)
         if not isinstance(arr, StoredArray) and arr.ndim == 3:
             arr = arr[np.newaxis]
         if not isinstance(arr, StoredArray) and arr.ndim != 4:
