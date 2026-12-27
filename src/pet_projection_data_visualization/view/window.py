@@ -26,6 +26,8 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from ..viewmodel import (
     COLORMAP_OPTIONS,
     KEYBOARD_SHORTCUTS,
+    MAX_FPS,
+    MIN_FPS,
     PLAY_MODE_OPTIONS,
     SLICE_MODE_OPTIONS,
     TOF_MODE_OPTIONS,
@@ -316,7 +318,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         card.body.addWidget(self.line_profile_switch)
         card.body.addWidget(_section("Animation"))
         self.fps_spin = ui.SpinBox()
-        self.fps_spin.setRange(1, 30)
+        self.fps_spin.setRange(MIN_FPS, MAX_FPS)
         self.fps_spin.setSuffix(" fps")
         self.fps_spin.setAccessibleName("Animation speed")
         self.fps_spin.valueChanged.connect(self._slot(lambda: self.vm.pane.set_fps))
