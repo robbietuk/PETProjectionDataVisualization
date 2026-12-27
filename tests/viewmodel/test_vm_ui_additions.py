@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 from fakes import non_tof_source, small_demo
 from helpers import as_is, need
-from pet_projection_data_visualization.model import ProjDataset, Selection, SliceMode, TofMode
+from pet_projection_data_visualization.model import ProjDataset, Selection, SliceMode
 from pet_projection_data_visualization.model.slices import SliceStats
-from pet_projection_data_visualization.viewmodel import ViewerViewModel, formatting
+from pet_projection_data_visualization.viewmodel import ImageType, TofDisplay, ViewerViewModel, formatting
 
 
 def make_vm(src=None):
@@ -38,9 +38,9 @@ def test_metrics_and_context_are_cleared_on_load_of_new_data_then_refilled():
 def test_context_chips_describe_mode_segment_position_and_tof():
     vm = make_vm(small_demo())
     assert vm.pane.context == ("Sinogram", "segment 0", "axial 3", "TOF bin 2")
-    vm.pane.set_slice_mode(SliceMode.VIEWGRAM)
+    vm.pane.set_slice_mode(ImageType.VIEWGRAM)
     assert vm.pane.context[0] == "Viewgram" and vm.pane.context[2].startswith("view ")
-    vm.pane.set_tof_mode(TofMode.MEAN)
+    vm.pane.set_tof_mode(TofDisplay.MEAN)
     assert vm.pane.context[-1] == "TOF mean"
 
 

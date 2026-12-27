@@ -37,13 +37,16 @@ repos:
     args: [--config, tests/pyrefly.toml]
     additional_dependencies: *pyrefly-deps
 - repo: https://github.com/robbietuk/guardlint-pre-commit
-  rev: v0.3.0  # the guardlint version; settings are in guardlint.toml, this project's own rules in lint/rules.py
+  rev: v0.3.0  # the guardlint version; settings are in guardlint.toml, this project's own rules in lint/
   hooks:
   - id: guardlint
+    # so that the MVVM rules know what `self.vm` is inside a widget
+    additional_dependencies: &guardlint-deps [PySide6-Essentials==6.12.0, pyqtgraph==0.14.0]
   - id: guardlint
     alias: guardlint-rules
     name: guardlint (the rules on their own examples)
     entry: guardlint test
+    additional_dependencies: *guardlint-deps
     files: ^(guardlint\.toml|lint/.*\.py|\.pre-commit-config\.yaml)$
     types_or: [python, toml, yaml]
     pass_filenames: false
