@@ -39,11 +39,15 @@ jobs:
       id: lock
       shell: bash
       run: |
-        uv lock --upgrade 2>&1 | tee uv.log
+        uv lock --upgrade --color never 2>&1 | tee uv.log
         grep -E "^(Updated|Added|Removed) " uv.log > changes.txt || true
-        # not `git diff`: a newer uv can rewrite the file without changing a package, which can wait for the next upgrade
+        # not `git diff`: uv can also change the format of the file, or add late files of a version it already has.
+        # Those wait for the next upgrade.
         if [ -s changes.txt ]; then changed=true; else changed=false; fi
         echo "changed=$changed" | tee -a "$GITHUB_OUTPUT"
+        if [ $changed = false ] && ! git diff --quiet -- uv.lock; then
+          echo "::notice::uv.lock changed, but uv named no package, so there is no pull request: $(git diff --shortstat -- uv.lock)"
+        fi
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: steps.lock.outputs.changed == 'true'
       with:
