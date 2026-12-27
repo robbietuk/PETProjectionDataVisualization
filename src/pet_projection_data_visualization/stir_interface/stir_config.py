@@ -87,10 +87,14 @@ class ResolvedStirPath:
 
 
 # Paths the user gives. pathlib would change what these do: Path.resolve() follows links, so another folder would be
-# used and saved; Path.expanduser() raises for an unknown user; Path.is_dir() and is_file() raise for a folder that
-# may not be read (before Python 3.14).
+# used and saved; Path.expanduser() raises for an unknown user, and also rewrites the rest of the path; Path.is_dir()
+# and is_file() raise for a folder that may not be read (before Python 3.14).
+def expand_home(path: str) -> str:
+    return os.path.expanduser(path)  # noqa: PTH111 - see above
+
+
 def absolute_path(path: str) -> str:
-    return os.path.abspath(os.path.expanduser(path))  # noqa: PTH100, PTH111 - see above
+    return os.path.abspath(expand_home(path))  # noqa: PTH100 - see above
 
 
 def is_dir(path: str) -> bool:
@@ -568,22 +572,26 @@ class StirSetupActions:
         self._restart_without = restart_without
         self._config_file = config_file
         self._needs_library_path: str | None = None  # the last tested path that does
+        self.python_version = current_python()
 
     def initial_path(self) -> str:
         return self.stir_path or os.environ.get(ENV_VAR) or load_saved_path(self._config_file) or ""
 
     def test(self, path: str) -> StirCheck:
+        path = expand_home(path)
         check = check_stir(path)
         self._needs_library_path = path if check.needs_library_path else None
         return check
 
     def save(self, path: str) -> str:
+        path = expand_home(path)
         return str(save_path(path, self._config_file, needs_library_path=path == self._needs_library_path))
 
     def apply(self, path: str, file: str) -> str | None:
         """Use ``path`` from now on. Where the library path of this process does not fit it, restart (this does
         not return), or return what the user has to do if that is not possible. Otherwise the caller loads
         ``file`` again."""
+        path = expand_home(path)
         self.stir_path = path  # beats a wrong --stir-path or $STIR_PYTHON_PATH in this session
         location = locate_stir(path)
         args = [

@@ -8,7 +8,6 @@ The real work (testing an import, writing the config file, restarting) is inject
 
 from __future__ import annotations
 
-import sys
 from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -21,6 +20,13 @@ from .observable import ObservableObject, Observed
 
 
 class StirSetupService(Protocol):
+    """Each ``path`` may start with ``~``, for the home folder."""
+
+    @property
+    def python_version(self) -> str:
+        """The Python that STIR has to be built for, such as "3.12"."""
+        ...
+
     def initial_path(self) -> str:
         """The path to show first (the one tried, if any), or ""."""
         ...
@@ -39,31 +45,31 @@ class StirSetupService(Protocol):
         ...
 
 
-PYTHON_VERSION = f"{sys.version_info.major}.{sys.version_info.minor}"
-
 EXPLANATION = (
     "The viewer uses STIR to open {name}, but couldn't load it. Choose the folder where STIR is installed. "
     "The viewer remembers it for next time."
 )
 
-# (question, answer) pairs shown under the path
-HOW_TO: tuple[tuple[str, str], ...] = (
-    (
-        "Installed with conda?",
+
+def _how_to(python_version: str) -> tuple[tuple[str, str], ...]:
+    """(question, answer) pairs shown under the path."""
+    return (
         (
-            "Choose the environment's folder, for example ~/miniforge3/envs/stir. "
-            "To see where yours is, run: conda env list"
+            "Installed with conda?",
+            (
+                "Choose the environment's folder, for example ~/miniforge3/envs/stir. "
+                "To see where yours is, run: conda env list"
+            ),
         ),
-    ),
-    ("Built it yourself?", "Choose the folder you installed STIR to (CMAKE_INSTALL_PREFIX)."),
-    (
-        "Don't have STIR yet?",
+        ("Built it yourself?", "Choose the folder you installed STIR to (CMAKE_INSTALL_PREFIX)."),
         (
-            f"Install it for Python {PYTHON_VERSION}, which this viewer uses: "
-            f"conda create -n stir -c conda-forge python={PYTHON_VERSION} stir"
+            "Don't have STIR yet?",
+            (
+                f"Install it for Python {python_version}, which this viewer uses: "
+                f"conda create -n stir -c conda-forge python={python_version} stir"
+            ),
         ),
-    ),
-)
+    )
 
 
 @dataclass(frozen=True)
@@ -86,7 +92,7 @@ class StirSetupViewModel(ObservableObject):
         self._service = service
         self.file = file
         self.explanation = EXPLANATION.format(name=Path(file).name or file)
-        self.how_to = HOW_TO
+        self.how_to = _how_to(service.python_version)
         self.path = service.initial_path()
         if problem is not None:
             self.result = StirSetupResult(False, f"STIR didn't load. Details: {problem}")

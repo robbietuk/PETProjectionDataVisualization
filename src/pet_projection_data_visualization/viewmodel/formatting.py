@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import math
-import os
 import re
 from pathlib import Path
 
@@ -265,9 +264,8 @@ def parse_number(text: str) -> float | None:
 
 
 def clean_path(text: str) -> str:
-    """Normalise a typed or pasted path: strip whitespace and one pair of surrounding quotes, expand ``~``."""
+    """Normalise a typed or pasted path: strip whitespace and one pair of surrounding quotes."""
     text = (text or "").strip()
     if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
         text = text[1:-1].strip()
-    # not Path.expanduser(), which raises for an unknown user and also rewrites the rest of the path
-    return os.path.expanduser(text) if text else ""  # noqa: PTH111 - see above
+    return text
