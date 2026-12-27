@@ -267,12 +267,16 @@ class ViewerWindow(QtWidgets.QMainWindow):
                 "Info",
                 "Data set",
                 "Data set: scanner, dimensions and all metadata",
-                peek=lambda: self.vm.pane.summary if self.vm.loaded else "No data loaded",
+                peek=lambda: self.vm.info_summary,
             )
         )
         self._build_display_flyout(
             self.rail.add_flyout(
-                "display", "Display", "Display", "Display: colour map and log display", peek=self._display_peek
+                "display",
+                "Display",
+                "Display",
+                "Display: colour map and log display",
+                peek=lambda: self.vm.display_summary,
             )
         )
         self._build_settings_flyout(
@@ -281,7 +285,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
                 "Settings",
                 "Profiles and settings",
                 "Profiles and settings: scanner view, profile plots, animation speed and keyboard shortcuts",
-                peek=self._settings_peek,
+                peek=lambda: self.vm.settings_summary,
             )
         )
         # STIR may have been installed meanwhile: check again whenever the Data flyout opens (cheap: no import)
@@ -289,19 +293,6 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.rail.clickedAway.connect(self._on_clicked_away)
         self.rail.focusFreed.connect(lambda: self.pages.setFocus())
         return self.rail
-
-    def _display_peek(self) -> str:
-        pane = self.vm.pane
-        return f"Colour map: {pane.colormap}\nLog display: {'on' if pane.log_display else 'off'}"
-
-    def _settings_peek(self) -> str:
-        pane = self.vm.pane
-        return (
-            f"Scanner view: {'shown' if pane.show_scanner_view else 'hidden'}\n"
-            f"TOF profile: {'shown' if pane.show_tof_profile else 'hidden'}\n"
-            f"Line profile: {'shown' if pane.show_line_profile else 'hidden'}\n"
-            f"Animation: {pane.fps} fps, {PLAY_MODE_OPTIONS.label_of(pane.play_mode).lower()}"
-        )
 
     def _build_data_flyout(self, card: ui.Card) -> None:
         self.loaded_label = QtWidgets.QLabel("")  # name of the loaded data set
