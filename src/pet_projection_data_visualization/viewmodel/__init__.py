@@ -19,6 +19,8 @@ from .options import (
     TofDisplay,
 )
 from .pane_viewmodel import (
+    MAX_FPS,
+    MIN_FPS,
     TOOLBAR_DIMENSIONS,
     AxisRow,
     DisplayImage,
@@ -38,6 +40,8 @@ __all__ = [
     "KEYBOARD_SHORTCUTS",
     "LEVEL_MODE_OPTIONS",
     "LINE_MODE_OPTIONS",
+    "MAX_FPS",
+    "MIN_FPS",
     "PLAY_MODE_OPTIONS",
     "SLICE_MODE_OPTIONS",
     "TOF_MODE_OPTIONS",
