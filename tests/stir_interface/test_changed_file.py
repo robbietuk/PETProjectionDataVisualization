@@ -12,7 +12,7 @@ import pytest
 
 from fakes import FakeProjData, make_fake_stir
 from helpers import need
-from pet_projection_data_visualization.model import ProjDataset, TofMode
+from pet_projection_data_visualization.model import ProjDataset, SliceMode, TofMode
 from pet_projection_data_visualization.stir_interface import open_stir_source
 from pet_projection_data_visualization.stir_interface.swig_gateway import SwigStirGateway
 from pet_projection_data_visualization.viewmodel import TofDisplay, ViewerViewModel
@@ -53,6 +53,7 @@ READS: dict[str, Callable[[ProjDataset], object]] = {
     "max": lambda ds: ds.segment_array(0, TofMode.MAX),
     "another TOF bin": lambda ds: ds.segment_array(0, TofMode.BIN, 1),
     "TOF profile": lambda ds: ds.tof_profile(0, 0, 0, ds.info.min_tangential),
+    "TOF profile in a viewgram": lambda ds: ds.tof_profile(0, 0, 0, ds.info.min_tangential, SliceMode.VIEWGRAM),
 }
 
 
