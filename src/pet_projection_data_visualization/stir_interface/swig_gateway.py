@@ -286,18 +286,25 @@ def _axial_positions(
 
 
 class SwigProjData:
-    """Handle for one ``stir.ProjData``."""
+    """Handle for one ``stir.ProjData``. ``reopen`` gives a new one for the same file, if there is a file."""
 
-    def __init__(self, stir_module: StirObject, projdata: StirObject, name: str) -> None:
+    def __init__(
+        self,
+        stir_module: StirObject,
+        projdata: StirObject,
+        name: str,
+        reopen: Callable[[], StirObject] | None = None,
+    ) -> None:
         self._stir = stir_module
         self._pd = projdata
+        self._reopen = reopen
         self.name = name
-        self._layout = self._read_layout()
+        self._layout = self._read_layout(projdata)
         self._layout_checked = False
         self._arrays = ArrayReader()  # frees what as_array() returns, where STIR itself does not
 
-    def _read_layout(self) -> ProjDataLayout:
-        pd = self._pd
+    @staticmethod
+    def _read_layout(pd: StirObject) -> ProjDataLayout:
         lo, hi = pd.get_min_segment_num(), pd.get_max_segment_num()
         return ProjDataLayout(
             min_segment=lo,
@@ -422,6 +429,33 @@ class SwigProjData:
         if axial is not None and not lo <= axial <= hi:
             raise IndexError(f"axial position {axial} is outside {lo}..{hi} of segment {segment}")
 
+    def _read(self, read: Callable[[], StirObject], segment: int, tof_bin: int, axial: int | None = None) -> StirObject:
+        """``read()``, which asks ``self._pd`` for this part. STIR never clears the error of its file stream, so
+        after one failed read that object cannot read anything any more: open the file again and retry once."""
+        try:
+            return read()
+        except RuntimeError as exc:
+            if re.search("bad.alloc", str(exc)):  # C++'s message for too little memory: the file is fine
+                raise
+            if self._reopen is None:
+                raise self._unreadable(exc, segment, tof_bin, axial) from exc
+        try:
+            pd = self._reopen()
+            if self._read_layout(pd) != self._layout:  # STIR does not check bin numbers, see _check_exists
+                raise OSError("the file has changed since it was opened")
+            self._pd = pd
+            return read()
+        except (RuntimeError, OSError) as exc:
+            raise self._unreadable(exc, segment, tof_bin, axial) from exc
+
+    def _unreadable(self, reason: Exception, segment: int, tof_bin: int, axial: int | None) -> RuntimeError:
+        part = f"segment {segment}" if axial is None else f"axial position {axial} of segment {segment}"
+        if self._layout.max_tof > self._layout.min_tof:
+            part += f", TOF bin {tof_bin}"
+        # an OSError is not from STIR but from opening the file again, and says enough
+        hint = "" if isinstance(reason, OSError) else ". The data file may be incomplete"
+        return RuntimeError(f"{part} of {Path(self.name).name} cannot be read ({str(reason).strip()}){hint}")
+
     def _segment_by_view(self, segment: int, tof_bin: int) -> StirObject:
         # The (segment, timing_pos) overload is declared on ProjData *and* overridden by every subclass
         # (ProjDataInMemory, ProjDataFromStream, ...). The SegmentIndices overload is an inline on ProjData
@@ -435,7 +469,7 @@ class SwigProjData:
     def read_sinogram(self, segment: int, axial: int, tof_bin: int) -> npt.NDArray[np.float32]:
         """One sinogram (views, tangential), via ``ProjData.get_sinogram(ax_pos, segment, False, timing_pos)``."""
         self._check_exists(segment, tof_bin, axial)
-        sino = self._pd.get_sinogram(axial, segment, False, tof_bin)
+        sino = self._read(lambda: self._pd.get_sinogram(axial, segment, False, tof_bin), segment, tof_bin, axial)
         arr = self._arrays.read(sino.as_array)
         lay = self._layout
         expected = (lay.max_view - lay.min_view + 1, lay.max_tangential - lay.min_tangential + 1)
@@ -448,7 +482,7 @@ class SwigProjData:
 
     def read_segment(self, segment: int, tof_bin: int) -> npt.NDArray[np.float32]:
         self._check_exists(segment, tof_bin)
-        seg = self._segment_by_view(segment, tof_bin)
+        seg = self._read(lambda: self._segment_by_view(segment, tof_bin), segment, tof_bin)
         lay = self._layout
         a_lo, a_hi = lay.axial_ranges[segment]
         # read at most once: a cheap stand-in for the segment in the reader's trial, and for the axis check
@@ -513,7 +547,14 @@ class SwigStirGateway:
                     f"so rename the file or folder without the comma. STIR's message: {exc}"
                 ) from exc
             raise OSError(f"STIR could not read '{name}': {exc}") from exc
-        return SwigProjData(self._stir, pd, name)
+        path = os.path.abspath(name)  # noqa: PTH100 - Path.resolve() would follow links
+
+        def reopen() -> StirObject:
+            if os.path.abspath(name) != path:  # noqa: PTH100 - as above
+                raise OSError("the current folder has changed since the file was opened")
+            return self._stir.ProjData.read_from_file(name)
+
+        return SwigProjData(self._stir, pd, name, reopen)
 
     def wrap(self, projdata: StirObject) -> SwigProjData:
         return SwigProjData(self._stir, projdata, "ProjData object")

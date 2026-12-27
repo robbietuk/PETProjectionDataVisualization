@@ -172,6 +172,9 @@ These came out of two independent code reviews, before the split from STIR:
   *Colour map* list, and the name in the list was the one saved for the next session (#124).
 - The Linux app uses the system's font settings. It showed another font, often one with serifs, on every computer
   except the one that built it (#141).
+- After a part of a STIR file could not be read, because the file is cut short or was out of reach for a moment, the
+  rest of it can still be read. Nothing could be read until the file was opened again. The message now names the
+  segment and TOF bin (#105).
 - The caches are no longer limited to a fixed number of segments, so data that fits in `--cache-size`
   is read only once.
 - Holding Page Up, Page Down, Left or Right on large data no longer keeps the viewer stepping for seconds after the
