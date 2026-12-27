@@ -121,7 +121,9 @@ def test_the_job_that_upgrades_the_lock_file_cannot_write():
     upgrade, pull_request = _read("uv-lock.yml").split("\n  pull-request:\n")
     assert "uv lock --upgrade" in upgrade and ": write" not in upgrade and "persist-credentials: false" in upgrade
     assert "setup-uv" not in pull_request and "contents: write" in pull_request
-    # its pull request starts no checks by itself
+    # a new uv that only rewrites the format of the file is no reason for a pull request
+    assert "if [ -s changes.txt ]; then changed=true;" in upgrade
+    # the checks of its pull request wait for an approval
     assert "gh workflow run test.yml --ref deps/uv-lock" in pull_request
 
 
