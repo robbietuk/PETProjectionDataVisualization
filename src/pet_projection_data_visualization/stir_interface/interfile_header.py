@@ -128,6 +128,11 @@ class InterfileHeader:
         return cls(path, _parse(lines), filename, _data_file_names(lines))
 
     @property
+    def data_file_id(self) -> int:
+        """Tells the data file from another one of the same name; writing to it keeps the number. ``OSError`` if it is gone."""
+        return self._data_path.stat().st_ino
+
+    @property
     def _data_path(self) -> Path:
         return self.path.parent / self.values.get(_DATA_FILE, "")
 
@@ -229,3 +234,10 @@ class InterfileHeader:
                 f"'{_BYTES_PER_VALUE}' and '{_OFFSET}' in the header, and that the data file is complete"
             )
         return difference
+
+
+def file_identity(filename: str) -> tuple[InterfileHeader | None, int]:
+    """Equal as long as ``filename`` is the same scan: the header says the same, and the data file (or
+    ``filename``, if it is of another kind) is the same one on the disk. Raises ``OSError`` if a file is gone."""
+    header = InterfileHeader.read(filename)
+    return header, Path(filename).stat().st_ino if header is None else header.data_file_id

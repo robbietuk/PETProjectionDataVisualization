@@ -194,6 +194,25 @@ def test_tof_sum_is_the_sum_over_bins_and_the_profile_has_one_value_per_bin(tof_
         np.testing.assert_array_equal(prof, [fill_value(0, k) for k in i.tof_bins])
 
 
+def test_the_rest_of_a_cut_file_can_be_read_after_a_failed_read(tof_file: tuple[str, bool], tmp_path: pathlib.Path):
+    path = _edited(tof_file, tmp_path, "number format", "number format")
+    data = next(tmp_path.glob("*.s"))
+    os.truncate(data, data.stat().st_size - 1000)
+    handle = SwigStirGateway(stir_module=stir).open(path)
+    lay = handle.layout()
+    before = handle.read_segment(0, 0)
+    messages: list[str] = []
+    for s in range(lay.min_segment, lay.max_segment + 1):
+        for k in range(lay.min_tof, lay.max_tof + 1):
+            try:
+                handle.read_segment(s, k)
+            except RuntimeError as exc:
+                messages.append(str(exc))
+    assert len(messages) == 1 and "TOF bin" in messages[0]  # only the part with the missing end
+    np.testing.assert_array_equal(handle.read_segment(0, 0), before)
+    np.testing.assert_array_equal(handle.read_sinogram(0, 0, 0), before[:, 0])
+
+
 # ---- headers that do not match their data file ---------------------------------------------------
 def _edited(tof_file: tuple[str, bool], folder: pathlib.Path, old: str, new: str) -> str:
     """A copy of the generated file with one change in its header."""
