@@ -4,6 +4,7 @@ Real PySide6, offscreen."""
 
 import gc
 import os
+import signal
 import subprocess
 import sys
 import weakref
@@ -386,3 +387,74 @@ def test_an_error_in_the_callers_own_code_does_not_keep_the_viewer(opened, monke
     app_module.launch(small_demo())
     assert len(last) == 1
     assert _all_freed(opened)
+
+
+CTRL_C_SCRIPT = """
+import signal, sys
+signal.signal(signal.SIGINT, signal.default_int_handler)  # as in a terminal, also if the test run ignores Ctrl-C
+from PySide6 import QtCore, QtWidgets
+from pet_projection_data_visualization.app import launch
+
+app = QtWidgets.QApplication([])
+QtCore.QTimer.singleShot(500, lambda: print("running", flush=True))
+result = []
+
+
+def run():
+    try:
+        launch(demo=True)
+    except KeyboardInterrupt:
+        result.append("interrupted")
+    app.quit()
+
+
+if sys.argv[1] == "nested":
+    QtCore.QTimer.singleShot(0, run)
+    app.exec()
+else:
+    run()
+open_windows = [w for w in app.topLevelWidgets() if w.isVisible()]
+print(result, open_windows, signal.getsignal(signal.SIGINT) is signal.default_int_handler)
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows cannot send Ctrl-C to one child process only")
+@pytest.mark.parametrize("where", ["script", "nested"])
+def test_ctrl_c_closes_the_window_and_interrupts_the_script(tmp_path: Path, where: str):
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PET_PDV_CONFIG_DIR=str(tmp_path))
+    command = [sys.executable, "-c", CTRL_C_SCRIPT, where]
+    with subprocess.Popen(command, env=env, stdout=subprocess.PIPE, text=True) as script:
+        try:
+            assert script.stdout is not None and script.stdout.readline() == "running\n"
+            script.send_signal(signal.SIGINT)  # and nothing else happens: no mouse, no key
+            out, _ = script.communicate(timeout=20)
+        finally:
+            script.kill()
+    assert out == "['interrupted'] [] True\n"
+    assert (tmp_path / "viewer.ini").exists()  # closed as by hand: the settings are saved
+
+
+def _own_handler(_signal: int, _frame: object) -> None:
+    """What a program may do at Ctrl-C."""
+
+
+@pytest.mark.parametrize("handler", [signal.SIG_IGN, signal.SIG_DFL, _own_handler])
+def test_launch_leaves_the_callers_ctrl_c_handler_alone(opened, monkeypatch, handler):
+    during: list[object] = []
+    monkeypatch.setattr(ViewerWindow, "save_settings", lambda _self: during.append(signal.getsignal(signal.SIGINT)))
+    before = signal.signal(signal.SIGINT, handler)
+    try:
+        assert app_module.launch(small_demo()) == 0
+        assert during == [handler] and signal.getsignal(signal.SIGINT) == handler
+    finally:
+        signal.signal(signal.SIGINT, before)
+
+
+def test_a_ctrl_c_handler_set_while_the_window_is_open_stays(opened, monkeypatch):
+    monkeypatch.setattr(ViewerWindow, "save_settings", lambda _self: signal.signal(signal.SIGINT, _own_handler))
+    before = signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        assert app_module.launch(small_demo()) == 0
+        assert signal.getsignal(signal.SIGINT) is _own_handler
+    finally:
+        signal.signal(signal.SIGINT, before)
