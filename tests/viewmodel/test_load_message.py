@@ -17,6 +17,7 @@ from pet_projection_data_visualization.model import (
     HeaderReport,
     PathTooLongError,
     TofTooLargeError,
+    UnreadableDataFileError,
 )
 from pet_projection_data_visualization.sources import ArraySource
 from pet_projection_data_visualization.viewmodel import LoadMessage, ViewerViewModel
@@ -107,6 +108,43 @@ def test_a_too_long_path_is_named_on_screen_and_explained_in_the_log(caplog: pyt
     assert need(vm.load_message).detail == short
     assert vm.error == f"Could not load scan.hs. {short if log_path else 'move the files'}"
     assert "move the files" in caplog.text
+
+
+@pytest.mark.parametrize("log_path", ["/logs/viewer.log", ""])
+def test_a_missing_data_file_is_named_on_screen(caplog: pytest.LogCaptureFixture, log_path: str):
+    def refuse(_path: object) -> ArraySource:
+        raise UnreadableDataFileError("the header names '/data/scan.s'", "The data file scan.s is missing.")
+
+    vm = ViewerViewModel(refuse, log_path=log_path)
+    assert not vm.load("scan.hs") and not vm.loaded
+    assert need(vm.load_message).detail == "The data file scan.s is missing."
+    why = "The data file scan.s is missing." if log_path else "the header names '/data/scan.s'"
+    assert vm.error == f"Could not load scan.hs. {why}"
+    assert "'/data/scan.s'" in caplog.text
+
+
+@pytest.mark.parametrize(("count", "said"), [(1, "a warning"), (7, "7 warnings")])
+def test_warnings_from_stir_are_shown_without_a_pop_up(caplog: pytest.LogCaptureFixture, count: int, said: str):
+    source = small_demo()
+    warnings = tuple(f"unrecognized keyword: k{n}" for n in range(count))
+    source.info = dataclasses.replace(source.info, warnings=warnings)
+    vm = vm_opening(source)
+    assert vm.load("scan.hs") and vm.error is None and vm.load_message is None
+    assert f"(STIR gave {said}, listed under Info)" in vm.status
+    assert "STIR's warnings:\n- unrecognized keyword: k0\n" in vm.pane.info_text
+    assert ("and 2 more, in the log" in vm.pane.info_text) == (count == 7) and "k5" not in vm.pane.info_text
+    assert all(warning in caplog.text for warning in warnings)
+
+
+def test_a_long_warning_from_stir_fits_in_the_info_panel():
+    source = small_demo()
+    warning = "Interfile warning: 'inner ring diameter (cm)' (99) is expected to be 81.02000122070314."
+    source.info = dataclasses.replace(source.info, warnings=(warning,))
+    vm = vm_opening(source)
+    assert vm.load("scan.hs")
+    shown = need(vm.pane.info_text.partition("STIR's warnings:\n")[2].partition("\n\n")[0])
+    assert max(map(len, shown.splitlines())) <= 33
+    assert " ".join(shown.split()) == "- " + warning.removeprefix("Interfile warning: ")
 
 
 def test_a_refused_object_is_named_by_its_type():

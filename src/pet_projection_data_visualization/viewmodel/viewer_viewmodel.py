@@ -29,6 +29,7 @@ from ..model import (
     StirInUse,
     StirNotFoundError,
     TofTooLargeError,
+    UnreadableDataFileError,
 )
 from ..model.dataset import DEFAULT_CACHE_BYTES
 from . import formatting
@@ -210,6 +211,8 @@ class ViewerViewModel(ObservableObject):
             _log.error("Could not load %s: %s", shown, exc)
             self.refresh_stir_status()  # another STIR than expected may have been loaded for it
             detail = next((reason for kind, reason in _REFUSALS if isinstance(exc, kind)), None)
+            if isinstance(exc, UnreadableDataFileError):
+                detail = exc.short
             if detail is not None:
                 self._show_load_message("Error loading data", shown, detail)
                 why = (detail or "The log says why.") if self._log_path else str(exc)
@@ -243,6 +246,12 @@ class ViewerViewModel(ObservableObject):
         self.status = f"Loaded {dataset.info.name}" + ("  (colour levels unlocked)" if was_locked else "")
         if size := formatting.describe_size_difference(dataset.info.header):
             self.status += f"  (the data file is {size})"
+        if warned := dataset.info.warnings:
+            count = "a warning" if len(warned) == 1 else f"{len(warned)} warnings"
+            self.status += f"  (STIR gave {count}, listed under Info)"
+            _log.warning(
+                "STIR's warnings about %s:\n%s", path or dataset.info.name, "\n".join(f"- {w}" for w in warned)
+            )
         other_stir = self._note_stir(dataset.info.stir)
         misread = self.pane.looks_misread()
         _log.info("Loaded %s", path or dataset.info.name)

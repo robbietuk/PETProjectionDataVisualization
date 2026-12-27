@@ -12,7 +12,6 @@ import numpy as np
 import numpy.typing as npt
 
 from ..model.geometry import GeometryNote, ScannerGeometry
-from ..model.header import HeaderMismatchError
 from ..model.info import ProjDataInfo
 from .gateway import StirGateway, StirProjDataHandle
 from .interfile_header import InterfileHeader
@@ -40,6 +39,7 @@ class StirProjDataSource:
             extra=dict(handle.metadata()),
             geometry=geometry if isinstance(geometry, ScannerGeometry) else None,
             geometry_note=geometry if isinstance(geometry, GeometryNote) else GeometryNote.MISSING,
+            warnings=handle.warnings,
         )
 
     def get_segment(self, segment: int, tof_bin: int) -> npt.NDArray[np.float32]:
@@ -86,7 +86,7 @@ def open_stir_source(
         why = None if header is None else header.why_not_opened()
         if why is None:
             raise
-        raise HeaderMismatchError(why) from exc
+        raise why from exc
     source.info = replace(source.info, stir=gateway.stir_in_use)
     if header is not None:  # first: too large a size may also be a mistake in the header
         source.info = replace(source.info, header=header.check(source.info.total_bins))

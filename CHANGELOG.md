@@ -165,6 +165,10 @@ These came out of two independent code reviews, before the split from STIR:
   `segment_numbers`, is refused with a message that names the segment. One of the two used to be dropped (#168).
 - The TOF bins of a STIR export (an `.npz` file with `as_array`) have the same numbers as in STIR, such as -2 to 2
   for five bins. They were numbered from 0 (#167).
+- STIR's own warnings about a file, which went to the console only, are listed in the *Info* panel and in the log,
+  and the status bar says that there are some. When STIR cannot open a file, the message gives those reasons instead of
+  "Unsupported file format". A data file that is missing or cannot be read is named in the pop-up. The Windows app
+  has no console output to read STIR's warnings from, so there they are still not shown (#107).
 - A STIR header that lacks a `!matrix size` line, or has it after the ring differences, is refused with a message that
   names the line. STIR crashed on such a header, which ended the viewer and any Python session that used it (#106).
 - Hovering reads single sinograms instead of whole segments, and the segment cache is capped at

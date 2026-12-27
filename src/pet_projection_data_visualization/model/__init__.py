@@ -12,6 +12,7 @@ from .header import (
     HeaderMismatchError,
     HeaderReport,
     PathTooLongError,
+    UnreadableDataFileError,
     values_look_misread,
 )
 from .info import ProjDataInfo, ProjDataSource, TofTooLargeError
@@ -46,6 +47,7 @@ __all__ = [
     "StirNotFoundError",
     "TofMode",
     "TofTooLargeError",
+    "UnreadableDataFileError",
     "axis_profile",
     "compute_stats",
     "finite_range",
