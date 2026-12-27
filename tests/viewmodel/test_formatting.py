@@ -34,6 +34,13 @@ def test_describe_dataset_non_tof_and_extra_fields():
     assert "scanner: Biograph" in formatting.describe_dataset(with_extra)
 
 
+def test_describe_dataset_gives_the_size_in_megabytes():
+    from pet_projection_data_visualization.model import ProjDataInfo
+
+    info = ProjDataInfo("n", 0, 0, 0, 99, -50, 49, {0: (0, 24)}, min_tof=0, max_tof=9)  # 2.5 million bins of 4 bytes
+    assert "Total bins:  2,500,000  (~10.0 MB as float32)" in formatting.describe_dataset(info)
+
+
 def test_describe_slice_reports_stats():
     ds = ProjDataset(small_demo())
     img = ds.slice(Selection.initial(ds.info))

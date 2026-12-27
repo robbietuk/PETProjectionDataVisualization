@@ -94,6 +94,18 @@ def test_main_launches_with_restart_on_save(monkeypatch):
     assert seen["args"] == ("a.hs",) and seen["stir_path"] == "/s" and seen["restart_on_save"] is True
 
 
+def test_the_filename_option_wins_over_the_positional_path(monkeypatch):
+    import types
+
+    from pet_projection_data_visualization.cli import main
+
+    opened = []
+    fake_app = types.SimpleNamespace(launch=lambda path, **kwargs: opened.append(path) or 0)
+    monkeypatch.setitem(sys.modules, "pet_projection_data_visualization.app", fake_app)
+    assert main(["positional.hs", "-f", "option.hs"]) == 0
+    assert opened == ["option.hs"]
+
+
 def test_build_wires_the_stir_setup_into_the_view_model(monkeypatch):
     pytest.importorskip("PySide6")
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
