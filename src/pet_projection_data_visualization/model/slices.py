@@ -47,25 +47,27 @@ class SliceStats:
     mean: float
     std: float
     total: float
-    nonzero_fraction: float
+    nonzero_fraction: float  # of the finite values
+    nonfinite: int = 0  # how many values are NaN or infinite, and so left out of all the others
 
 
 def compute_stats(data: npt.ArrayLike) -> SliceStats:
-    """Statistics over the *finite* values (NaN/inf are ignored, not propagated)."""
+    """Statistics over the *finite* values (NaN/inf are counted, but not propagated)."""
     d = np.asarray(data, dtype=np.float64)
     if d.size == 0:
         raise ValueError("cannot compute statistics of an empty slice")
     finite = d[np.isfinite(d)]
     if finite.size == 0:
         nan = float("nan")
-        return SliceStats(nan, nan, nan, nan, 0.0, 0.0)
+        return SliceStats(nan, nan, nan, nan, 0.0, 0.0, d.size)
     return SliceStats(
         float(finite.min()),
         float(finite.max()),
         float(finite.mean()),
         float(finite.std()),
         float(finite.sum()),
-        float(np.count_nonzero(finite)) / d.size,
+        float(np.count_nonzero(finite)) / finite.size,
+        d.size - finite.size,
     )
 
 

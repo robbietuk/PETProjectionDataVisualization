@@ -26,16 +26,7 @@ from typing import Concatenate, Final, ParamSpec, TypeVar
 import numpy as np
 import numpy.typing as npt
 
-from ..model import (
-    ProjDataInfo,
-    ProjDataset,
-    Selection,
-    SliceImage,
-    SliceMode,
-    SliceStats,
-    TofMode,
-    finite_range,
-)
+from ..model import ProjDataInfo, ProjDataset, Selection, SliceImage, SliceMode, SliceStats, TofMode, finite_range
 from . import formatting
 from .observable import ObservableObject, Observed
 from .options import COLORMAPS, ImageType, LevelMode, TofDisplay
@@ -56,7 +47,7 @@ from .profiles import (
     tof_profile,
 )
 from .scanner_boxes import DetectorBoxes
-from .scanner_card import NO_CARD, SCANNER_TITLE, scanner_card
+from .scanner_card import NO_CARD, SCANNER_TITLE, scanner_card, view_angle
 from .scanner_scene import ScannerScene, build_slice, with_lor
 
 _log = logging.getLogger(__name__)
@@ -280,15 +271,11 @@ class ProjectionPaneViewModel(ObservableObject):
 
     @property
     def view_angle(self) -> float | None:
-        """The angle phi of the view on screen, in radians: the viewgram's, or in the other slice types, which
-        show every view, that of the frozen LOR. None without one, or if the geometry is not known. Not the
-        view number times a step: mashed views can start at an angle other than 0."""
+        """The angle phi of the view on screen, in radians; None without one, or without a 3D view."""
         current = self._current()
-        if current is None or self.scanner_boxes is None or (geometry := current[0].info.geometry) is None:
+        if current is None or self.scanner_boxes is None:
             return None
-        if current[1].slice_mode is SliceMode.VIEWGRAM:
-            return geometry.phi[current[1].view - geometry.min_view]
-        return geometry.phi[self._frozen["view"] - geometry.min_view] if self._frozen is not None else None
+        return view_angle(current[0].info, current[1], self._frozen)
 
     def dimension(self, name: str) -> AxisRow:
         """The toolbar row of axis ``name``; KeyError if it has none (an axis of the image, or no TOF)."""
@@ -792,12 +779,17 @@ class ProjectionPaneViewModel(ObservableObject):
             self._cursor = same_place(self._cursor, old, new)  # the mouse rests while the axes change
         self.levels = rendered.levels
         self.metrics = formatting.format_metrics(rendered.stats)
-        self.context = formatting.context_chips(info, sel) + (
+        levels_chips = (
             (formatting.format_level_lock(*rendered.levels, self.log_display),)
             if self._lock is not None
             else (formatting.LOG_CHIP,)
             if self.log_display
             else ()
+        )
+        self.context = (
+            *formatting.context_chips(info, sel),
+            *levels_chips,
+            *formatting.nonfinite_chips(rendered.stats),
         )
         self.info_text = (
             formatting.describe_dataset(info) + "\n\n" + formatting.describe_slice(new.title, image, rendered.stats)

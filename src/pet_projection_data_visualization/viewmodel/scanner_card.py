@@ -4,9 +4,10 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from typing import Final, NamedTuple
 
-from ..model import GeometryNote, ProjDataInfo
+from ..model import GeometryNote, ProjDataInfo, Selection, SliceMode
 from .formatting import describe_geometry_note
 from .scanner_boxes import DetectorBoxes, build_boxes
 
@@ -37,3 +38,14 @@ def scanner_card(info: ProjDataInfo) -> ScannerCard:
         _log.warning("%s: no 3D view", info.name, exc_info=True)
         return NO_CARD
     return ScannerCard(boxes, f"{SCANNER_TITLE} (invented scanner)" if geometry.invented else SCANNER_TITLE, "")
+
+
+def view_angle(info: ProjDataInfo, sel: Selection, frozen: Mapping[str, int] | None) -> float | None:
+    """The angle phi of the view on screen, in radians: the viewgram's, or in the other slice types, which show
+    every view, that of the frozen LOR. None without one, or if the geometry is not known. Not the view number
+    times a step: mashed views can start at an angle other than 0."""
+    if (geometry := info.geometry) is None:
+        return None
+    if sel.slice_mode is SliceMode.VIEWGRAM:
+        return geometry.phi[sel.view - geometry.min_view]
+    return None if frozen is None else geometry.phi[frozen["view"] - geometry.min_view]

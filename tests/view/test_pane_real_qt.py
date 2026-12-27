@@ -512,10 +512,12 @@ def test_arrow_keys_rotate_the_focused_view_and_do_not_step_the_slice(win, app):
     view.setFocus()
     assert win.focusWidget() is view
     win._on_shortcut(QtCore.Qt.Key.Key_Right)  # what the window's shortcut runs
+    win._run_waiting_steps()
     assert view.camera != camera and win.vm.pane._selection == sel
     win.pages.setFocus()
     camera = view.camera
     win._on_shortcut(QtCore.Qt.Key.Key_Right)
+    win._run_waiting_steps()
     assert view.camera == camera and win.vm.pane._selection.axial == sel.axial + 1
 
 
@@ -543,6 +545,7 @@ def test_a_vanishing_scanner_view_gives_the_keys_back_to_the_slice(win, app, foc
     assert win.focusWidget() is win.pages
     axial, mode = win.vm.pane._selection.axial, win.vm.pane.line_mode
     win._on_shortcut(QtCore.Qt.Key.Key_Right)
+    win._run_waiting_steps()
     assert win.vm.pane._selection.axial == axial + 1 and win.vm.pane.line_mode is mode
 
 
@@ -874,4 +877,5 @@ def test_a_plot_column_that_is_put_away_leaves_the_keys_to_the_slice(win, app, w
     assert win.focusWidget() is win.pages
     mode, axial = vm.slice_mode, need(vm._selection).axial
     QtTest.QTest.keyClick(need(win.focusWidget()), QtCore.Qt.Key.Key_Right)
+    win._run_waiting_steps()
     assert (vm.slice_mode, need(vm._selection).axial) == (mode, axial + 1)
