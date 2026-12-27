@@ -286,6 +286,9 @@ These came out of two independent code reviews, before the split from STIR:
 - Empty slices are drawn with the levels 0 to 1, and no longer fill the console with overflow warnings.
 - The Linux installer no longer asks for system libraries that are inside the app, such as `libxcb-cursor`, and
   its `apt-get` line names only the packages for libraries that are missing.
+- An interrupted update of the Linux app no longer leaves a broken app that can be neither updated nor uninstalled:
+  the installer deletes the old version only once the new one is in place, and an interrupted `--uninstall` can be
+  repeated.
 - The Linux installer leaves a `pet-projection-data-visualization` command from pipx or uv as it is, and says so,
   both when it installs and when it uninstalls the app; it used to replace or delete it (#194).
 - Installed as root on Linux, for example with `--prefix /usr/local`, the program belongs to root. It used to belong
