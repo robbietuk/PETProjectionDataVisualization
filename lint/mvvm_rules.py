@@ -48,7 +48,9 @@ _PURE = frozenset(
         "weakref",
     ]
 )
-_NUMPY = frozenset({"numpy", "numpy.typing"})
+_NUMPY = frozenset(
+    {"numpy", "numpy.typing", "numpy.fft", "numpy.lib.stride_tricks", "numpy.linalg", "numpy.ma", "numpy.polynomial"}
+)
 _MAY_IMPORT = {
     "model": _PURE | _NUMPY,
     "view model": _PURE | _NUMPY | {"json", "os", "os.path", "pathlib"},  # for paths, and for text it is given
@@ -107,16 +109,18 @@ _NUMPY_FILES = [
     "ndarray.tofile",
 ]
 _READS_FILES = [
+    "builtins.__import__",
     "builtins.input",
     "builtins.open",
     "logging.FileHandler",
+    "logging.basicConfig",
     *(f"pathlib.Path.{name}" for name in _PATH_METHODS),
     *(f"numpy.{name}" for name in _NUMPY_FILES),
 ]
 # all of ``os`` reaches outside the program but these, which only take a path apart or put it together
 _OS_FOR_PATHS = re.compile(
-    r"PathLike|fspath|fsdecode|fsencode|sep|altsep|extsep|pathsep|linesep|curdir|pardir|name|path"
-    r"|path\.(abspath|basename|commonpath|commonprefix|dirname|isabs|join|normcase|normpath|relpath|split\w*|sep)"
+    r"PathLike|fspath|fsdecode|fsencode|path|(path\.)?(sep|altsep|extsep|pathsep|linesep|curdir|pardir|name)(\.\w+)?"
+    r"|path\.(abspath|basename|commonpath|commonprefix|dirname|isabs|join|normcase|normpath|relpath|split\w*)"
 )
 _QT_FILES = [
     f"PySide6.QtCore.{name}"
@@ -130,6 +134,7 @@ _QT_FILES = [
         "QLockFile",
         "QProcess",
         "QProcessEnvironment",
+        "QRunnable",
         "QSaveFile",
         "QSettings",
         "QSharedMemory",
@@ -321,7 +326,7 @@ _LISTED = (
         "import socket as s",
     ],
     good=[
-        "from __future__ import annotations\nimport collections.abc\nimport numpy.typing as npt\nfrom numpy import typing",
+        "from __future__ import annotations\nimport collections.abc\nimport numpy.typing as npt\nfrom numpy import typing\nfrom numpy.linalg import norm",
         f"import {PKG}.model\nfrom . import observable\nimport PySide6, stir",  # other rules report the last two
         "from dataclasses import dataclass, replace\nfrom collections import abc\nimport math, logging",
     ],
@@ -541,10 +546,24 @@ def no_foreign_private(file: File) -> Iterator[tuple[ast.AST, str]]:
 # ---- what each layer does ---------------------------------------------------------------------------------------
 
 
+def _only_names_a_type(file: File, use: Use) -> bool:
+    """Whether a use is an import, or in an annotation: a view may be given a ``QSettings``."""
+    inside = file.node(use)
+    for around in (inside, *file.parents(inside)):
+        if isinstance(around, (ast.alias, ast.ImportFrom, ast.arg)):
+            return True
+        if isinstance(around, ast.AnnAssign) and inside is around.annotation:
+            return True
+        if isinstance(around, (ast.FunctionDef, ast.AsyncFunctionDef)) and inside is around.returns:
+            return True
+        inside = around
+    return False
+
+
 def _reaches_outside(file: File) -> Iterator[tuple[Use | ast.AST, str]]:
     """The uses of files, processes and the environment."""
     for use in file.uses:
-        if not use.name.startswith("PySide6.") or use.is_call:  # not an annotation
+        if not (use.name.startswith("PySide6.") and _only_names_a_type(file, use)):
             yield use, f"`{use.name}` reaches outside the program"
     for node, name in names_below(file, "os"):
         if not _OS_FOR_PATHS.fullmatch(name):
@@ -565,13 +584,18 @@ def _reaches_outside(file: File) -> Iterator[tuple[Use | ast.AST, str]]:
         "from PySide6 import QtCore\nQtCore.QSettings('a', 'b')",
         "from PySide6 import QtCore\nQtCore.QFileInfo('a').exists()",
         "from PySide6 import QtCore\nQtCore.QThread()",
+        "from PySide6 import QtCore\nclass Loader(QtCore.QThread): ...",
+        "from PySide6 import QtCore\nQtCore.QThreadPool.globalInstance().start(print)",
+        "from PySide6 import QtCore\nQtCore.QProcess.startDetached('ls')",
+        "from PySide6.QtCore import QFile\nQFile.exists('a')",
         "import numpy as np\ndef f(data: np.ndarray):\n    data.tofile('a')",
         "import os\nos.path.isfile('a')",
     ],
     good=[
         "from pathlib import PurePath\nPurePath('a').name",
         "def f(rail, box):\n    rail.open('data')\n    box.exists()\n    'a'.replace('a', 'b')",
-        "from PySide6 import QtCore\ndef f(settings: QtCore.QSettings | None): ...",
+        "from PySide6 import QtCore\ndef f(settings: QtCore.QSettings | None) -> QtCore.QSettings: ...",
+        "from PySide6.QtCore import QSettings\nclass W:\n    kept: 'QSettings | None' = None",
     ],
 )
 def no_io_in_view(file: File) -> Iterator[tuple[Use | ast.AST, str]]:
@@ -592,12 +616,16 @@ def no_io_in_view(file: File) -> Iterator[tuple[Use | ast.AST, str]]:
         "import os.path\nos.path.getsize('a')",
         "from os import path\npath.exists('a')",
         "import numpy as np\nnp.loadtxt('a')",
+        "import logging\nlogging.basicConfig(filename='a')",
+        "__import__('subprocess')",
         "import sys\nsys.version_info",
     ],
     good=[
         "from pathlib import Path\nPath('a/b').name\nPath('a').absolute()",
         "import os\nos.fspath('a')\nos.path.normcase(os.path.abspath('a'))\ndef f(x: os.PathLike[str]): ...",
         "class Service:\n    def save(self): ...\nService().save()",
+        "import os\nos.sep.join(['a']) + os.linesep.join(['a']) + os.path.sep.join('a')",
+        "from os import path\ndef f(path: str):\n    return path.upper()",
     ],
 )
 def no_io_in_viewmodel(file: File) -> Iterator[tuple[Use | ast.AST, str]]:

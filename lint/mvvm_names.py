@@ -51,6 +51,11 @@ def public_names(layer: str, *, members: bool) -> list[str]:
     return sorted(set(found))
 
 
+def _is_a_parameter(file: File, node: ast.AST, name: str) -> bool:
+    functions = (p for p in file.parents(node) if isinstance(p, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)))
+    return any(a.arg == name for f in functions for a in ast.walk(f.args) if isinstance(a, ast.arg))
+
+
 def names_below(file: File, package: str) -> Iterator[tuple[ast.expr, str]]:
     """What a file uses of ``package``, in any spelling: ``linalg.norm`` for ``np.linalg.norm``. Only the longest name
     of each, and not what a class of it does (``x.min()``)."""
@@ -67,7 +72,12 @@ def names_below(file: File, package: str) -> Iterator[tuple[ast.expr, str]]:
         if not isinstance(node, (ast.Name, ast.Attribute)) or isinstance(next(file.parents(node)), ast.Attribute):
             continue
         root, _, rest = ast.unparse(node).partition(".")
-        if root in names and re.fullmatch(r"[\w.]*", rest) and (name := f"{names[root]}.{rest}".strip(".")):
+        if (
+            root in names
+            and not _is_a_parameter(file, node, root)
+            and re.fullmatch(r"[\w.]*", rest)
+            and (name := f"{names[root]}.{rest}".strip("."))
+        ):
             yield node, name
 
 
