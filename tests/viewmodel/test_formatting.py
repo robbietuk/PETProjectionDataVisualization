@@ -5,8 +5,30 @@ import numpy as np
 import pytest
 
 from fakes import non_tof_source, small_demo
-from pet_projection_data_visualization.model import ProjDataset, Selection, SliceMode, TofMode, compute_stats
+from pet_projection_data_visualization.model import (
+    FILE_TYPES,
+    ProjDataset,
+    Selection,
+    SliceMode,
+    TofMode,
+    compute_stats,
+)
 from pet_projection_data_visualization.viewmodel import formatting
+
+
+def test_the_texts_about_opening_a_file():
+    assert formatting.FILE_DIALOG_FILTER == "Projection data (*.hs *.npy *.npz);;All files (*)"
+    assert formatting.PATH_PLACEHOLDER == "path to .hs / .npy / .npz"
+    assert formatting.EMPTY_PAGE_HINT == (
+        "Open an Interfile header (.hs), a .npy/.npz array, or try the synthetic TOF demo."
+    )
+
+
+@pytest.mark.parametrize(
+    "text", [formatting.FILE_DIALOG_FILTER, formatting.PATH_PLACEHOLDER, formatting.EMPTY_PAGE_HINT]
+)
+def test_the_texts_about_opening_a_file_name_every_type(text):
+    assert [t.suffix for t in FILE_TYPES if t.suffix not in text] == []
 
 
 def test_describe_dataset_tof():
