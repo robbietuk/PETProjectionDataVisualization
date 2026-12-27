@@ -6,7 +6,7 @@ As for ``mvvm_rules.py``, ``guardlint.toml`` says which layer they are for.
 
 import ast
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Set
 from itertools import pairwise
 
 from guardlint import File, Use, file_rule, rule
@@ -16,7 +16,10 @@ from mvvm_names import PKG, VM, is_reached_from_view_model, public_names, view_m
 _HAND_OVER = frozenset({"ascontiguousarray", "asarray"})
 
 # how a view may use numpy: to hand an array on to Qt, and to name a type
-_NUMPY_TYPE = re.compile(r"(u?int|float|complex|bool|str|bytes)\d*_?|ndarray|dtype|generic|number|integer|floating")
+_NUMPY_TYPE = re.compile(
+    r"typing\..*|u?(int|byte|short|long|longlong)(c|p|\d*)|(float|complex|bool|str|bytes)\d*_?|half|single|double|void"
+    r"|ndarray|dtype|generic|number|(signed|unsigned)?integer|(complex)?floating|inexact|newaxis|nan|inf|pi"
+)
 
 
 @file_rule(
@@ -30,11 +33,13 @@ _NUMPY_TYPE = re.compile(r"(u?int|float|complex|bool|str|bytes)\d*_?|ndarray|dty
         "import numpy as np\ndef f(im):\n    return np.ndarray.min(im)",
         "from numpy import linalg as la\nla.norm([1])",
         "import numpy.linalg as la\nla.norm([1])",
+        "import numpy as np\ndef f(im):\n    return np.uint8(im)",
     ],
     good=[
         "import numpy as np\ndef f(img, im):\n    img.setImage(np.ascontiguousarray(im))",
         "import numpy as np\nimport numpy.typing as npt\ndef f(x: npt.NDArray[np.float32]) -> np.ndarray: ...",
         "import numpy as np\ndef f(im):\n    return np.asarray(im, np.float32), im.astype(np.uint8)",
+        "import numpy as np\ndef f(x: np.typing.NDArray[np.ubyte]):\n    return x is np.nan, x[:, np.newaxis]",
         "from numpy import float32\nfrom numpy.typing import NDArray\ndef f(x: NDArray[float32]): ...",
     ],
 )
@@ -57,7 +62,9 @@ def no_numpy_maths_in_view(file: File) -> Iterator[tuple[ast.AST, str]]:
         if root not in names or not re.fullmatch(r"[\w.]*", rest):
             continue
         name = f"{names[root]}.{rest}".strip(".")
-        if name and name not in _HAND_OVER and not _NUMPY_TYPE.fullmatch(name):
+        around = next(file.parents(node))
+        is_called = isinstance(around, ast.Call) and around.func is node
+        if name and name not in _HAND_OVER and (is_called or not _NUMPY_TYPE.fullmatch(name)):
             where = next(p for p in (node, *file.parents(node)) if isinstance(p, ast.stmt))
             if any(isinstance(inside, ast.stmt) for inside in ast.iter_child_nodes(where)):
                 where = node  # in the head of a function or a loop, which holds many statements
@@ -89,9 +96,51 @@ _ARRAY_MATHS = frozenset(
     ]
 )
 _NUMBER_MATHS = frozenset({"abs", "divmod", "max", "min", "pow", "round", "sum"})
-_SAME_VALUES = frozenset({"float", "int", "iter", "list", "next", "reversed", "sorted", "tuple"})
+_SAME_VALUES = frozenset(
+    {"filter", "float", "int", "iter", "list", "map", "next", "reversed", "set", "sorted", "tuple", "zip"} | _HAND_OVER
+)
+_STATISTICS = [
+    "erf",
+    "erfc",
+    "exp",
+    "exp2",
+    "expm1",
+    "fsum",
+    "gamma",
+    "lgamma",
+    "log",
+    "log10",
+    "log1p",
+    "log2",
+    "prod",
+    "sumprod",
+]
+_DRAWING_MATHS = [
+    "acos",
+    "asin",
+    "atan",
+    "atan2",
+    "ceil",
+    "cos",
+    "cosh",
+    "degrees",
+    "dist",
+    "fabs",
+    "floor",
+    "fmod",
+    "hypot",
+    "modf",
+    "radians",
+    "sin",
+    "sinh",
+    "sqrt",
+    "tan",
+    "tanh",
+    "trunc",
+]
+# not `isfinite` and the like, which only ask
+_MATHS = [f"math.{name}" for name in (*_DRAWING_MATHS, *_STATISTICS)]
 _ARITHMETIC = (ast.Add, ast.Sub, ast.Mult, ast.Div, ast.FloorDiv, ast.Mod, ast.Pow, ast.MatMult)
-_MATHS_TESTS = frozenset({"isclose", "isfinite", "isinf", "isnan"})
 
 
 class _ViewModelValues:
@@ -102,7 +151,8 @@ class _ViewModelValues:
 
     def __init__(self, file: File) -> None:
         self._members = {file.node(use) for use in file.uses if use.certain and use.name.startswith(f"{PKG}.")}
-        self.view_models = view_models(file.tree)
+        self._view_models = view_models(file.tree)
+        self._file = file
         self._locals = dict[ast.AST, set[str]]()
         self._scope = dict[ast.AST, ast.AST]()
         functions = [n for n in ast.walk(file.tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
@@ -119,7 +169,17 @@ class _ViewModelValues:
         if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
             known -= {a.arg for a in ast.walk(scope.args) if isinstance(a, ast.arg)}
         self._locals[scope] = known
+        seen = set(known)
         inside = [node for node in ast.walk(scope) if self._scope[node] is scope]
+        self._add_given(inside, known)
+        # a name that is also given something else may hold either, as in `x = vm.fps` and later `x = box.width()`
+        other = self._given_something_else(inside)
+        if other & known:
+            known.intersection_update(seen)
+            self._add_given(inside, known, never=other)
+
+    def _add_given(self, inside: list[ast.AST], known: set[str], never: Set[str] = frozenset()) -> None:
+        """Add to ``known`` every name that these statements give a value from a view model."""
         before = -1
         while len(known) > before:
             before = len(known)
@@ -131,6 +191,25 @@ class _ViewModelValues:
                     self._give(node.target, node.value, known)
                 elif isinstance(node, (ast.For, ast.comprehension)):
                     self._give_each(node.target, node.iter, known)
+            known -= never
+
+    def _given_something_else(self, inside: list[ast.AST]) -> set[str]:
+        """The names that are given a value of another origin. A constant is only a first value, as in ``x = None``."""
+        names = set[str]()
+        for node in inside:
+            pairs: list[tuple[ast.expr, ast.expr]] = []
+            if isinstance(node, ast.Assign):
+                pairs = [(target, node.value) for target in node.targets]
+            elif isinstance(node, (ast.AnnAssign, ast.NamedExpr)) and node.value is not None:
+                pairs = [(node.target, node.value)]
+            elif isinstance(node, ast.For):
+                pairs = [(node.target, node.iter)]
+            names.update(
+                target.id
+                for target, value in pairs
+                if isinstance(target, ast.Name) and not isinstance(value, ast.Constant) and not self.has(value)
+            )
+        return names
 
     def _give(self, target: ast.expr, value: ast.expr, known: set[str]) -> None:
         """The names in ``target = value`` that then hold what ``value`` does."""
@@ -159,14 +238,18 @@ class _ViewModelValues:
                 return
         self._give(target, items, known)
 
+    def _is_of_a_lambda(self, name: ast.Name) -> bool:
+        around = [p for p in self._file.parents(name) if isinstance(p, ast.Lambda)]
+        return any(a.arg == name.id for one in around for a in ast.walk(one.args) if isinstance(a, ast.arg))
+
     def has(self, node: ast.AST) -> bool:
         """Whether ``node`` is a value from a view model, or is worked out from one."""
         if node in self._members or (
-            isinstance(node, ast.expr) and is_reached_from_view_model(node, *self.view_models)
+            isinstance(node, ast.expr) and is_reached_from_view_model(node, *self._view_models)
         ):
             return True
         if isinstance(node, ast.Name):
-            return node.id in self._locals[self._scope[node]]
+            return node.id in self._locals[self._scope[node]] and not self._is_of_a_lambda(node)
         if isinstance(node, (ast.Attribute, ast.Subscript, ast.Starred)):
             return self.has(node.value)
         if isinstance(node, ast.BinOp):
@@ -181,20 +264,29 @@ class _ViewModelValues:
             return self.has(node.elt)
         if isinstance(node, ast.NamedExpr):
             return self.has(node.value)
+        if isinstance(node, ast.Compare):  # (im.data > 0).sum()
+            return any(map(self.has, (node.left, *node.comparators)))
         if isinstance(node, ast.Call):
-            if isinstance(node.func, ast.Attribute):
-                return self.has(node.func)  # a method: im.data.copy()
+            if isinstance(node.func, ast.Attribute):  # im.data.copy(), or np.asarray(im.data)
+                return self.has(node.func) or (node.func.attr in _HAND_OVER and any(map(self.has, node.args)))
             if isinstance(node.func, ast.Name) and node.func.id in _SAME_VALUES | _NUMBER_MATHS:
                 return any(map(self.has, node.args))
         return False
 
 
-def _is_text(node: ast.expr) -> bool:
-    return isinstance(node, ast.JoinedStr) or (isinstance(node, ast.Constant) and isinstance(node.value, str))
+def _is_joined(node: ast.expr) -> bool:
+    """Whether ``+`` puts this together, instead of adding it up: a text or a list."""
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return _is_joined(node.left) or _is_joined(node.right)
+    is_text = isinstance(node, ast.Constant) and isinstance(node.value, str)
+    return is_text or isinstance(node, (ast.JoinedStr, ast.List, ast.Tuple))
 
 
 @file_rule(
-    uses=public_names("viewmodel", members=True),
+    uses=[
+        *public_names("viewmodel", members=True),
+        *_MATHS,
+    ],
     unknown=False,
     help="Give the view model a property with the result, where a test needs no window. A view may lay out its own "
     "widgets, but what it is given it only shows.",
@@ -210,6 +302,12 @@ def _is_text(node: ast.expr) -> bool:
         "def f(vm: 'ViewerViewModel'):\n    if (levels := vm.levels) is not None:\n        return -levels[0]",
         "def f(vm: 'ViewerViewModel'):\n    data = vm.image.data\n    def g():\n        return data * 2",
         "def f(vm: 'ViewerViewModel'):\n    data = vm.image.data.copy()\n    data *= 2",
+        "import numpy as np\ndef f(vm: 'ViewerViewModel'):\n    return np.asarray(vm.image.data).min()",
+        "from numpy import ascontiguousarray\ndef f(vm: 'ViewerViewModel'):\n    return ascontiguousarray(vm.image.data) * 2",
+        "from math import sqrt as root\ndef f(vm: 'ViewerViewModel'):\n    return root(vm.tof_profile.y[0])",
+        "def f(vm: 'ViewerViewModel'):\n    return (vm.image.data > 0).sum()",
+        "def f(vm: 'ViewerViewModel'):\n    return sum(map(abs, vm.tof_profile.y)), max(set(vm.tof_profile.y))",
+        "def f(vm: 'ViewerViewModel'):\n    levels = None\n    if vm.image:\n        levels = vm.levels\n    return levels[1] - 1",
     ],
     good=[
         "def f(vm: 'ViewerViewModel', curve):\n    curve.setData(list(vm.tof_profile.y), len(vm.tof_profile.y))",
@@ -218,20 +316,24 @@ def _is_text(node: ast.expr) -> bool:
         "def f(vm: 'ViewerViewModel'):\n    return 'Open ' + vm.title, f'{vm.title}: ' + vm.status",
         "def f(vm: 'ViewerViewModel'):\n    for i, row in enumerate(vm.rows):\n        print(i + 1, row)",
         "def f(vm: 'ViewerViewModel'):\n    data = vm.image.data\n    def g(data):\n        return data + 1",
+        "def f(vm: 'ViewerViewModel'):\n    return vm.title + ' - ' + vm.status, vm.names + ['other']",
+        "def f(vm: 'ViewerViewModel', box):\n    x = vm.fps\n    print(x)\n    x = box.width()\n    return x + 2",
+        "def f(vm: 'ViewerViewModel'):\n    for v in vm.rows:\n        print(v)\n    return map(lambda v: v + 1, (1, 2))",
         "def f(vm: 'ViewerViewModel', label):\n    width = label.width_of(vm.title)\n    return width + 8",
     ],
 )
 def no_data_maths_in_view(file: File) -> Iterator[tuple[ast.AST, str]]:
     """Bans calculating with the values that the view is given by its view model."""
     from_view_model = _ViewModelValues(file).has
+    of_math = {file.node(use) for use in file.uses if use.name.startswith("math.") and use.is_call}
     found = dict[ast.AST, str]()
     for node in ast.walk(file.tree):
         if isinstance(node, ast.BinOp) and isinstance(node.op, _ARITHMETIC):
-            is_maths = not (_is_text(node.left) or _is_text(node.right)) and from_view_model(node)
+            is_maths = not (_is_joined(node.left) or _is_joined(node.right)) and from_view_model(node)
         elif isinstance(node, ast.UnaryOp):
             is_maths = isinstance(node.op, ast.USub) and from_view_model(node.operand)
         elif isinstance(node, ast.AugAssign):
-            is_maths = isinstance(node.op, _ARITHMETIC) and not _is_text(node.value)
+            is_maths = isinstance(node.op, _ARITHMETIC) and not _is_joined(node.value)
             is_maths = is_maths and (from_view_model(node.value) or from_view_model(node.target))
         elif isinstance(node, ast.Call):
             on, _, name = ast.unparse(node.func).rpartition(".")
@@ -239,7 +341,7 @@ def no_data_maths_in_view(file: File) -> Iterator[tuple[ast.AST, str]]:
             if isinstance(node.func, ast.Attribute) and name in _ARRAY_MATHS and from_view_model(node.func.value):
                 is_maths = True
             else:
-                is_maths = (not on and name in _NUMBER_MATHS) or (on == "math" and name not in _MATHS_TESTS)
+                is_maths = (not on and name in _NUMBER_MATHS) or node in of_math
                 is_maths = is_maths and any(map(from_view_model, values))
         else:
             continue
@@ -248,24 +350,6 @@ def no_data_maths_in_view(file: File) -> Iterator[tuple[ast.AST, str]]:
     for node, message in found.items():
         if not any(parent in found for parent in file.parents(node)):
             yield node, message
-
-
-_STATISTICS = [
-    "erf",
-    "erfc",
-    "exp",
-    "exp2",
-    "expm1",
-    "fsum",
-    "gamma",
-    "lgamma",
-    "log",
-    "log10",
-    "log1p",
-    "log2",
-    "prod",
-    "sumprod",
-]
 
 
 @rule(

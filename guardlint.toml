@@ -3,8 +3,8 @@
 [python-plugins]
 paths = ["lint/rules.py", "lint/mvvm_rules.py", "lint/view_data_rules.py"]
 
-# The MVVM boundary: which layer each rule of lint/mvvm_rules.py and lint/view_data_rules.py is for. guardlint stops with an error if one of these
-# folders is renamed, so a rule cannot silently stop checking.
+# The MVVM boundary: which layer each rule of lint/mvvm_rules.py and lint/view_data_rules.py is for. guardlint stops with
+# an error if one of these folders is renamed, so a rule cannot silently stop checking.
 
 # ---- who may import whom
 [rules."python/no-upward-import"]
