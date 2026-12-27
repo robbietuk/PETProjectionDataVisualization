@@ -28,7 +28,7 @@ def test_the_texts_about_opening_a_file():
     "text", [formatting.FILE_DIALOG_FILTER, formatting.PATH_PLACEHOLDER, formatting.EMPTY_PAGE_HINT]
 )
 def test_the_texts_about_opening_a_file_name_every_type(text):
-    assert [t.suffix for t in FILE_TYPES if t.suffix not in text] == []
+    assert [suffix for suffix in FILE_TYPES if suffix not in text] == []
 
 
 def test_describe_dataset_tof():
