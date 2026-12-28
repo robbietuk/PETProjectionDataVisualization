@@ -3,7 +3,10 @@
 
 from __future__ import annotations
 
+import gc
 import importlib.util
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from types import ModuleType
 from typing import TypeVar, cast
@@ -42,8 +45,42 @@ def fake_stir(folder: Path, body: str = "MARK = 'fake'\n") -> Path:
     return folder
 
 
+# for ``fake_install``: a STIR that loads only with its library folder on the loader's path
+NEEDS_LIB = """import os, sys
+var = "DYLD_LIBRARY_PATH" if sys.platform == "darwin" else "LD_LIBRARY_PATH"
+lib = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "lib")
+if lib not in os.environ.get(var, "").split(os.pathsep):
+    raise ImportError("libstir.so: cannot open shared object file")
+"""
+
+
 def fake_install(root: Path, body: str = "MARK = 'fake'\n") -> Path:
     """A source-build install prefix: ``<root>/python/stir`` and ``<root>/lib``; returns ``root``."""
     fake_stir(root / "python", body)
     (root / "lib").mkdir()
     return root
+
+
+class Exec:
+    """Stands in for os.execve."""
+
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, exe, argv, env):
+        self.calls.append((exe, argv, env))
+
+
+@contextmanager
+def without_garbage_collection() -> Iterator[None]:
+    """Put this around ``app.setStyle``, ``setPalette``, ``setStyleSheet`` and ``setFont``.
+
+    Qt then goes through a list of all widgets, those of closed windows that earlier tests left behind too, and calls
+    Python on the way. A garbage collection at that moment deletes such widgets, and Qt crashes on one of them."""
+    was_on = gc.isenabled()
+    gc.disable()
+    try:
+        yield
+    finally:
+        if was_on:
+            gc.enable()

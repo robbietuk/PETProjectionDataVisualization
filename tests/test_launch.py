@@ -4,6 +4,7 @@ Real PySide6, offscreen."""
 
 import gc
 import os
+import signal
 import subprocess
 import sys
 import weakref
@@ -19,9 +20,11 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6 import QtCore, QtWidgets
 
 from fakes import small_demo
+from helpers import fake_install
 from pet_projection_data_visualization import app as app_module
+from pet_projection_data_visualization.stir_interface.stir_config import StirSetupActions, save_path
 from pet_projection_data_visualization.view.window import ViewerWindow
-from pet_projection_data_visualization.viewmodel import LoadMessage
+from pet_projection_data_visualization.viewmodel import LoadMessage, ViewerViewModel
 
 GIVE_UP_MS = 30_000  # a launch that does not return by itself is ended, so that the test fails instead of hanging
 
@@ -98,6 +101,49 @@ def test_launch_frees_the_window_the_view_model_and_the_data(opened):
         assert _all_freed(opened)
     finally:
         gc.enable()
+
+
+def test_launch_with_demo_shows_the_demo_data(opened, gave_up):
+    shown = []
+
+    def close():
+        window = _shown_window()
+        shown.append(window.vm.source_label)
+        window.close()
+
+    QtCore.QTimer.singleShot(20, close)
+    assert app_module.launch(demo=True) == 0
+    assert shown == ["demo phantom (synthetic)"] and not gave_up
+
+
+def test_launch_passes_its_options_on_and_starts_the_log(opened, gave_up, monkeypatch, tmp_path: Path):
+    monkeypatch.setenv("PET_PDV_CONFIG_DIR", str(tmp_path / "config"))
+    asked: list[tuple[object, object]] = []
+    monkeypatch.setattr(app_module, "make_source", lambda obj, path: asked.append((obj, path)) or small_demo())
+    monkeypatch.setattr(app_module, "probe_stir", lambda path: (True, f"STIR in {path}"))
+    seen = {}
+
+    def close():
+        window = _shown_window()
+        vm = window.vm
+        seen.update(theme=window.palette_tokens.name, status=vm.stir_status, cache=vm._cache_bytes, log=vm._log_path)
+        assert isinstance(vm._stir_service, StirSetupActions)
+        seen["restart"] = vm._stir_service._restartable
+        window.close()
+
+    QtCore.QTimer.singleShot(20, close)
+    options = {"stir_path": "/my/stir", "theme": "light", "restart_on_save": True, "cache_bytes": 5 << 20}
+    assert app_module.launch("a.hs", **options) == 0
+    log = tmp_path / "config" / "viewer.log"
+    assert asked == [("a.hs", "/my/stir")] and not gave_up
+    assert seen == {
+        "theme": "light",
+        "status": "STIR in /my/stir",
+        "cache": 5 << 20,
+        "log": str(log),
+        "restart": True,
+    }
+    assert "Loaded" in log.read_text("utf-8")
 
 
 SCRIPT = """
@@ -181,6 +227,66 @@ def test_launch_from_another_thread_is_refused_and_python_goes_on(tmp_path: Path
     assert done.returncode == 0 and "launched from the main thread" in done.stdout, done.stderr
 
 
+NO_DISPLAY_SCRIPT = """
+import os
+import sys
+
+from PySide6 import QtCore, QtWidgets
+
+from pet_projection_data_visualization.app import launch
+
+try:
+    launch(demo=True)
+except RuntimeError as error:
+    assert sys.argv[1] in str(error), error
+else:
+    raise AssertionError("launch returned")
+assert QtWidgets.QApplication.instance() is None, "the refused launch left a QApplication"
+
+# a program that already has a QApplication found a platform without these variables
+app = QtWidgets.QApplication(["script", "-platform", "offscreen"])
+QtCore.QTimer.singleShot(50, app.closeAllWindows)
+assert launch(demo=True) == 0
+print("launched in the caller's application", flush=True)
+os._exit(0)  # as in THREAD_SCRIPT
+"""
+
+
+def _without_display() -> dict[str, str]:
+    names = ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM", "XDG_SESSION_TYPE")
+    return {name: value for name, value in os.environ.items() if name not in names}
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Windows and macOS always have a display")
+@pytest.mark.parametrize(
+    ("variables", "message"),
+    [({}, "no display"), ({"DISPLAY": ":4321"}, "does not answer")],
+    ids=["unset", "dead"],
+)
+def test_launch_without_a_display_is_refused_and_python_goes_on(
+    tmp_path: Path, variables: dict[str, str], message: str
+):
+    """Qt used to abort Python (#297, #381), hence the process of its own."""
+    script = tmp_path / "script.py"
+    script.write_text(NO_DISPLAY_SCRIPT, encoding="utf-8")
+    done = subprocess.run(
+        [sys.executable, str(script), message],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+        env=_without_display() | variables,
+    )
+    assert done.returncode == 0 and "launched in the caller's application" in done.stdout, done.stderr
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Windows and macOS always have a display")
+def test_the_command_line_says_that_there_is_no_display():
+    command = [sys.executable, "-m", "pet_projection_data_visualization", "--demo"]
+    done = subprocess.run(command, capture_output=True, text=True, timeout=120, check=False, env=_without_display())
+    assert done.returncode == 1 and "no display" in done.stderr and "Traceback" not in done.stderr, done.stderr
+
+
 def test_launch_frees_everything_after_playback(opened):
     """The play timer must not go on reading slices for a window that is gone."""
     ticks = []
@@ -251,6 +357,16 @@ def test_launch_inside_a_running_event_loop_blocks_until_the_window_is_closed(op
     assert _all_freed(opened)
 
 
+def test_the_callers_next_event_loop_runs_after_launch(app: QtWidgets.QApplication, opened, gave_up):
+    """The event with which Qt quits after the last window stayed behind, and ended a dialog opened later (#394)."""
+    assert app_module.launch(small_demo()) == 0
+    app.processEvents()
+    loop, ran = QtCore.QEventLoop(), []
+    QtCore.QTimer.singleShot(0, lambda: (ran.append(True), loop.quit()))
+    loop.exec()
+    assert ran and not gave_up
+
+
 def test_launch_returns_when_its_window_closes_though_the_caller_has_another_open(opened, gave_up):
     other = QtWidgets.QWidget()
     other.show()
@@ -261,6 +377,52 @@ def test_launch_returns_when_its_window_closes_though_the_caller_has_another_ope
     finally:
         other.close()
         other.deleteLater()
+
+
+@pytest.mark.parametrize("nested", [False, True])
+@pytest.mark.parametrize("when", ["loading", "showing"])
+@pytest.mark.parametrize("how", ["closed", "deleted"])
+def test_launch_returns_when_its_window_goes_before_its_event_loop_starts(
+    app: QtWidgets.QApplication, monkeypatch, gave_up, nested, when, how
+):
+    """For example by a timer of the caller that runs while the window is loading or being shown (#221)."""
+    show, load, shown = ViewerWindow.show, ViewerViewModel.load, []
+
+    def end(window: ViewerWindow) -> None:
+        window.close() if how == "closed" else app_module._destroy(window)
+
+    def show_and_end(self):
+        shown.append(True)
+        show(self)
+        if when == "showing":
+            end(self)
+
+    def load_and_end(self, obj):
+        loaded = load(self, obj)
+        if when == "loading":
+            end(next(w for w in app.topLevelWidgets() if isinstance(w, ViewerWindow) and w.vm is self))
+        return loaded
+
+    monkeypatch.setattr(ViewerWindow, "show", show_and_end)
+    monkeypatch.setattr(ViewerViewModel, "load", load_and_end)
+    outer, results = QtCore.QEventLoop(), []
+
+    def slot():
+        try:
+            results.append(app_module.launch(small_demo()))
+        finally:
+            outer.quit()
+
+    if nested:
+        QtCore.QTimer.singleShot(0, slot)
+        outer.exec()
+    else:
+        slot()
+    assert results == [0] and not gave_up
+    assert shown == ([True] if when == "showing" else [])  # a window that has gone is not shown again
+
+    QtCore.QTimer.singleShot(50, lambda: app.exit(7))
+    assert app.exec() == 7  # the caller's next event loop does not end at once
 
 
 def test_launch_returns_where_closing_the_last_window_does_not_quit(app: QtWidgets.QApplication, opened, gave_up):
@@ -339,3 +501,241 @@ def test_an_error_in_the_callers_own_code_does_not_keep_the_viewer(opened, monke
     app_module.launch(small_demo())
     assert len(last) == 1
     assert _all_freed(opened)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="sets LD_LIBRARY_PATH")
+@pytest.mark.parametrize("ends_in", ["app", "data", "nothing"])
+def test_the_command_line_opens_a_window_after_a_start_that_ended_without_one(tmp_path: Path, ends_in: str):
+    """The library folder of the saved STIR ends the restarted viewer. A crash while a file is read is another matter."""
+    inst, config = fake_install(tmp_path / "inst"), tmp_path / "config"
+    save_path(str(inst), config / "config.json", needs_library_path=True)
+    script = tmp_path / "viewer.py"
+    script.write_text(
+        f"""
+import os, sys
+from pet_projection_data_visualization import _library_path, cli
+from pet_projection_data_visualization.stir_interface import stir_config
+from pet_projection_data_visualization.model import StirCheck
+
+_library_path.restart_command = lambda args, python: [python, __file__, *args]
+stir_config.check_stir = lambda *a, **k: StirCheck(False, "the libraries do not fit")
+bad = {str(inst / "lib")!r} in os.environ.get("LD_LIBRARY_PATH", "")
+if bad and {ends_in!r} == "app":
+    os.abort()
+from PySide6 import QtCore
+from pet_projection_data_visualization import app
+from pet_projection_data_visualization.view.window import ViewerWindow
+from pet_projection_data_visualization.viewmodel import ViewerViewModel
+if bad and {ends_in!r} == "data":
+    ViewerViewModel.load = lambda *_: os.abort()
+def show(self, show=ViewerWindow.show):
+    show(self)
+    print("shown", self.vm.error, flush=True)  # with the path of the libraries, and the reason in the log
+    QtCore.QTimer.singleShot(100, self.close)
+ViewerWindow.show = show
+sys.exit(cli.main(sys.argv[1:]))
+""",
+        encoding="utf-8",
+    )
+    env = {**os.environ, "PET_PDV_CONFIG_DIR": str(config), "QT_QPA_PLATFORM": "offscreen"}
+    env.pop("LD_LIBRARY_PATH", None)
+
+    def start(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, str(script), *args], env=env, capture_output=True, text=True, timeout=60, check=False
+        )
+
+    if ends_in == "nothing":  # libraries that fit
+        assert start().returncode == 0 and not (config / "stir-start.json").exists()
+        env = {k: v for k, v in env.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM")}
+        env["XDG_SESSION_TYPE"] = ""
+        assert "there is no display" in start().stderr and not (config / "stir-start.json").exists()
+        return
+    first = start("a.npy")
+    assert first.returncode == -signal.SIGABRT and "shown" not in first.stdout
+    second = start()
+    assert second.returncode == 0, second.stderr
+    assert "shown" in second.stdout
+    log = (config / "viewer.log").read_text(encoding="utf-8")
+    for text, where in ((str(inst / "lib"), second.stdout), ("the libraries do not fit", log)):
+        assert (text in where) == (ends_in == "app")
+
+
+CTRL_C_SCRIPT = """
+import os, signal, sys
+signal.signal(signal.SIGINT, signal.default_int_handler)  # as in a terminal, also if the test run ignores Ctrl-C
+from PySide6 import QtCore, QtWidgets
+from pet_projection_data_visualization.app import launch
+
+app = QtWidgets.QApplication([])
+QtCore.QTimer.singleShot(500, lambda: print("running", flush=True))
+result = []
+
+
+def run():
+    try:
+        launch(demo=True)
+    except KeyboardInterrupt:
+        result.append("interrupted")
+    app.quit()
+
+
+if sys.argv[1] == "nested":
+    QtCore.QTimer.singleShot(0, run)
+    app.exec()
+else:
+    run()
+open_windows = [w for w in app.topLevelWidgets() if w.isVisible()]
+print(result, open_windows, signal.getsignal(signal.SIGINT) is signal.default_int_handler, flush=True)
+os._exit(0)  # PySide6 can crash while Python shuts down
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows cannot send Ctrl-C to one child process only")
+@pytest.mark.parametrize("where", ["script", "nested"])
+def test_ctrl_c_closes_the_window_and_interrupts_the_script(tmp_path: Path, where: str):
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PET_PDV_CONFIG_DIR=str(tmp_path))
+    command = [sys.executable, "-c", CTRL_C_SCRIPT, where]
+    with subprocess.Popen(command, env=env, stdout=subprocess.PIPE, text=True) as script:
+        try:
+            assert script.stdout is not None and script.stdout.readline() == "running\n"
+            script.send_signal(signal.SIGINT)  # and nothing else happens: no mouse, no key
+            out, _ = script.communicate(timeout=20)
+        finally:
+            script.kill()
+    assert out == "['interrupted'] [] True\n"
+    assert (tmp_path / "viewer.ini").exists()  # closed as by hand: the settings are saved
+
+
+@pytest.fixture
+def pythons_ctrl_c():
+    """Python's own handler, also if the test run ignores Ctrl-C."""
+    before = signal.signal(signal.SIGINT, signal.default_int_handler)
+    yield
+    signal.signal(signal.SIGINT, before)
+
+
+def test_ctrl_c_frees_everything_too(opened, pythons_ctrl_c):
+    QtCore.QTimer.singleShot(0, lambda: signal.raise_signal(signal.SIGINT))
+    with pytest.raises(KeyboardInterrupt) as caught:
+        app_module.launch(small_demo())
+    assert _all_freed(opened)
+    assert caught.value.__traceback__ is not None  # held until here, with its frames
+
+
+def test_ctrl_c_while_loading_is_not_lost(monkeypatch, pythons_ctrl_c, gave_up):
+    def load(self: ViewerViewModel, obj: object, load=ViewerViewModel.load) -> bool:
+        signal.raise_signal(signal.SIGINT)
+        return load(self, obj)
+
+    monkeypatch.setattr(ViewerViewModel, "load", load)
+    with pytest.raises(KeyboardInterrupt):
+        app_module.launch(small_demo())  # no one closes the window
+    assert not gave_up
+
+
+def test_a_second_ctrl_c_interrupts_code_that_does_not_end(opened, pythons_ctrl_c):
+    interrupted: list[bool] = []
+
+    def busy() -> None:
+        signal.raise_signal(signal.SIGINT)
+        try:
+            signal.raise_signal(signal.SIGINT)
+        except KeyboardInterrupt:
+            interrupted.append(True)
+
+    QtCore.QTimer.singleShot(0, busy)
+    with pytest.raises(KeyboardInterrupt):
+        app_module.launch(small_demo())
+    assert interrupted == [True]
+
+
+def test_a_second_ctrl_c_while_the_window_closes_does_not_keep_it_open(monkeypatch, pythons_ctrl_c, gave_up):
+    def close(self: ViewerWindow, close=ViewerWindow.close) -> bool:
+        signal.raise_signal(signal.SIGINT)
+        return close(self)
+
+    monkeypatch.setattr(ViewerWindow, "close", close)
+    QtCore.QTimer.singleShot(0, lambda: signal.raise_signal(signal.SIGINT))
+    with pytest.raises(KeyboardInterrupt):
+        app_module.launch(small_demo())
+    assert not gave_up
+    assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
+
+
+def _own_handler(_signal: int, _frame: object) -> None:
+    """What a program may do at Ctrl-C."""
+
+
+@pytest.mark.parametrize("handler", [signal.SIG_IGN, signal.SIG_DFL, _own_handler])
+def test_launch_leaves_the_callers_ctrl_c_handler_alone(opened, monkeypatch, handler):
+    during: list[object] = []
+    monkeypatch.setattr(ViewerWindow, "save_settings", lambda _self: during.append(signal.getsignal(signal.SIGINT)))
+    before = signal.signal(signal.SIGINT, handler)
+    try:
+        assert app_module.launch(small_demo()) == 0
+        assert during == [handler] and signal.getsignal(signal.SIGINT) == handler
+    finally:
+        signal.signal(signal.SIGINT, before)
+
+
+def test_a_ctrl_c_handler_set_while_the_window_is_open_stays(opened, monkeypatch):
+    monkeypatch.setattr(ViewerWindow, "save_settings", lambda _self: signal.signal(signal.SIGINT, _own_handler))
+    before = signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        assert app_module.launch(small_demo()) == 0
+        assert signal.getsignal(signal.SIGINT) is _own_handler
+    finally:
+        signal.signal(signal.SIGINT, before)
+
+
+# ---- the path given to launch, or on the command line (#41) ----------------------------------------------------
+@pytest.fixture
+def opened_paths(monkeypatch, tmp_path: Path):
+    """What each launch showed: (path, error)."""
+    seen: list[tuple[str, str | None]] = []
+    monkeypatch.setitem(sys.modules, "stir", None)
+    monkeypatch.setenv("HOME", str(tmp_path))  # POSIX
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))  # Windows
+    np.save(tmp_path / "a b.npy", np.zeros((4, 3, 5), dtype=np.float32))
+
+    def show_and_close(self):
+        seen.append((self.vm.source_path, self.vm.error))
+        self.close()
+
+    monkeypatch.setattr(ViewerWindow, "show", show_and_close)
+    return seen
+
+
+@pytest.mark.parametrize("given", ["{}", '"{}"', "'{}'", " {} "])
+@pytest.mark.parametrize("folder", ["whole", "~"])
+def test_launch_opens_a_path_as_people_paste_it(opened_paths, tmp_path: Path, given: str, folder: str):
+    path = str(tmp_path / "a b.npy")
+    app_module.launch(given.format(path if folder == "whole" else "~/a b.npy"))
+    ((shown, error),) = opened_paths
+    assert error is None and Path(shown) == Path(path)
+
+
+def test_launch_opens_a_path_object(opened_paths, tmp_path: Path):
+    app_module.launch(Path("~/a b.npy"))
+    ((shown, error),) = opened_paths
+    assert error is None and Path(shown) == tmp_path / "a b.npy"
+
+
+@pytest.mark.parametrize("given", ["", "  ", '""'])
+def test_an_empty_path_opens_the_viewer_without_data(opened_paths, given: str):
+    app_module.launch(given)
+    assert opened_paths == [("", None)]
+
+
+def test_the_command_line_opens_an_empty_path_without_data(opened_paths):
+    from pet_projection_data_visualization.cli import main
+
+    assert main([""]) == 0
+    assert opened_paths == [("", None)]
+
+
+def test_launch_with_a_folder_says_that_it_is_one(opened_paths, tmp_path: Path):
+    app_module.launch(str(tmp_path))
+    ((shown, error),) = opened_paths
+    assert shown == "" and error is not None and "is a folder" in error and "STIR" not in error

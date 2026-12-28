@@ -7,60 +7,150 @@ for (``guardlint test`` gives the examples a path outside the project, so a rule
 
 import ast
 import re
-import sys
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Set
 
 from guardlint import File, Use, file_rule, rule
-from mvvm_names import PKG, VM, is_private, is_reached_from_view_model, public_names, view_models
+from mvvm_names import PKG, VM, is_private, is_reached_from_view_model, names_below, public_names, view_models
 
-_READS_FILES = [
-    "builtins.open",
+# ---- what a layer may import, and how it could still reach a file ---------------------------------------------------
+
+# Python's own modules that only calculate, or describe the code: any layer may use them. Not here: files, processes,
+# threads, the network, the environment and the clock.
+_PURE = frozenset(
+    [
+        "__future__",
+        "abc",
+        "bisect",
+        "cmath",
+        "collections",
+        "collections.abc",
+        "contextlib",
+        "copy",
+        "dataclasses",
+        "decimal",
+        "enum",
+        "fractions",
+        "functools",
+        "heapq",
+        "itertools",
+        "logging",
+        "math",
+        "numbers",
+        "operator",
+        "re",
+        "statistics",
+        "string",
+        "textwrap",
+        "types",
+        "typing",
+        "unicodedata",
+        "warnings",
+        "weakref",
+    ]
+)
+_NUMPY = frozenset(
+    {"numpy", "numpy.typing", "numpy.fft", "numpy.lib.stride_tricks", "numpy.linalg", "numpy.ma", "numpy.polynomial"}
+)
+_MAY_IMPORT = {
+    "model": _PURE | _NUMPY,
+    "view model": _PURE
+    | _NUMPY
+    | {"json", "os", "os.path", "pathlib", "urllib.parse"},  # for paths, and for text it is given
+    "view": _PURE
+    | _NUMPY
+    | {"PySide6.QtCore", "PySide6.QtGui", "PySide6.QtWidgets", "pyqtgraph", "pyqtgraph.exporters"}
+    | {"html", "pathlib", "typing_extensions"},
+}
+_PATH_METHODS = [
+    "chmod",
+    "cwd",
+    "exists",
+    "expanduser",
     "glob",
-    "os.environ",
-    "os.getenv",
-    "os.listdir",
-    "os.makedirs",
-    "os.remove",
-    "os.path.exists",
-    "os.path.expanduser",
-    "os.path.getmtime",
-    "os.path.getsize",
-    "os.path.isdir",
-    "os.path.isfile",
-    "os.scandir",
-    "os.stat",
-    "os.walk",
-    "numpy.fromfile",
-    "numpy.load",
-    "numpy.memmap",
-    "numpy.save",
-    "numpy.savez",
-    "pathlib.Path.cwd",
-    "pathlib.Path.exists",
-    "pathlib.Path.expanduser",
-    "pathlib.Path.glob",
-    "pathlib.Path.home",
-    "pathlib.Path.is_dir",
-    "pathlib.Path.is_file",
-    "pathlib.Path.iterdir",
-    "pathlib.Path.mkdir",
-    "pathlib.Path.open",
-    "pathlib.Path.read_bytes",
-    "pathlib.Path.read_text",
-    "pathlib.Path.rglob",
-    "pathlib.Path.stat",
-    "pathlib.Path.touch",
-    "pathlib.Path.unlink",
-    "pathlib.Path.write_bytes",
-    "pathlib.Path.write_text",
-    "shutil",
-    "socket",
-    "subprocess",
-    "tempfile",
-    "urllib",
+    "group",
+    "hardlink_to",
+    "home",
+    "is_dir",
+    "is_file",
+    "is_mount",
+    "is_symlink",
+    "iterdir",
+    "lchmod",
+    "lstat",
+    "mkdir",
+    "open",
+    "owner",
+    "read_bytes",
+    "read_text",
+    "readlink",
+    "rename",
+    "replace",
+    "resolve",
+    "rglob",
+    "rmdir",
+    "samefile",
+    "stat",
+    "symlink_to",
+    "touch",
+    "unlink",
+    "write_bytes",
+    "write_text",
 ]
-_DATA_FORMATS = ["configparser", "csv", "json", "pickle", "sqlite3", "tomllib"]
-_QT_FILES = ["QDir", "QFile", "QFileInfo", "QProcess", "QSaveFile", "QSettings", "QStandardPaths"]
+_NUMPY_FILES = [
+    "fromfile",
+    "fromregex",
+    "genfromtxt",
+    "lib.format.open_memmap",
+    "lib.npyio.DataSource",
+    "load",
+    "loadtxt",
+    "memmap",
+    "save",
+    "savetxt",
+    "savez",
+    "savez_compressed",
+    "ndarray.dump",
+    "ndarray.tofile",
+]
+_READS_FILES = [
+    "builtins.__import__",
+    "builtins.input",
+    "builtins.open",
+    "contextlib.chdir",
+    "logging.FileHandler",
+    "logging.basicConfig",
+    *(f"pathlib.Path.{name}" for name in _PATH_METHODS),
+    *(f"numpy.{name}" for name in _NUMPY_FILES),
+]
+# all of ``os`` reaches outside the program but these, which only take a path apart or put it together
+_OS_FOR_PATHS = re.compile(
+    r"PathLike|fspath|fsdecode|fsencode|path|(path\.)?(sep|altsep|extsep|pathsep|linesep|curdir|pardir|name)(\.\w+)?"
+    r"|path\.(abspath|basename|commonpath|commonprefix|dirname|isabs|join|normcase|normpath|relpath|split\w*)"
+)
+_QT_FILES = [
+    f"PySide6.QtCore.{name}"
+    for name in [
+        "QDir",
+        "QDirIterator",
+        "QFile",
+        "QFileInfo",
+        "QFileSystemWatcher",
+        "QLibrary",
+        "QLockFile",
+        "QProcess",
+        "QProcessEnvironment",
+        "QRunnable",
+        "QSaveFile",
+        "QSettings",
+        "QSharedMemory",
+        "QStandardPaths",
+        "QStorageInfo",
+        "QTemporaryDir",
+        "QTemporaryFile",
+        "QThread",
+        "QThreadPool",
+    ]
+]
 
 
 # ---- imports ----------------------------------------------------------------------------------------------------
@@ -208,25 +298,89 @@ def stir_import_is_lazy(file: File) -> Iterator[tuple[Use, str]]:
             yield use, "`stir` is imported as soon as this module is"
 
 
-@file_rule(
-    help="model/ and viewmodel/ run anywhere Python and numpy do. Put what needs the package in sources/, "
-    "stir_interface/ or view/.",
-    bad=["import scipy.ndimage", "def f():\n    from matplotlib import pyplot"],
-    good=[
-        "from __future__ import annotations\nimport os.path\nimport numpy.typing as npt",
-        f"import {PKG}.model\nfrom . import observable\nimport PySide6",  # PySide6: no-qt-outside-view reports it
-    ],
-)
-def only_stdlib_and_numpy(file: File) -> Iterator[tuple[ast.AST, str]]:
-    """Bans every third-party package but numpy, for the layers that are pure Python."""
-    fine = {*sys.stdlib_module_names, "numpy", PKG, "PySide6", "pyqtgraph", "stir"}  # the last three: other rules
+def _not_listed(file: File, layer: str, others: Set[str]) -> Iterator[tuple[ast.AST, str]]:
+    """The imports that ``_MAY_IMPORT`` does not have for ``layer``. ``others``: packages that another rule is about."""
+    allowed = _MAY_IMPORT[layer]
     for node in ast.walk(file.tree):
         names = [alias.name for alias in node.names] if isinstance(node, ast.Import) else []
-        if isinstance(node, ast.ImportFrom) and not node.level:
-            names = [node.module or ""]
+        if isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            # `from PySide6 import QtCore` names a module, and `from math import pi` something in one
+            names = [node.module]
+            if node.module not in allowed:
+                names = [f"{node.module}.{alias.name}" for alias in node.names]
         for name in names:
-            if name.partition(".")[0] not in fine:
-                yield node, f"`{name}` is neither in the standard library nor numpy"
+            if name not in allowed and name.partition(".")[0] not in {PKG, *others}:
+                yield node, f"`{name}` is not on the list of what the {layer} may import"
+
+
+_LISTED = (
+    "`_MAY_IMPORT` in lint/mvvm_rules.py is the list. Add a module only if it reaches nothing outside the program. "
+)
+
+
+@file_rule(
+    help=_LISTED + "Put what reads files or needs another package in sources/ or stir_interface/.",
+    bad=[
+        "import scipy.ndimage",
+        "def f():\n    from matplotlib import pyplot",
+        "import os",
+        "import pathlib",
+        "import threading",
+        "from concurrent.futures import ThreadPoolExecutor",
+        "import logging.handlers",
+        "import socket as s",
+    ],
+    good=[
+        "from __future__ import annotations\nimport collections.abc\nimport numpy.typing as npt\nfrom numpy import typing\nfrom numpy.linalg import norm",
+        f"import {PKG}.model\nfrom . import observable\nimport PySide6, stir",  # other rules report the last two
+        "from dataclasses import dataclass, replace\nfrom collections import abc\nimport math, logging",
+    ],
+)
+def only_listed_imports_in_model(file: File) -> Iterator[tuple[ast.AST, str]]:
+    """Bans every import in the model but a list of modules that only calculate."""
+    yield from _not_listed(file, "model", {"PySide6", "pyqtgraph", "stir"})
+
+
+@file_rule(
+    help=_LISTED + "Take a callable or a service in the constructor, and let app.py pass the real one.",
+    bad=[
+        "import subprocess",
+        "import threading",
+        "from http import client",
+        "import scipy",
+        "import time",
+        "from urllib.request import urlopen",
+        "from urllib import request",
+    ],
+    good=[
+        "from urllib.parse import unquote\nfrom urllib import parse",
+        "import json, os\nimport os.path\nfrom os import path\nfrom pathlib import Path\nimport numpy as np",
+    ],
+)
+def only_listed_imports_in_viewmodel(file: File) -> Iterator[tuple[ast.AST, str]]:
+    """Bans every import in the view model but a list of modules that only calculate."""
+    yield from _not_listed(file, "view model", {"PySide6", "pyqtgraph", "stir"})
+
+
+@file_rule(
+    help=_LISTED + "Give the view model a command for it, with a service that app.py injects.",
+    bad=[
+        "import os",
+        "import threading",
+        "import http.client",
+        "import json",
+        "from PySide6 import QtCore, QtNetwork",
+        "from PySide6.QtNetwork import QTcpSocket",
+        "import matplotlib",
+    ],
+    good=[
+        "from PySide6 import QtCore, QtGui, QtWidgets\nfrom PySide6.QtCore import Qt\nimport pyqtgraph as pg",
+        "import html, math\nfrom pathlib import PurePath\nfrom pyqtgraph.exporters import ImageExporter",
+    ],
+)
+def only_listed_imports_in_view(file: File) -> Iterator[tuple[ast.AST, str]]:
+    """Bans every import in the view but Qt, pyqtgraph and a list of modules that only calculate."""
+    yield from _not_listed(file, "view", {"stir"})
 
 
 # ---- the view and its view model --------------------------------------------------------------------------------
@@ -401,53 +555,115 @@ def no_foreign_private(file: File) -> Iterator[tuple[ast.AST, str]]:
 # ---- what each layer does ---------------------------------------------------------------------------------------
 
 
-@rule(
-    uses=[*_READS_FILES, *_DATA_FORMATS, *(f"PySide6.QtCore.{name}" for name in _QT_FILES)],
+def _only_names_a_type(file: File, use: Use) -> bool:
+    """Whether a use is an import, or in an annotation: a view may be given a ``QSettings``."""
+    inside = file.node(use)
+    for around in (inside, *file.parents(inside)):
+        if isinstance(around, (ast.alias, ast.ImportFrom, ast.arg)):
+            return True
+        if isinstance(around, ast.AnnAssign) and inside is around.annotation:
+            return True
+        if isinstance(around, (ast.FunctionDef, ast.AsyncFunctionDef)) and inside is around.returns:
+            return True
+        inside = around
+    return False
+
+
+def _reaches_outside(file: File) -> Iterator[tuple[Use | ast.AST, str]]:
+    """The uses of files, processes and the environment."""
+    for use in file.uses:
+        if not (use.name.startswith("PySide6.") and _only_names_a_type(file, use)):
+            yield use, f"`{use.name}` reaches outside the program"
+    for node, name in names_below(file, "os"):
+        if not _OS_FOR_PATHS.fullmatch(name):
+            yield node, f"`os.{name}` reaches outside the program"
+
+
+@file_rule(
+    uses=[*_READS_FILES, *_QT_FILES],
     unknown=False,
     help="Give the view model a command for it, with a service that app.py injects (as `StirSetupService`). The view "
     "may ask for a path in a file dialog, and use a `QSettings` that it is given.",
     bad=[
         "from pathlib import Path\nPath('a').read_text(encoding='utf-8')",
+        "from pathlib import Path\nPath('a').rename('b')",
         "open('a')",
         "import os\nos.environ['HOME']",
-        "import json",
+        "import os\nos.rename('a', 'b')",
         "from PySide6 import QtCore\nQtCore.QSettings('a', 'b')",
         "from PySide6 import QtCore\nQtCore.QFileInfo('a').exists()",
+        "from PySide6 import QtCore\nQtCore.QThread()",
+        "from PySide6 import QtCore\nclass Loader(QtCore.QThread): ...",
+        "from PySide6.QtCore import QRunnable\nclass Job(QRunnable): ...",
+        "from PySide6.QtCore import QSettings\nclass Store(QSettings): ...",
+        "from PySide6.QtCore import QSettings\nmake = QSettings\nmake('a', 'b')",
+        "from PySide6.QtCore import QSettings\nQSettings.setDefaultFormat(QSettings.Format.IniFormat)",
+        "from PySide6 import QtCore\nQtCore.QThreadPool.globalInstance().start(print)",
+        "from PySide6 import QtCore\nQtCore.QProcess.startDetached('ls')",
+        "from PySide6.QtCore import QFile\nQFile.exists('a')",
+        "import numpy as np\ndef f(data: np.ndarray):\n    data.tofile('a')",
         "import os\nos.path.isfile('a')",
     ],
     good=[
         "from pathlib import PurePath\nPurePath('a').name",
-        "def f(rail, box):\n    rail.open('data')\n    box.exists()",
-        "from PySide6 import QtCore\ndef f(settings: QtCore.QSettings | None): ...",
+        "def f(rail, box):\n    rail.open('data')\n    box.exists()\n    'a'.replace('a', 'b')",
+        "from PySide6 import QtCore\ndef f(settings: QtCore.QSettings | None) -> QtCore.QSettings: ...",
+        "from PySide6.QtCore import QSettings\nclass W:\n    kept: 'QSettings | None' = None",
     ],
 )
-def no_io_in_view(use: Use) -> Iterator[str]:
-    """Bans files, processes, the environment and data formats in the view."""
-    if use.name.startswith("PySide6.") and not use.is_call:
-        return  # an annotation
-    yield f"`{use.name}` reaches outside the window"
+def no_io_in_view(file: File) -> Iterator[tuple[Use | ast.AST, str]]:
+    """Bans files, processes, threads and the environment in the view."""
+    yield from _reaches_outside(file)
 
 
-@rule(
+@file_rule(
     uses=[*_READS_FILES, "sys.version_info"],
     unknown=False,
     help="Take a callable or a service (a Protocol, as `StirSetupService`) in the constructor, and let app.py pass the "
     "real one. Then the view model can be tested without a disk.",
     bad=[
         "from pathlib import Path\nPath('a').exists()",
-        "import subprocess",
         "import os\nos.getenv('HOME')",
+        "import os\nos.system('ls')",
+        "from os import system as run\nrun('ls')",
+        "import os.path\nos.path.getsize('a')",
+        "from os import path\npath.exists('a')",
+        "import numpy as np\nnp.loadtxt('a')",
+        "import numpy as np\nnp.lib.format.open_memmap('a', mode='w+')",
+        "import numpy as np\nnp.lib.npyio.DataSource()",
+        "import contextlib\ncontextlib.chdir('a')",
+        "import logging\nlogging.basicConfig(filename='a')",
+        "__import__('subprocess')",
         "import sys\nsys.version_info",
     ],
     good=[
-        "from pathlib import Path\nPath('a/b').name",
-        "import os\nos.fspath('a')",
+        "from pathlib import Path\nPath('a/b').name\nPath('a').absolute()",
+        "import os\nos.fspath('a')\nos.path.normcase(os.path.abspath('a'))\ndef f(x: os.PathLike[str]): ...",
         "class Service:\n    def save(self): ...\nService().save()",
+        "import os\nos.sep.join(['a']) + os.linesep.join(['a']) + os.path.sep.join('a')",
+        "from os import path\ndef f(path: str):\n    return path.upper()",
     ],
 )
-def no_io_in_viewmodel(use: Use) -> Iterator[str]:
+def no_io_in_viewmodel(file: File) -> Iterator[tuple[Use | ast.AST, str]]:
     """Bans files, processes and the environment in a view model."""
-    yield f"`{use.name}` reaches outside the program"
+    yield from _reaches_outside(file)
+
+
+@file_rule(
+    uses=_READS_FILES,
+    unknown=False,
+    help="The model is given its data as a `ProjDataSource`. Read the file in sources/ or stir_interface/.",
+    bad=[
+        "open('a')",
+        "import numpy as np\nnp.load('a.npy')",
+        "import numpy as np\ndef f(data: np.ndarray):\n    data.tofile('a')",
+        "import logging\nlogging.FileHandler('a')",
+    ],
+    good=["import numpy as np\nnp.zeros(3).copy()\ndef f(source):\n    source.load('a')"],
+)
+def no_io_in_model(file: File) -> Iterator[tuple[Use | ast.AST, str]]:
+    """Bans files in the model."""
+    yield from _reaches_outside(file)
 
 
 def _docstrings(tree: ast.Module) -> set[ast.AST]:
@@ -472,81 +688,6 @@ def no_look_in_viewmodel(file: File) -> Iterator[tuple[ast.AST, str]]:
             name = node.id if isinstance(node, ast.Name) else node.attr
             if re.fullmatch(r"Q[A-Z][a-z]\w+", name):
                 yield node, f"`{name}` is the name of a Qt class"
-
-
-@file_rule(
-    help="Return a display dataclass, a plain value or text (as `DisplayImage` and `AxisRow`), and make this "
-    "one private. A test can look at those too.",
-    bad=[
-        f"from {PKG}.model import Selection\nclass V:\n    @property\n    def selection(self) -> Selection: ...",
-        f"from {PKG}.model import SliceImage\nclass V:\n    image: Observed[SliceImage | None] = Observed(None)",
-        f"from {PKG}.model import SliceMode\nclass V:\n    mode: Observed[SliceMode] = Observed(SliceMode.SINOGRAM)",
-        f"from {PKG}.model import SliceImage\nclass V:\n    image = Observed[SliceImage | None](None)",
-        f"from {PKG}.model import SliceMode\nMODES = ChoiceOptions.from_enum(SliceMode)",
-        f"from {PKG}.model import SliceMode\nclass V:\n    mode = Observed(SliceMode.SINOGRAM)",
-        f"from {PKG}.model import ProjDataset\nclass V:\n    def show(self, data: ProjDataset):\n        self.data = data",
-        (
-            "from .model.dataset import ProjDataset as D\n"
-            "class V:\n    def __init__(self, d: 'D') -> None:\n        self.data: D = d"
-        ),
-    ],
-    good=[
-        (
-            f"from {PKG}.model import Selection\nclass V:\n    def _current(self) -> Selection: ...\n"
-            "    def __init__(self) -> None:\n        self._selection: Selection | None = None"
-        ),
-        f"from {PKG}.model import SliceImage\ndef describe(image: SliceImage) -> str: ...",
-        f"from {PKG}.model import SliceImage\nclass _Rendered:\n    image: SliceImage",
-        f"from {PKG}.model import StirCheck\nclass Service(Protocol):\n    def test(self) -> StirCheck: ...",
-    ],
-)
-def no_model_through_viewmodel(file: File) -> Iterator[tuple[ast.AST, str]]:
-    """Bans a view model with a public member whose type is the model's."""
-    model = dict[str, str]()
-    for node in ast.walk(file.tree):
-        if isinstance(node, ast.ImportFrom) and "model" in (node.module or "").split("."):
-            model.update({a.asname or a.name: a.name for a in node.names})
-
-    def of_model(annotation: ast.AST | None) -> list[str]:
-        words = set(re.findall(r"\w+", ast.unparse(annotation))) if annotation is not None else set[str]()
-        return sorted(model[word] for word in words & model.keys())
-
-    for scope in (file.tree, *(node for node in file.tree.body if isinstance(node, ast.ClassDef))):
-        for node in scope.body:  # OPTIONS = ChoiceOptions.from_enum(Mode), or mode = Observed(Mode.A)
-            if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
-                kinds = {n.id for n in ast.walk(node.value) if isinstance(n, ast.Name)} & model.keys()
-                for target in node.targets:
-                    if kinds and isinstance(target, ast.Name) and not target.id.startswith("_"):
-                        yield node, f"`{target.id}` gives the view a `{model[min(kinds)]}` of the model"
-    for owner in ast.walk(file.tree):
-        if not isinstance(owner, ast.ClassDef) or owner.name.startswith("_"):
-            continue
-        if any(ast.unparse(base).endswith("Protocol") for base in owner.bases):
-            continue  # a service that a view model is given, and the view never sees
-        for member in owner.body:
-            public: list[tuple[ast.AST, str, ast.AST | None]]
-            if isinstance(member, ast.AnnAssign) and isinstance(member.target, ast.Name):
-                public = [(member, member.target.id, member.annotation)]
-            elif isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                public = [(member, member.name, member.returns)]
-                public += [
-                    (inner, inner.target.attr, inner.annotation)
-                    for inner in ast.walk(member)
-                    if isinstance(inner, ast.AnnAssign) and isinstance(inner.target, ast.Attribute)
-                ]
-                given = {a.arg: a.annotation for a in ast.walk(member.args) if isinstance(a, ast.arg)}
-                public += [  # self.data = data
-                    (inner, target.attr, given.get(inner.value.id))
-                    for inner in ast.walk(member)
-                    if isinstance(inner, ast.Assign) and isinstance(inner.value, ast.Name)
-                    for target in inner.targets
-                    if isinstance(target, ast.Attribute)
-                ]
-            else:
-                continue
-            for where, name, annotation in public:
-                for kind in of_model(annotation) if not name.startswith("_") else ():
-                    yield where, f"`{owner.name}.{name}` gives the view a `{kind}` of the model"
 
 
 def _in_error(file: File, node: ast.AST) -> bool:

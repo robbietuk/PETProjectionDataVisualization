@@ -7,9 +7,12 @@ import shutil
 import subprocess
 import sys
 
+import numpy as np
 import pytest
 
 from helpers import load_script
+from pet_projection_data_visualization.sources.loader import make_source
+from pet_projection_data_visualization.viewmodel import ViewerViewModel
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "scripts"
@@ -116,3 +119,17 @@ def test_smoke_runs_the_real_window_on_the_demo_and_rejects_a_bad_path(tmp_path)
         timeout=120,
     )
     assert bad.returncode == 1 and "No such file" in bad.stderr
+
+
+def test_smoke_compares_known_values_in_every_slice_mode(tmp_path, monkeypatch):
+    smoke = load_script("ci_smoke")
+    data = np.arange(3 * 4 * 5, dtype=np.float32).reshape(1, 3, 4, 5)  # TOF, axial, view, tangential (-2 to 2)
+    np.savez(tmp_path / "scan.npz", as_array=data, axial_counts=[3])
+    vm = ViewerViewModel(make_source)
+    assert vm.load(str(tmp_path / "scan.npz")), vm.error
+    monkeypatch.setitem(smoke.KNOWN_VALUES, "scan.npz", (((1, 3, -2), 35.0), ((2, 0, 1), 43.0)))
+    assert smoke.wrong_values(vm, "somewhere/scan.npz") == []
+    monkeypatch.setitem(smoke.KNOWN_VALUES, "scan.npz", (((1, 3, -2), 35.5),))
+    wrong = smoke.wrong_values(vm, "scan.npz")
+    assert len(wrong) == 3 and "35.0 instead of 35.5" in wrong[0]
+    assert smoke.wrong_values(vm, "another.npz") == []  # nothing is known about it

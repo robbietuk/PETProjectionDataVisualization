@@ -33,6 +33,7 @@ class ProjDataLayout:
     min_tof: int
     max_tof: int
     axial_ranges: dict[int, tuple[int, int]]
+    tof_mash_factor: int = 0  # 0: non-TOF data, or not known
 
 
 @runtime_checkable

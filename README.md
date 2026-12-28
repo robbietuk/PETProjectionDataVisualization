@@ -40,6 +40,7 @@ the profiles are frozen on one line of response:
 * **Explore TOF:** step or play through the bins, or show their Sum, Mean or Max.
 * **Read values:** hover for the value and the TOF profile of a line of response; click to freeze it.
 * **Plot profiles** along a row, a column or any line you draw, also one curve per TOF bin.
+* **See where a slice lies in the scanner:** a 3D view shows its lines of response, and the one under the cursor.
 * **Compare slices fairly:** lock the colour levels, or set them to the range of the whole data set.
 * **Work in light or dark,** full screen or in half of one.
 * **Open** STIR `.hs` files, numpy `.npy`/`.npz` arrays, or a `stir.ProjData` straight from
@@ -106,7 +107,7 @@ pip install -e .                      # run from this directory
 #    ABI compatible with) the one STIR was built against, or `import stir` will fail.
 python -m venv .venv && . .venv/bin/activate
 pip install -e .                      # numpy, PySide6, pyqtgraph
-export LD_LIBRARY_PATH=<STIR install>/lib:$LD_LIBRARY_PATH   # DYLD_LIBRARY_PATH on macOS; on Windows --stir-path also registers <prefix>/bin and <prefix>/lib
+export LD_LIBRARY_PATH=<STIR install>/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}   # DYLD_LIBRARY_PATH on macOS; on Windows --stir-path also registers <prefix>/bin and <prefix>/lib
 pet-projection-data-visualization file.hs --stir-path <STIR install>/python
 
 # C) no STIR at all: numpy files and the synthetic demo still work
@@ -119,8 +120,8 @@ The viewer accepts three kinds of input:
 
 | Input | Needs `stir`? | Notes |
 |---|---|---|
-| STIR projection data: an Interfile header (`.hs`) or any other file `stir.ProjData.read_from_file` can open | yes | Read lazily, one segment (and TOF bin) at a time. |
-| A numpy file (`.npy` / `.npz`) | no | See [numpy layout](#numpy-layout) below. |
+| STIR projection data: an Interfile header (`.hs`) or any other file `stir.ProjData.read_from_file` can open | yes | Read lazily, one segment (and TOF bin) at a time. Exception: STIR loads a GE raw data file (RDF9) into memory completely when it opens, and `--cache-size` does not limit that. |
+| A numpy file (`.npy` / `.npz`) | no | Read lazily too, unless it is compressed or in Fortran order. See [numpy layout](#numpy-layout) below. |
 | The built-in demo (`--demo`) | no | A synthetic TOF phantom, handy to check the install. |
 
 ### 1. From the command line
@@ -130,7 +131,7 @@ Run these from an environment where the viewer is installed (see [Install](#inst
 ```sh
 pet-projection-data-visualization my_sinogram.hs                    # STIR projection data
 pet-projection-data-visualization -f my_sinogram.hs                 # same, old-tool spelling (or --filename)
-python -m pet_projection_data_visualization my_sinogram.hs          # same, without the console script
+python -P -m pet_projection_data_visualization my_sinogram.hs       # same, without the console script (-P: run no Python files from the current folder)
 pet-projection-data-visualization data.npz                          # numpy arrays
 pet-projection-data-visualization --demo                            # synthetic TOF demo
 pet-projection-data-visualization                                   # empty window: load from the GUI
@@ -149,7 +150,7 @@ If `stir` is a source build that is not on the Python path, tell the viewer wher
 pet-projection-data-visualization my_sinogram.hs --stir-path <STIR install prefix>/python
 # or, once per shell:
 export STIR_PYTHON_PATH=<STIR install prefix>/python
-export DYLD_LIBRARY_PATH=<STIR install prefix>/lib:$DYLD_LIBRARY_PATH   # macOS (LD_LIBRARY_PATH on Linux)
+export DYLD_LIBRARY_PATH=<STIR install prefix>/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}   # macOS (LD_LIBRARY_PATH on Linux)
 ```
 
 The `.hs` header must sit next to its data file (`.s`) as STIR expects; relative paths in the header are
@@ -164,6 +165,11 @@ resolved by STIR, not by the viewer.
 If loading fails, the reason is shown in a banner at the top of the window and the previously loaded data
 stays on screen. The most common message, *Could not import the 'stir' module*, means the viewer cannot see
 STIR's Python bindings: use the conda environment, or `--stir-path` / `STIR_PYTHON_PATH` as above.
+
+A file that opens but may be shown wrongly, for example because its header does not match its data file, brings
+up a pop-up; its *Open log* button shows the details. STIR's own warnings about a file are listed
+in the *Info* flyout, and the status bar says that there are some (not in the installed Windows
+app, which cannot read them).
 
 #### The STIR setup window
 
@@ -192,9 +198,12 @@ the file. The packaged app has its own STIR: it ignores the saved path and has n
 After saving, the file opens. Some source builds also need `<prefix>/lib` on the library path
 (`LD_LIBRARY_PATH` on Linux, `DYLD_LIBRARY_PATH` on macOS), which is read only when a process starts. **Test** finds
 out whether yours does. If so, a viewer started from the command line restarts itself with that path, after saving and at
-every later start. A viewer opened with `launch()` tells you what to set instead. On Windows, STIR's `bin` and `lib`
+every later start. If the viewer doesn't start with that path, the next start tests it, leaves it out if it still doesn't
+work and says why; once the test passes, the path is used again. After two such starts in a row
+although the test passes, the viewer waits until you save the folder again or delete `stir-start.json`. A viewer opened with `launch()` tells you what to set instead. On Windows, STIR's `bin` and `lib`
 folders are registered with `os.add_dll_directory`. `PET_PDV_CONFIG_DIR` overrides the
-config folder, which also holds the settings remembered between sessions (`viewer.ini`) and the log (`viewer.log`).
+config folder, which also holds the log (`viewer.log`) and the settings remembered between sessions (`viewer.ini`). Only
+on macOS, `viewer.ini` is in `~/.config/PETProjectionDataVisualization/` instead, unless `PET_PDV_CONFIG_DIR` is set.
 
 If `STIR_CONFIG_DIR` does not point at STIR's own tables, the viewer sets it to `share/STIR-<version>/config` of the
 STIR it uses. conda-forge's STIR needs this to read `.hs` files.
@@ -220,6 +229,15 @@ launch("my_sinogram.hs", stir_path="/opt/stir/python", theme="light")
 Import and call `launch` in the main thread. Called from another one, such as a `threading.Thread` started to keep the
 prompt, it raises a `RuntimeError`, because Qt's windows only work in the main thread. To keep the prompt, start the
 viewer from a terminal.
+
+Ctrl-C closes the window and raises a `KeyboardInterrupt`, unless your program handles Ctrl-C itself, as `asyncio.run`
+does. While a file is being read, the window closes after that; press Ctrl-C again to stop sooner.
+
+On Linux without a display, such as over SSH or in a notebook on a server, `launch` raises a `RuntimeError` too. It
+also raises one when the display does not answer, such as one left over from a closed SSH connection.
+
+An in-memory `stir.ProjData` is not shown from its own memory: the viewer copies the segments and slices that it shows
+into its cache, up to the `cache_bytes` limit.
 
 In a program with Qt windows of its own, `launch` changes neither their look nor pyqtgraph's settings.
 
@@ -262,20 +280,32 @@ Values are shown as 32-bit floats, like STIR's own data. When that rounds a coun
 *Data set* panel says so. Data that holds complex numbers, dates, text,
 Python objects or values beyond ±3.4e38 is refused.
 
+Only the parts of a file that are shown are read, so `--cache-size` limits the memory for numpy files as it does for
+STIR's. A rounded count or a value beyond ±3.4e38 is therefore reported once the slice with it is shown, not when the
+file is opened. The checksums in an `.npz` file are not checked either, so a damaged one can open without an error. Keep the file
+in place while it is open; if it is written to, the viewer asks you to open it again. Two kinds of file are
+read whole when they are opened, whatever the `--cache-size`: archives made with `np.savez_compressed`, and arrays in
+Fortran order.
+
 ```python
 import numpy as np
 np.savez("data.npz", segment_0=seg0, **{"segment_-1": seg_m1, "segment_1": seg_p1})
 ```
+
+In a script, `ArraySource` also takes numpy masked arrays. It shows their masked bins as NaN, which leaves them out of
+the levels and statistics, and the *Data set* panel says how many there are. A Sum, Mean or Max over the TOF bins is
+NaN wherever one of them is masked.
+`np.savez` drops a mask without saying so, so save `arr.astype(float).filled(np.nan)` instead of a masked `arr`.
 
 ## Using the window
 
 How each slice is laid out on screen (which axis is up and which way it runs) is described in
 [docs/ORIENTATION.md](https://github.com/robbietuk/PETProjectionDataVisualization/blob/main/docs/ORIENTATION.md).
 
-The image takes most of the window. Hovering an icon of the rail on the left (or tabbing to it) shows a
+The image takes most of the window. Hovering a button of the rail on the left (or tabbing to it) shows a
 short summary; clicking it (or Enter/Space) opens its flyout, which stays open until you click it again,
 click elsewhere or press Esc: *Data* (path box, Browse, Load, demo data, the files opened recently,
-and whether STIR was found), *Info* (the data set's metadata), *Display* (colour map and log display)
+and whether STIR was found), *Info* (the data set's metadata and STIR's warnings about it), *Display* (colour map and log display)
 and *Settings* (show or hide the scanner view, the TOF profile and the line profile, animation speed, loop or
 bounce at the end of an axis, the keyboard shortcuts). The slice toolbar under the image has the image
 type tabs (Sinogram | Viewgram | Tangential) on the left and, on the right, one row for each axis the
@@ -300,7 +330,7 @@ following the cursor until you click the tab again or press Esc. The plots are:
   a cylinder. Drag to rotate, turn the wheel to zoom and double-click to reset (or, once it is clicked, the arrow
   keys, `+` / `-` and Home); *Along axis*, *Side* and *Face view* (along the LORs of the current view) turn it to
   those angles. While a single TOF bin is shown, the part of the LOR it covers is thicker. It never changes the slice. Detectors are drawn as simplified blocks, and
-  for axially compressed data every detector that adds to a bin is lit (with STIR 6.5 or newer; older versions do
+  for axially compressed data every detector that adds to a bin is lit (with STIR 6.4 or newer; older versions do
   not say which rings were merged, so only those around the average line are). Arc-corrected bins outside the detector ring
   have no LOR, so nothing is drawn for them. It needs STIR data from a cylindrical scanner: other data shows a
   note instead, and the demo's scanner is invented;
@@ -403,7 +433,7 @@ uv run pytest                         # or: pip install -e ".[test]" && pytest
 | `tests/viewmodel` | every command, notification batching, levels, hover/profile, failure paths, seeded random-command invariants | numpy |
 | `tests/view` | window binding with stubbed Qt (always runs) and with real PySide6 offscreen (if installed), with clicks, drags and keys simulated inside Qt | Qt optional |
 | `tests/tooling` | the project itself: release checks and tag rules, changelog format, licence and SPDX headers, the CI helper scripts (`scripts/`) | numpy (Qt for the smoke test) |
-| `tests/stir_interface/test_real_stir_integration.py` | real bindings on a non-TOF and a TOF file: contract, axis order vs STIR's own accessors, TOF bins and Sum, full stack | `stir`; a non-TOF `.hs` (`STIR_TEST_PROJDATA`); a TOF `.hs` (`STIR_TEST_PROJDATA_TOF`, else written by `scripts/make_tof_projdata.py`) |
+| `tests/stir_interface/test_real_stir_integration.py` | real bindings on a non-TOF and two TOF files: contract, axis order vs STIR's own accessors, TOF bins and Sum, full stack | `stir`; a non-TOF `.hs` (`STIR_TEST_PROJDATA`); a TOF `.hs` (`STIR_TEST_PROJDATA_TOF`, else written by `scripts/make_tof_projdata.py`) |
 
 ## Differences from the old PyQt5/matplotlib tool
 
@@ -429,12 +459,13 @@ accepted). The old tool is still part of STIR as `stir.projdata_visualisation` a
   (every segment and, for single bins, every TOF bin). On large TOF data this takes a while (a wait cursor is shown).
 * Memory: segments, Sum/Mean/Max results, single slices and the sinograms or viewgrams of hovered TOF profiles share one cache
   of about 1 GiB (`--cache-size`); beyond that the least recently used ones are dropped and read again when needed. The segment or slice on screen and the
-  sinograms or viewgrams under the cursor (one per TOF bin) are always kept, even if they are larger. Sum/Mean/Max and *Lock to
-  global range* keep what they read only while there is room. Mean is worked out from Sum, so the two share one result. Peak memory is roughly the cache plus four to six segments'
+  sinograms or viewgrams under the cursor (one per TOF bin) are always kept, even if they are larger. Sum/Mean/Max and *Global
+  range* keep what they read only while there is room. Mean is worked out from Sum, so the two share one result. Peak memory is roughly the cache plus four to six segments'
   worth of working arrays while whole segments are read (measured with STIR 6.5.0 on Linux, on a file with 27 TOF
-  bins; `python scripts/measure_memory.py` measures synthetic data). A single sinogram or viewgram usually needs less than
+  bins; `python scripts/measure_memory.py my_sinogram.hs` measures your file). A single sinogram or viewgram usually needs less than
   one segment, in every reduction. Hovering reads single sinograms or viewgrams, not whole segments.
-* Tested in CI with PySide6 >= 6.6 and pyqtgraph >= 0.13.7 on Linux, macOS and Windows (Python 3.11 to 3.15), and against real STIR from conda-forge (Python 3.11 to 3.14).
+* Needs PySide6 >= 6.6 and pyqtgraph >= 0.13.7. CI does not test those oldest versions: it uses the ones in `uv.lock` on
+  Linux, macOS and Windows (Python 3.11 to 3.15), and those from conda-forge with real STIR (Python 3.11 to 3.14).
 * PySide6 6.12.0 on Linux gives back references to `None`, `True` and `False` that it never took (about 64 per
   repaint of the colour bar, measured on Python 3.11; 6.8.3 to 6.11.3, and 6.12.0 on macOS and Windows, are fine).
   From Python 3.12 those objects are immortal and nothing happens, but on Python 3.11 the viewer aborted after a few

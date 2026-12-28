@@ -53,8 +53,10 @@ def decide(changelog: str, before: str, tags: Iterable[str], today: datetime.dat
         if sections[0] not in HEADING.findall(before):
             return "release", sections[0]
         print(
-            f"::warning::{sections[0]} is in the CHANGELOG but was not released. Re-run the failed jobs of its "
-            "release run. To release main as it is now, start the workflow by hand (CONTRIBUTING.md, Releasing).",
+            f"::warning::{sections[0]} is in the CHANGELOG but has no tag yet. If its release run is still going, "
+            "wait: it opens the next release pull request when it is done. If that run failed, re-run its failed jobs. "
+            "Starting this workflow by hand before there is a tag releases main as it is now (CONTRIBUTING.md, "
+            "Releasing).",
             file=sys.stderr,
         )
         return "none", ""

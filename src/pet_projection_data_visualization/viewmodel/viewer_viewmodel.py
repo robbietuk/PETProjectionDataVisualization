@@ -15,7 +15,7 @@ import functools
 import json
 import logging
 import os
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Concatenate, ParamSpec, TypeVar, cast
@@ -33,9 +33,12 @@ from ..model import (
 )
 from ..model.dataset import DEFAULT_CACHE_BYTES
 from . import formatting
+from .error_log import log_error
 from .formatting import clean_path
 from .observable import ObservableObject, Observed
+from .options import PLAY_MODE_OPTIONS
 from .pane_viewmodel import ProjectionPaneViewModel
+from .profiles import TOF_PROFILE_ERROR
 from .stir_setup import StirSetupService, StirSetupViewModel
 
 DEFAULT_STATUS = "Open a file, or use File > Demo data"
@@ -84,6 +87,40 @@ class PictureFile:
 
 def _cannot_write(_path: str, _data: bytes) -> None:
     raise OSError("no way to write files in this configuration")
+
+
+def _absolute(path: str) -> str:
+    # not Path.resolve(), which follows links: the list shows the path as it was opened
+    return os.path.abspath(path)  # noqa: PTH100 - see above
+
+
+def _recent(paths: Iterable[str]) -> tuple[str, ...]:
+    """The first ``MAX_RECENT_FILES`` of ``paths``; the same file (also typed differently) is listed once."""
+    first: dict[str, str] = {}
+    for path in paths:
+        first.setdefault(os.path.normcase(_absolute(path)), path)
+    return tuple(first.values())[:MAX_RECENT_FILES]
+
+
+def _parsed_settings(text: str) -> dict[str, object]:
+    """The settings in ``text``, or none if it is damaged."""
+    try:
+        saved: object = json.loads(text)
+    # guardlint: ignore[exceptions/no-silent-fallback] a damaged settings file must not stop the viewer
+    except ValueError:
+        return {}
+    return {str(k): v for k, v in cast(dict[object, object], saved).items()} if isinstance(saved, dict) else {}
+
+
+def _stored_files(saved: Mapping[str, object]) -> tuple[str, ...]:
+    files = saved.get("recent_files")
+    names = cast(list[object], files) if isinstance(files, list) else []  # parsed JSON: anything may be in it
+    return tuple(f for f in names if isinstance(f, str) and f)
+
+
+def _stored_pane(saved: Mapping[str, object]) -> dict[str, object]:
+    pane = saved.get("pane")
+    return {str(k): v for k, v in cast(dict[object, object], pane).items()} if isinstance(pane, dict) else {}
 
 
 def _why_stir_failed(exc: Exception) -> str | None:
@@ -142,7 +179,8 @@ class ViewerViewModel(ObservableObject):
         the memory budget of each loaded data set's caches (None: unlimited). ``log_path`` is the file that
         this package's log messages go to, for pointing the user to it ("": there is none).
         ``expand_home`` replaces a ``~`` at the start of a typed path (the default keeps it).
-        ``file_exists`` tells whether saving the image would replace a file (see ``picture_file``),
+        ``file_exists`` tells whether a typed path exists as it is (see ``load_path``), and whether saving the
+        image would replace a file (see ``picture_file``),
         and ``write_file`` writes the image, or raises ``OSError`` with the reason (the default always does)."""
         super().__init__()
         if cache_bytes is not None and cache_bytes < 0:
@@ -160,8 +198,35 @@ class ViewerViewModel(ObservableObject):
         self._stir_setup: StirSetupViewModel | None = None
         self._stir_problem: str | None = None
         self._stir_not_used: tuple[str, ...] = ()  # what the user has been told about another STIR being used
-        self.pane = ProjectionPaneViewModel(on_status=self._set_status, on_error=self._report_error)
+        # the pane logs its errors itself
+        self.pane = ProjectionPaneViewModel(on_status=self._set_status, on_error=self._show_error)
+        self._opened: tuple[str, ...] = ()  # the files opened since the settings were last saved, latest first
+        self._pane_as_saved = self.pane.settings()  # to tell what the user has changed since then
+        self.pane.subscribe(self._after_pane_change)
         self.refresh_stir_status()
+
+    # ---- read access ------------------------------------------------------------------
+    # the rail's summaries are not observable themselves: they change with the pane's state and ``loaded``
+    @property
+    def info_summary(self) -> str:
+        """The Data set rail button's hover peek."""
+        return self.pane.summary if self.loaded else formatting.data_summary(None)
+
+    @property
+    def display_summary(self) -> str:
+        """The Display rail button's hover peek: the colour map and the log display."""
+        return f"Colour map: {self.pane.colormap}\nLog display: {'on' if self.pane.log_display else 'off'}"
+
+    @property
+    def settings_summary(self) -> str:
+        """The Settings rail button's hover peek: which plots are shown, and the animation."""
+        pane = self.pane
+        return (
+            f"Scanner view: {'shown' if pane.show_scanner_view else 'hidden'}\n"
+            f"TOF profile: {'shown' if pane.show_tof_profile else 'hidden'}\n"
+            f"Line profile: {'shown' if pane.show_line_profile else 'hidden'}\n"
+            f"Animation: {pane.fps} fps, {PLAY_MODE_OPTIONS.label_of(pane.play_mode).lower()}"
+        )
 
     def settings(self) -> dict[str, object]:
         """What to remember for the next session, as plain JSON-able values: the recent files and the
@@ -177,24 +242,33 @@ class ViewerViewModel(ObservableObject):
     def restore_settings(self, saved: Mapping[str, object]) -> None:
         """Restore what ``settings`` returned in an earlier session; anything missing or malformed is
         skipped. Recent files are listed again even if they have gone (opening one then says so)."""
-        files = saved.get("recent_files")
-        if isinstance(files, list):
-            names = cast(list[object], files)  # parsed JSON: anything may be in it
-            self.recent_files = tuple(f for f in names if isinstance(f, str) and f)[:MAX_RECENT_FILES]
-        pane = saved.get("pane")
-        if isinstance(pane, dict):
-            self.pane.restore_settings({str(k): v for k, v in cast(dict[object, object], pane).items()})
+        if isinstance(saved.get("recent_files"), list):
+            self.recent_files = _stored_files(saved)[:MAX_RECENT_FILES]
+        self.pane.restore_settings(_stored_pane(saved))
+        self._pane_as_saved = self.pane.settings()
 
     @_command
     def restore_settings_text(self, text: str) -> None:
         """Restore what ``settings_text`` returned in an earlier session. A damaged text changes nothing."""
-        try:
-            saved: object = json.loads(text)
-        # guardlint: ignore[exceptions/no-silent-fallback] a damaged settings file must not stop the viewer
-        except ValueError:
-            return
-        if isinstance(saved, dict):
-            self.restore_settings({str(k): v for k, v in cast(dict[object, object], saved).items()})
+        saved = _parsed_settings(text)
+        if saved:
+            self.restore_settings(saved)
+
+    def settings_text_to_save(self, stored: str, all_choices: bool = False) -> str:
+        """The text to replace ``stored`` with, which another viewer may have saved since this one started. It
+        keeps the other viewer's recent files, after the ones opened here, and each of its choices that was not
+        changed here (with ``all_choices``, none of them). The next call counts what is opened and changed from
+        now on."""
+        saved = _parsed_settings(stored)
+        own = self.pane.settings()
+        merged = ProjectionPaneViewModel()  # skips damaged values, like the next start
+        merged.restore_settings(own)
+        merged.restore_settings(_stored_pane(saved))
+        merged.restore_settings({k: v for k, v in own.items() if all_choices or v != self._pane_as_saved[k]})
+        files = _recent((*self._opened, *_stored_files(saved), *self.recent_files))
+        self._opened = ()
+        self._pane_as_saved = own
+        return json.dumps({"recent_files": list(files), "pane": merged.settings()})
 
     @_command
     def load(self, obj: object) -> bool:
@@ -208,7 +282,7 @@ class ViewerViewModel(ObservableObject):
             was_locked = self.pane.show_dataset(dataset)
         except Exception as exc:  # noqa: BLE001 - any loader failure is reported, not raised
             shown = path or type(obj).__name__
-            _log.error("Could not load %s: %s", shown, exc)
+            log_error(_log, f"Could not load {shown}: {exc}", exc)
             self.refresh_stir_status()  # another STIR than expected may have been loaded for it
             detail = next((reason for kind, reason in _REFUSALS if isinstance(exc, kind)), None)
             if isinstance(exc, UnreadableDataFileError):
@@ -216,7 +290,7 @@ class ViewerViewModel(ObservableObject):
             if detail is not None:
                 self._show_load_message("Error loading data", shown, detail)
                 why = (detail or "The log says why.") if self._log_path else str(exc)
-                self._report_error(f"Could not load {Path(shown).name}. {why}")
+                self._show_error(f"Could not load {Path(shown).name}. {why}")
                 return False
             ask_for_stir = (
                 isinstance(exc, StirNotFoundError)
@@ -224,7 +298,7 @@ class ViewerViewModel(ObservableObject):
                 and self._stir_service is not None
             )
             # the pane stays as it was. The setup window says why STIR did not load
-            self._report_error(
+            self._show_error(
                 f"Couldn't open {Path(obj).name} because STIR isn't set up yet. Open "
                 "the file again to choose where STIR is installed."
                 if ask_for_stir
@@ -282,8 +356,12 @@ class ViewerViewModel(ObservableObject):
 
     @_command
     def load_path(self, text: str) -> bool:
-        """Load a path typed or pasted by the user: surrounding whitespace and quotes (e.g. from Windows
-        "Copy as path") are removed and ``~`` is expanded. Blank input does nothing."""
+        """Load a path typed or pasted by the user. If there is no such file, surrounding whitespace and quotes (e.g.
+        from Windows "Copy as path") are removed, a ``file:`` address becomes a path and ``~`` is expanded. Blank input
+        does nothing."""
+        for typed in (text.rstrip(), text):  # Windows also finds a file with spaces after its name, but not its type
+            if self._file_exists(typed):
+                return self.load(typed)
         path = clean_path(text)
         if not path:
             return False
@@ -343,11 +421,23 @@ class ViewerViewModel(ObservableObject):
         self.error = None
 
     @_command
-    def report_error(self, message: str) -> None:
+    def report_error(self, message: str, exc: Exception | None = None) -> None:
         """Let the view report a failure it caused itself (e.g. a failed image export) through the same
-        channel as every other error, so the banner state lives in one place. The next image that is saved ends it."""
+        channel as every other error, so the banner state lives in one place. The next image that is saved ends it.
+        ``exc`` is the reason, for the log."""
         self._save_error = message
-        self._report_error(message)
+        self._report_error(message, exc)
+
+    @_command
+    def report_start_problem(self, message: str) -> None:
+        """Say what went wrong before the window opened: the first line of ``message``, and the rest too if there is
+        no log for it. An error of the file given at the start stays, before it."""
+        _log.warning("%s", message)
+        summary, _, details = message.partition("\n")
+        if details:
+            message = f"{summary} The log says why." if self._log_path else f"{summary} {details}"
+        self.error = f"{self.error} {message}" if self.error else message
+        self._mark_changed("error")
 
     def picture_file(self, chosen: str, endings: Collection[str]) -> PictureFile:
         """The file to save the image in, for the name ``chosen`` in the save dialog. It gets ``.png`` unless it
@@ -368,7 +458,7 @@ class ViewerViewModel(ObservableObject):
         try:
             self._write_file(file.path, data)
         except OSError as exc:
-            self.report_error(f"Could not save the image to {file.name}: {exc}")
+            self.report_error(f"Could not save the image to {file.name}: {exc}", exc)
             return False
         if self.error == self._save_error:
             self.error = None
@@ -399,19 +489,29 @@ class ViewerViewModel(ObservableObject):
     def _remember(self, path: str) -> None:
         """Put ``path`` first in ``recent_files``; the same file (also typed differently) is listed once.
         A relative path is made absolute: the list outlives this session and its working folder."""
-        # not Path.resolve(), which follows links: the list shows the path as it was opened
-        path = os.path.abspath(path)  # noqa: PTH100 - see above
+        path = _absolute(path)
+        self.recent_files = _recent((path, *self.recent_files))
+        self._opened = _recent((path, *self._opened))
 
-        def same(p: str) -> str:
-            return os.path.normcase(os.path.abspath(p))  # noqa: PTH100 - see above
-
-        key = same(path)
-        self.recent_files = (path, *(p for p in self.recent_files if same(p) != key))[:MAX_RECENT_FILES]
+    def _after_pane_change(self, changed: frozenset[str]) -> None:
+        """A TOF profile that is shown ends the error about an earlier one that could not be read."""
+        if "tof_profile" not in changed or self.pane.tof_profile is None:
+            return
+        with self.transaction():
+            if (self.error or "").startswith(TOF_PROFILE_ERROR):
+                self.error = None
+            if self.status.startswith(TOF_PROFILE_ERROR):  # also after the user dismissed the banner
+                self.status = f"Loaded {self.source_label}"
 
     def _set_status(self, message: str) -> None:
         self.status = message
 
-    def _report_error(self, message: str) -> None:
+    def _report_error(self, message: str, exc: Exception | None = None) -> None:
+        log_error(_log, message, exc)
+        self._show_error(message)
+
+    def _show_error(self, message: str) -> None:
+        """Show an error that is in the log already."""
         self.error = message
         self._mark_changed("error")  # notify even if the text repeats
         self.status = message

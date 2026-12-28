@@ -4,12 +4,17 @@
 
 from __future__ import annotations
 
+import ctypes
 import gc
 import logging
 import os
+import signal
 import sys
 import threading
 import warnings
+import weakref
+from collections.abc import Generator
+from contextlib import contextmanager
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import cast
@@ -19,6 +24,7 @@ from PySide6 import QtCore, QtWidgets
 
 from ._refcount_guard import protect_singletons
 from .model.dataset import DEFAULT_CACHE_BYTES
+from .model.freed_memory import return_freed_memory
 from .sources import make_demo_source
 from .sources.loader import make_source
 from .stir_interface import probe_stir
@@ -28,6 +34,7 @@ from .stir_interface.stir_config import (
     StirSetupActions,
     config_dir,
     expand_home,
+    finish_restart,
     is_frozen,
 )
 from .view.file_open import install_file_open_handler
@@ -39,12 +46,13 @@ SETTINGS_ORGANISATION = "PETProjectionDataVisualization"
 SETTINGS_APPLICATION = "viewer"
 LOG_FILE_NAME = "viewer.log"  # what a short message on screen leaves out
 _MAX_LOG_BYTES = 1_000_000
+_CTRL_C_CHECK_MS = 100
 
 
 def open_settings() -> QtCore.QSettings:
     """Where the viewer remembers its settings between sessions: an INI file in the user's configuration
-    folder (e.g. ``~/.config/PETProjectionDataVisualization/viewer.ini`` on Linux), or in
-    ``$PET_PDV_CONFIG_DIR``, next to the saved STIR path."""
+    folder (``~/.config/PETProjectionDataVisualization/viewer.ini`` on Linux, and on macOS too, where Qt does not
+    use ``~/Library`` for INI files), or in ``$PET_PDV_CONFIG_DIR``, next to the saved STIR path."""
     folder = config_dir() if os.environ.get(CONFIG_DIR_ENV_VAR) else None
     if folder is not None:
         return QtCore.QSettings(str(folder / f"{SETTINGS_APPLICATION}.ini"), QtCore.QSettings.Format.IniFormat)
@@ -104,7 +112,15 @@ def build(
         file_exists=os.path.exists,
         write_file=write_file,
     )
+    vm.subscribe(_after_load)
     return vm, ViewerWindow(vm, PALETTES[theme], settings)
+
+
+def _after_load(changed: frozenset[str]) -> None:
+    """Give the memory of the previous data set back, once nothing on screen refers to it any more."""
+    # source_path: a load that worked. error: one that did not may have freed the cache first
+    if not changed.isdisjoint({"source_path", "error"}):
+        QtCore.QTimer.singleShot(0, return_freed_memory)
 
 
 def start_log(folder: Path | None) -> Path | None:
@@ -143,29 +159,90 @@ def _destroy(obj: QtCore.QObject) -> None:
     other.destroyed.connect(lambda: None)
 
 
-def _run_until_closed(app: QtWidgets.QApplication, window: ViewerWindow) -> int:
-    """Handle events until ``window`` is closed (or deleted), whatever other windows the caller has open; the
-    exit code."""
-    thread = QtCore.QThread.currentThread()
-    nested = thread.loopLevel() > 0
-    loop = QtCore.QEventLoop()
+class _UntilClosed:
+    """Notices, from now on, when ``window`` is closed or deleted, also before ``run`` waits for it."""
 
-    def leave() -> None:
-        if nested:
-            loop.quit()
-        elif thread.loopLevel() > 0:  # an exit() after the loop has ended would end the caller's next one
-            app.exit(0)
+    def __init__(self, app: QtWidgets.QApplication, window: ViewerWindow) -> None:
+        self.closed = False
+        self._app = app
+        self._thread = QtCore.QThread.currentThread()
+        self._nested = self._thread.loopLevel() > 0
+        self._loop = QtCore.QEventLoop()
+        window.closed.connect(self._leave)
+        window.destroyed.connect(self._leave)
 
-    window.closed.connect(leave)
-    window.destroyed.connect(leave)
-    del window  # Python may keep this frame, with the last unhandled error of the session
-    # called from the caller's running event loop (e.g. a button of their program), app.exec() would return at
-    # once; without one it is needed, because app.quit() does nothing outside it
-    return loop.exec() if nested else app.exec()
+    def _leave(self) -> None:
+        self.closed = True
+        if self._nested:
+            self._loop.quit()
+        elif self._thread.loopLevel() > 0:  # an exit() after the loop has ended would end the caller's next one
+            self._app.exit(0)
+
+    def run(self) -> int:
+        """Handle events until the window is closed, whatever other windows the caller has open; the exit code."""
+        # called from the caller's running event loop (e.g. a button of their program), app.exec() would return at
+        # once; without one it is needed, because app.quit() does nothing outside it
+        if self._nested:
+            return 0 if self.closed else self._loop.exec()
+        code = 0 if self.closed else self._app.exec()
+        # Qt posts a Quit event when the last window closes. The loop has ended without it, and the caller's next
+        # processEvents() would handle it: after that, Qt ends the next QEventLoop, such as that of a dialog, at once.
+        QtCore.QCoreApplication.removePostedEvents(self._app, QtCore.QEvent.Type.Quit.value)
+        return code
+
+
+@contextmanager
+def _ctrl_c_closes(window: ViewerWindow) -> Generator[None, None, None]:
+    """Close ``window`` at Ctrl-C, and raise the ``KeyboardInterrupt`` once its event loop has ended. Python's own
+    handler would raise it in whichever Qt slot runs next, where PySide prints it and goes on. A second Ctrl-C does
+    that, to interrupt a slot that does not end. Another handler than Python's own is the caller's, and stays."""
+    if signal.getsignal(signal.SIGINT) is not signal.default_int_handler:
+        yield
+        return
+    window_ref = weakref.ref(window)  # Qt may keep a timer's callback for longer
+    del window
+    pressed = closing = False
+
+    def on_ctrl_c(_signal: int, _frame: object) -> None:
+        nonlocal pressed
+        if closing:  # an interrupt now would leave the window open, or this handler set
+            return
+        if pressed:  # the window has not closed yet: get out of whatever keeps Python busy
+            raise KeyboardInterrupt
+        pressed = True  # no more here: this runs in the middle of any Python code, such as a paint event
+
+    def close_if_pressed() -> None:
+        nonlocal closing
+        open_window = window_ref()
+        if pressed and open_window is not None and shiboken6.isValid(open_window):
+            closing = True
+            timer.stop()
+            open_window.close()
+            closing = False
+
+    # Python runs a handler only between two steps of Python code, and Qt waits for events without running any
+    timer = QtCore.QTimer()
+    timer.timeout.connect(close_if_pressed)
+    timer.start(_CTRL_C_CHECK_MS)
+    signal.signal(signal.SIGINT, on_ctrl_c)
+    try:
+        yield
+    finally:
+        closing = True
+        timer.stop()
+        if signal.getsignal(signal.SIGINT) is on_ctrl_c:  # else the caller has set another one meanwhile
+            signal.signal(signal.SIGINT, signal.default_int_handler)
+    if pressed:
+        raise KeyboardInterrupt
 
 
 def _show_viewer(
-    app: QtWidgets.QApplication, vm: ViewerViewModel, window: ViewerWindow, projdata: object, demo: bool
+    app: QtWidgets.QApplication,
+    vm: ViewerViewModel,
+    window: ViewerWindow,
+    projdata: object,
+    demo: bool,
+    start_problem: str | None = None,
 ) -> int:
     """Load, show the window until it is closed, then destroy it. Closing only hides a window, and its signal
     connections hold references that Python's garbage collector cannot see, so without this the window, the
@@ -173,18 +250,117 @@ def _show_viewer(
     # only macOS sends QFileOpenEvent
     handler = install_file_open_handler(app, vm, window) if sys.platform == "darwin" else None
     try:
-        if demo:
-            vm.load_demo()
-        elif projdata is not None:
-            vm.load(projdata)
-        window.show()
-        return _run_until_closed(app, window)
+        with _ctrl_c_closes(window):  # also while loading, which runs Qt slots too
+            until_closed = _UntilClosed(app, window)
+            if projdata is not None and not demo:
+                finish_restart()  # Qt works; a file that ends STIR says nothing about the libraries
+            if demo:
+                vm.load_demo()
+            elif isinstance(projdata, (str, os.PathLike)):
+                vm.load_path(os.fspath(projdata))  # as typed on a command line: maybe empty, quoted or with a ~
+            elif projdata is not None:
+                vm.load(projdata)
+            if start_problem is not None:
+                vm.report_start_problem(start_problem)
+            if not until_closed.closed:
+                window.show()
+            QtCore.QTimer.singleShot(0, finish_restart)  # once events are handled
+            return until_closed.run()
     finally:
         if handler is not None:
             app.removeEventFilter(handler)
             _destroy(handler)
         _destroy(window)
         del vm, window, handler  # Python may keep this frame, with the last unhandled error of the session
+
+
+class NoDisplayError(RuntimeError):
+    """There is no display to open a window on."""
+
+
+def _display_library(name: str) -> ctypes.CDLL | None:
+    """The system library ``name``, or None when it is missing. Qt then names what it misses itself."""
+    try:
+        return ctypes.CDLL(name)
+    except OSError:  # guardlint: ignore[exceptions/no-silent-fallback] only the check is skipped, and Qt reports it
+        return None
+
+
+@contextmanager
+def _x11_connection() -> Generator[bool]:
+    """Whether the X server that ``DISPLAY`` names lets the viewer in, asked with the library that Qt uses."""
+    xcb = _display_library("libxcb.so.1")
+    if xcb is None:
+        yield True  # cannot tell
+        return
+    xcb.xcb_connect.argtypes, xcb.xcb_connect.restype = [ctypes.c_char_p, ctypes.c_void_p], ctypes.c_void_p
+    xcb.xcb_connection_has_error.argtypes = xcb.xcb_disconnect.argtypes = [ctypes.c_void_p]
+    connection = xcb.xcb_connect(None, None)  # never null, also when it fails
+    try:
+        yield not xcb.xcb_connection_has_error(connection)
+    finally:
+        xcb.xcb_disconnect(connection)
+
+
+@contextmanager
+def _wayland_connection() -> Generator[bool]:
+    """Whether a Wayland compositor answers, asked with the library that Qt uses."""
+    if "WAYLAND_SOCKET" in os.environ:  # an open connection that works only once: leave it to Qt
+        yield True
+        return
+    wayland = _display_library("libwayland-client.so.0")
+    if wayland is None:
+        yield True  # cannot tell
+        return
+    wayland.wl_display_connect.argtypes, wayland.wl_display_connect.restype = [ctypes.c_char_p], ctypes.c_void_p
+    wayland.wl_display_disconnect.argtypes = [ctypes.c_void_p]
+    connection = wayland.wl_display_connect(None)
+    try:
+        yield connection is not None
+    finally:
+        if connection is not None:
+            wayland.wl_display_disconnect(connection)
+
+
+@contextmanager
+def require_display() -> Generator[None]:
+    """Raise ``NoDisplayError`` on Linux when no display is named, or none that Qt would try answers: Qt would abort
+    the whole Python process, which no ``except`` catches. An empty variable counts as unset, as for Qt.
+
+    Create the ``QApplication`` inside the ``with`` block. The connection made here stays open until its end, because
+    some X servers quit when their last program disconnects."""
+    if sys.platform != "linux":
+        yield
+        return
+    named = [name for name in ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM") if os.environ.get(name)]
+    wayland_session = os.environ.get("XDG_SESSION_TYPE") == "wayland"  # Qt then tries the default Wayland socket
+    if not named and not wayland_session:
+        raise NoDisplayError(
+            "The viewer cannot open a window, because there is no display: DISPLAY and WAYLAND_DISPLAY are not set. "
+            "Start it on a computer with a desktop, or connect with 'ssh -X' to show the window on your own screen."
+        )
+    if requested := os.environ.get("QT_QPA_PLATFORM"):  # such as "wayland;xcb" or "offscreen:size=800x600"
+        platforms = [entry.partition(":")[0].lower() for entry in requested.split(";") if entry]
+    else:
+        platforms = ["wayland", "xcb"] if "WAYLAND_DISPLAY" in named or wayland_session else ["xcb"]
+    if not all(platform == "xcb" or platform.startswith("wayland") for platform in platforms):
+        yield  # one that needs no display, or that is unknown here
+        return
+    for connect in [_x11_connection if platform == "xcb" else _wayland_connection for platform in platforms]:
+        with connect() as answers:
+            if answers:
+                yield
+                return
+    if "xcb" not in platforms and "DISPLAY" in named:
+        named.remove("DISPLAY")  # not tried, so not to blame
+    if platforms == ["xcb"] and "WAYLAND_DISPLAY" in named:
+        named.remove("WAYLAND_DISPLAY")
+    values = ", ".join(f"{name}={os.environ[name]}" for name in named or ["XDG_SESSION_TYPE"])
+    raise NoDisplayError(
+        f"The viewer cannot open a window, because the display does not answer or refuses the connection ({values}). "
+        "The setting may be left over from a connection that has closed, such as an SSH session in tmux. Connect "
+        "again, and set the variable to the value that a new terminal has."
+    )
 
 
 def launch(
@@ -194,8 +370,10 @@ def launch(
     theme: str | None = None,
     restart_on_save: bool = False,
     cache_bytes: int | None = DEFAULT_CACHE_BYTES,
+    start_problem: str | None = None,
 ) -> int:
-    """Open the viewer. ``projdata`` may be a path, a ``stir.ProjData`` or a ``ProjDataSource``. ``theme``
+    """Open the viewer. ``projdata`` may be a path (an empty one opens no data), a ``stir.ProjData`` or a
+    ``ProjDataSource``. ``theme``
     None uses the theme of the last session (dark the first time). ``cache_bytes`` bounds the memory used
     to cache segments (None: unlimited).
 
@@ -204,9 +382,14 @@ def launch(
     Closing it also ends event loops started meanwhile, such as an open dialog of the caller. If the caller's event
     loop was already running, it waits for those instead: of several viewers, the last one opened returns, and is
     freed, first.
-    ``restart_on_save`` is for the command line, see ``build``.
+    ``restart_on_save`` is for the command line, see ``build``, and so is ``start_problem``: what went wrong before
+    this start, to show in the window.
 
-    Raises ``RuntimeError`` when called from a thread other than the main one, where Qt's windows can crash Python.
+    Ctrl-C closes the window and raises ``KeyboardInterrupt``, unless the caller has replaced Python's handler for it
+    (as ``asyncio.run`` does). While the viewer or the caller's own code is busy, a second Ctrl-C interrupts that.
+
+    Raises ``RuntimeError`` when called from a thread other than the main one, where Qt's windows can crash Python,
+    and on Linux when there is no display or it does not answer, where Qt would end Python.
     """
     if threading.current_thread() is not threading.main_thread():
         raise RuntimeError(
@@ -214,8 +397,14 @@ def launch(
             "prompt while the viewer is open, start the viewer from a terminal instead."
         )
     protect_singletons()  # Python 3.11 + PySide6 6.12 would otherwise abort mid-session (see the module)
-    # an existing instance is the GUI application of the caller (e.g. an IPython Qt event loop)
-    app = cast(QtWidgets.QApplication, QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv[:1]))
+    app = cast("QtWidgets.QApplication | None", QtWidgets.QApplication.instance())
+    if app is None:  # otherwise it is the GUI application of the caller (e.g. an IPython Qt event loop)
+        try:
+            with require_display():
+                app = QtWidgets.QApplication(sys.argv[:1])
+        except NoDisplayError:
+            finish_restart()  # not the fault of STIR's libraries
+            raise
     settings = open_settings()
     theme = theme or saved_theme(settings) or DEFAULT_PALETTE.name
     if theme not in PALETTES:
@@ -228,9 +417,11 @@ def launch(
             *build(stir_path, theme, settings, restart_on_save, cache_bytes, str(log_path or "")),
             projdata,
             demo,
+            start_problem,
         )
     finally:
         gc.collect()  # the view model and the window refer to each other; do not keep the cache until some later run
+        return_freed_memory()
 
 
 launch_GUI = launch  # name of the entry point of the old PyQt5 tool (stir.projdata_visualisation.launch_GUI)

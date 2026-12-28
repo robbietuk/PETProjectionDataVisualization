@@ -5,10 +5,12 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import signal
 import sys
 from collections.abc import Generator
 from contextlib import contextmanager
+from types import TracebackType
 
 from . import __version__
 from ._library_path import restart_without_library_path
@@ -80,26 +82,57 @@ def _ctrl_c_ends_the_process() -> Generator[None, None, None]:
         signal.signal(signal.SIGINT, before)
 
 
+@contextmanager
+def _errors_are_logged() -> Generator[None, None, None]:
+    """Write unexpected errors to the log as well: PySide only prints one of a Qt slot, and the installed app may have
+    no terminal. For the command line only: ``launch`` leaves the ``sys.excepthook`` of the calling program alone."""
+    before = sys.excepthook
+
+    def log(error: BaseException) -> None:
+        logger = logging.getLogger(__package__)
+        if isinstance(error, Exception) and logger.hasHandlers():  # else the log has not started; Python prints it
+            logger.error("Unexpected error", exc_info=error)
+
+    def log_and_print(kind: type[BaseException], error: BaseException, traceback: TracebackType | None) -> None:
+        log(error)
+        before(kind, error, traceback)
+
+    sys.excepthook = log_and_print
+    try:
+        yield
+    except Exception as exc:
+        log(exc)
+        raise
+    finally:
+        sys.excepthook = before
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     given = sys.argv[1:] if argv is None else argv
-    with _ctrl_c_ends_the_process():
+    with _ctrl_c_ends_the_process(), _errors_are_logged():
         try:
             from .stir_interface.stir_config import restart_for_saved_path
 
-            restart_for_saved_path(given, args.stir_path)  # does not return if the saved STIR needs a library path
-            from .app import launch  # imported here so --help works without Qt
+            # does not return if the saved STIR needs a library path, unless the viewer does not start with that
+            start_problem = restart_for_saved_path(given, args.stir_path)
+            from .app import NoDisplayError, launch  # imported here so --help works without Qt
         except ImportError:
             restart_without_library_path(given)  # does not return if that library path is the cause
             raise
-        return launch(
-            args.filename or args.path,
-            stir_path=args.stir_path,
-            demo=args.demo,
-            theme=args.theme,
-            restart_on_save=True,
-            cache_bytes=args.cache_size * (1 << 20),
-        )
+        try:
+            return launch(
+                args.filename or args.path,
+                stir_path=args.stir_path,
+                demo=args.demo,
+                theme=args.theme,
+                restart_on_save=True,
+                cache_bytes=args.cache_size * (1 << 20),
+                start_problem=start_problem,
+            )
+        except NoDisplayError as exc:
+            print(exc, file=sys.stderr)
+            return 1
 
 
 if __name__ == "__main__":

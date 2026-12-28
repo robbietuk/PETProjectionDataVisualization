@@ -34,7 +34,7 @@
         {
             "id": "projDataFile",
             "type": "promptString",
-            "description": "Full path to a .hs, .npy or .npz file, without quotes or ~"
+            "description": "Full path to a .hs, .npy or .npz file"
         }
     ]
 }

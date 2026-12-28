@@ -24,11 +24,13 @@ from __future__ import annotations
 import enum
 import errno
 import json
+import logging
 import os
 import posixpath
 import re
 import subprocess
 import sys
+import time
 import uuid
 import warnings
 from collections.abc import Callable, Mapping, Sequence
@@ -47,7 +49,9 @@ from .._library_path import (
     without_restart_library_path,
 )
 from ..model.stir_setup import StirCheck
+from .start_mark import MARK_FILE_NAME, StartMark, read_mark, remove_mark, write_mark
 
+_log = logging.getLogger(__name__)
 ENV_VAR: Final = "STIR_PYTHON_PATH"
 CONFIG_DIR_ENV_VAR: Final = "PET_PDV_CONFIG_DIR"  # overrides the config folder (tests, portable setups)
 STIR_CONFIG_ENV_VAR: Final = "STIR_CONFIG_DIR"  # read by STIR itself: the folder with its tables
@@ -66,6 +70,7 @@ _MISMATCH_HINTS = re.compile(
     r"undefined symbol: _?Py[A-Z_]|PyInit__stir|(?i:python3\d+\.dll)"
 )
 _TRACEBACK: Final = "Traceback (most recent call last):"
+_START_TEST_TIMEOUT: Final = 20.0  # seconds: nothing is on screen during a test at start-up
 _REASON_START: Final = 500  # characters of a very long error to show: its start, which names the problem...
 _REASON_END: Final = 200  # ... and its end...
 _REASON_LAST_LINE: Final = 500  # ... or its whole last line, up to this: numpy names the cause only there
@@ -172,6 +177,12 @@ def config_dir(
 def config_file_path(environ: Mapping[str, str] | None = None, platform: str | None = None) -> Path | None:
     folder = config_dir(environ, platform)
     return None if folder is None else folder / CONFIG_FILE_NAME
+
+
+def _mark_path(config_file: Path | None = None) -> Path | None:
+    """The mark of a restart (see ``start_mark``) is next to the config file."""
+    file = config_file_path() if config_file is None else config_file
+    return None if file is None else file.with_name(MARK_FILE_NAME)
 
 
 def _read_config(file: Path | None) -> dict[str, object]:
@@ -350,6 +361,16 @@ def build_library_env(
     return env
 
 
+def _without_library_path(location: StirLocation, environ: Mapping[str, str], platform: str) -> dict[str, str]:
+    """A copy of ``environ`` without STIR's own library folders on its path, however they are written there."""
+    env, var = dict(environ), library_path_var(platform)
+    own = {os.path.realpath(d) for d in library_dirs(location)}
+    env[var] = os.pathsep.join(p for p in split_path(env.get(var, "")) if os.path.realpath(p) not in own)
+    if not env[var]:
+        del env[var]
+    return env
+
+
 def has_library_path(
     location: StirLocation, environ: Mapping[str, str] | None = None, platform: str | None = None
 ) -> bool:
@@ -368,7 +389,11 @@ def extension_python_versions(python_dir: str) -> set[str]:
         if folder.is_dir():
             for f in folder.glob("_stir*"):
                 found.update(f"3.{m.group(1)}" for m in _PYTHON_TAG.finditer(f.name))
-    folder = _PYTHON_FOLDER.fullmatch(Path(python_dir).parent.name)  # conda's extension has no tag
+    # conda's extension has no tag. The real folder: conda also makes a link to it called python3.1
+    parent = Path(python_dir).parent
+    folder = _PYTHON_FOLDER.fullmatch(parent.name)
+    if folder is not None:
+        folder = _PYTHON_FOLDER.fullmatch(Path(os.path.realpath(parent)).name) or folder
     if not found and folder is not None:
         found.add(folder.group(1))
     return found
@@ -450,7 +475,8 @@ def check_stir(
     """Try ``import stir`` from ``path`` in a child Python, the way the viewer would do it.
 
     On Linux and macOS a failed import is tried again with STIR's library folder on the loader's path; if
-    only that works, the result says so (``needs_library_path``)."""
+    only that works, the result says so (``needs_library_path``). If the user has already set that path, a
+    second test finds out whether a later start without it, such as from an icon, needs it."""
     text = path.strip()
     if not text:
         return StirCheck(False, "Choose the folder where STIR is installed.")
@@ -494,7 +520,13 @@ def check_stir(
                 )
     if result.returncode == 0:
         where = _last_line(result.stdout) or location.python_dir
-        return StirCheck(True, f"STIR works. Found in {Path(where).parent}", needs_library_path=needs_library_path)
+        is_set = not windows and not needs_library_path and _needs_the_path_it_has(python, location, env, plat, timeout)
+        return StirCheck(
+            True,
+            f"STIR works. Found in {Path(where).parent}",
+            needs_library_path=needs_library_path or is_set,
+            library_path_is_set=is_set,
+        )
     reason = _reason(result)
     if _MISMATCH_HINTS.search(result.stderr):
         return StirCheck(
@@ -503,6 +535,24 @@ def check_stir(
             version_mismatch=True,
         )
     return StirCheck(False, f"STIR is in this folder, but it didn't load. Details: {reason}{retry_problem}")
+
+
+def _needs_the_path_it_has(
+    python: str, location: StirLocation, env: Mapping[str, str], platform: str, timeout: float
+) -> bool:
+    """Whether STIR, which loads with ``env``, does not load without its own library folders in it, but does in a
+    viewer that adds them itself."""
+    without = _without_library_path(location, env, platform)
+    if split_path(without.get(library_path_var(platform), "")) == split_path(env.get(library_path_var(platform), "")):
+        return False
+    try:
+        if _run_import(python, location, [], without, False, timeout).returncode == 0:
+            return False
+        added = build_library_env(location, without, platform)
+        return _run_import(python, location, [], added, True, timeout).returncode == 0
+    # guardlint: ignore[exceptions/no-silent-fallback] not known: a later start then does not restart for it
+    except (OSError, subprocess.TimeoutExpired):
+        return False
 
 
 def _test_problem(exc: OSError | subprocess.TimeoutExpired) -> str:
@@ -558,15 +608,18 @@ def restart_viewer(
     platform: str | None = None,
     python: str = sys.executable,
     exec_fn: ExecFn = os.execve,
+    config_file: Path | None = None,
+    tested: bool = False,
 ) -> bool:
     """Replace this process with a new viewer that has STIR's library path set, instead of what an earlier
     restart added. Returns False, without doing anything, where that is not possible (see ``can_restart``);
-    with the real ``os.execve`` it does not return otherwise."""
+    with the real ``os.execve`` it does not return otherwise. ``tested`` is for the mark (see ``StartMark``)."""
     if not can_restart(location, environ, platform):
         return False
     before = without_restart_library_path(os.environ if environ is None else environ, platform)
     env = build_library_env(location, before, platform)
-    env[RESTART_MARKER] = os.pathsep.join(library_dirs(location))
+    libraries = env[RESTART_MARKER] = os.pathsep.join(library_dirs(location))
+    write_mark(_mark_path(config_file), StartMark(location.python_dir, libraries, os.getpid(), tested, time.time()))
     restart(args, env, python, exec_fn)
     return True
 
@@ -578,32 +631,91 @@ def restart_for_saved_path(
     platform: str | None = None,
     config_file: Path | None = None,
     exec_fn: ExecFn = os.execve,
-) -> bool:
+) -> str | None:
     """At start-up: restart once if the saved STIR needs its library folder, unless ``$STIR_PYTHON_PATH`` names
-    another STIR that works. If that one needs its own library folder, the restart is for that one."""
+    another STIR that works. If that one needs its own library folder, the restart is for that one.
+
+    If the last such restart ended before the viewer worked, the libraries are tested first, and the restart is
+    left out if they fail. Returns what to tell the user then, else None."""
     env = os.environ if environ is None else environ
-    if (
-        (cli_path and cli_path.strip())
-        or is_frozen()
-        or env.get(RESTART_MARKER)
-        or not saved_path_needs_library_path(config_file)
-    ):
-        return False
+    mark = read_mark(_mark_path(config_file))
+    if env.get(RESTART_MARKER):
+        # started again without the folders, because Qt or numpy did not load with them
+        undone = mark is not None and mark.library_dirs == env[RESTART_MARKER] and mark.failed()
+        if mark is None or not undone or has_restart_library_path(env, platform):
+            return None
+        return _start_problem(mark.library_dirs, _check_at_start(mark.python_dir, env, platform), config_file)
+    if (cli_path and cli_path.strip()) or is_frozen() or not saved_path_needs_library_path(config_file):
+        return None
     candidates = stir_candidates(None, env, load_saved_path(config_file))
     if not candidates or candidates[-1].source is not StirPathSource.CONFIG:
-        return False
+        return None
     location, first = candidates[-1].location, candidates[0].location
     if not can_restart(location, env, platform):
-        return False
+        return None
     if first != location:
         check = check_stir(first.python_dir, env, platform)
-        if check.ok and not check.needs_library_path:
-            return False
+        if check.ok and (not check.needs_library_path or check.library_path_is_set):
+            return None
         if check.ok:
             location = first
     if has_library_path(location, env, platform):
-        return False
-    return restart_viewer(location, args, env, platform, exec_fn=exec_fn)
+        return None
+    if not has_stir(Path(location.python_dir)) or python_mismatch(location) is not None:
+        return None  # it cannot be used; opening a STIR file says why
+    libraries = os.pathsep.join(library_dirs(location))
+    failed = mark is not None and mark.library_dirs == libraries and mark.failed()
+    if mark is not None and failed:
+        check = _check_at_start(location.python_dir, env, platform)
+        if check.ok and not check.needs_library_path:
+            if location == candidates[-1].location:
+                _forget_library_path(config_file)
+            return None
+        if check.ok and check.library_path_is_set:
+            return None
+        if not check.ok or mark.tested:
+            return _start_problem(libraries, check, config_file)
+        # else something else ended that start, such as Ctrl-C, or the libraries have been repaired
+    restart_viewer(location, args, env, platform, exec_fn=exec_fn, config_file=config_file, tested=failed)
+    return None
+
+
+def _forget_library_path(config_file: Path | None) -> None:
+    """The saved STIR loads without its library folder now: later starts need no restart, and so no test."""
+    saved = load_saved_path(config_file)
+    try:
+        if saved is not None:
+            save_path(saved, config_file)
+    except OSError as exc:  # the mark stays then: the setting still asks for the restart that failed
+        _log.info("cannot save that STIR no longer needs its library folder: %s", exc)
+        return
+    remove_mark(_mark_path(config_file))
+
+
+def _check_at_start(python_dir: str, env: Mapping[str, str], platform: str | None) -> StirCheck:
+    return check_stir(python_dir, env, platform, timeout=_START_TEST_TIMEOUT)
+
+
+def _start_problem(libraries: str, check: StirCheck, config_file: Path | None) -> str:
+    """What happened on the first line, and any details below it."""
+    text = f"The viewer didn't finish starting with your STIR's libraries ({libraries}), so it opened without them."
+    if check.ok:  # the test cannot tell when the libraries fit again
+        return (
+            f"{text} To try them again, save the folder in the STIR setup window, or delete {_mark_path(config_file)}."
+        )
+    return f"{text} STIR files may not open.\n{check.message}"
+
+
+def finish_restart(
+    environ: Mapping[str, str] | None = None, config_file: Path | None = None, platform: str | None = None
+) -> None:
+    """The viewer works with the library folders that a restart gave it, if any: remove the mark of that restart."""
+    env = os.environ if environ is None else environ
+    file = _mark_path(config_file)
+    mark = read_mark(file)
+    # not the mark of another viewer that is just starting
+    if mark is not None and mark.pid == os.getpid() and has_restart_library_path(env, platform):
+        remove_mark(file)
 
 
 class StirSetupActions:
@@ -629,6 +741,7 @@ class StirSetupActions:
         self._restart_without = restart_without
         self._config_file = config_file
         self._needs_library_path: str | None = None  # the last tested path that does
+        self._library_path_is_set = False  # by the user, for that path
         self.python_version = current_python()
 
     def initial_path(self) -> str:
@@ -638,11 +751,14 @@ class StirSetupActions:
         path = expand_home(path)
         check = check_stir(path)
         self._needs_library_path = path if check.needs_library_path else None
+        self._library_path_is_set = check.library_path_is_set
         return check
 
     def save(self, path: str) -> str:
         path = expand_home(path)
-        return str(save_path(path, self._config_file, needs_library_path=path == self._needs_library_path))
+        file = save_path(path, self._config_file, needs_library_path=path == self._needs_library_path)
+        remove_mark(_mark_path(self._config_file))  # the path has just been tested
+        return str(file)
 
     def apply(self, path: str, file: str) -> str | None:
         """Use ``path`` from now on. Where the library path of this process does not fit it, restart (this does
@@ -659,7 +775,7 @@ class StirSetupActions:
             "--",
             file,
         ]
-        if path != self._needs_library_path:
+        if path != self._needs_library_path or self._library_path_is_set:
             # the folders of the STIR used before could give this one the wrong libraries
             if self._restartable and has_restart_library_path(os.environ):
                 self._restart_without(args)

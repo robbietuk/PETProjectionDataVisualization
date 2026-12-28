@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 import dataclasses
+import io
+import re
 from typing import Any
 
 import numpy as np
@@ -126,11 +128,11 @@ def test_an_array_can_be_used_without_a_copy():
     assert np.shares_memory(ArraySource({0: arr}, copy=False).get_segment(0, 0), arr)
 
 
-def test_files_are_not_held_in_memory_twice(tmp_path, monkeypatch):
+def test_files_that_are_read_whole_are_not_held_in_memory_twice(tmp_path, monkeypatch):
     arr = np.ones((2, 4, 3, 5), dtype=np.float32)
-    np.save(tmp_path / "a.npy", arr)
-    np.savez(tmp_path / "b.npz", segment_0=arr)
-    np.savez(tmp_path / "c.npz", as_array=arr, axial_counts=[4])
+    np.save(tmp_path / "a.npy", np.asfortranarray(arr))
+    np.savez_compressed(tmp_path / "b.npz", segment_0=arr)
+    np.savez_compressed(tmp_path / "c.npz", as_array=arr, axial_counts=[4])
     read = []
     read_array = np.lib.format.read_array
 
@@ -169,6 +171,42 @@ def test_npy_and_npz_roundtrip(tmp_path):
     np.savez(tmp_path / "b.npz", segment_0=arr, segment_1=arr[:, :4, :], **{"segment_-1": arr[:, :4, :]})
     s = ArraySource.from_file(tmp_path / "b.npz")
     assert (s.info.min_segment, s.info.max_segment) == (-1, 1) and s.info.num_axial(1) == 4
+
+
+def _saved(save, *args, **arrays) -> bytes:
+    file = io.BytesIO()
+    save(file, *args, **arrays)
+    return file.getvalue()
+
+
+_NPY = _saved(np.save, np.ones((2, 3, 4), np.float32))
+_NPZ = _saved(np.savez, segment_0=np.ones((2, 3, 4), np.float32))
+
+
+@pytest.mark.parametrize(
+    ("name", "content"),
+    [
+        ("page.npy", b"<!DOCTYPE html><html></html>"),
+        ("page.npz", b"<!DOCTYPE html><html></html>"),
+        ("empty.npy", b""),
+        ("empty.npz", b""),
+        ("cut.npy", _NPY[:4]),
+        ("cut.npz", _NPZ[:-30]),
+        ("archive.npy", _NPZ),
+        ("array.npz", _NPY),
+    ],
+)
+def test_a_file_that_is_not_what_its_name_says_is_called_that(tmp_path, name, content):
+    """numpy says "pickled data" for some of these, and how to load it unsafely."""
+    (tmp_path / name).write_bytes(content)
+    with pytest.raises(ValueError, match=rf"^{name} is not a numpy {name[-4:]} file, or it is damaged$"):
+        ArraySource.from_file(tmp_path / name)
+
+
+def test_an_incomplete_array_keeps_numpys_reason(tmp_path):
+    (tmp_path / "a.npy").write_bytes(_NPY[:-20])
+    with pytest.raises(ValueError, match="could only read"):
+        ArraySource.from_file(tmp_path / "a.npy")
 
 
 def test_npz_with_bad_key_and_unknown_suffix(tmp_path):
@@ -211,6 +249,50 @@ def test_as_array_npz_with_a_repeated_segment_number_is_refused(tmp_path, segmen
     )
     with pytest.raises(ValueError, match=message):
         ArraySource.from_file(tmp_path / "export.npz")
+
+
+@pytest.mark.parametrize("numbers", [[0, 1, 2], [0, 1, -1, 2], [1, 0, -1]])
+def test_the_segment_numbers_of_an_as_array_npz_say_which_segment_is_which(tmp_path, numbers):
+    counts = [4, 3, 2, 1][: len(numbers)]
+    exported = np.arange(sum(counts) * 6 * 5).reshape(1, sum(counts), 6, 5)  # (tof, sinograms, views, tangential)
+    np.savez(tmp_path / "export.npz", as_array=exported, axial_counts=counts, segment_numbers=numbers)
+    src = ArraySource.from_file(tmp_path / "export.npz")
+    assert list(src.info.segments) == sorted(numbers)
+    start = 0
+    for segment, count in zip(numbers, counts, strict=True):
+        part = exported[0, start : start + count].transpose(1, 0, 2)
+        np.testing.assert_array_equal(src.get_segment(segment, 0), part)
+        start += count
+
+
+def test_an_as_array_npz_without_the_tof_axis_is_one_tof_bin(tmp_path):
+    """As old STIR versions return it."""
+    exported = np.arange(7 * 4 * 5).reshape(7, 4, 5)
+    np.savez(tmp_path / "export.npz", as_array=exported, axial_counts=[3, 2, 2])
+    src = ArraySource.from_file(tmp_path / "export.npz")
+    assert list(src.info.segments) == [-1, 0, 1] and list(src.info.tof_bins) == [0]
+    for segment, part in ((0, exported[:3]), (1, exported[3:5]), (-1, exported[5:])):
+        np.testing.assert_array_equal(src.get_segment(segment, 0), part.transpose(1, 0, 2))
+
+
+def test_an_as_array_npz_with_an_unexpected_key_is_refused(tmp_path):
+    entries: dict[str, Any] = {"as_array": np.zeros((1, 3, 4, 5)), "axial_counts": [3], "segment_number": [0]}
+    np.savez(tmp_path / "export.npz", **entries)
+    with pytest.raises(ValueError, match=r"^unexpected keys \['segment_number'\] in export\.npz$"):
+        ArraySource.from_file(tmp_path / "export.npz")
+
+
+@pytest.mark.parametrize("counts", [[3, 0], [4, -1], [0]])
+def test_an_axial_count_below_1_is_refused(tmp_path, counts):
+    np.savez(tmp_path / "export.npz", as_array=np.zeros((1, 3, 4, 5)), axial_counts=counts)
+    with pytest.raises(ValueError, match="axial counts must be positive, got " + re.escape(str(counts))):
+        ArraySource.from_file(tmp_path / "export.npz")
+
+
+@pytest.mark.parametrize(("count", "first", "last"), [(1, 0, 0), (4, -2, 1), (5, -2, 2)])
+def test_tangential_positions_are_numbered_as_in_stir(count, first, last):
+    info = ArraySource({0: np.zeros((4, 3, count))}).info
+    assert (info.min_tangential, info.max_tangential) == (first, last)
 
 
 # ---- scanner geometry (#54) ---------------------------------------------------------------------------
@@ -333,14 +415,82 @@ def test_every_file_layout_says_when_counts_are_rounded(tmp_path):
     np.savez(tmp_path / "b.npz", segment_0=arr)
     np.savez(tmp_path / "c.npz", as_array=arr, axial_counts=[4])
     for name in ("a.npy", "b.npz", "c.npz"):
-        extra = ArraySource.from_file(tmp_path / name).info.extra
-        assert "rounded" in extra, name
-        assert "format" in extra, name
+        source = ArraySource.from_file(tmp_path / name)
+        source.get_segment(0, source.info.min_tof)
+        assert "rounded" in source.info.extra, name
+        assert "format" in source.info.extra, name
 
 
 def test_a_rounded_segment_is_reported_when_the_next_one_is_exact():
     segments = {0: np.full((4, 3, 5), 2**24 + 1), 1: np.zeros((4, 3, 5))}
     assert "rounded" in ArraySource(segments).info.extra
+
+
+def _masked(dtype=np.float32, hidden=1e6):
+    """Two TOF bins that count 0 to 3, with one bin of the last one masked."""
+    arr = np.ma.masked_array(np.arange(2 * 4 * 3 * 5).reshape(2, 4, 3, 5) % 4, dtype=dtype)
+    arr[1, 3, 2, 4] = hidden
+    arr[1, 3, 2, 4] = np.ma.masked
+    return arr
+
+
+def _assert_masked_bin_is_nan(source, tof_bin=1):
+    expected = (np.arange(2 * 4 * 3 * 5).reshape(2, 4, 3, 5) % 4).astype(np.float32)
+    expected[1, 3, 2, 4] = np.nan
+    np.testing.assert_array_equal(source.get_segment(0, tof_bin - 1), expected[0])
+    np.testing.assert_array_equal(source.get_segment(0, tof_bin), expected[1])
+    assert source.info.extra["masked"] == "1 bin, shown as NaN"
+
+
+@pytest.mark.parametrize("copy", [True, False])
+@pytest.mark.parametrize(
+    ("dtype", "hidden"),
+    [
+        (np.float32, 1e6),
+        (np.int16, 9999),
+        (np.int64, 2**24 + 1),  # would be reported as rounded
+        (np.float64, 1e300),  # would be refused
+    ],
+)
+def test_masked_values_are_shown_as_nan(dtype, hidden, copy):
+    arr = _masked(dtype, hidden)
+    source = ArraySource({0: arr}, copy=copy)
+    _assert_masked_bin_is_nan(source)
+    assert "rounded" not in source.info.extra
+    assert arr.data[1, 3, 2, 4] == dtype(hidden)  # the caller's array is left alone
+
+
+def test_masked_values_in_lists_are_shown_as_nan():
+    arr = _masked()
+    _assert_masked_bin_is_nan(ArraySource({0: [arr[0], arr[1]]}))
+    _assert_masked_bin_is_nan(ArraySource({0: [list(tof) for tof in arr]}))
+    _assert_masked_bin_is_nan(ArraySource({0: [arr.data[0], arr[1]]}))
+    row: Any = [1, np.ma.masked, 3]
+    np.testing.assert_array_equal(ArraySource({0: [[row]]}).get_segment(0, 0), [[[1, np.nan, 3]]])
+
+
+def test_masked_values_in_stirs_layout_are_shown_as_nan():
+    _assert_masked_bin_is_nan(ArraySource.from_stir_as_array(_masked().transpose(0, 2, 1, 3), [3]), tof_bin=0)
+
+
+def test_info_counts_the_masked_bins_of_all_segments():
+    masked = np.ma.masked_equal(np.zeros((40, 3, 10)), 0)
+    assert ArraySource({0: masked, 1: masked}).info.extra["masked"] == "2,400 bins, shown as NaN"
+
+
+def test_an_array_that_masks_nothing_is_like_a_plain_one():
+    values = np.ones((4, 3, 5), dtype=np.float32)
+    source = ArraySource({0: np.ma.masked_array(values, mask=False)}, copy=False)
+    assert "masked" not in source.info.extra
+    assert type(source.get_segment(0, 0)) is np.ndarray
+    assert np.shares_memory(source.get_segment(0, 0), values)
+
+
+def test_a_masked_array_of_an_unsupported_type_is_refused():
+    fields = np.ma.masked_array(np.zeros((4, 3, 5), dtype=[("a", "f4")]), mask=True)
+    for values in (fields, np.ma.masked_equal(np.zeros((4, 3, 5), dtype=complex), 0)):
+        with pytest.raises(TypeError, match="only true/false, whole and real numbers"):
+            ArraySource({0: values})
 
 
 def test_lists_of_counts_are_checked_and_complex_ones_refused():
@@ -394,6 +544,11 @@ def test_infinite_values_and_the_largest_float32_are_shown():
     np.testing.assert_array_equal(source.get_sinogram(0, 2, 1)[3, :4], np.array(values, np.float32))
 
 
+def _open_and_read(path):
+    source = ArraySource.from_file(path)
+    source.get_segment(0, source.info.min_tof)
+
+
 def test_every_file_layout_refuses_values_that_cannot_be_shown(tmp_path):
     for arr, error in ((np.full((2, 4, 3, 5), 1 + 2j), TypeError), (np.full((2, 4, 3, 5), 1e300), ValueError)):
         np.save(tmp_path / "a.npy", arr)
@@ -401,4 +556,4 @@ def test_every_file_layout_refuses_values_that_cannot_be_shown(tmp_path):
         np.savez(tmp_path / "c.npz", as_array=arr, axial_counts=[4])
         for name in ("a.npy", "b.npz", "c.npz"):
             with pytest.raises(error, match="segment 0: holds"):
-                ArraySource.from_file(tmp_path / name)
+                _open_and_read(tmp_path / name)

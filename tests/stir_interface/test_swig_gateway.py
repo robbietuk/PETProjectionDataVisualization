@@ -10,8 +10,9 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from fakes import FakeProjData, FakeSegment, make_fake_stir
+from fakes import FakeGeProjData, FakeProjData, FakeSegment, make_fake_stir
 from pet_projection_data_visualization.stir_interface import StirNotFoundError
+from pet_projection_data_visualization.stir_interface.source import StirProjDataSource
 from pet_projection_data_visualization.stir_interface.swig_gateway import ENV_VAR, SwigStirGateway, import_stir
 
 
@@ -24,7 +25,7 @@ def test_layout_from_stir_calls():
     gw, pd = gateway()
     lay = gw.wrap(pd).layout()
     assert (lay.min_segment, lay.max_segment, lay.min_tof, lay.max_tof) == (-1, 1, -1, 1)
-    assert (lay.min_view, lay.max_view, lay.min_tangential, lay.max_tangential) == (0, 3, -2, 2)
+    assert (lay.min_view, lay.max_view, lay.min_tangential, lay.max_tangential) == (0, 3, -3, 2)
     assert lay.axial_ranges == {-1: (0, 2), 0: (0, 3), 1: (0, 2)}
 
 
@@ -187,6 +188,12 @@ def test_metadata_is_collected_when_available(monkeypatch):
         "timing resolution (ps)": "250",
         "TOF mashing factor": "2",
     }
+    assert StirProjDataSource(gw.wrap(pd)).info.tof_mash_factor == 2
+
+
+def test_without_a_tof_mashing_factor_it_is_0():
+    gw, pd = gateway()
+    assert gw.wrap(pd).layout().tof_mash_factor == 0
 
 
 def test_zero_timing_resolution_is_not_reported(monkeypatch):
@@ -260,5 +267,50 @@ def test_views_that_do_not_exist_never_reach_stir(view, monkeypatch):
 def test_a_viewgram_of_an_unexpected_shape_is_refused(monkeypatch):
     gw, pd = gateway()
     monkeypatch.setattr(pd, "get_viewgram", lambda *_args: pd.get_sinogram(0, 0))
-    with pytest.raises(RuntimeError, match=r"unexpected viewgram shape \(4, 5\) for segment 1, view 2"):
+    with pytest.raises(RuntimeError, match=r"unexpected viewgram shape \(4, 6\) for segment 1, view 2"):
         gw.wrap(pd).read_viewgram(1, 2, 0)
+
+
+def test_a_sinogram_of_an_unexpected_shape_is_refused(monkeypatch):
+    gw, pd = gateway()
+    monkeypatch.setattr(pd, "get_sinogram", lambda *_args: pd.get_viewgram(0, 1))
+    with pytest.raises(RuntimeError, match=r"unexpected sinogram shape \(3, 6\) for segment 1, axial 2"):
+        gw.wrap(pd).read_sinogram(1, 2, 0)
+
+
+def test_a_sinogram_stir_cannot_read_on_its_own_is_taken_from_the_segment():
+    pd = FakeGeProjData()
+    handle = SwigStirGateway(stir_module=make_fake_stir(pd)).wrap(pd)
+    for (segment, tof_bin), data in pd.data.items():
+        for axial in range(data.shape[1]):
+            out = handle.read_sinogram(segment, 1 + axial, tof_bin)
+            np.testing.assert_array_equal(out, data[:, axial])
+            assert out.dtype == np.float32
+    assert pd.sinograms_asked == 1  # remembered for the file
+
+
+def test_a_sinogram_is_read_on_its_own_where_stir_can(monkeypatch: pytest.MonkeyPatch):
+    gw, pd = gateway()
+    monkeypatch.setattr(pd, "get_segment_by_view", lambda *_: pytest.fail("read a whole segment"))
+    np.testing.assert_array_equal(gw.wrap(pd).read_sinogram(1, 2, -1), pd.data[(1, -1)][:, 2])
+
+
+@pytest.mark.parametrize("message", ["std::bad_alloc", "ProjDataFromStream::get_sinogram: error reading data"])
+def test_another_failure_of_a_sinogram_does_not_read_the_segment(monkeypatch: pytest.MonkeyPatch, message: str):
+    pd = FakeGeProjData()
+
+    def broken(*_: object) -> None:
+        raise RuntimeError(message)
+
+    monkeypatch.setattr(pd, "get_sinogram", broken)
+    with pytest.raises(RuntimeError, match=message):
+        SwigStirGateway(stir_module=make_fake_stir(pd)).wrap(pd).read_sinogram(0, 1, 0)
+    assert pd.segments_read == 0
+
+
+def test_the_segments_of_ge_raw_data_with_tof_are_left_alone():
+    """Reading them can end the program."""
+    pd = FakeGeProjData(tof=True)
+    with pytest.raises(RuntimeError, match="GE raw data"):
+        SwigStirGateway(stir_module=make_fake_stir(pd)).wrap(pd).read_sinogram(0, 1, 0)
+    assert pd.segments_read == 0

@@ -26,7 +26,7 @@ class CompressedDataError(HeaderMismatchError):
 
 
 class UnreadableDataFileError(HeaderMismatchError):
-    """The data file that the header names is missing or cannot be read. ``short`` says so in one line."""
+    """The header names no data file, or one that is missing or cannot be read. ``short`` says so in one line."""
 
     def __init__(self, message: str, short: str) -> None:
         super().__init__(message)

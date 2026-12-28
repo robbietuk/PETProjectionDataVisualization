@@ -18,8 +18,8 @@ projection data opens without any STIR install.
 - `PETProjectionDataVisualization.spec`: the shared PyInstaller spec. It bundles the STIR SWIG
   module, the libraries it links, STIR's config tables (the folder that holds
   `radionuclide_info.json`) and `scripts/ci_smoke.py` for the self-test.
-- `entry.py`: the frozen entry point. If `STIR_CONFIG_DIR` is unset, it points it at the bundled
-  config tables, then calls `pet_projection_data_visualization.cli:main`.
+- `entry.py`: the frozen entry point. If `STIR_CONFIG_DIR` is unset, or names a folder without
+  STIR's tables, it points it at the bundled ones, then calls `pet_projection_data_visualization.cli:main`.
 - `build_app.py`: freezes the viewer, ad-hoc signs it on macOS, self-tests it, and with
   `--installer` or `--archive` packs it.
 - `make_installer.py`, `windows/installer.nsi`, `linux/install.sh`: the installers.
@@ -44,9 +44,15 @@ packaging/macos/build_app.sh --sample path/to/smalllong.hs
 That script creates `build/env` with py-rattler: no conda install and no shell-profile changes.
 `FRESH=1` recreates the environment.
 
+The build first installs the viewer from this checkout into the environment (`pip install --no-deps -e .`, which
+needs the network), because that writes the version. The version comes from the git tags: without them it is a
+development version such as `0.0.1.dev5`. To choose it yourself, as in a copy without git, set
+`SETUPTOOLS_SCM_PRETEND_VERSION=2026.12.0`.
+
 The self-test runs the frozen executable headless (`QT_QPA_PLATFORM=offscreen`) on the demo data,
 and also on `--sample` (or `$STIR_TEST_PROJDATA`) when given. It fails unless `stir` is imported
-from inside the bundle. To run it by hand:
+from inside the bundle, or when fontconfig or ROOT prints an error about a missing file. With STIR's own
+`smalllong.hs` as the sample, it also compares a few values with the known ones. To run it by hand:
 `PETPDV_SELF_TEST=1 QT_QPA_PLATFORM=offscreen <executable> --demo --out shot.png`.
 On Linux, `--installer --x11` also starts the installed app in a real X11 window (`QT_QPA_PLATFORM=xcb`). Without a
 screen, run the build under `xvfb-run -a`.
@@ -65,7 +71,11 @@ None of them needs an administrator, and each replaces an older version of the a
 - **Linux** (a shell script with the app attached): `sh ...-linux-x86_64.run` installs in `~/.local`, with a menu entry
   and the command `pet-projection-data-visualization`. `--prefix DIR` installs elsewhere and `--uninstall` removes it.
 
-`--installer` also tests the installer: it installs it, runs the self-test on the installed app, and uninstalls it.
+`--installer` also tests the installer: it installs it, runs the self-test on the installed app
+(the demo and the sample), and uninstalls it. On GitHub Actions, or with `--hide-environment`, the build environment is
+moved to `<environment>.hidden` during that test, so that the app cannot use files that users do not have. If the build
+is killed at that moment, rename it back. This is not possible on Windows, where only the environment variables are
+cleaned.
 It stops if the app is already installed there.
 
 ## First launch
@@ -107,7 +117,10 @@ The builds are unsigned: no Developer ID and no notarisation. The installers tri
 
 - `licenses/THIRD_PARTY.txt` in the bundle (`Contents/Resources/licenses/` on macOS, `_internal/licenses/`
   elsewhere) lists every conda-forge package that contributed a file: version, SPDX licence, home
-  page and the exact package URL. Each package's own licence files sit next to it. Sources are
+  page and the exact package URL. Each package's own licence files sit next to it, and so do the viewer's
+  `LICENSE` and `NOTICE`. Texts that a package leaves out (GCC's libraries, SQLite, PCRE2, those STIR's
+  licence refers to, GPL-3 for Qt) come from `packaging/licenses/`. The build fails when a package has no licence
+  text: add it there and to `third_party.py`. Sources are
   on conda-forge and the upstream home pages. They include Qt/PySide6 (LGPL-3), STIR (Apache-2.0 and the
   PARAPET licence), ROOT (LGPL-2.1), OpenBLAS and libgfortran.
 - GPL-3 readline/history and Tcl/Tk are deliberately left out (`readline` and `tkinter` are excluded).

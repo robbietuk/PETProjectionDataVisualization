@@ -117,17 +117,24 @@ class LRUCache(Generic[V]):
     Bytes count ``value.nbytes`` (numpy arrays). Give ``max_bytes`` for a budget of its own, or a shared
     ``budget`` to bound several caches together. The most recently added entry is always kept, even if
     it alone exceeds the budget, so a single large segment can still be displayed. So is the entry whose
-    key is ``pinned``.
+    key is ``pinned``. With ``counted=False`` the entries count as 0 bytes: for arrays that stay in memory
+    whether they are in the cache or not.
     """
 
     def __init__(
-        self, maxsize: int | None = None, max_bytes: int | None = None, budget: ByteBudget | None = None
+        self,
+        maxsize: int | None = None,
+        max_bytes: int | None = None,
+        budget: ByteBudget | None = None,
+        *,
+        counted: bool = True,
     ) -> None:
         if maxsize is not None and maxsize < 1:
             raise ValueError("maxsize must be >= 1")
         if max_bytes is not None and budget is not None:
             raise ValueError("give max_bytes or a shared budget, not both")
         self.maxsize = maxsize
+        self._counted = counted
         self.pinned: Hashable | None = None  # the key of an entry that is in use, never dropped
         self.budget = budget if budget is not None else ByteBudget(max_bytes)
         self._d: dict[Hashable, _Entry[V]] = {}
@@ -141,6 +148,9 @@ class LRUCache(Generic[V]):
     @property
     def nbytes(self) -> int:
         return self._bytes
+
+    def _size(self, value: V) -> int:
+        return _nbytes(value) if self._counted else 0
 
     def get(self, key: Hashable) -> V | None:
         """The value for ``key`` (and mark it as just used, not spare), or None."""
@@ -174,7 +184,7 @@ class LRUCache(Generic[V]):
         returns whether it was added. It is dropped before any entry that was asked for (``put`` or ``get``)."""
         if key in self._d or (self.maxsize is not None and len(self._d) >= self.maxsize):
             return False
-        if not self.budget.make_room(_nbytes(value)):
+        if not self.budget.make_room(self._size(value)):
             return False
         self._store(key, value, spare=True)
         return True
@@ -182,17 +192,17 @@ class LRUCache(Generic[V]):
     def _store(self, key: Hashable, value: V, spare: bool) -> None:
         self.drop(key)
         self._d[key] = _Entry(value, self.budget.tick(), spare)
-        self._bytes += _nbytes(value)
+        self._bytes += self._size(value)
 
     def drop(self, key: Hashable) -> None:
         """Remove ``key`` if it is there."""
         entry = self._d.pop(key, None)
         if entry is not None:
-            self._bytes -= _nbytes(entry.value)
+            self._bytes -= self._size(entry.value)
 
     def entries(self) -> list[tuple[Hashable, bool, int, int]]:
         """(key, whether it is spare, last use, bytes) of every entry, for ``ByteBudget``."""
-        return [(k, e.spare, e.tick, _nbytes(e.value)) for k, e in self._d.items()]
+        return [(k, e.spare, e.tick, self._size(e.value)) for k, e in self._d.items()]
 
     def clear(self) -> None:
         self._d.clear()
