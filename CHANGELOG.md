@@ -137,6 +137,8 @@ first release, everything under Unreleased below is the work since the viewer wa
 
 ### Fixed
 
+- The value under the mouse, the profiles and the profile line no longer stay on a bin beside the one under the mouse after a
+  step or a resize that moved the picture (#438), or when the mouse comes to rest (#439).
 - The heading and the window title of a STIR file show the file name. They showed the whole path, and a long one lost
   the file name at its end, so files in one folder looked the same. The path is in the heading's tooltip and in the
   *Data set* panel (#440).

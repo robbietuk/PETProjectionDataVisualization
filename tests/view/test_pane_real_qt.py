@@ -11,6 +11,7 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
 from fakes import non_tof_source, small_demo
@@ -751,6 +752,71 @@ def test_leaving_the_image_widget_ends_the_hover(win: ViewerWindow, app: QtWidge
     assert win.pane.readout.isVisible()
     app.sendEvent(win.pane.glw, QtCore.QEvent(QtCore.QEvent.Type.Leave))
     assert not win.pane.readout.isVisible() and win.vm.pane.readout == ()
+
+
+def _rest_mouse(win: ViewerWindow, fx: float, fy: float) -> QtCore.QPoint:
+    """Move the mouse to a fraction of the image, with real events, and return its place in the image area."""
+    box = win.pane.plot.vb.sceneBoundingRect()
+    at = win.pane.glw.mapFromScene(QtCore.QPointF(box.x() + fx * box.width(), box.y() + fy * box.height()))
+    QtTest.QTest.mouseMove(win.pane.glw.viewport(), at)
+    return at
+
+
+def _readout_at(win: ViewerWindow, at: QtCore.QPoint):
+    """What the readout must say for the mouse at ``at``."""
+    p, vm = win.pane.plot.vb.mapSceneToView(win.pane.glw.mapToScene(at)), win.vm.pane
+    shown = vm.readout
+    vm.hover_at(p.x(), p.y())
+    expected, vm.readout = vm.readout, shown
+    return expected
+
+
+def test_the_readout_follows_a_resize_under_a_resting_mouse(win: ViewerWindow):
+    at = _rest_mouse(win, 0.8, 0.5)
+    QtTest.QTest.qWait(50)
+    before = win.vm.pane.readout
+    assert before and before == _readout_at(win, at)
+    win.resize(win.width() - 100, win.height())
+    QtTest.QTest.qWait(50)
+    assert win.vm.pane.readout == _readout_at(win, at) != before
+
+
+def test_the_readout_follows_longer_numbers_on_the_colour_bar(win: ViewerWindow):
+    """They make the picture narrower under a resting mouse (#438)."""
+    vm, vb = win.vm.pane, win.pane.plot.vb
+    vm.set_manual_levels(0.0, 5.0)
+    QtTest.QTest.qWait(50)
+    im = need(vm.image)
+    # just left of the edge between the last two bins: a narrower picture puts the next bin there
+    at = _rest_mouse(win, 1 - 1 / im.width - 2 / vb.sceneBoundingRect().width(), 0.5)
+    QtTest.QTest.qWait(50)
+    before = vm.readout
+    vm.set_manual_levels(0.0, 123456789.0)
+    QtTest.QTest.qWait(50)
+    assert vm.readout == _readout_at(win, at) != before
+
+
+def test_the_last_movement_of_the_mouse_is_read(win: ViewerWindow, monkeypatch: pytest.MonkeyPatch):
+    """pyqtgraph drops a move that comes soon after the one before (#439)."""
+    monkeypatch.setitem(pg.CONFIG_OPTIONS, "mouseRateLimit", 1)  # one move a second
+    monkeypatch.setattr(win.pane.plot.scene(), "_lastMoveEventTime", 0)
+    first = _rest_mouse(win, 0.3, 0.3)
+    assert win.vm.pane.readout == _readout_at(win, first)  # at once
+    last = _rest_mouse(win, 0.6, 0.6)
+    QtTest.QTest.qWait(50)
+    assert win.vm.pane.readout == _readout_at(win, last) != _readout_at(win, first)
+
+
+def test_a_mouse_that_left_is_not_read_again(
+    win: ViewerWindow, app: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setitem(pg.CONFIG_OPTIONS, "mouseRateLimit", 1)
+    for fx in (0.3, 0.6):  # the second move is dropped, and would be read later
+        _rest_mouse(win, fx, 0.5)
+    app.sendEvent(win.pane.glw, QtCore.QEvent(QtCore.QEvent.Type.Leave))
+    win.resize(1200, 800)
+    QtTest.QTest.qWait(50)
+    assert win.vm.pane.readout == ()
 
 
 @pytest.mark.parametrize("size", [(1064, 700), (1320, 840)])
