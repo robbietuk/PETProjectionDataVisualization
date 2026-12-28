@@ -680,7 +680,9 @@ def test_check_refuses_a_library_path_that_breaks_the_viewer(tmp_path, monkeypat
     (tmp_path / "mods").mkdir()
     # a module of the viewer that does not load with STIR's library folder, like Qt with another Qt's libraries
     (tmp_path / "mods" / "viewer_part.py").write_text(
-        "import os\nif 'inst' in os.environ.get('LD_LIBRARY_PATH', '') + os.environ.get('DYLD_LIBRARY_PATH', ''):\n"
+        # the exact folder: the user's own library path may hold another STIR, such as .../stir-install/lib
+        f"import os\nlib = {str(inst / 'lib')!r}\n"
+        "if lib in os.environ.get('LD_LIBRARY_PATH', '') + os.environ.get('DYLD_LIBRARY_PATH', ''):\n"
         f"    {failure}\n",
         encoding="utf-8",
     )
