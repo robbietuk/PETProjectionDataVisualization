@@ -128,6 +128,9 @@ first release, everything under Unreleased below is the work since the viewer wa
 
 ### Security
 
+- The viewer loads STIR and its libraries from the folder where STIR is installed, whatever folder you start it in, and
+  so does the test in the STIR setup window. If you set `LD_LIBRARY_PATH` or `DYLD_LIBRARY_PATH` for STIR yourself, use
+  absolute paths in it.
 - On Windows, the viewer connects only to file servers that you chose. A STIR header that names a file on another
   computer is refused with a message, unless the header is on that computer too. Data next to its header in a network
   folder, or on a drive with a letter, opens as before. A path that STIR takes for another file there, because of a

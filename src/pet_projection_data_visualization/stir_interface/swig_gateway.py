@@ -41,6 +41,7 @@ from .import_mark import import_marked
 from .interfile_header import FileWatch, file_identity
 from .leaked_arrays import ArrayReader, check_memory
 from .one_thread import one_thread
+from .own_folder import in_stirs_folder
 from .stir_config import (
     ENV_VAR,
     ResolvedStirPath,
@@ -136,7 +137,11 @@ def _import_from(location: StirLocation | None, config_file: Path | None = None)
         unregister = _add_windows_dll_dirs(location)
     try:
         found = _plain_location() if location is None else location
-        with contextlib.nullcontext() if found is None else import_marked(found, location is not None, config_file):
+        folder = sys.prefix if found is None else found.python_dir
+        with (
+            contextlib.nullcontext() if found is None else import_marked(found, location is not None, config_file),
+            in_stirs_folder(folder),  # after the mark, whose path may be relative
+        ):
             module = importlib.import_module("stir")
         problem = _why_not_stir(module)
         if problem is not None:
