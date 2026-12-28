@@ -24,13 +24,26 @@ class FakeService:
         self.tested, self.saved, self.applied = [], [], []
         self.on_apply = None
         self.todo = None
+        self.running = None  # the path under test
+        self.held = False  # the test takes until this is False again
+        self.cancelled = []
 
     def initial_path(self):
         return self.initial
 
-    def test(self, path):
+    def start_test(self, path):
         self.tested.append(path)
+        self.running = path
+
+    def finished_test(self):
+        if self.running is None or self.held:
+            return None
+        self.running = None
         return StirCheck(True, "fine") if self.ok else StirCheck(False, "built for Python 3.9", True)
+
+    def cancel_test(self):
+        self.cancelled.append(self.running)
+        self.running = None
 
     def save(self, path):
         self.saved.append(path)
@@ -41,6 +54,14 @@ class FakeService:
         if self.on_apply:
             self.on_apply()
         return self.todo
+
+
+def run(command: Callable[[], None], setup: StirSetupViewModel) -> StirSetupViewModel:
+    """Press Test or Save, and let the test end."""
+    command()
+    setup.poll()
+    assert not setup.testing
+    return setup
 
 
 # ---- StirSetupViewModel ----------------------------------------------------------------------
@@ -59,16 +80,17 @@ def test_test_removes_the_quotes_and_reports_the_result():
     notes = []
     s.subscribe(notes.append)
     s.set_path('  "~/stir"  ')
-    assert s.test().ok and need(s.result).message == "fine"
+    run(s.test, s)
+    assert need(s.result).ok and need(s.result).message == "fine"
     assert svc.tested == ["~/stir"]  # the service knows the home folder
     notes.clear()
-    s.test()  # same result: only the test itself is announced
+    run(s.test, s)  # same result: only the test itself is announced
     assert notes == [frozenset({"testing"})] * 2
 
 
 def test_editing_the_path_clears_the_old_result():
     s = StirSetupViewModel(FakeService(), "a.hs")
-    s.test()
+    run(s.test, s)
     s.set_path("/other")
     assert s.result is None and s.path == "/other"
 
@@ -77,7 +99,7 @@ def test_save_refuses_a_path_that_does_not_work():
     svc = FakeService(ok=False)
     s = StirSetupViewModel(svc, "a.hs")
     s.set_path("/bad")
-    assert not s.save()
+    run(s.save, s)
     assert svc.saved == [] and s.saved_path is None
     assert (
         not need(s.result).ok
@@ -92,7 +114,7 @@ def test_save_stores_a_working_path_and_apply_uses_it():
     s.apply()  # nothing saved yet: nothing happens
     assert svc.applied == []
     s.set_path("/good")
-    assert s.save()
+    run(s.save, s)
     assert svc.saved == ["/good"] and s.saved_path == "/good" and "/cfg/config.json" in need(s.result).message
     s.apply()
     assert svc.applied == [("/good", "a.hs")]
@@ -100,31 +122,86 @@ def test_save_stores_a_working_path_and_apply_uses_it():
 
 @pytest.mark.parametrize("command", [StirSetupViewModel.test, StirSetupViewModel.save])
 @pytest.mark.parametrize("ok", [True, False])
-def test_testing_is_announced_before_the_work_and_ends_together_with_the_result(
-    command: Callable[[StirSetupViewModel], object], ok: bool
+def test_testing_lasts_until_the_test_ends_and_ends_together_with_the_result(
+    command: Callable[[StirSetupViewModel], None], ok: bool
 ):
     svc = FakeService(ok=ok)
     s = StirSetupViewModel(svc, "a.hs")
     seen: list[tuple[bool, bool, int]] = []  # testing, has a result, tests run so far
     s.subscribe(lambda _names: seen.append((s.testing, s.result is not None, len(svc.tested))))
+    svc.held = True
     command(s)
-    assert seen == [(True, False, 0), (False, True, 1)]
+    s.poll()  # not finished yet
+    assert seen == [(True, False, 1)] and svc.saved == []
+    svc.held = False
+    s.poll()
+    assert seen == [(True, False, 1), (False, True, 1)]
 
 
 @pytest.mark.parametrize("command", [StirSetupViewModel.test, StirSetupViewModel.save])
 def test_testing_ends_when_the_test_itself_fails(
-    command: Callable[[StirSetupViewModel], object], monkeypatch: pytest.MonkeyPatch
+    command: Callable[[StirSetupViewModel], None], monkeypatch: pytest.MonkeyPatch
 ):
     svc = FakeService()
     s = StirSetupViewModel(svc, "a.hs")
 
-    def broken(path: str) -> StirCheck:
+    def broken() -> StirCheck:
         raise RuntimeError("no child process")
 
-    monkeypatch.setattr(svc, "test", broken)
+    monkeypatch.setattr(svc, "finished_test", broken)
+    command(s)
     with pytest.raises(RuntimeError, match="no child process"):
-        command(s)
+        s.poll()
     assert not s.testing and s.result is None
+
+
+def test_save_after_a_good_test_of_the_same_path_does_not_test_again():
+    svc = FakeService()
+    s = StirSetupViewModel(svc, "a.hs")
+    s.set_path("/good")
+    run(s.test, s)
+    s.save()
+    assert s.saved_path == "/good" and not s.testing and svc.tested == ["/good"]
+
+
+def test_save_tests_again_after_a_bad_test_or_a_changed_path():
+    svc = FakeService(ok=False)
+    s = StirSetupViewModel(svc, "a.hs")
+    s.set_path("/a")
+    run(s.test, s)
+    run(s.save, s)
+    assert svc.tested == ["/a", "/a"] and svc.saved == []
+    svc.ok = True
+    run(s.test, s)
+    s.set_path("/b")
+    run(s.save, s)
+    assert svc.tested == ["/a", "/a", "/a", "/b"] and svc.saved == ["/b"]
+
+
+def test_a_second_command_while_testing_does_nothing():
+    svc = FakeService()
+    svc.held = True
+    s = StirSetupViewModel(svc, "a.hs")
+    s.test()
+    s.save()
+    s.test()
+    svc.held = False
+    s.poll()
+    assert len(svc.tested) == 1 and svc.saved == [] and s.saved_path is None
+
+
+@pytest.mark.parametrize("stop", [StirSetupViewModel.cancel, lambda s: s.set_path("/other")], ids=["cancel", "edit"])
+def test_a_stopped_save_saves_nothing(stop: Callable[[StirSetupViewModel], None]):
+    svc = FakeService()
+    s = StirSetupViewModel(svc, "a.hs")
+    s.set_path("/good")
+    s.save()
+    stop(s)
+    assert svc.cancelled == ["/good"] and not s.testing
+    s.poll()
+    assert svc.saved == [] and s.saved_path is None and s.result is None
+    stop(s)  # nothing runs any more
+    assert svc.cancelled == ["/good"]
 
 
 # ---- when the viewer asks for the setup window ---------------------------------------------
@@ -203,7 +280,7 @@ def test_saved_setup_applies_the_path_and_opens_the_file_again():
     assert not vm.load("a.hs")
     setup = need(vm.open_stir_setup())
     setup.set_path("/good")
-    assert setup.save()
+    run(setup.save, setup)
     assert vm.finish_stir_setup()
     assert svc.applied == [("/good", "a.hs")] and vm.loaded and vm.error is None and vm.stir_setup_file is None
 
@@ -222,7 +299,8 @@ def test_the_stir_status_is_read_again_after_the_setup():
     assert not vm.load("a.hs") and (vm.stir_available, vm.stir_status) == (False, "missing")
     setup = need(vm.open_stir_setup())
     setup.set_path("/good")
-    assert setup.save() and vm.finish_stir_setup()
+    run(setup.save, setup)
+    assert vm.finish_stir_setup()
     assert (vm.stir_available, vm.stir_status) == (True, "found")
 
 
@@ -231,7 +309,7 @@ def test_save_reports_a_settings_file_that_cannot_be_written(monkeypatch):
     monkeypatch.setattr(svc, "save", lambda path: (_ for _ in ()).throw(PermissionError("read-only")))
     s = StirSetupViewModel(svc, "a.hs")
     s.set_path("/good")
-    assert not s.save()
+    run(s.save, s)
     assert s.saved_path is None and not need(s.result).ok and "read-only" in need(s.result).message
 
 
@@ -248,7 +326,8 @@ def test_a_path_that_cannot_take_effect_now_is_explained_instead_of_asking_again
     vm.load("a.hs")
     setup = need(vm.open_stir_setup())
     setup.set_path("/good")
-    assert setup.save() and not vm.finish_stir_setup()
+    run(setup.save, setup)
+    assert not vm.finish_stir_setup()
     assert vm.error == svc.todo and vm.stir_setup_file is None and loads == ["a.hs"]
 
 

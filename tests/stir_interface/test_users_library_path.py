@@ -6,7 +6,7 @@ import sys
 
 import pytest
 
-from helpers import NEEDS_LIB, fake_install
+from helpers import NEEDS_LIB, fake_install, run_test
 from pet_projection_data_visualization.stir_interface import stir_config
 from pet_projection_data_visualization.stir_interface.stir_config import (
     StirSetupActions,
@@ -41,7 +41,7 @@ def test_a_stir_saved_with_the_users_library_path_works_now_and_at_a_later_start
     (inst / "lib64").mkdir()
     monkeypatch.setenv(stir_config.library_path_var(), str(inst / "lib"))
     actions = StirSetupActions(config_file=file, restart=lambda *_: pytest.fail("no restart needed"), restartable=True)
-    assert actions.test(str(inst)).ok
+    assert run_test(actions, str(inst)).ok
     actions.save(str(inst))
     assert actions.apply(str(inst), "a.hs") is None  # it loads in this process
     restart_for_saved_path([], None, {}, None, file, lambda *call: run.append(call))  # e.g. from an icon

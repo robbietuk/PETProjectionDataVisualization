@@ -5,13 +5,15 @@ from __future__ import annotations
 
 import gc
 import importlib.util
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from types import ModuleType
 from typing import TypeVar, cast
 
-from pet_projection_data_visualization.model import ProjDataSource
+from pet_projection_data_visualization.model import ProjDataSource, StirCheck
+from pet_projection_data_visualization.stir_interface.stir_config import StirSetupActions
 from pet_projection_data_visualization.viewmodel import ProjectionPaneViewModel
 
 T = TypeVar("T")
@@ -67,6 +69,16 @@ def fake_install(root: Path, body: str = "MARK = 'fake'\n") -> Path:
     fake_stir(root / "python", body)
     (root / "lib").mkdir()
     return root
+
+
+def run_test(actions: StirSetupActions, path: str) -> StirCheck:
+    """What the Test button of the STIR setup window does, waiting for the end."""
+    actions.start_test(path)
+    end = time.monotonic() + 60
+    while (check := actions.finished_test()) is None:
+        assert time.monotonic() < end, "the test did not end"
+        time.sleep(0.01)
+    return check
 
 
 class Exec:

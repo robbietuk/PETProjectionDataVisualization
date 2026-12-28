@@ -361,6 +361,8 @@ These came out of two independent code reviews, before the split from STIR:
   `LD_LIBRARY_PATH` (`DYLD_LIBRARY_PATH` on macOS). The saved STIR then also loads when the command is started later from
   another terminal or an icon. If you saved yours before, save it again (#329).
 - The STIR setup window shows long file names and paths in full; they were cut off (#411).
+- *Test* and *Save and open* no longer freeze the STIR setup window: *Cancel* works while STIR is tested, and stops the
+  test. *Save and open* after a successful *Test* of the same path does not test it again (#130).
 - Data compressed by a Siemens scanner is refused with a message that says so, and no longer shows as noise. STIR
   cannot uncompress it. The log says what to do.
 - TOF data with more than 2,147,483,647 values in a TOF bin, such as from a Quadra at full resolution, is refused with a

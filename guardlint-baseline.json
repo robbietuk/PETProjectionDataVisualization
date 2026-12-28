@@ -62,11 +62,6 @@
         "_same: if hasattr(old, \"shape\") or hasattr(new, \"shape\"):": 2
       }
     },
-    "src/pet_projection_data_visualization/viewmodel/stir_setup.py": {
-      "comments/no-change-notes": {
-        "StirSetupViewModel.set_path: \"\"\"The user typed or browsed; an old Test result no longer applies.\"\"\"": 1
-      }
-    },
     "tests/fakes.py": {
       "attributes/no-dynamic-access": {
         "FakeHandle.read_sinogram: self.sinogram_reads = getattr(self, \"sinogram_reads\", 0) + 1": 1
