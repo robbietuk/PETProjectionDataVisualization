@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 import dataclasses
+import io
 import re
 from typing import Any
 
@@ -170,6 +171,42 @@ def test_npy_and_npz_roundtrip(tmp_path):
     np.savez(tmp_path / "b.npz", segment_0=arr, segment_1=arr[:, :4, :], **{"segment_-1": arr[:, :4, :]})
     s = ArraySource.from_file(tmp_path / "b.npz")
     assert (s.info.min_segment, s.info.max_segment) == (-1, 1) and s.info.num_axial(1) == 4
+
+
+def _saved(save, *args, **arrays) -> bytes:
+    file = io.BytesIO()
+    save(file, *args, **arrays)
+    return file.getvalue()
+
+
+_NPY = _saved(np.save, np.ones((2, 3, 4), np.float32))
+_NPZ = _saved(np.savez, segment_0=np.ones((2, 3, 4), np.float32))
+
+
+@pytest.mark.parametrize(
+    ("name", "content"),
+    [
+        ("page.npy", b"<!DOCTYPE html><html></html>"),
+        ("page.npz", b"<!DOCTYPE html><html></html>"),
+        ("empty.npy", b""),
+        ("empty.npz", b""),
+        ("cut.npy", _NPY[:4]),
+        ("cut.npz", _NPZ[:-30]),
+        ("archive.npy", _NPZ),
+        ("array.npz", _NPY),
+    ],
+)
+def test_a_file_that_is_not_what_its_name_says_is_called_that(tmp_path, name, content):
+    """numpy says "pickled data" for some of these, and how to load it unsafely."""
+    (tmp_path / name).write_bytes(content)
+    with pytest.raises(ValueError, match=rf"^{name} is not a numpy {name[-4:]} file, or it is damaged$"):
+        ArraySource.from_file(tmp_path / name)
+
+
+def test_an_incomplete_array_keeps_numpys_reason(tmp_path):
+    (tmp_path / "a.npy").write_bytes(_NPY[:-20])
+    with pytest.raises(ValueError, match="could only read"):
+        ArraySource.from_file(tmp_path / "a.npy")
 
 
 def test_npz_with_bad_key_and_unknown_suffix(tmp_path):

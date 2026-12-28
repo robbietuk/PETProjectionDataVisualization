@@ -162,6 +162,8 @@ These came out of two independent code reviews, before the split from STIR:
   are. The mask used to be dropped without a word, so the hidden values set the levels, statistics and Sum (#307).
 - numpy data that cannot be shown as it is gets refused with a message that says why: complex numbers (they lost
   their imaginary part), dates, text, Python objects, and values beyond ±3.4e38 (they became infinite) (#169).
+- A `.npy` or `.npz` file that is damaged, or something else under that name, is called that. The message said that it
+  holds "pickled data" and how to load it unsafely (#334).
 - Changing a numpy array after passing it to `ArraySource` no longer changes the picture, which then disagreed with its
   statistics and levels. The array is copied; `copy=False` saves that memory (#191).
 - The global level range covers every TOF bin, so levels locked to it do not change during playback.
@@ -170,6 +172,8 @@ These came out of two independent code reviews, before the split from STIR:
 - The saved STIR folder is read when an editor added a UTF-8 byte order mark to `config.json`; the file used
   to be ignored, and the next save lost its other settings. If `config.json` is a link, saving
   writes to the file it points to instead of replacing the link (#186).
+- A STIR header that names no data file, or a folder, is refused with a message that says so. On Linux it opened, and
+  every slice failed with "error reading data" (#308).
 - A STIR file whose folder and data file name are 1,000 bytes or longer together is refused with a message that says so.
   STIR cannot handle such a path, and it ended the viewer (#129).
 - When the STIR from `STIR_PYTHON_PATH` or the saved setting does not load and another one is used, a pop-up says so.
@@ -251,9 +255,13 @@ These came out of two independent code reviews, before the split from STIR:
   the close (#218). The same goes for the STIR setup window (#227).
 - Ctrl-C in the terminal ends a viewer started from the command line; it printed `KeyboardInterrupt` and went on.
   As when a program is killed, the window's settings are not saved; close the window to keep them.
+- Ctrl-C also stops `launch()` in a script: it closes the window, saves its settings and raises `KeyboardInterrupt`. It
+  did nothing. A program that handles Ctrl-C itself keeps its own handler (#330).
 - A slice with NaN or infinite values says how many it has, in a label above the image and in the slice information.
   The statistics leave them out, and used to do so without a word. *Non-zero* leaves them out too; it counted them
   as zeros (#122).
+- The log, `viewer.log`, also has the errors after loading, such as a slice that could not be read, which only the
+  window showed. Unexpected errors are there with the details that a bug report needs (#327).
 - A TOF profile that could not be read is read again at the next mouse movement, also on the same pixel. It used to
   stay empty until the mouse moved to another pixel (#173).
 - The Windows app shows the text of `--help`, `--version` and a wrong option, in the terminal that started it or
@@ -298,6 +306,11 @@ These came out of two independent code reviews, before the split from STIR:
 - Empty slices are drawn with the levels 0 to 1, and no longer fill the console with overflow warnings.
 - The Linux installer no longer asks for system libraries that are inside the app, such as `libxcb-cursor`, and
   its `apt-get` line names only the packages for libraries that are missing.
+- The menu entry of the Linux app also works when the app is installed in a folder with `%`, `$`, a backslash, a
+  backtick or a double quote in its name.
+- An interrupted update of the Linux app no longer leaves a broken app that can be neither updated nor uninstalled:
+  the installer deletes the old version only once the new one is in place, and an interrupted `--uninstall` can be
+  repeated.
 - The Linux installer leaves a `pet-projection-data-visualization` command from pipx or uv as it is, and says so,
   both when it installs and when it uninstalls the app; it used to replace or delete it (#194).
 - Installed as root on Linux, for example with `--prefix /usr/local`, the program belongs to root. It used to belong
@@ -363,6 +376,8 @@ These came out of two independent code reviews, before the split from STIR:
   left panel narrows with the window down to the width its controls need instead of being fixed
   (with large fonts it widens instead of cutting controls off). The statistics tiles wrap into two
   rows in a narrow window, and the window never gets so narrow that the plot or its colour bar is cut off.
+- On Linux, the memory of a data set goes back to the system when another one is loaded or a viewer opened with
+  `launch` is closed. Hundreds of MiB could stay with the process, which looked like a memory leak (#136).
 - Opening a STIR file frees the old file's cached data before the first segment is read, except for the segment on
   screen and the TOF profile under the cursor. Both used to be in memory together, which could go well over
   `--cache-size`. A numpy file is read whole first, and the old data is freed after that (#178).

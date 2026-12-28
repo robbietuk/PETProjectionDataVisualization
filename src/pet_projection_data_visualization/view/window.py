@@ -714,7 +714,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
                 return
             self.vm.save_picture(file, _encoded(picture, file.format))
         except Exception as exc:  # noqa: BLE001 - show it in the banner, don't crash the viewer
-            self.vm.report_error(f"Could not save the image: {exc}")
+            self.vm.report_error(f"Could not save the image: {exc}", exc)
 
     def _confirmed(self, question: str) -> bool:
         buttons = QtWidgets.QMessageBox.StandardButton
