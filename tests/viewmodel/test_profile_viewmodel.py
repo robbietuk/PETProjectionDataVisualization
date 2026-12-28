@@ -911,7 +911,7 @@ def test_a_collapsed_value_that_is_not_a_number_is_no_reference(bad):
 
 @pytest.mark.parametrize(
     ("counts", "floor"),
-    [((0.0, 2.0), 0.0), ((3.0, 2.0), 0.0), ((-1.0, 2.0), None), ((float("nan"),), None), ((), None)],
+    [((0.0, 2.0), 0.0), ((3.0, 2.0), 0.0), ((-1.0, 2.0), None), ((1.0, float("nan"), 2.0), None), ((), None)],
 )
-def test_the_floor_of_a_profile_is_0_unless_a_count_is_negative(counts, floor):
+def test_the_floor_of_a_profile_is_0_when_no_count_is_negative_or_nan(counts, floor):
     assert TofProfile(tuple(range(len(counts))), counts, "").floor == floor
