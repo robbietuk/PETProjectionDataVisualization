@@ -242,6 +242,14 @@ def archive(bundle: Path, dist: Path) -> Path:
     return Path(shutil.make_archive(str(stem), fmt, root_dir=bundle.parent, base_dir=bundle.name))
 
 
+def write_version() -> None:
+    """Install the package into this environment, only to have hatch-vcs write the version of this commit into it.
+
+    Without it the app and its installer have the version of the last install, or 0.0.0 if there was none."""
+    run(sys.executable, "-m", "pip", "install", "--no-deps", "-e", ROOT)
+    print(f"== version {app_version()}", flush=True)
+
+
 def app_version() -> str:
     """The version written into the package, or by hatch-vcs when it was installed."""
     code = "import pet_projection_data_visualization as p; print(p.__version__)"
@@ -299,6 +307,7 @@ def main() -> None:
         f"== {platform.system()} {platform.machine()}, python {sys.version.split()[0]}, stir from {stir.__file__}",
         flush=True,
     )
+    write_version()
     bundle = freeze(args.dist, args.work)
     out_dir = args.work.parent
     self_test(bundle, ["--demo"], "demo", out_dir)

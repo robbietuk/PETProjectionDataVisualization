@@ -34,7 +34,8 @@ QT_QPA_PLATFORM=offscreen python -m pytest -q
 ```
 
 - Add tests with every behaviour change, in the `tests/` folder that mirrors the layer.
-- After a change to the dependencies in `pyproject.toml`, run `uv lock` and commit `uv.lock` too.
+- After a change to the dependencies in `pyproject.toml`, run `uv lock` and commit `uv.lock` too. Where there is no `uv`:
+  `python -m pip install uv`, then `python -m uv lock`.
 - Every new Python file starts with `# SPDX-License-Identifier: Apache-2.0`.
 - Type hints everywhere in the package. Pyrefly checks it in strict mode, and the tests with its default checks
   (CONTRIBUTING.md, "Type checking"); do not add `# pyrefly: ignore` without a reason in
