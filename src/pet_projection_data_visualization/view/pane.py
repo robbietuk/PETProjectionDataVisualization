@@ -65,7 +65,6 @@ FOLD_BELOW = 1000  # a pane narrower than this folds the plot column away, so th
 NO_PROFILE = "hover over the image"
 NO_LINE_PROFILE = "hover over the image, or choose Free and drag the line"
 FROZEN_ELSEWHERE = "the frozen LOR is not on this image (Esc releases it)"
-REFERENCE_ROOM = 3.0  # the TOF plot shows its reference line up to this many times the highest bin
 OVERLAY_ALPHA = 70  # 0-255: the per-TOF-bin curves are faint, behind the profile of the image
 READOUT_MARGIN = 8  # between the readout and the edges of the image
 LEVEL_LOCK_TIP = (
@@ -659,8 +658,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self._readout_data = self.vm.data_number
         self._readout_corner = readout_corner(
             self._readout_corner if same_data else DEFAULT_CORNER,
-            (x - image.x0) / image.width,
-            (y - image.y0) / image.height,
+            *image.part_at(x, y),
             near_for(self._readout_share()),  # the smaller the image, the earlier the readout moves
         )
         self._place_readout()
@@ -849,6 +847,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
                 if self._levels_from_histogram or levels == self._painted_levels:
                     self.hist.vb.updateAutoRange()  # settle a pending adaptive range before reading it
                     lo, hi = self.hist.getHistogramRange()
+                    # guardlint: ignore[python/no-data-maths-in-view] the room on this widget's own axis
                     self.hist.setHistogramRange(min(lo, levels[0]), max(hi, levels[1]), padding=0)
                 else:
                     self.hist.setHistogramRange(*levels)
@@ -890,9 +889,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         reference = prof.reference if prof is not None else None
         shown = reference is not None and math.isfinite(reference)  # pyqtgraph cannot draw a line at NaN or inf
         if prof is not None and reference is not None and shown:
-            # the Sum of many bins is far above each of them: do not flatten the profile to show its line
-            peak = max((abs(v) for v in prof.y if math.isfinite(v)), default=0.0)
-            fits = abs(reference) <= REFERENCE_ROOM * peak
+            fits = prof.reference_fits
             if fits != self._reference_fits:
                 self._reference_fits = fits
                 self.tof_plot.removeItem(self.tof_reference_line)
@@ -919,4 +916,4 @@ class ProjectionDataPane(QtWidgets.QWidget):
         key = (im.data.shape, im.row_label, im.col_label, im.x0, im.y0, im.width, im.height)
         if key != self._geometry_key:
             self._geometry_key = key
-            self.plot.setRange(xRange=(im.x0, im.x0 + im.width), yRange=(im.y0, im.y0 + im.height), padding=0)
+            self.plot.setRange(xRange=(im.x0, im.x1), yRange=(im.y0, im.y1), padding=0)

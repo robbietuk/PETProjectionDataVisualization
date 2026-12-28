@@ -21,6 +21,7 @@ from pet_projection_data_visualization.viewmodel import (
     TofDisplay,
 )
 from pet_projection_data_visualization.viewmodel.profiles import (
+    TofProfile,
     default_free_line,
     fit_free_line,
     keep_free_line_inside,
@@ -897,3 +898,20 @@ def test_a_replaced_dataset_is_freed_while_the_overlay_and_a_profile_are_shown()
         assert old() is None
     finally:
         gc.enable()
+
+
+@pytest.mark.parametrize(
+    ("counts", "reference", "fits"),
+    [
+        ((1.0, 2.0, 1.0), 6.0, True),  # three times the highest bin
+        ((1.0, 2.0, 1.0), 6.1, False),
+        ((-2.0, 1.0), -6.0, True),
+        ((float("nan"), float("inf"), 2.0), 6.0, True),  # a bad bin does not count as the highest
+        ((float("nan"),), 1.0, False),
+        ((), 0.0, True),
+        ((1.0,), None, False),
+        ((1.0,), float("inf"), False),
+    ],
+)
+def test_the_reference_fits_unless_it_would_flatten_the_profile(counts, reference, fits):
+    assert TofProfile(tuple(range(len(counts))), counts, "", reference=reference).reference_fits is fits

@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import math
 
-# guardlint: ignore[python/no-numpy-maths-in-view] draws the shadows, and touches no projection data
 import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -29,15 +28,21 @@ def shadow_tile(level: Elevation, colour: QtGui.QColor, ratio: float) -> QtGui.Q
     blur, radius = round(level.blur * ratio), round(level.radius * ratio)
     side = 2 * (blur + corner_size(level, ratio)) + 1
     # a rounded square: the distance of every pixel to the square's inner, unrounded part
+    # guardlint: ignore[python/no-numpy-maths-in-view] a shadow, not data
     from_edge = np.abs(np.arange(side) - side // 2) - (side // 2 - blur - radius)
+    # guardlint: ignore[python/no-numpy-maths-in-view] a shadow, not data
     outside = np.hypot(np.maximum(from_edge, 0)[:, None], np.maximum(from_edge, 0)[None, :])
+    # guardlint: ignore[python/no-numpy-maths-in-view] a shadow, not data
     shape = np.clip(radius + 0.5 - outside, 0.0, 1.0)
     # blurred with a Gaussian, along the rows and then along the columns
     sigma = max(blur / 2.5, 0.5)
+    # guardlint: ignore[python/no-numpy-maths-in-view] a shadow, not data
     kernel = np.exp(-0.5 * (np.arange(-blur, blur + 1) / sigma) ** 2)
     kernel /= kernel.sum()
     for _ in range(2):
+        # guardlint: ignore[python/no-numpy-maths-in-view] a shadow, not data
         shape = np.stack([np.convolve(line, kernel, mode="same") for line in shape]).T
+    # guardlint: ignore[python/no-numpy-maths-in-view] a shadow, not data
     alpha = np.rint(shape * colour.alpha() * level.strength).clip(0, 255).astype(np.uint32)
     pixels = np.ascontiguousarray((alpha << 24) | (colour.rgb() & 0xFFFFFF))
     image = QtGui.QImage(pixels.tobytes(), side, side, 4 * side, QtGui.QImage.Format.Format_ARGB32)
