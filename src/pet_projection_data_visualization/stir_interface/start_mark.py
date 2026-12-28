@@ -10,6 +10,7 @@ last one failed. It is a small file next to the saved setting.
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import json
 import logging
 import os
@@ -40,8 +41,10 @@ class StartMark:
 
 
 def _is_running(pid: int) -> bool:
-    if sys.platform == "win32" or pid <= 0:  # no restarts there, and os.kill would send Ctrl-C
+    if pid <= 0:
         return False
+    if sys.platform == "win32":  # os.kill would send Ctrl-C there
+        return _is_running_on_windows(pid)
     try:
         os.kill(pid, 0)  # sends nothing
     # guardlint: ignore[exceptions/no-silent-fallback] this is the answer: it is another user's process
@@ -50,7 +53,35 @@ def _is_running(pid: int) -> bool:
     # guardlint: ignore[exceptions/no-silent-fallback] this is the answer: no such process
     except (ProcessLookupError, OverflowError):
         return False
-    return True
+    return not _is_zombie(pid)
+
+
+def _is_zombie(pid: int) -> bool:
+    """Whether the process has ended and only its parent does not know yet; False where Linux's /proc is missing."""
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_bytes()
+    # guardlint: ignore[exceptions/no-silent-fallback] macOS has no such file: the process then counts as running
+    except OSError:
+        return False
+    return stat.rpartition(b")")[2].split()[:1] in ([b"Z"], [b"X"])  # the name before it may hold anything
+
+
+if sys.platform == "win32":
+
+    def _is_running_on_windows(pid: int) -> bool:
+        synchronize, wait_timeout, access_denied = 0x00100000, 0x102, 5
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.restype = ctypes.c_void_p
+        kernel32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+        kernel32.WaitForSingleObject.restype = ctypes.c_uint32
+        kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+        process = kernel32.OpenProcess(synchronize, 0, ctypes.c_uint32(pid))
+        if process is None:
+            return ctypes.get_last_error() == access_denied  # another user's
+        try:
+            return kernel32.WaitForSingleObject(process, 0) == wait_timeout  # it is signalled once it has ended
+        finally:
+            kernel32.CloseHandle(process)
 
 
 def read_mark(file: Path | None) -> StartMark | None:
