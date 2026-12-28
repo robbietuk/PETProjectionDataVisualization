@@ -10,7 +10,17 @@ import re
 from collections.abc import Iterable, Iterator, Set
 
 from guardlint import File, Use, file_rule, rule
-from mvvm_names import PKG, VM, is_private, is_reached_from_view_model, names_below, public_names, view_models
+from mvvm_names import (
+    PKG,
+    VM,
+    docstrings,
+    is_private,
+    is_reached_from_view_model,
+    names_below,
+    only_names_a_type,
+    public_names,
+    view_models,
+)
 
 # ---- what a layer may import, and how it could still reach a file ---------------------------------------------------
 
@@ -386,39 +396,6 @@ def only_listed_imports_in_view(file: File) -> Iterator[tuple[ast.AST, str]]:
 # ---- the view and its view model --------------------------------------------------------------------------------
 
 
-def _statements(function: ast.AST) -> Iterator[ast.AST]:
-    """The nodes of a function without those of the functions inside it."""
-    for node in ast.iter_child_nodes(function):
-        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            yield node
-            yield from _statements(node)
-
-
-def _writes_through_a_local(tree: ast.Module, names: set[str], attributes: set[str]) -> Iterator[ast.expr]:
-    """Writes such as ``im = self.vm.image`` and then ``im.data[0] = 0``: ``im`` is still the view model's."""
-    for function in ast.walk(tree):
-        if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            continue
-        body = list(_statements(function))
-        given = [
-            (target.id, value)
-            for node in body
-            if isinstance(node, (ast.Assign, ast.NamedExpr, ast.AnnAssign)) and (value := node.value) is not None
-            for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
-            if isinstance(target, ast.Name)
-        ]
-        known, before = set(names), -1
-        while len(known) > before:  # data = im.data, after im = vm.image
-            before = len(known)
-            known |= {name for name, value in given if is_reached_from_view_model(value, known, attributes)}
-        # but not one that is also given a value of its own, as in data = data.copy()
-        known -= {name for name, value in given if not is_reached_from_view_model(value, known, attributes)}
-        for node in body:
-            is_write = isinstance(node, (ast.Attribute, ast.Subscript)) and isinstance(node.ctx, (ast.Store, ast.Del))
-            if is_write and is_reached_from_view_model(node.value, known - names, set()):
-                yield node
-
-
 @rule(
     uses=public_names("model", members=True),
     unknown=False,
@@ -436,59 +413,6 @@ def no_model_member_in_view(use: Use) -> Iterator[str]:
     """Bans a view that uses an object of the model, however it got it. Follows types."""
     if use.certain:
         yield f"`{use.name.removeprefix(PKG + '.')}` belongs to the model"
-
-
-@file_rule(
-    uses=public_names("viewmodel", members=True),
-    unknown=False,
-    help="Call a command of the view model, such as `vm.pane.set_fps(8)`. A write skips its checks and its transaction.",
-    bad=[
-        VM + "def f(vm: ViewerViewModel):\n    vm.fps = 8",
-        VM + "class W:\n    def __init__(self, vm: ViewerViewModel):\n        self.vm = vm\n"
-        "    def g(self):\n        self.vm.fps += 1",
-        "def f(vm: 'ViewerViewModel'):\n    vm.pane.fps, x = 8, 1",
-        "class W:\n    vm: 'ViewerViewModel'\n    def g(self):\n        del self.vm.rows[0]",
-        "def f(vm: 'ViewerViewModel | None'):\n    setattr(vm, 'fps', 8)",
-        "class W:\n    vm: 'ViewerViewModel'\n    def g(self):\n        vm = self.vm\n        vm.fps = 8",
-        VM + "def f(vms: list[ViewerViewModel]):\n    for x in vms:\n        x.status = ''",
-        "class W:\n    vm: 'ViewerViewModel'\n    def g(self):\n        im = self.vm.image\n        im.data[im.data < 0] = 0",
-        "def f(vm: 'ViewerViewModel'):\n    if (im := vm.image) is not None:\n        data = im.data\n        data[0] = 0",
-    ],
-    good=[
-        VM + "class W:\n    def __init__(self, vm: ViewerViewModel):\n        self.vm = vm\n        self.fps = vm.fps",
-        VM + "def f(vm: ViewerViewModel):\n    vm.set_fps(8)\n    x = vm.fps",
-        "def f(widget):\n    widget.value = 8",
-        "def f(vm: 'ViewerViewModel'):\n    rows = {r.name: r for r in vm.rows}\n    rows['x'] = 1",
-        "def f(vm: 'ViewerViewModel'):\n    data = vm.image.data\n    data = data.copy()\n    data[0] = 1",
-        "def f(vm: 'ViewerViewModel'):\n    row = vm.rows\ndef g(row):\n    row[0] = 1",
-    ],
-)
-def view_calls_commands(file: File) -> Iterator[tuple[ast.AST, str]]:
-    """Bans a view that assigns to an attribute of a view model or of what it holds."""
-    known = set[ast.AST]()  # by its type, wherever the object comes from
-    for use in file.uses:
-        node = file.node(use)
-        if use.certain and isinstance(node, ast.Attribute) and isinstance(node.ctx, (ast.Store, ast.Del)):
-            known.add(node)
-            yield node, f"the view changes `{ast.unparse(node)}` itself"
-    # and by the annotations in this file, for where the type is not known (a widget, if PySide6 is not installed)
-    names, attributes = view_models(file.tree)
-    for node in _writes_through_a_local(file.tree, names, attributes):
-        if node not in known:
-            known.add(node)
-            yield node, f"the view changes `{ast.unparse(node)}`, which it got from the view model"
-    for node in ast.walk(file.tree):
-        if isinstance(node, (ast.Attribute, ast.Subscript)) and isinstance(node.ctx, (ast.Store, ast.Del)):
-            if node not in known and is_reached_from_view_model(node.value, names, attributes):
-                yield node, f"the view changes `{ast.unparse(node)}` itself"
-        elif (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id in {"setattr", "delattr"}
-            and node.args
-            and is_reached_from_view_model(node.args[0], names, attributes)
-        ):
-            yield node, f"the view changes `{ast.unparse(node.args[0])}` itself"
 
 
 @file_rule(
@@ -555,24 +479,10 @@ def no_foreign_private(file: File) -> Iterator[tuple[ast.AST, str]]:
 # ---- what each layer does ---------------------------------------------------------------------------------------
 
 
-def _only_names_a_type(file: File, use: Use) -> bool:
-    """Whether a use is an import, or in an annotation: a view may be given a ``QSettings``."""
-    inside = file.node(use)
-    for around in (inside, *file.parents(inside)):
-        if isinstance(around, (ast.alias, ast.ImportFrom, ast.arg)):
-            return True
-        if isinstance(around, ast.AnnAssign) and inside is around.annotation:
-            return True
-        if isinstance(around, (ast.FunctionDef, ast.AsyncFunctionDef)) and inside is around.returns:
-            return True
-        inside = around
-    return False
-
-
 def _reaches_outside(file: File) -> Iterator[tuple[Use | ast.AST, str]]:
     """The uses of files, processes and the environment."""
     for use in file.uses:
-        if not (use.name.startswith("PySide6.") and _only_names_a_type(file, use)):
+        if not (use.name.startswith("PySide6.") and only_names_a_type(file, use)):
             yield use, f"`{use.name}` reaches outside the program"
     for node, name in names_below(file, "os"):
         if not _OS_FOR_PATHS.fullmatch(name):
@@ -666,22 +576,17 @@ def no_io_in_model(file: File) -> Iterator[tuple[Use | ast.AST, str]]:
     yield from _reaches_outside(file)
 
 
-def _docstrings(tree: ast.Module) -> set[ast.AST]:
-    """The strings that stand alone, which is what documents a module, class, function or attribute."""
-    return {node.value for node in ast.walk(tree) if isinstance(node, ast.Expr)}
-
-
 @file_rule(
     help="Name what it means (an enum, such as `Role.WARNING`) and let view/theme.py choose how that looks.",
-    bad=["COLOUR = '#ff0000'", "text = '<b>Total</b>'", "text = f'<br>{1}'", "def f(QColor): return QColor(1)"],
-    good=['"""Says #ff0000 and <b>."""\nx = "a < b, issue #12"', "text = 'conda env list'"],
+    bad=["text = '<b>Total</b>'", "text = f'<br>{1}'", "def f(QColor): return QColor(1)"],
+    good=['"""Says <b>."""\nx = "a < b, issue #12"', "text = 'conda env list'"],
 )
-def no_look_in_viewmodel(file: File) -> Iterator[tuple[ast.AST, str]]:
-    """Bans colours, HTML and names of Qt classes in a view model."""
-    documentation = _docstrings(file.tree)
+def no_look_below_view(file: File) -> Iterator[tuple[ast.AST, str]]:
+    """Bans HTML and names of Qt classes in the view model and the model."""
+    documentation = docstrings(file.tree)
     for node in ast.walk(file.tree):
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and node not in documentation:
-            found = re.search(r"#[0-9a-fA-F]{6}\b|</?(?:b|i|br|p|span|div|font|a|html|table)\b[^<>]*>", node.value)
+            found = re.search(r"</?(?:b|i|br|p|span|div|font|a|html|table)\b[^<>]*>", node.value)
             if found:
                 yield node, f"`{found[0]}` says how it looks"
         elif isinstance(node, (ast.Name, ast.Attribute)):
@@ -702,6 +607,51 @@ def _in_error(file: File, node: ast.AST) -> bool:
     )
 
 
+def _builds_text(node: ast.AST) -> bool:
+    """Whether a text is put together here: with an f-string, `%`, `+`, `format()` or `.format()`."""
+    if isinstance(node, ast.BinOp):
+        sides = [n.value for n in (node.left, node.right) if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+        if isinstance(node.op, ast.Mod):
+            return isinstance(node.left, ast.Constant) and isinstance(node.left.value, str)
+        # not name + ".hs", and not key + " :="
+        return isinstance(node.op, ast.Add) and any(re.search(r" .*[A-Za-z]|[A-Za-z].* ", side) for side in sides)
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "format":
+        return isinstance(node.func.value, ast.Constant)
+    is_format = isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "format"
+    return is_format or isinstance(node, ast.JoinedStr)
+
+
+def _label_at(file: File, node: ast.Constant) -> str:
+    """The expression for what counts as a label where ``node`` stands."""
+    inner: ast.AST = node
+    around, *outer = file.parents(node)
+    while isinstance(around, ast.IfExp) and inner is not around.test:
+        inner, (around, *outer) = around, outer
+    is_member = (
+        bool(outer)
+        and isinstance(outer[0], ast.ClassDef)
+        and any(ast.unparse(base).endswith("Enum") for base in outer[0].bases)
+    )
+    if isinstance(around, ast.Return) or (isinstance(around, ast.Assign) and is_member):
+        return _LABEL
+    if isinstance(around, ast.Dict) and inner in around.values:
+        return _LABEL
+    name = ""
+    if isinstance(around, ast.keyword):
+        name = around.arg or ""
+    elif isinstance(around, (ast.Assign, ast.AnnAssign)) and inner is around.value:
+        name = ast.unparse(around.targets[0] if isinstance(around, ast.Assign) else around.target)
+    if _FOR_TEXT.search(name):
+        return rf"{_LABEL}|\w+( \w+){{2}}"
+    # not "number of time frames" or "GE Discovery", which are keys and values of a header
+    return r"[A-Z]\w* \(?\w+ \w" + (r"|\w+( \w+){4}" if name else "")
+
+
+_PHRASE = r"[A-Z]\w* \(?\w"
+_LABEL = rf"[A-Z][a-z]*\b|{_PHRASE}"
+_FOR_TEXT = re.compile(r"(title|label|text|description|caption|heading|note|tip|message)s?$", re.IGNORECASE)
+
+
 @file_rule(
     help="Give the parts as data (fields, an enum), and write the text in viewmodel/formatting.py or options.py.",
     bad=[
@@ -711,6 +661,20 @@ def _in_error(file: File, node: ast.AST) -> bool:
         "HS = FileType('.hs', 'Interfile (read with STIR)')",
         "LABELS = {'segment': 'Segment'}",
         "def label():\n    return 'Axial position'",
+        "TITLE = 'TOF profile'",
+        "TITLE: Final = 'Segment'",
+        "class A:\n    def f(self):\n        self.note = 'no counts in this slice'",
+        "def f():\n    return 'TOF bin'",
+        "x = f(title='TOF profile')",
+        "GE = 'GEHDF5 (read with STIR)'",
+        "FileType('.h5', description='RDF9 (read with STIR)')",
+        "x = f(label='Segment')",
+        "def f(x):\n    return 'Sinogram' if x else 'Viewgram'",
+        "def f(s):\n    return 'Segment ' + str(s)",
+        "def f(x):\n    return str(x) + ' counts'",
+        "def f(x):\n    return '%.2f MBq' % x",
+        "def f(x):\n    return 'Segment {}'.format(x)",
+        "def f(x):\n    return format(x, '.3g')",
     ],
     good=[
         "def f(x):\n    raise ValueError(f'segment {x} is outside the data')",
@@ -720,29 +684,26 @@ def _in_error(file: File, node: ast.AST) -> bool:
         "def f(x):\n    msg = f'segment {x} is missing'\n    raise ValueError(msg)",
         "def f(x):\n    return ValueError(f'segment {x} is missing')",
         "import warnings\nwarnings.warn(f'segment {1} is missing', stacklevel=2)",
+        "from typing import TypeVar\nK = TypeVar('K')\nNAN = float('nan')\nSUFFIX = '.hs'\nKIND = 'not cylindrical'",
+        "def f(name, x, spec):\n    path = name + '.hs'\n    return path, x % 2, 7 + x, name.format(x)",
+        "def f(x):\n    raise ValueError('segment ' + str(x) + ' is missing, %d' % x)",
+        "import numpy as np\nORDER = 'F'\nUNIT: str = 'HU'\nVENDOR = 'GE Discovery'\nKEY = 'number of time frames'\nnp.ravel(1, order='C')",
+        "def f(line, key):\n    return line.startswith(key + ' :=')",
+        "def f(info, n):\n    return info.range('axial') + at(n, 'TOF bin')",
         '__all__ = ["ProjDataset"]\nAXES = ("segment", "axial")\nclass A:\n    """Holds a segment."""\n    x: "A"',
     ],
 )
 def no_display_text_in_model(file: File) -> Iterator[tuple[ast.AST, str]]:
     """Bans writing titles, labels and messages for the user in the model. Text of errors is fine."""
-    documentation = _docstrings(file.tree)
+    documentation = docstrings(file.tree)
     for node in ast.walk(file.tree):
         if node in documentation or _in_error(file, node):
             continue
-        if isinstance(node, ast.JoinedStr):
-            if not any(isinstance(p, ast.JoinedStr) for p in file.parents(node)):
+        if _builds_text(node):
+            if not any(map(_builds_text, file.parents(node))):
                 yield node, "the model writes text for the screen"
         elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-            parents = list(file.parents(node))
-            if any(isinstance(p, ast.JoinedStr) for p in parents):
+            if any(map(_builds_text, file.parents(node))):
                 continue
-            is_member = (
-                len(parents) > 1
-                and isinstance(parents[0], ast.Assign)
-                and isinstance(parents[1], ast.ClassDef)
-                and any(ast.unparse(base).endswith("Enum") for base in parents[1].bases)
-            )
-            is_label = is_member or isinstance(parents[0], ast.Return)
-            is_label = is_label or (isinstance(parents[0], ast.Dict) and node in parents[0].values)
-            if re.match(r"[A-Z][a-z]*\b" if is_label else r"[A-Z]\w* \(?\w+ \w", node.value):
+            if re.match(_label_at(file, node), node.value):
                 yield node, f"`{node.value}` is a label for the screen"

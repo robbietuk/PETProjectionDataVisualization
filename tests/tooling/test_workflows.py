@@ -249,7 +249,8 @@ case "$1 $2" in
       | map(select(.head.label == \\$q.head and (\\$q.state == \\"all\\" or .state == (\\$q.state // \\"open\\"))
           and (\\$q.base == null or .base.ref == \\$q.base)))
       | $4" <<< "$PULLS" ;;
-  *) echo "$*" >> "$GH_LOG" ;;
+  *) echo "$*" >> "$GH_LOG"
+    if [ "$2" = -X ] && [ -n "$NO_LABEL" ]; then echo "gh: refused (HTTP $NO_LABEL)" >&2; exit 1; fi ;;
 esac
 """
 
@@ -300,6 +301,7 @@ def test_a_workflow_takes_only_its_own_pull_request(tmp_path, name, branch, own)
         "BRANCH": branch,
         "status": "pr_opened",
     }
+    env["NO_LABEL"] = "404"  # the usual case
     r = subprocess.run(["bash", "-e", "-c", step], env=env, check=False, capture_output=True, text=True)
     if name == "agent-readme.yml":
         assert r.returncode == (0 if own else 1), r.stderr
@@ -307,8 +309,13 @@ def test_a_workflow_takes_only_its_own_pull_request(tmp_path, name, branch, own)
         assert not own or summary.read_text(encoding="utf-8").endswith("/pull/85\n")
         return
     assert r.returncode == 0, r.stderr
-    call = log.read_text(encoding="utf-8").splitlines()[0]
-    assert call.startswith("pr edit 85 " if own else f"pr create --head {branch} --base main ")
+    calls = log.read_text(encoding="utf-8").splitlines()
+    if own:
+        # the push before this step replaced the commit that was reviewed
+        assert calls.pop(0) == "api -X DELETE repos/me/repo/issues/85/labels/agent:ready-to-merge"
+    assert calls[0].startswith("pr edit 85 " if own else f"pr create --head {branch} --base main ")
+    r = subprocess.run(["bash", "-e", "-c", step], env={**env, "NO_LABEL": "500"}, check=False, capture_output=True)
+    assert r.returncode == int(own)  # the label must not stay without anyone noticing
 
 
 @needs_workflows
@@ -422,6 +429,64 @@ def test_only_the_review_agent_runs_on_pull_requests_from_forks():
     head, base = (review.split(f"- name: Check out the {what}")[1] for what in ("pull request\n", "base branch"))
     assert head.startswith("        if: env.OWN == 'true'\n")
     assert "ref:" not in base.split("      - name:")[0]
+
+
+@needs_workflows
+@needs_bash
+def test_the_agent_configuration_comes_from_the_default_branch(tmp_path):
+    name, steps = "- name: Take the agent configuration from the default branch\n", []
+    for workflow in ("agent-implement.yml", "agent-pr.yml"):
+        for part in _read(workflow).split(name)[1:]:
+            steps.append(textwrap.dedent(part.split("        run: |\n")[1].split("\n\n")[0]))
+            # nothing of the project runs between this step and the agent
+            assert "pip install" not in part.split("claude-code-action@")[0]
+    assert len(steps) == 3 and len(set(steps)) == 1  # implement, review and fix
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"]
+
+    def commit(files: dict[str, str]) -> None:
+        for file, text in files.items():
+            (tmp_path / file).parent.mkdir(parents=True, exist_ok=True)
+            (tmp_path / file).write_text(text, encoding="utf-8")
+        subprocess.run([*git, "add", "-A", "-f"], cwd=tmp_path, check=True)
+        subprocess.run([*git, "commit", "-q", "--no-gpg-sign", "-m", "x"], cwd=tmp_path, check=True)
+
+    subprocess.run([*git, "init", "-q"], cwd=tmp_path, check=True)
+    main = {"CLAUDE.md": "main", "a b/CLAUDE.md": "main", ".claude/x/s.json": "main", "a.py": "main"}
+    commit(main)
+    subprocess.run([*git, "update-ref", "refs/remotes/origin/main", "HEAD"], cwd=tmp_path, check=True)
+    (tmp_path / "a b" / "CLAUDE.md").unlink()
+    added = ["src/CLAUDE.md", "src/deep/AGENTS.md", "src/.claude/settings.json", ".claude/hook.sh", ".mcp.json"]
+    commit({"CLAUDE.md": "branch", "a.py": "branch", "NOT-CLAUDE.md": "branch"} | dict.fromkeys(added, "branch"))
+    (tmp_path / "d").mkdir()
+    (tmp_path / "d" / "CLAUDE.md").symlink_to("../a.py")
+    subprocess.run(["bash", "-e", "-c", steps[0]], cwd=tmp_path, env={**os.environ, "BASE_REF": "main"}, check=True)
+    left = {
+        p.relative_to(tmp_path).as_posix(): p.read_text(encoding="utf-8")
+        for p in tmp_path.rglob("*")
+        if p.is_file() and ".git" not in p.relative_to(tmp_path).parts
+    }
+    assert left == main | {"a.py": "branch", "NOT-CLAUDE.md": "branch"}
+    # an agent must not start without the project's rules
+    missing = {**os.environ, "BASE_REF": "missing"}
+    assert subprocess.run(["bash", "-e", "-c", steps[0]], cwd=tmp_path, env=missing, check=False).returncode != 0
+
+
+@needs_workflows
+def test_a_job_that_runs_an_agent_uses_no_cache():
+    """What an agent ran could change the cache, and the next agent job would install from it."""
+    agents = [text for path in WORKFLOWS.glob("*.y*ml") if "claude-code-action@" in (text := _read(path.name))]
+    assert len(agents) == 5
+    for text in agents:
+        assert not re.search(r"^ +(?:- )?(?:cache|enable-cache|uses: actions/cache)\b", text, re.MULTILINE)
+
+
+@needs_workflows
+def test_only_the_owners_tag_is_released():
+    plan = _read("release.yml").split("\n  plan:\n")[1].split("    runs-on:")[0]
+    assert " ".join(plan.split("if: >-\n")[1].split()) == (
+        "github.ref == 'refs/heads/main' || (startsWith(github.ref, 'refs/tags/v') && "
+        "github.actor == github.repository_owner && github.triggering_actor == github.repository_owner)"
+    )
 
 
 @needs_workflows
