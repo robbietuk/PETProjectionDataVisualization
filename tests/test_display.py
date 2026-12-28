@@ -73,7 +73,7 @@ def _refusal() -> str:
 
 @needs_xcb
 @pytest.mark.parametrize("display", [DEAD_X11, "not a display"])
-@pytest.mark.parametrize("platform", ["", "xcb"])
+@pytest.mark.parametrize("platform", ["", "xcb", "XCB;"])
 def test_an_x_server_that_does_not_answer_is_an_error(monkeypatch: pytest.MonkeyPatch, display: str, platform: str):
     monkeypatch.setenv("DISPLAY", display)
     monkeypatch.setenv("QT_QPA_PLATFORM", platform)
@@ -118,6 +118,22 @@ def test_a_wayland_socket_that_qt_would_not_try_does_not_count(monkeypatch: pyte
     assert NO_ANSWER in _refusal()
 
 
+@needs_xcb
+@needs_wayland
+@pytest.mark.parametrize(
+    ("platform", "blamed", "other"), [("xcb", "DISPLAY=:4321", "WAYLAND"), ("wayland", "WAYLAND_DISPLAY=gone", ":4321")]
+)
+def test_only_a_display_that_was_tried_is_blamed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, platform: str, blamed: str, other: str
+):
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("DISPLAY", DEAD_X11)
+    monkeypatch.setenv("WAYLAND_DISPLAY", "gone")
+    monkeypatch.setenv("QT_QPA_PLATFORM", platform)
+    message = _refusal()
+    assert blamed in message and other not in message
+
+
 @pytest.mark.parametrize("platform", ["offscreen", "offscreen:size=800x600", "xcb;offscreen", "vnc"])
 def test_a_platform_that_needs_no_display_is_not_checked(monkeypatch: pytest.MonkeyPatch, platform: str):
     monkeypatch.setenv("DISPLAY", DEAD_X11)
@@ -126,28 +142,49 @@ def test_a_platform_that_needs_no_display_is_not_checked(monkeypatch: pytest.Mon
         pass
 
 
-def test_the_connection_stays_open_until_qt_has_its_own(monkeypatch: pytest.MonkeyPatch):
+class _Function:
+    """A C function that notes its call."""
+
+    def __init__(self, calls: list[str], name: str, result: int | None):
+        self.calls, self.name, self.result = calls, name, result
+
+    def __call__(self, *_arguments: object) -> int | None:
+        self.calls.append(self.name)
+        return self.result
+
+
+class _Libraries:
+    """Stands in for libxcb and libwayland-client."""
+
+    def __init__(self, calls: list[str], wayland_answers: bool):
+        self.xcb_connect = _Function(calls, "x11 connect", 1)
+        self.xcb_connection_has_error = _Function(calls, "x11 error?", 0)
+        self.xcb_disconnect = _Function(calls, "x11 disconnect", None)
+        self.wl_display_connect = _Function(calls, "wayland connect", 1 if wayland_answers else None)
+        self.wl_display_disconnect = _Function(calls, "wayland disconnect", None)
+
+
+X11_CALLS = ["x11 connect", "x11 error?", "qt", "x11 disconnect"]
+
+
+@pytest.mark.parametrize(
+    ("name", "wayland_answers", "expected"),
+    [
+        ("DISPLAY", True, X11_CALLS),
+        ("WAYLAND_DISPLAY", True, ["wayland connect", "qt", "wayland disconnect"]),
+        ("WAYLAND_DISPLAY", False, ["wayland connect", *X11_CALLS]),  # Qt goes on to X11 too
+    ],
+)
+def test_the_connection_stays_open_until_qt_has_its_own(
+    monkeypatch: pytest.MonkeyPatch, name: str, wayland_answers: bool, expected: list[str]
+):
     """An X server started with ``-terminate`` quits when its last program disconnects."""
     calls: list[str] = []
-
-    class Function:
-        def __init__(self, name: str, result: int | None):
-            self.name, self.result = name, result
-
-        def __call__(self, *_arguments: object) -> int | None:
-            calls.append(self.name)
-            return self.result
-
-    class Xcb:
-        xcb_connect = Function("connect", 1)
-        xcb_connection_has_error = Function("has_error", 0)
-        xcb_disconnect = Function("disconnect", None)
-
-    monkeypatch.setattr(ctypes, "CDLL", lambda _name: Xcb)
-    monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.setattr(ctypes, "CDLL", lambda _name: _Libraries(calls, wayland_answers))
+    monkeypatch.setenv(name, "0")
     with require_display():
         calls.append("qt")
-    assert calls == ["connect", "has_error", "qt", "disconnect"]
+    assert calls == expected
 
 
 @pytest.mark.parametrize(("name", "value"), [("DISPLAY", ":0"), ("WAYLAND_DISPLAY", "wayland-0")])

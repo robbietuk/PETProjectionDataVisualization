@@ -314,7 +314,7 @@ def require_display() -> Generator[None]:
             "Start it on a computer with a desktop, or connect with 'ssh -X' to show the window on your own screen."
         )
     if requested := os.environ.get("QT_QPA_PLATFORM"):  # such as "wayland;xcb" or "offscreen:size=800x600"
-        platforms = [entry.partition(":")[0].lower() for entry in requested.split(";")]
+        platforms = [entry.partition(":")[0].lower() for entry in requested.split(";") if entry]
     else:
         platforms = ["wayland", "xcb"] if "WAYLAND_DISPLAY" in named or wayland_session else ["xcb"]
     if not all(platform == "xcb" or platform.startswith("wayland") for platform in platforms):
@@ -325,6 +325,10 @@ def require_display() -> Generator[None]:
             if answers:
                 yield
                 return
+    if "xcb" not in platforms and "DISPLAY" in named:
+        named.remove("DISPLAY")  # not tried, so not to blame
+    if platforms == ["xcb"] and "WAYLAND_DISPLAY" in named:
+        named.remove("WAYLAND_DISPLAY")
     values = ", ".join(f"{name}={os.environ[name]}" for name in named or ["XDG_SESSION_TYPE"])
     raise NoDisplayError(
         f"The viewer cannot open a window, because the display does not answer or refuses the connection ({values}). "

@@ -231,8 +231,8 @@ viewer from a terminal.
 Ctrl-C closes the window and raises a `KeyboardInterrupt`, unless your program handles Ctrl-C itself, as `asyncio.run`
 does. While a file is being read, the window closes after that; press Ctrl-C again to stop sooner.
 
-On Linux without a display, such as over SSH or in a notebook on a server, `launch` raises a `RuntimeError` too. So it
-does when the display does not answer, such as one left over from a closed SSH connection.
+On Linux without a display, such as over SSH or in a notebook on a server, `launch` raises a `RuntimeError` too. It
+also raises one when the display does not answer, such as one left over from a closed SSH connection.
 
 In a program with Qt windows of its own, `launch` changes neither their look nor pyqtgraph's settings.
 
