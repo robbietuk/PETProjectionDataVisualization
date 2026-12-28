@@ -51,6 +51,36 @@ def public_names(layer: str, *, members: bool) -> list[str]:
     return sorted(set(found))
 
 
+def _is_a_parameter(file: File, node: ast.AST, name: str) -> bool:
+    functions = (p for p in file.parents(node) if isinstance(p, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)))
+    return any(a.arg == name for f in functions for a in ast.walk(f.args) if isinstance(a, ast.arg))
+
+
+def names_below(file: File, package: str) -> Iterator[tuple[ast.expr, str]]:
+    """What a file uses of ``package``, in any spelling: ``linalg.norm`` for ``np.linalg.norm``. Only the longest name
+    of each, and not what a class of it does (``x.min()``)."""
+    names = dict[str, str]()  # in this file -> below the package
+    for node in ast.walk(file.tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name.partition(".")[0] == package:
+                    names[alias.asname or package] = alias.name.partition(".")[2] if alias.asname else ""
+        elif isinstance(node, ast.ImportFrom) and not node.level and (node.module or "").partition(".")[0] == package:
+            below = (node.module or "").partition(".")[2]
+            names.update({a.asname or a.name: f"{below}.{a.name}".strip(".") for a in node.names})
+    for node in ast.walk(file.tree):
+        if not isinstance(node, (ast.Name, ast.Attribute)) or isinstance(next(file.parents(node)), ast.Attribute):
+            continue
+        root, _, rest = ast.unparse(node).partition(".")
+        if (
+            root in names
+            and not _is_a_parameter(file, node, root)
+            and re.fullmatch(r"[\w.]*", rest)
+            and (name := f"{names[root]}.{rest}".strip("."))
+        ):
+            yield node, name
+
+
 def _names_a_view_model(annotation: ast.AST | None) -> bool:
     """Whether an annotation says ``...ViewModel``, also in quotes, in a union or with a module in front."""
     for node in ast.walk(annotation) if annotation is not None else ():

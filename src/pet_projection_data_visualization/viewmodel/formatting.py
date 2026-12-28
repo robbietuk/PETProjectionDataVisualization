@@ -9,7 +9,7 @@ import os
 import re
 import textwrap
 from pathlib import Path
-from urllib.parse import unquote  # guardlint: ignore[python/no-io-in-viewmodel] only changes text, opens nothing
+from urllib.parse import unquote
 
 from ..model import (
     ARRAY_FILE_TYPES,
