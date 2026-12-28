@@ -38,6 +38,7 @@ from ..viewmodel.scanner_card import SCANNER_TITLE
 from ..viewmodel.scanner_picture import colour_image
 from . import components as ui
 from ._compat import override
+from .chips import ChipRow
 from .elevation import ShadowedSplitter
 from .folding import FoldingPanel
 from .keys import BACK_KEY, LOCK_KEY, key_name
@@ -182,9 +183,9 @@ class ProjectionDataPane(QtWidgets.QWidget):
         col.setSpacing(8)
         header = QtWidgets.QHBoxLayout()
         header.setSpacing(GAP)
-        self.title_label = ui.ElidedLabel("")  # a long title is elided; the chips keep their size
+        self.title_label = ui.YieldingLabel("")  # a long title is elided before the chips are
         self.title_label.setObjectName("Title")
-        self.chips = ui.ChipRow()
+        self.chips = ChipRow()
         header.addWidget(self.title_label, 1)
         header.addWidget(self.chips)
         header.setContentsMargins(0, 0, GUTTER, 0)

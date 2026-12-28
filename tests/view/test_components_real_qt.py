@@ -13,6 +13,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from helpers import need, without_garbage_collection
 from pet_projection_data_visualization.view import components as ui
+from pet_projection_data_visualization.view.chips import Chip, ChipRow
 from pet_projection_data_visualization.view.label_text import ZERO_WIDTH_SPACE, as_plain_text, breakable
 from pet_projection_data_visualization.view.styling import apply_theme, theme_colours
 from pet_projection_data_visualization.view.theme import CHIP_HEIGHT, DARK, LIGHT, SHADOW_ALPHA
@@ -70,7 +71,7 @@ def test_combo_activation_emits_the_value(app: QtWidgets.QApplication):
 
 
 def test_chip_row_grows_shrinks_and_reuses_widgets(app: QtWidgets.QApplication):
-    row = ui.ChipRow()
+    row = ChipRow()
     row.set_chips(["a", "b", "c"])
     assert row.texts() == ["a", "b", "c"]
     first = row._chips[0]
@@ -248,7 +249,7 @@ def _settle(app: QtWidgets.QApplication, widget):
 
 @pytest.mark.parametrize("text", ["axial 11", "Sinogram segment -12, axial 140, TOF bin 33 of 33 (Sum)"])
 def test_chip_is_never_smaller_than_its_text(app: QtWidgets.QApplication, text):
-    chip = ui.Chip(text)
+    chip = Chip(text)
     apply_theme(chip, DARK)
     _settle(app, chip)
     metrics = chip.label.fontMetrics()
@@ -263,8 +264,8 @@ def test_chip_row_keeps_its_size_beside_a_long_title(app: QtWidgets.QApplication
     header = QtWidgets.QWidget()
     apply_theme(header, DARK)
     row = QtWidgets.QHBoxLayout(header)
-    title = ui.ElidedLabel("a very long data set title " * 8)
-    chips = ui.ChipRow()
+    title = ui.YieldingLabel("a very long data set title " * 8)
+    chips = ChipRow()
     chips.set_chips(["Sinogram", "segment 0", "axial 11", "TOF bin 4"])
     row.addWidget(title, 1)
     row.addWidget(chips)
@@ -275,6 +276,28 @@ def test_chip_row_keeps_its_size_beside_a_long_title(app: QtWidgets.QApplication
         assert chip.label.width() >= chip.label.fontMetrics().horizontalAdvance(chip.label.text())
     assert title.is_elided() and title.toolTip() == title.text()
     header.close()
+
+
+def test_only_the_longest_chips_are_shortened_when_they_do_not_fit(app: QtWidgets.QApplication):
+    row = ChipRow()
+    apply_theme(row, DARK)
+    long = "Levels locked 0.123 - 1.23e+03"
+    row.set_chips(["Sinogram", long, "TOF bin 4"])
+    _settle(app, row)
+    whole = row.sizeHint().width()
+    assert row.minimumSizeHint().width() < whole - 50
+    row.resize(whole, 30)
+    _settle(app, row)
+    assert not any(chip.label.is_elided() for chip in row._chips)
+    row.resize(whole - 50, 30)
+    _settle(app, row)
+    assert [chip.label.is_elided() for chip in row._chips] == [False, True, False]
+    assert row._chips[1].label.toolTip() == long and row.texts()[1] == long
+    assert row._chips[-1].geometry().right() < row.width()
+    row.set_chips(["Sinogram", "short"])
+    _settle(app, row)
+    assert not any(chip.label.is_elided() for chip in row._chips)
+    row.close()
 
 
 def test_elided_label_keeps_its_text_and_only_elides_when_short_of_space(app: QtWidgets.QApplication):

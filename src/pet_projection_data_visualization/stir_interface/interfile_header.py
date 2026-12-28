@@ -110,6 +110,15 @@ def _lines(text: str) -> list[str]:
     return [_expand(line) for line in lines]
 
 
+def _never_ends(text: str, lines: list[str]) -> bool:
+    """Does STIR's ``read_line`` go on for ever? It does if the file ends in a backslash, without a newline after it:
+    it then adds the last line again and again. STIR does not read beyond the end of the header.
+    (Built with Microsoft's compiler it stops, but such a header is probably cut off there too.)"""
+    if not text.rpartition("\n")[2].removesuffix("\r").endswith("\\"):
+        return False
+    return all(_keyword(line) != "end of interfile" for line in lines[1:-1])  # the last one is the endless line
+
+
 def _parse(lines: list[str]) -> dict[str, str]:
     """The header's ``keyword := value`` lines. The last line of a keyword counts, and a line without a value
     does not."""
@@ -231,6 +240,7 @@ class InterfileHeader:
     missing_matrix_sizes: tuple[int, ...]  # the axes, counted from 1
     skipped_offset: int  # see ``_skipped_offset``
     scaling_factors: tuple[float, ...]  # of the first data set
+    never_ends: bool  # see ``_never_ends``
 
     @classmethod
     def read(cls, filename: str) -> InterfileHeader | None:
@@ -251,6 +261,7 @@ class InterfileHeader:
             _missing_matrix_sizes(lines),
             _skipped_offset(lines),
             _scaling_factors(lines),
+            _never_ends(text, lines),
         )
 
     @property
@@ -306,6 +317,14 @@ class InterfileHeader:
                 f"the path of {_shown(self.path.name)} or its data file is {size:,} bytes long, and STIR can only read "
                 f"up to {MAX_PATH_BYTES}. Move the files to a folder with a shorter path, or give the data file a "
                 f"shorter name, also in the '{_DATA_FILE}' line of the header"
+            )
+
+    def refuse_endless_line(self) -> None:
+        """Raises ``HeaderMismatchError`` if STIR would never finish reading the header, and use up all memory."""
+        if self.never_ends:
+            raise HeaderMismatchError(
+                f"the header {_shown(self.path.name)} ends in a backslash, which says that the line goes on. The end of "
+                "the header may be missing. If it is complete, remove the backslash"
             )
 
     def refuse_compressed(self) -> None:
