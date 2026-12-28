@@ -25,7 +25,18 @@ KEEPS_MEMORY = frozenset(
         "atleast_3d",
         "broadcast_to",
         "cast",
+        "expand_dims",
+        "flip",
+        "fliplr",
+        "flipud",
         "memoryview",
+        "moveaxis",
+        "ravel",
+        "reshape",
+        "rot90",
+        "squeeze",
+        "swapaxes",
+        "transpose",
     ]
 )
 PART_OF_MEMORY = frozenset(

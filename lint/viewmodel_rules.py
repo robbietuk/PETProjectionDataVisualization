@@ -552,6 +552,8 @@ class _ModelArrays(LocalValues):
                 return self.has(one)
             case ast.Call(func=called, args=given):
                 name = _last(called) if isinstance(called, (ast.Name, ast.Attribute)) else ""
+                if isinstance(called, ast.Attribute) and name == "astype" and self.has(called.value):
+                    return any(k.arg == "copy" and ast.unparse(k.value) == "False" for k in node.keywords)
                 if isinstance(called, ast.Attribute) and name in PART_OF_MEMORY and self.has(called.value):
                     return True
                 return (name in KEEPS_MEMORY or _KEEPS.fullmatch(ast.unparse(called)) is not None) and any(
@@ -729,6 +731,9 @@ def _given_back(function: ast.AST) -> Iterator[ast.expr]:
                 "self._values = data.slice(sel).data\n    def later(self):\n        self.values = self._values",
                 "self.values = (data.slice(sel).data, 1)",
                 "return data.slice(sel).data[0]",
+                "self.values = data.slice(sel).data.astype(np.float32, copy=False)",
+                "self.values = np.flipud(data.slice(sel).data)",
+                "self.tables['a'] = data.slice(sel).data",
             )
         ),
         (
@@ -849,7 +854,8 @@ def no_model_through_viewmodel(file: File) -> Iterator[tuple[ast.stmt, str]]:
         values = list(_given_back(function))
         if _says_little(function.returns, types) and any(map(objects.has, values)):
             add(function, name, "an object")
-        if any(map(arrays.has, values)):
+        is_number = function.returns is not None and ast.unparse(function.returns) in {"bool", "float", "int", "str"}
+        if not is_number and any(map(arrays.has, values)):
             add(function, name, "an array")
 
     def add_values(body: list[ast.stmt], owner: str) -> None:
@@ -896,6 +902,58 @@ def no_model_through_viewmodel(file: File) -> Iterator[tuple[ast.stmt, str]]:
                     for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
                         for what, holds in (("an object", objects), ("an array", arrays)):
                             for one in holds.given(target, node.value):
-                                if isinstance(one, ast.Attribute):
-                                    add(node, f"{owner.name}.{ast.unparse(one).removeprefix('self.')}", what)
+                                kept = one.value if isinstance(one, ast.Subscript) else one  # self.rows[name] = ...
+                                if isinstance(kept, ast.Attribute):
+                                    add(node, f"{owner.name}.{ast.unparse(kept).removeprefix('self.')}", what)
     yield from found.values()
+
+
+def _array_fields(owner: ast.ClassDef, types: _Types) -> Iterator[ast.AnnAssign]:
+    """The public fields of a class that are arrays, or a tuple or a list of them."""
+    for field in owner.body:
+        if isinstance(field, ast.AnnAssign) and not ast.unparse(field.target).startswith("_"):
+            parts = {types.plain(part) for part in _parts(field.annotation) if isinstance(part, ast.expr)}
+            names = {_last(n) for p in parts for n in _parts(p) if isinstance(n, (ast.Name, ast.Attribute))}
+            if names & {"NDArray", "ndarray"}:
+                yield field
+
+
+@file_rule(
+    help="Give it a `__post_init__` with `make_read_only(self, data=self.data)` (viewmodel/read_only.py). The array may be "
+    "the data set's own, and the view could change it.",
+    bad=[
+        "@dataclass(frozen=True)\nclass Shown:\n    data: np.ndarray",
+        "Points = npt.NDArray[np.float64]\n@dataclass\nclass Shown:\n    points: tuple[Points, ...] = ()",
+        "class Shown(NamedTuple):\n    data: npt.NDArray[np.float32] | None",
+        (
+            "@dataclasses.dataclass(frozen=True)\nclass Shown:\n    data: 'np.ndarray'\n    lit: np.ndarray\n"
+            "    def __post_init__(self):\n        make_read_only(self, lit=self.lit)"
+        ),
+    ],
+    good=[
+        (
+            "@dataclass(frozen=True)\nclass Shown:\n    data: np.ndarray\n    fills: tuple[np.ndarray, ...]\n    name: str\n"
+            "    def __post_init__(self):\n        make_read_only(self, data=self.data)\n"
+            "        object.__setattr__(self, 'fills', tuple(map(read_only, self.fills)))"
+        ),
+        "@dataclass\nclass _Rendered:\n    data: np.ndarray",
+        "@dataclass\nclass Shown:\n    x: tuple[float, ...]\n    _data: np.ndarray",
+        "class Shown:\n    def of(self, data: np.ndarray) -> np.ndarray: ...",
+    ],
+)
+def shown_arrays_are_read_only(file: File) -> Iterator[tuple[ast.stmt, str]]:
+    """Bans a public dataclass or named tuple of a view model with an array that the view could write to."""
+    types = _Types(file.tree, _CLASSES)
+    for owner in (node for node in ast.walk(file.tree) if isinstance(node, ast.ClassDef)):
+        is_data = any(re.match(r"([\w.]*\.)?dataclass\b", ast.unparse(d)) for d in owner.decorator_list)
+        if owner.name.startswith("_") or not (is_data or "NamedTuple" in _bases(owner)):
+            continue
+        made = [n for m in owner.body if isinstance(m, _Function) and m.name == "__post_init__" for n in ast.walk(m)]
+        calls = [node for node in made if isinstance(node, ast.Call)]
+        protected = {k.arg for call in calls if _last(call.func) == "make_read_only" for k in call.keywords}
+        protected |= {
+            a.value for c in calls if _last(c.func) == "__setattr__" for a in c.args if isinstance(a, ast.Constant)
+        }
+        for field in _array_fields(owner, types):
+            if (name := ast.unparse(field.target)) not in protected:
+                yield field, f"the view could change the array `{owner.name}.{name}`"

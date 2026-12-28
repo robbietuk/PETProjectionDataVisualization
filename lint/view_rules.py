@@ -70,7 +70,9 @@ _ALWAYS = [
     "PySide6.QtGui.QIcon.addFile",
     "PySide6.QtGui.QPdfWriter.addFileAttachment",
     "PySide6.QtGui.QRawFont",
+    "PySide6.QtWidgets.QFileDialog.saveFileContent",
     "PySide6.QtWidgets.QFileSystemModel",
+    "pyqtgraph.GraphicsScene.GraphicsScene.GraphicsScene.showExportDialog",
     "pyqtgraph.ImageItem.save",
     "pyqtgraph.ImageView.export",
     "pyqtgraph.PlotItem.writeCsv",
@@ -87,7 +89,9 @@ _NAMES_OF_FILES = ["builtins.str", "os.PathLike"]
 
 def _uses_a_file(file: File, use: Use) -> bool:
     if use.name in _FROM_A_NAME:
-        return any(set(_NAMES_OF_FILES) & set(a.classes) for a in use.arguments[:1])
+        # ":/icon.svg" is in the program itself
+        given = [a for a in use.arguments[:1] if not re.match(r"""['"]:/""", a.text)]
+        return any(set(_NAMES_OF_FILES) & set(a.classes) for a in given)
     if not use.is_call:  # passed on, as in `button.clicked.connect(picture.save)`, but not `QImageWriter.supported...`
         return not (only_names_a_type(file, use) or isinstance(next(file.parents(use)), ast.Attribute))
     if use.name in _IN_MEMORY_WITH_A_DEVICE:
@@ -122,6 +126,8 @@ def _uses_a_file(file: File, use: Use) -> bool:
         "from pyqtgraph.exporters import SVGExporter\ndef f(plot, x):\n    SVGExporter(plot).export(toBytes=x)",
         "from pyqtgraph.exporters import CSVExporter\ndef f(plot):\n    CSVExporter(plot).export('a.csv')",
         "import pyqtgraph as pg\ndef f(item: pg.ImageItem):\n    item.save('a.png')",
+        "from pyqtgraph.exporters import ImageExporter\ndef f(plot):\n    ImageExporter(plot).export(toBytes=True).save('a')",
+        "from PySide6 import QtWidgets\nQtWidgets.QFileDialog.saveFileContent(b'1', 'a.svg')",
     ],
     good=[
         "from PySide6 import QtCore, QtGui\nQtGui.QImageWriter(QtCore.QBuffer(), QtCore.QByteArray(b'png'))",
@@ -129,16 +135,21 @@ def _uses_a_file(file: File, use: Use) -> bool:
         "from PySide6 import QtGui\nQtGui.QImageWriter.supportedImageFormats()",
         "from PySide6 import QtGui\nQtGui.QImage(b'1234', 1, 1, 4, QtGui.QImage.Format.Format_ARGB32).copy()",
         "from PySide6 import QtCore, QtGui\nQtGui.QIcon(QtGui.QPixmap(QtCore.QSize(8, 8)))",
+        "from PySide6.QtGui import QIcon\nQIcon(':/icons/save.svg')",
         "from PySide6 import QtGui\ndef f(painter: QtGui.QPainter, vm):\n    painter.save()\n    vm.save()",
         "from PySide6 import QtGui\ndef f(reader: QtGui.QImageReader | None) -> QtGui.QPdfWriter: ...",
         "from pyqtgraph.exporters import ImageExporter\ndef f(plot):\n    return ImageExporter(plot).export(toBytes=True)",
     ],
 )
-def no_picture_files_in_view(file: File) -> Iterator[tuple[Use, str]]:
+def no_picture_files_in_view(file: File) -> Iterator[tuple[Use | ast.AST, str]]:
     """Bans reading and writing files with the picture, text and font classes of Qt and pyqtgraph in the view."""
     for use in file.uses:
         if _uses_a_file(file, use):
             yield use, f"`{use.text}` reads or writes a file"
+    for node in ast.walk(file.tree):  # what `export` gives has no known type
+        match node:
+            case ast.Call(func=ast.Attribute(value=ast.Call(func=ast.Attribute(attr="export")), attr="save")):
+                yield node, "`export(...).save` writes a file"
 
 
 # ---- what belongs to the view model -----------------------------------------------------------------------------
@@ -181,10 +192,50 @@ class _ViewModelObjects(LocalValues):
     """Which expressions of a file are an object that belongs to a view model, such as ``im.data`` after
     ``im = self.vm.image``. Not what is worked out from one, or a copy."""
 
+    COUNTS_IF_REUSED = True  # `_is_replaced` goes by the order of the statements
+
     def __init__(self, file: File) -> None:
         self._members = {file.node(use) for use in file.uses if use.certain and not use.is_call}
         self._view_models = view_models(file.tree)
+        self._given = dict[str, list[tuple[ast.stmt | ast.expr, ast.expr | None]]]()  # by name, in order
+        for node in ast.walk(file.tree):
+            pairs: list[tuple[ast.expr, ast.expr]] = []
+            if isinstance(node, ast.Assign):
+                pairs = [(target, node.value) for target in node.targets]
+            elif isinstance(node, (ast.AnnAssign, ast.NamedExpr)) and node.value is not None:
+                pairs = [(node.target, node.value)]
+            elif isinstance(node, ast.For):
+                pairs = [(node.target, node.iter)]
+            for target, value in pairs:
+                if isinstance(target, ast.Name):
+                    self._given.setdefault(target.id, []).append((node, value))
+                else:
+                    for one in (
+                        n for n in ast.walk(target) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
+                    ):
+                        self._given.setdefault(one.id, []).append((node, None))
+        for given in self._given.values():
+            given.sort(key=lambda one: (one[0].lineno, one[0].col_offset))
         super().__init__(file)
+
+    def _is_replaced(self, name: ast.Name) -> bool:
+        """Whether something else was surely given to ``name`` before this use: ``data = data.copy()``."""
+        replaced = False
+        around = set(self._file.parents(name))
+        for node, value in self._given.get(name.id, ()):
+            if self._scope[node] is not self._scope[name]:
+                continue
+            body = node.body[0] if isinstance(node, ast.For) else node
+            is_before = (
+                (body.lineno, body.col_offset) if isinstance(node, ast.For) else (node.end_lineno, node.end_col_offset)
+            )
+            if is_before > (name.lineno, name.col_offset):
+                break
+            if value is None or isinstance(value, ast.Constant) or self.has(value):
+                replaced = False
+            elif next(self._file.parents(node)) in around:  # not in a branch that may not have run
+                replaced = True
+        return replaced
 
     def is_view_model(self, node: ast.expr) -> bool:
         """Whether ``node`` is the view model itself, whose methods are commands."""
@@ -196,13 +247,15 @@ class _ViewModelObjects(LocalValues):
         )
 
     def has(self, node: ast.AST) -> bool:
+        if isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Compare):  # data[data > 0] is a copy
+            return False
         if node in self._members or (
             isinstance(node, ast.expr) and is_reached_from_view_model(node, *self._view_models)
         ):
             return True
         match node:
             case ast.Name():
-                return self.is_known(node)
+                return self.is_known(node) and not self._is_replaced(node)
             case ast.Attribute(value=inner) | ast.Subscript(value=inner) | ast.Starred(value=inner):
                 return self.has(inner)
             case ast.NamedExpr(value=inner):
@@ -243,6 +296,10 @@ _WAYS_TO_HOLD = [
     "data = vm.image.data[1:]\n    {data}",
     "data = vm.image.data.reshape(-1)\n    {data}",
     "data = vm.image.data\n    def inner():\n        {data}",
+    "data = vm.image.data\n    {data}\n    for data in range(3):\n        print(data)",
+    "data = vm.image.data\n    {data}\n    data = data.copy()",
+    "data = np.zeros(3)\n    if vm.image:\n        data = vm.image.data\n    {data}",
+    "data = vm.image.data\n    if vm.playing:\n        data = data.copy()\n    {data}",
 ]
 _COPIES = [
     "data = vm.image.data.copy()\n    {data}",
@@ -250,6 +307,8 @@ _COPIES = [
     "data = vm.image.data\n    data = data.copy()\n    {data}",
     "data = vm.image.data * 2\n    {data}",
     "data = np.zeros(vm.image.width)\n    {data}",
+    "data = vm.image.data\n    print(data)\n    for data in ([1], [2]):\n        {data}",
+    "data = vm.image.data[vm.image.data > 0]\n    {data}",
     "one = vm.image.data\n    def inner(one):\n        {one}",
 ]
 

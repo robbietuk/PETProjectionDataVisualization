@@ -18,32 +18,16 @@ _COLOUR_IN_TEXT = re.compile(
     re.IGNORECASE,
 )
 # where Qt and pyqtgraph take a colour, also as a name, a number or a tuple: QColor, mkPen, setSymbolBrush, ...
-_COLOUR_CALL = re.compile(r"(?:Color|Pen|Brush|ColorAt|setBackground|setRgb|from(?:Rgb|Hsv|Hsl)\w*)$")
+_COLOUR_CALL = re.compile(r"(?:Color|Pen|Brush|ColorAt|setBackground|setRgbF?|from(?:Rgb|Hsv|Hsl)\w*)$")
 # an argument, a variable, an attribute or a key that holds one: pen=, LINE_COLOUR
-_COLOUR_NAME = re.compile(r"(?:colou?r|pen|brush|background|foreground)\d*$", re.IGNORECASE)
-# These say it anywhere. Not "grey": that is a colour map here.
-_COLOUR_WORDS = frozenset(
-    [
-        "black",
-        "blue",
-        "brown",
-        "cyan",
-        "gold",
-        "green",
-        "lime",
-        "magenta",
-        "navy",
-        "orange",
-        "pink",
-        "purple",
-        "red",
-        "silver",
-        "teal",
-        "violet",
-        "white",
-        "yellow",
-    ]
-)
+_COLOUR_NAME = re.compile(r"(?:colou?rs?|pens?|brush(?:es)?|background|foreground)\d*$", re.IGNORECASE)
+_COLOUR_WORD = re.compile(
+    r"(?:dark|light|medium|deep|pale)?"
+    r"(?:black|blue|brown|crimson|cyan|gold|green|indigo|lime|magenta|maroon|navy|orange|pink|purple|red|silver|teal"
+    r"|turquoise|violet|white|yellow)"
+)  # says it anywhere. Not "grey": that is a colour map here
+_COLOUR_AFTER_NAME = re.compile(rf"{_COLOUR_WORD.pattern}|(?:dark|light)?gr[ae]y|[rgbcmykw]", re.IGNORECASE)
+_OTHER_NUMBERS = re.compile(r"(?:bounds?|levels?|limits?|margins?|ranges?|shape|size)$", re.IGNORECASE)
 
 
 def _is_literal(node: ast.expr) -> bool:
@@ -92,26 +76,43 @@ def _named_values(node: ast.AST) -> Iterator[tuple[str, ast.expr]]:
         yield from ((a.arg, d) for a, d in zip(node.kwonlyargs, node.kw_defaults, strict=True) if d is not None)
 
 
-def _holds_a_colour(node: ast.AST) -> bool:
+def _is_colour_for(name: str, value: ast.expr) -> bool:
+    """Whether ``value`` is a colour, given to something called ``name``. A `background` can also be counts."""
+    if isinstance(value, ast.IfExp):
+        return _is_colour_for(name, value.body) or _is_colour_for(name, value.orelse)
+    if isinstance(value, ast.Constant) and isinstance(value.value, str):
+        return _COLOUR_AFTER_NAME.fullmatch(value.value) is not None
+    if isinstance(value, (ast.Tuple, ast.List)):
+        return _is_literal(value)
+    return re.search("colou?r", name, re.IGNORECASE) is not None and _is_literal(value)
+
+
+def _colours(file: File, node: ast.AST) -> Iterator[ast.AST]:
+    """The colours that stand in ``node`` itself."""
     if isinstance(node, ast.JoinedStr):
         text = "".join(str(v.value) if isinstance(v, ast.Constant) else "{}" for v in node.values)
-        return _COLOUR_IN_TEXT.search(text) is not None
-    if isinstance(node, ast.Constant):
-        return isinstance(node.value, str) and (
-            _COLOUR_IN_TEXT.search(node.value) is not None or node.value.lower() in _COLOUR_WORDS
-        )
-    if isinstance(node, (ast.Tuple, ast.List)):
-        return _is_rgb(node)
-    if isinstance(node, ast.Attribute):
+        if _COLOUR_IN_TEXT.search(text) is not None:
+            yield node
+    elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+        if _COLOUR_IN_TEXT.search(node.value) or _COLOUR_WORD.fullmatch(node.value.lower()):
+            yield node
+    elif isinstance(node, (ast.Tuple, ast.List)):
+        names = [name for name, value in _named_values(next(file.parents(node))) if value is node]
+        if _is_rgb(node) and not any(map(_OTHER_NUMBERS.search, names)):
+            yield node
+    elif isinstance(node, ast.Attribute):
         group = node.value.attr if isinstance(node.value, ast.Attribute) else ""
-        return group in {"GlobalColor", "QColorConstants"} and node.attr.lower() != "transparent"
-    if isinstance(node, ast.Call):
+        if group in {"GlobalColor", "QColorConstants"} and node.attr.lower() != "transparent":
+            yield node
+    elif isinstance(node, ast.Call):
         name = _last_name(node.func)
         # these may take a role or a position first; what follows the colour elsewhere is a width or the like
         given = node.args[-1:] if name in {"setColor", "setColorAt"} else node.args[:1]
-        if _COLOUR_CALL.search(name) is not None and any(map(_is_literal, given)):
-            return True
-    return any(_COLOUR_NAME.search(name) is not None and _is_literal(value) for name, value in _named_values(node))
+        if _COLOUR_CALL.search(name) is not None:
+            yield from filter(_is_literal, given)
+    for name, value in _named_values(node):
+        if _COLOUR_NAME.search(name) is not None and _is_colour_for(name, value):
+            yield value
 
 
 @file_rule(
@@ -150,6 +151,8 @@ def _holds_a_colour(node: ast.AST) -> bool:
         "x = {'color': (0, 0, 0)}",
         "def f(x, colour='grey'): ...",
         "def f(*, pen=(1, 2, 3)): ...",
+        "LINE_COLOURS = ('r', 'g')",
+        "MARKER = 'crimson'\nself.edge = 'darkred'",
     ],
     good=[
         "'See #103 and #ff0000.'  # not #ff0000",
@@ -167,16 +170,15 @@ def _holds_a_colour(node: ast.AST) -> bool:
         "COLORMAPS = ('viridis', 'grey')\ncolormap = 'grey'",
         "shape = (64, 64, 32)\nx = (1, 2, 255, 7, 8)\ny = (256, 255, 0)",
         "x = 'issue #12'\ny = 'a red line'",
+        "class A:\n    background: float = 0.0\nestimate(background=1.5)\nbackground = 'subtract'",
+        "LIMITS = (0, 255, 0)\nLABELS = {'background': 'Background', 'colour': 'Colour'}",
         "colour = p.accent\ncolours = {}\ndef f(colour=None, pen=''): ...",
     ],
 )
 def no_fixed_colour(file: File) -> Iterator[tuple[ast.AST, str]]:
     """Bans colours that are written in the code instead of taken from the palette."""
     documentation = docstrings(file.tree)
-    found = {n for n in ast.walk(file.tree) if n not in documentation and _holds_a_colour(n)}
+    found = {one for node in ast.walk(file.tree) if node not in documentation for one in _colours(file, node)}
     for node in found:
-        if any(parent in found for parent in file.parents(node)):
-            continue  # reported once, for the outer one
-        if isinstance(node, ast.arguments):
-            node = next(file.parents(node))
-        yield node, "a colour is written here"
+        if not any(parent in found for parent in file.parents(node)):  # else reported with the outer one
+            yield node, f"`{ast.unparse(node)}` is a colour"

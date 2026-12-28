@@ -613,7 +613,8 @@ def _builds_text(node: ast.AST) -> bool:
         sides = [n.value for n in (node.left, node.right) if isinstance(n, ast.Constant) and isinstance(n.value, str)]
         if isinstance(node.op, ast.Mod):
             return isinstance(node.left, ast.Constant) and isinstance(node.left.value, str)
-        return isinstance(node.op, ast.Add) and any(" " in side for side in sides)  # not name + ".hs"
+        # not name + ".hs", and not key + " :="
+        return isinstance(node.op, ast.Add) and any(re.search(r" .*[A-Za-z]|[A-Za-z].* ", side) for side in sides)
     if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "format":
         return isinstance(node.func.value, ast.Constant)
     is_format = isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "format"
@@ -622,19 +623,32 @@ def _builds_text(node: ast.AST) -> bool:
 
 def _label_at(file: File, node: ast.Constant) -> str:
     """The expression for what counts as a label where ``node`` stands."""
+    inner: ast.AST = node
     around, *outer = file.parents(node)
-    in_class = outer and isinstance(outer[0], ast.ClassDef)
-    is_member = in_class and any(ast.unparse(base).endswith("Enum") for base in outer[0].bases)
+    while isinstance(around, ast.IfExp) and inner is not around.test:
+        inner, (around, *outer) = around, outer
+    is_member = (
+        bool(outer)
+        and isinstance(outer[0], ast.ClassDef)
+        and any(ast.unparse(base).endswith("Enum") for base in outer[0].bases)
+    )
     if isinstance(around, ast.Return) or (isinstance(around, ast.Assign) and is_member):
         return _LABEL
-    if isinstance(around, ast.Dict) and node in around.values:
+    if isinstance(around, ast.Dict) and inner in around.values:
         return _LABEL
-    if isinstance(around, (ast.Assign, ast.AnnAssign, ast.keyword)) and node is around.value:
-        return rf"{_LABEL}|\w+( \w+){{2}}"  # also a sentence, but not `NOT_CYLINDRICAL = "not cylindrical"`
-    return r"[A-Z]\w* \(?\w+ \w"
+    name = ""
+    if isinstance(around, ast.keyword):
+        name = around.arg or ""
+    elif isinstance(around, (ast.Assign, ast.AnnAssign)) and inner is around.value:
+        name = ast.unparse(around.targets[0] if isinstance(around, ast.Assign) else around.target)
+    if _FOR_TEXT.search(name):
+        return rf"{_LABEL}|\w+( \w+){{2}}"
+    return rf"{_PHRASE}|\w+( \w+){{4}}" if name else r"[A-Z]\w* \(?\w+ \w"  # not "number of time frames"
 
 
-_LABEL = r"([A-Z][a-z]*|[A-Z]+)\b"
+_PHRASE = r"[A-Z]\w* \(?\w"
+_LABEL = rf"[A-Z][a-z]*\b|{_PHRASE}"
+_FOR_TEXT = re.compile(r"(title|label|text|description|caption|heading|note|tip|message)s?$", re.IGNORECASE)
 
 
 @file_rule(
@@ -651,6 +665,10 @@ _LABEL = r"([A-Z][a-z]*|[A-Z]+)\b"
         "class A:\n    def f(self):\n        self.note = 'no counts in this slice'",
         "def f():\n    return 'TOF bin'",
         "x = f(title='TOF profile')",
+        "GE = 'GEHDF5 (read with STIR)'",
+        "FileType('.h5', description='RDF9 (read with STIR)')",
+        "x = f(label='Segment')",
+        "def f(x):\n    return 'Sinogram' if x else 'Viewgram'",
         "def f(s):\n    return 'Segment ' + str(s)",
         "def f(x):\n    return str(x) + ' counts'",
         "def f(x):\n    return '%.2f MBq' % x",
@@ -668,6 +686,8 @@ _LABEL = r"([A-Z][a-z]*|[A-Z]+)\b"
         "from typing import TypeVar\nK = TypeVar('K')\nNAN = float('nan')\nSUFFIX = '.hs'\nKIND = 'not cylindrical'",
         "def f(name, x, spec):\n    path = name + '.hs'\n    return path, x % 2, 7 + x, name.format(x)",
         "def f(x):\n    raise ValueError('segment ' + str(x) + ' is missing, %d' % x)",
+        "import numpy as np\nORDER = 'F'\nUNIT: str = 'HU'\nVENDOR = 'Siemens'\nKEY = 'number of time frames'\nnp.ravel(1, order='C')",
+        "def f(line, key):\n    return line.startswith(key + ' :=')",
         "def f(info, n):\n    return info.range('axial') + at(n, 'TOF bin')",
         '__all__ = ["ProjDataset"]\nAXES = ("segment", "axial")\nclass A:\n    """Holds a segment."""\n    x: "A"',
     ],

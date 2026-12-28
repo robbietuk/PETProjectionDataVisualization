@@ -167,7 +167,7 @@ hides an error, or a suppression with no reason. It runs as a pre-commit hook wi
 own, which are in `lint/`: `rules.py`; `mvvm_rules.py` for the boundary between model, view model and view;
 `viewmodel_rules.py`, which keeps objects and arrays of the model from the view; `view_rules.py`, which keeps picture files
 and changes to the view model's objects out of the view; `view_data_rules.py`, which keeps calculations and number formats
-out of it; and `colour_rules.py`, which keeps every colour in `view/theme.py`. The settings are in `guardlint.toml`.
+out of it; and `colour_rules.py`, which finds colours outside `view/theme.py`. The settings are in `guardlint.toml`.
 
 ```sh
 pre-commit run guardlint --all-files                # the check, and each rule on its own examples
@@ -192,7 +192,8 @@ guardlint baseline                                  # take fixed findings out of
 - A rule that lists what is forbidden says nothing about what nobody thought of. List what is allowed where you can, and
   otherwise try many ways to write each violation, as `_WAYS_TO_HOLD` in `lint/view_rules.py` does, not only the reported one.
 - `view-calls-commands` does not follow an array through an attribute of a widget or a call of another function, unless its
-  type is known. So make the arrays of what the view gets read-only, with `make_read_only` (`viewmodel/read_only.py`).
+  type is known. So the arrays of what the view gets are read-only: `shown-arrays-are-read-only` asks for
+  `make_read_only` (`viewmodel/read_only.py`) in each public dataclass that has one.
 - A review comment that keeps coming back can become a rule in `lint/rules.py`, with a bad and a good example.
 
 ## Pull requests
