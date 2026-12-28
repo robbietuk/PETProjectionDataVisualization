@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -190,7 +191,7 @@ def test_settings_are_saved_before_the_stir_setup_may_restart_the_viewer(app: Qt
     assert seen == []  # nothing asked for the setup
     from pet_projection_data_visualization.view import window as window_module
 
-    monkeypatch.setattr(vm, "open_stir_setup", object)
+    monkeypatch.setattr(vm, "open_stir_setup", lambda: SimpleNamespace(saved_path="/stir"))
     monkeypatch.setattr(window_module, "StirSetupDialog", lambda setup, parent: win)
     monkeypatch.setattr(win, "exec", lambda: 0, raising=False)
     try:
@@ -269,3 +270,15 @@ def test_a_restart_keeps_the_look_of_its_window_and_the_files_of_both(app: QtWid
     _dispose(win)
     assert saved_theme(settings) == "dark" and restarted.pane.colormap == "viridis"
     assert restarted.recent_files == ("/data/other.hs",)
+
+
+def test_cancelling_the_stir_setup_keeps_what_another_viewer_saved(app: QtWidgets.QApplication, ini, monkeypatch):
+    from pet_projection_data_visualization.view import window as window_module
+
+    win = _window(ini)
+    _as_other_viewer(ini, "s.setValue('window/theme', 'light')")
+    monkeypatch.setattr(win.vm, "open_stir_setup", lambda: SimpleNamespace(saved_path=None))
+    monkeypatch.setattr(window_module, "StirSetupDialog", lambda _setup, _parent: SimpleNamespace(exec=lambda: 0))
+    win._show_stir_setup()
+    _dispose(win)
+    assert saved_theme(QtCore.QSettings(ini, QtCore.QSettings.Format.IniFormat)) == "light"

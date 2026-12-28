@@ -728,7 +728,8 @@ class ViewerWindow(QtWidgets.QMainWindow):
         finally:
             self._stir_setup_pending = False
             self._stir_setup_dialog = None
-        self.save_settings(for_restart=True)  # a restart ends this process without closing the window
+        # a restart, which only a saved STIR leads to, ends this process without closing the window
+        self.save_settings(for_restart=setup.saved_path is not None)
         self._run(self.vm.finish_stir_setup)  # after Save: restart, or load the file again
 
     def _on_load_message(self) -> None:
