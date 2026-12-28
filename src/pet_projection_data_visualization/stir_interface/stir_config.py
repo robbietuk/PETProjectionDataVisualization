@@ -23,11 +23,13 @@ from __future__ import annotations
 
 import enum
 import errno
+import hashlib
 import json
 import logging
 import os
 import posixpath
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -183,6 +185,14 @@ def _mark_path(config_file: Path | None = None) -> Path | None:
     """The mark of a restart (see ``start_mark``) is next to the config file."""
     file = config_file_path() if config_file is None else config_file
     return None if file is None else file.with_name(MARK_FILE_NAME)
+
+
+def import_mark_path(python_dir: str, config_file: Path | None = None) -> Path | None:
+    """The mark of an import of the STIR in ``python_dir`` (see ``import_mark``) is there too."""
+    file = config_file_path() if config_file is None else config_file
+    folder = os.path.normcase(os.path.realpath(python_dir))
+    name = hashlib.sha256(folder.encode("utf-8", "surrogatepass")).hexdigest()[:16]
+    return None if file is None else file.with_name(f"stir-import-{name}.json")
 
 
 def _read_config(file: Path | None) -> dict[str, object]:
@@ -555,13 +565,32 @@ def _needs_the_path_it_has(
         return False
 
 
+def why_import_fails(location: StirLocation, use_dll_dirs: bool) -> str | None:
+    """Why ``import stir`` from ``location`` fails in a child process with exactly the environment of this one, or
+    None if it works. ``check_stir`` also tries what a restart could change; this says what an import here would do."""
+    dll_dirs: list[str] = windows_dll_dirs(location) if use_dll_dirs and sys.platform == "win32" else []
+    try:
+        result = _run_import(sys.executable, location, dll_dirs, os.environ, False, _START_TEST_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return _test_problem(exc)
+    return None if result.returncode == 0 else _reason(result)
+
+
 def _test_problem(exc: OSError | subprocess.TimeoutExpired) -> str:
     # its own text holds the whole command, with the script
     return f"timed out after {exc.timeout:g} seconds" if isinstance(exc, subprocess.TimeoutExpired) else str(exc)
 
 
 def _reason(result: subprocess.CompletedProcess[str]) -> str:
-    return _final_message(result.stderr) or f"exit status {result.returncode}"
+    return _final_message(result.stderr) or _exit_status(result.returncode)
+
+
+def _exit_status(code: int) -> str:
+    try:
+        return f"ended by {signal.Signals(-code).name}"  # how subprocess reports a signal; never on Windows
+    # guardlint: ignore[exceptions/no-silent-fallback] this is the answer: the process was not ended by a signal
+    except ValueError:
+        return f"exit status {code}"
 
 
 def _final_message(stderr: str) -> str:
@@ -758,6 +787,7 @@ class StirSetupActions:
         path = expand_home(path)
         file = save_path(path, self._config_file, needs_library_path=path == self._needs_library_path)
         remove_mark(_mark_path(self._config_file))  # the path has just been tested
+        remove_mark(import_mark_path(locate_stir(path).python_dir, self._config_file))
         return str(file)
 
     def apply(self, path: str, file: str) -> str | None:
