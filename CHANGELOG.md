@@ -33,10 +33,11 @@ first release, everything under Unreleased below is the work since the viewer wa
 - **Interface.** A dark theme and a light theme whose text/background pairs are checked against
   WCAG AA contrast. Errors appear in an inline banner, there is an empty state, File > Save image,
   and a typed or pasted path box that strips quotes and expands `~`.
-- **Lockable colour levels.** An *Adaptive | Locked* toggle in the Display card (key `L`). Locked
+- **Lockable colour levels.** An *Adaptive | Locked* switch beside the colour bar (key `L`). Locked
   keeps Min/Max and the colour bar exactly constant while changing view, axial or tangential
-  position, segment, TOF bin, TOF reduction, slice mode or log display, and during playback.
-  Typing a level or dragging the histogram keeps the lock at the new values, *Lock to global range*
+  position, segment, TOF bin, TOF reduction or slice mode, and during playback. The log display shows the same limits
+  as `log(1 + x)`.
+  Typing a level or dragging the histogram keeps the lock at the new values, *Global range*
   locks at the whole data set's range, and a "Levels locked lo – hi" chip shows the state. Locking from
   the screen (toggle, `L`, a drag in the histogram) keeps the colour bar's axis where it is; typed levels
   and the global range fit it to the new limits. Loading another data set starts adaptive again; a failed
@@ -46,8 +47,8 @@ first release, everything under Unreleased below is the work since the viewer wa
   Space presses a button or check box reached with Tab; clicking one with the mouse leaves Space to play.
   Left/Right choose another option of a switch, such as Row | Column | Free, reached with Tab.
 - **Log display.** A `log(1 + x)` label above the image says when the colours and levels are not counts.
-- **Finding STIR.** `--stir-path`, then `STIR_PYTHON_PATH`, then a plain `import stir`. A bad
-  environment variable gives a warning and falls back to `import stir`.
+- **Finding STIR.** `--stir-path`, then `STIR_PYTHON_PATH`, then the path saved in the STIR setup window, then a
+  plain `import stir`. If the STIR in `STIR_PYTHON_PATH` or the saved path does not load, the next one is used.
 - **Command line.** The `pet-projection-data-visualization` command and
   `python -m pet_projection_data_visualization`, with `--version`, `--demo`, `--theme`,
   `--stir-path` and the old tool's `-f FILE`.
@@ -61,14 +62,14 @@ first release, everything under Unreleased below is the work since the viewer wa
   free runners:
   - pre-commit, with STIR's generic hooks plus ruff and a strict Pyrefly type check
   - pytest with offscreen Qt on Ubuntu, macOS and Windows, Python 3.11 to 3.15
-  - a real-STIR job with conda-forge `stir` 6.4.0 and STIR's own test data
+  - a real-STIR job with conda-forge `stir` and STIR's own test data
   - building the wheel and sdist and installing each into a clean environment on all three
     operating systems
   - releases by merging one pull request that is kept up to date automatically: a GitHub Release with the
     installers, whose notes come from this file
 - **Installers.** One file each for Windows, macOS (Apple silicon and Intel) and Linux, with Python, Qt and
   STIR included. They need no administrator rights and can be uninstalled.
-- **Tests.** About 500 tests across the model, sources, STIR interface, view model and view, using
+- **Tests** across the model, sources, STIR interface, view model and view, using
   stubbed and real Qt. They include architecture rules that keep the model and view model free of
   Qt and STIR, and checks that every source file carries the SPDX licence line.
 - **Static typing.** The package, the CI scripts and the app build scripts are fully annotated and pass a strict
@@ -81,8 +82,8 @@ first release, everything under Unreleased below is the work since the viewer wa
   short summary beside it: the file path and format, the scanner, dimensions and TOF yes/no, the
   display settings, or the profile and animation settings. A flyout opened with a click stays open
   until you click elsewhere in the window or press Esc. Enter or Space on a focused icon opens it
-  and moves the focus into it, and Esc gives the focus back. The *Data* flyout lists the files
-  opened this session and shows whether STIR was found and where. *Settings* can hide the TOF profile plot and
+  and moves the focus into it, and Esc gives the focus back. The *Data* flyout lists the
+  recent files and shows whether STIR was found and where. *Settings* can hide the TOF profile plot and
   lists the keyboard shortcuts.
 - **Slice toolbar with per-axis play (#36, phase 3).** The toolbar under the image has image type
   tabs (Sinogram | Viewgram | Tangential) and one compact row for each axis the image does not show:
@@ -92,7 +93,6 @@ first release, everything under Unreleased below is the work since the viewer wa
   axis played last, and the toolbar says which. The TOF row holds Bin | Sum | Mean | Max; its play
   button is disabled while TOF is collapsed, with a tooltip saying why. *Settings* chooses whether
   playback loops round or bounces back at the end of an axis.
-  With TOF data the window now needs a width of about 1040 px (780 px before).
 - **Profiles (#36, phase 5).** A *line profile* plot under the TOF profile, with a *Row | Column |
   Free* toggle. Row and Column read the exact bins of the image row or column through the cursor,
   named for the image type ("along tangential" on a sinogram or viewgram, the default), and a dashed
@@ -123,17 +123,22 @@ first release, everything under Unreleased below is the work since the viewer wa
   a **Test** button that tries the import and reports a Python-version mismatch, and **Save and open**. Saving
   stores the path in a per-user config file (`config.json` in the platform's config folder), which is
   read at every start. If STIR needs its library path on Linux or macOS, the viewer restarts with it.
-  On Windows, STIR's `bin` and `lib` folders are registered for DLL loading. STIR is now
-  looked for in this order: `--stir-path`, `STIR_PYTHON_PATH`, the saved path, then plain
-  `import stir`. A path may be the STIR install prefix, its `python` folder or a conda environment.
+  On Windows, STIR's `bin` and `lib` folders are registered for DLL loading.
+  A path may be the STIR install prefix, its `python` folder or a conda environment.
 
 ### Fixed
 
 - A saved STIR whose libraries no longer fit the viewer does not stop the viewer at every start. After one start that ends without
   a window, the next one opens without those libraries and says what is wrong. The viewer also no longer restarts for a
   saved folder that STIR has left (#131).
+- With two viewers open, the one closed last no longer overwrites the other's recent files, theme and display
+  choices: the files of both are remembered, and each choice changed in either (#325).
 - The number boxes for the segment, axial position, view, tangential position and TOF bin show their number
   again with PySide6 6.11.3 and 6.12.0, where they were empty (#214).
+- The profile line and the mark of the frozen profiles have an outline, so they show on every part of a colour map.
+  They faded on about a quarter to a third of each (#321).
+- The first window fits a small laptop screen. Its slice toolbar could be below the edge (#317).
+- The *Data* flyout has no empty space around its title any more when the text about STIR takes several lines (#369).
 - An array with an axis of length 0 is refused with a message that names the axis (#171).
 - `launch` with an object that it cannot show, such as a numpy array, says what it accepts, instead of naming a
   missing STIR method or asking for STIR (#172).
@@ -186,10 +191,10 @@ These came out of two independent code reviews, before the split from STIR:
   has no console output to read STIR's warnings from, so there they are still not shown (#107).
 - A STIR header that lacks a `!matrix size` line, or has it after the ring differences, is refused with a message that
   names the line. STIR crashed on such a header, which ended the viewer and any Python session that used it (#106).
-- Hovering reads single sinograms instead of whole segments, and the segment cache is capped at
-  about 1 GiB.
+- Hovering reads single sinograms or viewgrams instead of whole segments, and the caches are limited to 1 GiB
+  unless `--cache-size` says otherwise.
 - Memory on large TOF data: the raw and the Sum/Mean/Max caches each had their own 1 GiB, and the
-  hovered sinograms none. Sum/Mean/Max and *Lock to global range* pushed every TOF bin they read through
+  hovered sinograms none. Sum/Mean/Max and *Global range* pushed every TOF bin they read through
   the cache, evicting the segment on screen; now they keep bins and results only while there is room.
   On 33-bin synthetic data the peak went from about 2.4 GiB to 1.3 GiB.
 - When STIR cannot open a file because its name or folder has a comma, the message says so. It used to name a
@@ -212,6 +217,12 @@ These came out of two independent code reviews, before the split from STIR:
 - *File > Save image* during playback saves the slice that was on screen when it was chosen, not a later one (#310).
 - A right-click on the colour bar no longer opens a second menu of colour maps. It changed the picture but not the
   *Colour map* list, and the name in the list was the one saved for the next session (#124).
+- A right-click between the numbers and the colours of the colour bar no longer opens pyqtgraph's menu. Its *Invert*
+  turned the numbers upside down but not the colours, and opening another file did not undo it. A double click there
+  takes back a zoom with the wheel, as the menu's *View All* did (#311).
+- The text in the status line stays when the mouse moves over the menus (#314).
+- The wheel scrolls the *Settings* and *Display* flyouts in a low window also with the pointer over *Speed* or
+  *Colour map*. It changed them instead. After a click on one of them, or with Tab, the wheel still changes it (#320).
 - The control reached with Tab shows that it has the keyboard focus also when it is a switch, a slider, an option such as
   *Row | Column | Free*, the close button of an error message or, in the light theme, a filled button (#298).
 - The *Data* flyout shows the whole path of the STIR in use on Windows. A path without spaces was cut off at the
@@ -255,6 +266,8 @@ These came out of two independent code reviews, before the split from STIR:
 - A slice with NaN or infinite values says how many it has, in a label above the image and in the slice information.
   The statistics leave them out, and used to do so without a word. *Non-zero* leaves them out too; it counted them
   as zeros (#122).
+- The log, `viewer.log`, also has the errors after loading, such as a slice that could not be read, which only the
+  window showed. Unexpected errors are there with the details that a bug report needs (#327).
 - A TOF profile that could not be read is read again at the next mouse movement, also on the same pixel. It used to
   stay empty until the mouse moved to another pixel (#173).
 - The Windows app shows the text of `--help`, `--version` and a wrong option, in the terminal that started it or
@@ -308,12 +321,22 @@ These came out of two independent code reviews, before the split from STIR:
   both when it installs and when it uninstalls the app; it used to replace or delete it (#194).
 - Installed as root on Linux, for example with `--prefix /usr/local`, the program belongs to root. It used to belong
   to user number 1001, who could be anybody on that computer and could replace it. Install again to correct it (#145).
+- Opening another file fits the counts axis of the TOF profile again. A zoom made for the previous file could leave
+  the plot empty (#313).
+- The path box understands a pasted `file:///...` address, as file managers and browsers copy it (#316).
+- Going to a shorter segment and back by hand returns to the same axial position, as playback already did (#326).
 - The path box shows the loaded file again when the file already open is opened after another path failed to load.
 - The STIR setup window gives the real reason when STIR does not load: a version mismatch of another library, such as
   HDF5, is no longer called a Python mismatch, the first error is kept when the second test, with STIR's library
   folder, cannot run, and an error of several lines is shown from its start, not only its last line (#133).
 - The STIR setup window shows a message for a path that is too long or a folder that may not be read; *Test* and
   *Save and open* used to do nothing (#251).
+- The STIR setup window names the right Python version for a STIR in a conda environment with another Python. It said
+  "Python 3.1", the name of a link that conda makes (#328).
+- The STIR setup window notices that a STIR needs its library folder also when that folder is already on
+  `LD_LIBRARY_PATH` (`DYLD_LIBRARY_PATH` on macOS). The saved STIR then also loads when the command is started later from
+  another terminal or an icon. If you saved yours before, save it again (#329).
+- The STIR setup window shows long file names and paths in full; they were cut off (#411).
 - Data compressed by a Siemens scanner is refused with a message that says so, and no longer shows as noise. STIR
   cannot uncompress it. The log says what to do.
 - TOF data with more than 2,147,483,647 values in a TOF bin, such as from a Quadra at full resolution, is refused with a
@@ -330,11 +353,10 @@ These came out of two independent code reviews, before the split from STIR:
   (Data, Info, Display, Settings); clicking an icon opens its controls in a flyout beside it and
   clicking again closes it. The image gets most of the window, the TOF profile moves to a
   fixed-width column on its right (so what the plots show never resizes the image) (hidden for non-TOF data), and the slice controls (sinogram / viewgram /
-  tangential, the indices, time of flight and Play) move to a toolbar under the image. The cursor
-  value is shown under the image instead of in the status bar. The Data flyout also has a
-  *Load demo data* button.
+  tangential, the indices, time of flight and Play) move to a toolbar under the image. The Data
+  flyout also has a *Load demo data* button.
 - **Colour levels by the colour bar, readout over the image (#36, phase 4).** The level controls
-  (Adaptive | Locked, Max, Min and *Global range*, which was *Lock to global range*) moved from the
+  (Adaptive | Locked, Max, Min and *Global range*) moved from the
   Display flyout to a column beside the colour bar, Max at the top and Min at the bottom like the
   bar. The cursor readout floats in a corner of the image and lists the segment, view, axial and
   tangential position, the TOF bin (or the TOF reduction) and the value; when the cursor comes close
@@ -363,18 +385,14 @@ These came out of two independent code reviews, before the split from STIR:
   image shows (#36, phase 3). `set_playing(True)` and `toggle_play()` play the axis played last, which
   may be any toolbar axis (`play_axis`), and `can_play` is now also true for non-TOF data. New
   commands: `toggle_play_axis(dim)` and `set_play_mode(PlayMode.LOOP | PlayMode.BOUNCE)`.
-- Refreshed visual design: new light and dark palettes with one accent colour, flat cards with
-  subtle borders, a clear type scale and more generous spacing; the plots share the card colour.
-  Header chips are no longer clipped (a long data set title is shortened with "…" instead), and the
-  left panel narrows with the window down to the width its controls need instead of being fixed
-  (with large fonts it widens instead of cutting controls off). The statistics tiles wrap into two
-  rows in a narrow window, and the window never gets so narrow that the plot or its colour bar is cut off.
+- On Linux, the memory of a data set goes back to the system when another one is loaded or a viewer opened with
+  `launch` is closed. Hundreds of MiB could stay with the process, which looked like a memory leak (#136).
 - Opening a STIR file frees the old file's cached data before the first segment is read, except for the segment on
   screen and the TOF profile under the cursor. Both used to be in memory together, which could go well over
   `--cache-size`. A numpy file is read whole first, and the old data is freed after that (#178).
 - The three level modes *Auto*, *Fixed (global range)* and *Manual* became two, *Adaptive* and
   *Locked* (`LevelMode.ADAPTIVE` / `LevelMode.LOCKED`). The global range is now the
-  *Lock to global range* action, and editing a level locks it. Toggling the log display no longer
+  *Global range* button, and editing a level locks it. Toggling the log display no longer
   drops edited levels: locked levels stay locked and are mapped through the same `log(1 + x)`.
 - The project was renamed from `stir-projdata-viewer`. The distribution name is
   `PETProjectionDataVisualization`, the import package is `pet_projection_data_visualization` and

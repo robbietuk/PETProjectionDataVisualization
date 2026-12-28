@@ -108,9 +108,26 @@ def disable_gradient_menu(hist: pg.HistogramLUTItem) -> None:
     hist.gradient.showMenu = lambda _event: None
 
 
-def style_line_roi(roi: pg.LineSegmentROI, palette: Palette) -> None:
-    """A draggable line on a plot (and its end handles) in the accent colour."""
+class HaloLineROI(pg.LineSegmentROI):
+    """A draggable line with a wider line of the opposite brightness (``halo``) under it."""
+
+    halo: QtGui.QPen | None = None
+
+    @override
+    def paint(self, p: QtGui.QPainter, *args: object) -> None:
+        if self.halo is not None:
+            p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+            p.setPen(self.halo)
+            start, end = (handle.pos() for handle in self.getHandles())
+            p.drawLine(start, end)
+        super().paint(p, *args)
+
+
+def style_line_roi(roi: HaloLineROI, palette: Palette) -> None:
+    """A draggable line on the image (and its end handles) in the accent colour."""
+    roi.halo = pg.mkPen(palette.halo, width=5)
     roi.setPen(pg.mkPen(palette.ring, width=2))
+    roi.hoverPen = pg.mkPen(palette.marker, width=2)  # pyqtgraph's yellow fades on the white halo
     for handle in roi.getHandles():
         handle.pen = pg.mkPen(palette.ring, width=2)
         handle.update()

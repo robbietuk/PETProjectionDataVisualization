@@ -3,7 +3,10 @@
 recent files and the pane's choices, in a QSettings INI file. Real PySide6, offscreen."""
 
 import os
+import subprocess
+import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -163,6 +166,8 @@ def test_plot_heights_saved_before_the_scanner_view_are_ignored(app, ini):
     settings.setValue("window/plot_column", old.saveState())
     settings.sync()
     win = _window(ini)
+    win.resize(1320, 840)  # wide enough for the plot column, whatever the screen
+    QtWidgets.QApplication.processEvents()
     assert win.pane.scanner_view.isVisible() and win.pane.scanner_view.height() >= 200
     _dispose(win)
 
@@ -188,7 +193,7 @@ def test_settings_are_saved_before_the_stir_setup_may_restart_the_viewer(app: Qt
     assert seen == []  # nothing asked for the setup
     from pet_projection_data_visualization.view import window as window_module
 
-    monkeypatch.setattr(vm, "open_stir_setup", object)
+    monkeypatch.setattr(vm, "open_stir_setup", lambda: SimpleNamespace(saved_path="/stir"))
     monkeypatch.setattr(window_module, "StirSetupDialog", lambda setup, parent: win)
     monkeypatch.setattr(win, "exec", lambda: 0, raising=False)
     try:
@@ -213,3 +218,69 @@ def test_the_config_folder_variable_also_holds_the_viewer_settings(app: QtWidget
     monkeypatch.delenv("PET_PDV_CONFIG_DIR")
     assert Path(app_module.open_settings().fileName()).name == "viewer.ini"
     assert app_module.open_settings().value("window/theme") is None
+
+
+def _as_other_viewer(ini: str, code: str) -> None:
+    """Change the settings file in another process: here, all ``QSettings`` of one file share what they hold."""
+    script = f"""
+from PySide6.QtCore import QSettings
+s = QSettings({ini!r}, QSettings.Format.IniFormat)
+{code}
+s.sync()
+"""
+    subprocess.run([sys.executable, "-c", script], check=True, timeout=60)
+
+
+def test_closing_keeps_what_another_viewer_saved_meanwhile(app: QtWidgets.QApplication, ini):
+    """#325: with two viewers open, the one closed last overwrote the other's recent files and choices."""
+    win = _window(ini)
+    win.vm.pane.set_fps(12)
+    other = ViewerViewModel(as_is)
+    other.recent_files = ("/data/other.hs",)
+    other.pane.set_colormap("magma")
+    _as_other_viewer(ini, f"s.setValue({KEY_STATE!r}, {other.settings_text()!r})\ns.setValue('window/theme', 'light')")
+    _dispose(win)
+    again = _window(ini)
+    try:
+        pane = again.vm.pane
+        assert again.vm.recent_files == ("/data/other.hs",) and (pane.colormap, pane.fps) == ("magma", 12)
+        assert saved_theme(QtCore.QSettings(ini, QtCore.QSettings.Format.IniFormat)) == "light"
+        again.set_palette(LIGHT)
+        again.set_palette(DARK)  # opened dark over a saved light theme, as with --theme dark
+    finally:
+        _dispose(again)
+    assert saved_theme(QtCore.QSettings(ini, QtCore.QSettings.Format.IniFormat)) == "dark"
+
+
+def test_a_theme_given_at_the_first_start_is_saved_over_another_viewers(app: QtWidgets.QApplication, ini):
+    win = _window(ini, LIGHT)  # as with --theme light, and nothing saved yet
+    _as_other_viewer(ini, "s.setValue('window/theme', 'dark')")
+    _dispose(win)
+    assert saved_theme(QtCore.QSettings(ini, QtCore.QSettings.Format.IniFormat)) == "light"
+
+
+def test_a_restart_keeps_the_look_of_its_window_and_the_files_of_both(app: QtWidgets.QApplication, ini):
+    win = _window(ini)
+    other = ViewerViewModel(as_is)
+    other.recent_files = ("/data/other.hs",)
+    other.pane.set_colormap("magma")
+    _as_other_viewer(ini, f"s.setValue({KEY_STATE!r}, {other.settings_text()!r})\ns.setValue('window/theme', 'light')")
+    win.save_settings(for_restart=True)
+    settings = QtCore.QSettings(ini, QtCore.QSettings.Format.IniFormat)
+    restarted = ViewerViewModel(as_is)
+    restarted.restore_settings_text(str(settings.value(KEY_STATE)))
+    _dispose(win)
+    assert saved_theme(settings) == "dark" and restarted.pane.colormap == "viridis"
+    assert restarted.recent_files == ("/data/other.hs",)
+
+
+def test_cancelling_the_stir_setup_keeps_what_another_viewer_saved(app: QtWidgets.QApplication, ini, monkeypatch):
+    from pet_projection_data_visualization.view import window as window_module
+
+    win = _window(ini)
+    _as_other_viewer(ini, "s.setValue('window/theme', 'light')")
+    monkeypatch.setattr(win.vm, "open_stir_setup", lambda: SimpleNamespace(saved_path=None))
+    monkeypatch.setattr(window_module, "StirSetupDialog", lambda _setup, _parent: SimpleNamespace(exec=lambda: 0))
+    win._show_stir_setup()
+    _dispose(win)
+    assert saved_theme(QtCore.QSettings(ini, QtCore.QSettings.Format.IniFormat)) == "light"

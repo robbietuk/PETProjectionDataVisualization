@@ -22,7 +22,7 @@ from PySide6 import QtCore, QtWidgets
 from fakes import small_demo
 from helpers import fake_install
 from pet_projection_data_visualization import app as app_module
-from pet_projection_data_visualization.stir_interface.stir_config import save_path
+from pet_projection_data_visualization.stir_interface.stir_config import StirSetupActions, save_path
 from pet_projection_data_visualization.view.window import ViewerWindow
 from pet_projection_data_visualization.viewmodel import LoadMessage, ViewerViewModel
 
@@ -114,6 +114,36 @@ def test_launch_with_demo_shows_the_demo_data(opened, gave_up):
     QtCore.QTimer.singleShot(20, close)
     assert app_module.launch(demo=True) == 0
     assert shown == ["demo phantom (synthetic)"] and not gave_up
+
+
+def test_launch_passes_its_options_on_and_starts_the_log(opened, gave_up, monkeypatch, tmp_path: Path):
+    monkeypatch.setenv("PET_PDV_CONFIG_DIR", str(tmp_path / "config"))
+    asked: list[tuple[object, object]] = []
+    monkeypatch.setattr(app_module, "make_source", lambda obj, path: asked.append((obj, path)) or small_demo())
+    monkeypatch.setattr(app_module, "probe_stir", lambda path: (True, f"STIR in {path}"))
+    seen = {}
+
+    def close():
+        window = _shown_window()
+        vm = window.vm
+        seen.update(theme=window.palette_tokens.name, status=vm.stir_status, cache=vm._cache_bytes, log=vm._log_path)
+        assert isinstance(vm._stir_service, StirSetupActions)
+        seen["restart"] = vm._stir_service._restartable
+        window.close()
+
+    QtCore.QTimer.singleShot(20, close)
+    options = {"stir_path": "/my/stir", "theme": "light", "restart_on_save": True, "cache_bytes": 5 << 20}
+    assert app_module.launch("a.hs", **options) == 0
+    log = tmp_path / "config" / "viewer.log"
+    assert asked == [("a.hs", "/my/stir")] and not gave_up
+    assert seen == {
+        "theme": "light",
+        "status": "STIR in /my/stir",
+        "cache": 5 << 20,
+        "log": str(log),
+        "restart": True,
+    }
+    assert "Loaded" in log.read_text("utf-8")
 
 
 SCRIPT = """

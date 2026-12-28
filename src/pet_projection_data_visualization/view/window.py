@@ -49,14 +49,16 @@ from .rail import IconRail
 from .scanner_view import ScannerView
 from .stir_setup_dialog import StirSetupDialog
 from .styling import apply_theme
-from .theme import DARK, GAP, GUTTER, LIGHT, PALETTES, SHEET, TOOLBAR, Palette
+from .theme import DARK, DEFAULT_PALETTE, GAP, GUTTER, LIGHT, PALETTES, SHEET, TOOLBAR, Palette
 from .theme_switch import ThemeSwitch
+from .wheel import wheel_needs_focus
 
+FIRST_SIZE = QtCore.QSize(1320, 840)
 TOOLBAR_PAD = 8  # above and below the toolbar's content (a card has PAD)
 TOOLBAR_ROW_SPACING = 2  # between the toolbar's axis rows
 STEP_WAIT_MS = 5  # from a step key to its picture: time to collect the repeats that queued up during a slow step
 # QSettings keys
-KEY_STATE = "viewer/state"  # ViewerViewModel.settings_text()
+KEY_STATE = "viewer/state"  # ViewerViewModel.settings_text_to_save()
 KEY_THEME = "window/theme"
 KEY_GEOMETRY = "window/geometry"
 KEY_PLOT_COLUMN = (
@@ -144,10 +146,11 @@ class ViewerWindow(QtWidgets.QMainWindow):
         super().__init__()
         self.vm = vm
         self._settings = settings
+        self._theme_as_saved = (saved_theme(settings) if settings is not None else None) or DEFAULT_PALETTE.name
         self._pending_plot_sizes: QtCore.QByteArray | None = None
         self.palette_tokens = palette
         apply_theme(self, palette)
-        self.resize(1320, 840)
+        self.resize(self._first_size())
         self._stir_setup_pending = False  # the STIR setup window is scheduled or open
         self._stir_setup_dialog: StirSetupDialog | None = None  # while open
         self.load_message_dialog: LoadMessageDialog | None = None  # while open
@@ -171,6 +174,13 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self._restore_settings()
 
     # ------------------------------------------------------------------ construction
+    def _first_size(self) -> QtCore.QSize:
+        """The size of a window that no session has saved one for: ``FIRST_SIZE``, or less on a small screen. The
+        height of the title bar is not known yet. Under 8/9 of the screen in both directions there is room for it,
+        and Qt centres the window on Windows and macOS (``QPlatformWindow::initialGeometry``)."""
+        screen = self.screen().availableGeometry()
+        return FIRST_SIZE.boundedTo(QtCore.QSize(screen.width() * 8 // 9 - 1, screen.height() * 8 // 9 - 1))
+
     def _build_menu(self) -> None:
         """The top bar: the menus on the left and the light/dark switch on the right. The switch is not a
         corner widget of the menu bar, because on macOS the menus leave the window and would take it along."""
@@ -366,6 +376,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         card.body.addWidget(self.line_profile_switch)
         card.body.addWidget(_section("Animation"))
         self.fps_spin = ui.SpinBox()
+        wheel_needs_focus(self.fps_spin)  # the flyout scrolls in a low window
         self.fps_spin.setRange(MIN_FPS, MAX_FPS)
         self.fps_spin.setSuffix(" fps")
         self.fps_spin.setAccessibleName("Animation speed")
@@ -588,13 +599,21 @@ class ViewerWindow(QtWidgets.QMainWindow):
         if sizes is not None:
             self.pane.plot_splitter.restoreState(sizes)
 
-    def save_settings(self) -> None:
-        """Write what the next session restores (done when the window closes)."""
+    def save_settings(self, for_restart: bool = False) -> None:
+        """Write what the next session restores (done when the window closes). Another viewer may have saved its
+        own since this one started: what was not changed here stays as it is there, except the window's sizes.
+        ``for_restart`` saves all of this window's choices: the restarted viewer must look the same."""
         settings = self._settings
         if settings is None:
             return
-        settings.setValue(KEY_STATE, self.vm.settings_text())
-        settings.setValue(KEY_THEME, self.palette_tokens.name)
+        settings.sync()  # read the file again
+        stored = settings.value(KEY_STATE)
+        stored = stored if isinstance(stored, str) else ""
+        settings.setValue(KEY_STATE, self.vm.settings_text_to_save(stored, for_restart))
+        theme = self.palette_tokens.name
+        if for_restart or theme != self._theme_as_saved or saved_theme(settings) is None:
+            settings.setValue(KEY_THEME, theme)
+        self._theme_as_saved = theme
         settings.setValue(KEY_GEOMETRY, self.saveGeometry())
         if (
             self.vm.loaded and self._pending_plot_sizes is None
@@ -691,7 +710,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
                 return
             self.vm.save_picture(file, _encoded(picture, file.format))
         except Exception as exc:  # noqa: BLE001 - show it in the banner, don't crash the viewer
-            self.vm.report_error(f"Could not save the image: {exc}")
+            self.vm.report_error(f"Could not save the image: {exc}", exc)
 
     def _confirmed(self, question: str) -> bool:
         buttons = QtWidgets.QMessageBox.StandardButton
@@ -719,7 +738,8 @@ class ViewerWindow(QtWidgets.QMainWindow):
         finally:
             self._stir_setup_pending = False
             self._stir_setup_dialog = None
-        self.save_settings()  # a restart ends this process without closing the window
+        # a restart, which only a saved STIR leads to, ends this process without closing the window
+        self.save_settings(for_restart=setup.saved_path is not None)
         self._run(self.vm.finish_stir_setup)  # after Save: restart, or load the file again
 
     def _on_load_message(self) -> None:
@@ -746,6 +766,14 @@ class ViewerWindow(QtWidgets.QMainWindow):
     def _on_timer(self) -> None:
         self._run_waiting_steps()  # or the tick would put a slider that was just moved back
         self.vm.pane.tick()
+
+    @override
+    def event(self, event: QtCore.QEvent) -> bool:
+        if event.type() == QtCore.QEvent.Type.StatusTip:
+            # the menu entry under the mouse sends its tip, or an empty one, which would clear the status line
+            self.statusBar().showMessage(cast(QtGui.QStatusTipEvent, event).tip() or self.vm.status)
+            return True
+        return super().event(event)
 
     # ------------------------------------------------------------------ view-model -> widgets
     def _declare_bindings(self) -> None:

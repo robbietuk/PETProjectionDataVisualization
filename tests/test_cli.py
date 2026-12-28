@@ -3,6 +3,7 @@ import os
 import signal
 import subprocess
 import sys
+import types
 from pathlib import Path
 
 import numpy as np
@@ -78,37 +79,33 @@ def test_cli_default_cache_size_is_the_model_default():
     assert DEFAULT_CACHE_MIB * (1 << 20) == DEFAULT_CACHE_BYTES
 
 
-def test_main_passes_the_cache_size_in_bytes(monkeypatch):
-    import sys
-    import types
-
-    from pet_projection_data_visualization.cli import main
-
-    calls = []
-    monkeypatch.setitem(
-        sys.modules,
-        "pet_projection_data_visualization.app",
-        types.SimpleNamespace(NoDisplayError=RuntimeError, launch=lambda *a, **kw: calls.append((a, kw)) or 0),
-    )
-    assert main(["--demo", "--cache-size", "3"]) == 0
-    assert calls[0][1]["cache_bytes"] == 3 << 20
-    assert calls[0][1]["demo"] is True
-
-
-def test_main_launches_with_restart_on_save(monkeypatch):
-    """Only a viewer started from the command line may restart itself after the STIR setup."""
-    import pet_projection_data_visualization.app as app
-    from pet_projection_data_visualization.cli import main
+@pytest.mark.parametrize(
+    ("argv", "expected"),
+    [
+        (
+            [],
+            {"path": None, "stir_path": None, "demo": False, "theme": None, "cache_bytes": 1024 << 20},
+        ),
+        (
+            ["a.hs", "--stir-path", "/s", "--demo", "--theme", "light", "--cache-size", "3"],
+            {"path": "a.hs", "stir_path": "/s", "demo": True, "theme": "light", "cache_bytes": 3 << 20},
+        ),
+    ],
+)
+def test_main_passes_every_option_to_launch(monkeypatch, argv, expected):
+    from pet_projection_data_visualization import cli
 
     seen = {}
-    monkeypatch.setattr(app, "launch", lambda *a, **k: seen.update(k, args=a) or 0)
-    assert main(["--stir-path", "/s", "a.hs"]) == 0
-    assert seen["args"] == ("a.hs",) and seen["stir_path"] == "/s" and seen["restart_on_save"] is True
+    fake_app = types.SimpleNamespace(
+        NoDisplayError=RuntimeError, launch=lambda path, **kwargs: seen.update(kwargs, path=path) or 0
+    )
+    monkeypatch.setitem(sys.modules, "pet_projection_data_visualization.app", fake_app)
+    assert cli.main(argv) == 0
+    # only a viewer started from the command line may restart itself after the STIR setup
+    assert seen == {**expected, "restart_on_save": True, "start_problem": None}
 
 
 def test_the_filename_option_wins_over_the_positional_path(monkeypatch):
-    import types
-
     from pet_projection_data_visualization.cli import main
 
     opened = []

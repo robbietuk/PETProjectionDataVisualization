@@ -5,10 +5,12 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import signal
 import sys
 from collections.abc import Generator
 from contextlib import contextmanager
+from types import TracebackType
 
 from . import __version__
 from ._library_path import restart_without_library_path
@@ -80,10 +82,35 @@ def _ctrl_c_ends_the_process() -> Generator[None, None, None]:
         signal.signal(signal.SIGINT, before)
 
 
+@contextmanager
+def _errors_are_logged() -> Generator[None, None, None]:
+    """Write unexpected errors to the log as well: PySide only prints one of a Qt slot, and the installed app may have
+    no terminal. For the command line only: ``launch`` leaves the ``sys.excepthook`` of the calling program alone."""
+    before = sys.excepthook
+
+    def log(error: BaseException) -> None:
+        logger = logging.getLogger(__package__)
+        if isinstance(error, Exception) and logger.hasHandlers():  # else the log has not started; Python prints it
+            logger.error("Unexpected error", exc_info=error)
+
+    def log_and_print(kind: type[BaseException], error: BaseException, traceback: TracebackType | None) -> None:
+        log(error)
+        before(kind, error, traceback)
+
+    sys.excepthook = log_and_print
+    try:
+        yield
+    except Exception as exc:
+        log(exc)
+        raise
+    finally:
+        sys.excepthook = before
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     given = sys.argv[1:] if argv is None else argv
-    with _ctrl_c_ends_the_process():
+    with _ctrl_c_ends_the_process(), _errors_are_logged():
         try:
             from .stir_interface.stir_config import restart_for_saved_path
 

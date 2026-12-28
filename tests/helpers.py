@@ -45,6 +45,15 @@ def fake_stir(folder: Path, body: str = "MARK = 'fake'\n") -> Path:
     return folder
 
 
+# for ``fake_install``: a STIR that loads only with its library folder on the loader's path
+NEEDS_LIB = """import os, sys
+var = "DYLD_LIBRARY_PATH" if sys.platform == "darwin" else "LD_LIBRARY_PATH"
+lib = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "lib")
+if lib not in os.environ.get(var, "").split(os.pathsep):
+    raise ImportError("libstir.so: cannot open shared object file")
+"""
+
+
 def fake_install(root: Path, body: str = "MARK = 'fake'\n") -> Path:
     """A source-build install prefix: ``<root>/python/stir`` and ``<root>/lib``; returns ``root``."""
     fake_stir(root / "python", body)

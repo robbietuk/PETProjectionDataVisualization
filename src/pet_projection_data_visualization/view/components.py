@@ -24,6 +24,7 @@ from ._compat import override
 from .label_text import ZERO_WIDTH_SPACE, as_plain_text, breakable
 from .styling import theme_colours
 from .theme import CHIP_HEIGHT, GAP, PAD, RADIUS_SMALL
+from .wheel import wheel_needs_focus
 
 T = TypeVar("T", bound=Hashable)
 
@@ -226,6 +227,7 @@ class ChoiceCombo(ChoiceControl[T]):
         super().__init__(options, parent)
         self._combo = ComboBox()
         self._combo.addItems(list(options.labels))
+        wheel_needs_focus(self._combo)
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self._combo)

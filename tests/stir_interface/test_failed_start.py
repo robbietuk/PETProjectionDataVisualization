@@ -20,6 +20,7 @@ from pet_projection_data_visualization.stir_interface.start_mark import (
 from pet_projection_data_visualization.stir_interface.stir_config import (
     StirSetupActions,
     finish_restart,
+    load_saved_path,
     locate_stir,
     restart_for_saved_path,
     restart_viewer,
@@ -73,9 +74,25 @@ def test_a_start_that_fails_although_the_test_passes_is_not_repeated(failed_star
     assert len(failed_start.start()[1]) == 1
 
 
-def test_a_stir_that_works_without_the_folder_is_not_restarted_for_after_a_failure(failed_start):
-    for _ in range(2):  # the saved setting still asks for the restart
+def test_a_stir_that_works_without_the_folder_needs_no_restart_from_then_on(failed_start):
+    assert failed_start.start(StirCheck(True, "STIR works.")) == (None, [])
+    assert not failed_start.mark.exists() and load_saved_path(failed_start.file) == str(failed_start.inst)
+    assert failed_start.start() == (None, [])  # and no test
+
+
+def test_a_setting_that_cannot_be_changed_does_not_bring_the_restart_back(failed_start, monkeypatch):
+    def refuse(*_args, **_kwargs):
+        raise PermissionError
+
+    monkeypatch.setattr(stir_config, "save_path", refuse)
+    for _ in range(2):
         assert failed_start.start(StirCheck(True, "STIR works.")) == (None, [])
+
+
+def test_no_restart_after_a_failure_where_the_user_has_set_the_library_path(failed_start):
+    check = StirCheck(True, "STIR works.", needs_library_path=True, library_path_is_set=True)
+    assert failed_start.start(check) == (None, [])
+    assert failed_start.mark.exists()  # a start without that path must not fail again
 
 
 def test_the_mark_goes_when_the_restarted_viewer_works(failed_start):
