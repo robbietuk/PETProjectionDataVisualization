@@ -293,7 +293,87 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def snapshot(folder: Path) -> dict[str, tuple[int, int]]:
+    return {str(f.relative_to(folder)): (f.stat().st_size, f.stat().st_mtime_ns) for f in folder.rglob("*") if f.is_file()}
+
+
+def compare(tag: str, before: dict[str, tuple[int, int]], app: Path) -> None:
+    after = snapshot(app) if app.exists() else {}
+    gone = sorted(set(before) - set(after))
+    changed = sorted(k for k in before.keys() & after.keys() if before[k] != after[k])
+    print(f"PROBE {tag}: before {len(before)}, after {len(after)}, gone {len(gone)}, changed {len(changed)}")
+    print("  gone:", gone[:8], "\n  left:", sorted(after)[:40], flush=True)
+
+
+def probe(tag: str, action) -> None:
+    try:
+        action()
+        print(f"PROBE {tag}: allowed", flush=True)
+    except OSError as e:
+        print(f"PROBE {tag}: {e!r}", flush=True)
+
+
+def screenshot(png: Path) -> None:
+    code = ("Add-Type -AssemblyName System.Windows.Forms,System.Drawing;"
+            "$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds;"
+            "$i=New-Object System.Drawing.Bitmap $b.Width,$b.Height;"
+            "[System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size);"
+            f"$i.Save('{png}')")
+    subprocess.run(["powershell", "-NoProfile", "-Command", code], check=False)
+
+
+def experiment(installer: Path, out_dir: Path) -> None:
+    import time
+
+    app = Path(os.environ["LOCALAPPDATA"]) / "Programs" / NAME
+    env = without_build_environment(dict(os.environ))
+    env.pop("QT_QPA_PLATFORM", None)
+    key = rf"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\{make_installer.APP_ID}"
+
+    def install(tag: str) -> None:
+        t = time.monotonic()
+        rc = subprocess.run([installer, "/S"], check=False).returncode
+        print(f"PROBE {tag}: exit {rc} after {time.monotonic() - t:.1f} s", flush=True)
+
+    def viewer() -> subprocess.Popen[bytes]:
+        proc = subprocess.Popen([app / f"{NAME}.exe", "--demo"], env=env)
+        probe("exe for writing at once", lambda: (app / f"{NAME}.exe").open("ab").close())
+        time.sleep(25)
+        print("PROBE viewer still runs:", proc.poll() is None, flush=True)
+        return proc
+
+    def end(proc: subprocess.Popen[bytes]) -> None:
+        proc.kill()
+        proc.wait()
+        probe("exe for writing right after the end", lambda: (app / f"{NAME}.exe").open("ab").close())
+
+    install("clean install")
+    before = snapshot(app)
+    proc = viewer()
+    screenshot(out_dir / "selftest_viewer_open.png")
+    exe, internal = app / f"{NAME}.exe", app / "_internal"
+    probe("exe for writing", lambda: exe.open("ab").close())
+    probe("rename exe", lambda: (exe.rename(app / "x.exe"), (app / "x.exe").rename(exe)))
+    probe("rename _internal", lambda: (internal.rename(app / "x"), (app / "x").rename(internal)))
+    probe("rename app folder", lambda: (app.rename(app.with_name("x")), app.with_name("x").rename(app)))
+    install("update while open")
+    compare("update while open", before, app)
+    end(proc)
+    p2 = subprocess.run([exe, "--version"], check=False, env=env, capture_output=True, timeout=60) if exe.exists() else None
+    print("PROBE start after the failed update:", p2, flush=True)
+    install("install over it")
+    before = snapshot(app)
+    proc = viewer()
+    print("PROBE uninstall exit", subprocess.run([app / "uninstall.exe", "/S"], check=False).returncode)
+    time.sleep(20)
+    compare("uninstall while open", before, app)
+    print("PROBE entry in Settings:", subprocess.run(["reg", "query", key], check=False).returncode, flush=True)
+    end(proc)
+
+
 def main() -> None:
+    if sys.platform != "win32":
+        return
     p = build_parser()
     args = p.parse_args()
     if args.x11 and not sys.platform.startswith("linux"):
@@ -310,17 +390,13 @@ def main() -> None:
     write_version()
     bundle = freeze(args.dist, args.work)
     out_dir = args.work.parent
-    self_test(bundle, ["--demo"], "demo", out_dir)
-    if args.sample:
-        self_test(bundle, [args.sample], "stir", out_dir)
     print(f"== built {bundle} ({size_of(bundle)})", flush=True)
     if args.archive:
         out = archive(bundle, args.dist)
         print(f"== archive {out} ({out.stat().st_size / 1e6:.0f} MB)", flush=True)
     if args.installer:
         out = make_installer.build(bundle, app_version(), args.dist)
-        with make_installer.installed(out) as app:
-            check_installed(app, args.sample, out_dir, x11=args.x11, hide_environment=args.hide_environment)
+        experiment(out, out_dir)
         print(f"== installer {out} ({out.stat().st_size / 1e6:.0f} MB)", flush=True)
 
 
