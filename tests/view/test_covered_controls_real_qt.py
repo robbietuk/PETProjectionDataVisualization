@@ -134,8 +134,31 @@ def test_space_does_not_press_a_button_that_the_profiles_just_covered(window: Vi
     assert not clicks
 
 
-def test_space_does_not_press_a_button_that_a_flyout_just_covered(window: ViewerWindow):
-    spin = window.dim_controls["segment"]._spin
-    spin.setFocus()
+def test_opening_a_flyout_with_the_mouse_takes_the_focus_from_a_control_under_it(window: ViewerWindow):
+    window.dim_controls["segment"]._spin.setFocus()
     QtTest.QTest.mouseClick(window.rail.buttons["settings"], QtCore.Qt.MouseButton.LeftButton)
     assert window.rail.open_flyout == "settings" and window.focusWidget() is window.pages
+
+
+@pytest.mark.parametrize("key", DIRECTIONS)
+def test_tab_skips_a_control_that_scrolls_under_a_flyout(app: QtWidgets.QApplication, key: QtCore.Qt.Key):
+    """Without TOF, the popped-out profiles hold the scanner view and scroll in a short window."""
+    window = ViewerWindow(ViewerViewModel(lambda _source: make_demo_source(tof_bins=1)))
+    try:
+        window.vm.load("demo")
+        window.show()
+        window.activateWindow()
+        for width in (580, 640, 700):
+            _resize(window, width, 600)
+            window.pane.plot_panel.set_open(True)
+            window.rail.open("data")
+            app.processEvents()
+            window.pages.setFocus()
+            for _ in range(60):  # more than once round
+                QtTest.QTest.keyClick(need(window.focusWidget()), key)
+                reached = need(window.focusWidget())
+                assert not _under(window.rail.flyouts, [reached]), (width, reached.accessibleName())
+    finally:
+        window.close()
+        window.deleteLater()
+        app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)

@@ -588,19 +588,24 @@ class ViewerWindow(QtWidgets.QMainWindow):
         """Tab and Shift+Tab. Qt also stops at the controls under an open flyout or the popped-out profile plots;
         here they are passed over. And Qt scrolls to the control reached only when it comes from inside the same
         scroll area; from outside, the focus could be on a control that is not on the screen."""
-        moved = super().focusNextPrevChild(next)
-        reached = self.focusWidget()
         passed: list[QtWidgets.QWidget] = []
-        while moved and reached is not None and reached not in passed and self._is_covered(reached):
-            passed.append(reached)
-            moved = super().focusNextPrevChild(next)
+        while super().focusNextPrevChild(next):
             reached = self.focusWidget()
-        area = reached.parentWidget() if moved and reached is not None else None
-        while reached is not None and area is not None:
+            if reached is None or reached in passed:
+                return True
+            self._scroll_to(reached)  # first: it can move the control under a panel, or out from under it
+            if not self._is_covered(reached):
+                return True
+            passed.append(reached)
+        return False
+
+    @staticmethod
+    def _scroll_to(control: QtWidgets.QWidget) -> None:
+        area = control.parentWidget()
+        while area is not None:
             if isinstance(area, QtWidgets.QScrollArea):
-                area.ensureWidgetVisible(reached)
+                area.ensureWidgetVisible(control)
             area = area.parentWidget()
-        return moved
 
     def _is_covered(self, control: QtWidgets.QWidget) -> bool:
         """Does the open flyout, or the popped-out profile plots, lie over the middle of ``control``? A slider with
