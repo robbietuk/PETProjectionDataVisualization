@@ -3,6 +3,7 @@ import os
 import signal
 import subprocess
 import sys
+import time
 import types
 from pathlib import Path
 
@@ -192,7 +193,12 @@ def test_a_stir_path_saved_in_the_setup_window_is_used_for_the_next_file(monkeyp
         assert not vm.load("a.hs") and paths == ["/old/stir"]
         setup = need(vm.open_stir_setup())
         setup.set_path(good)
-        assert setup.save(), setup.result
+        setup.save()
+        end = time.monotonic() + 60
+        while setup.testing and time.monotonic() < end:
+            time.sleep(0.01)
+            setup.poll()
+        assert setup.saved_path == good, setup.result
         assert vm.finish_stir_setup() and vm.loaded  # opens the file again
         assert vm.load("b.hs")
         assert paths == ["/old/stir", good, good]

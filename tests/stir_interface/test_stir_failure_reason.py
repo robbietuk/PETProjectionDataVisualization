@@ -8,6 +8,7 @@ import pytest
 
 from helpers import fake_install
 from pet_projection_data_visualization.stir_interface import stir_config
+from pet_projection_data_visualization.stir_interface.child_runs import ChildRuns
 from pet_projection_data_visualization.stir_interface.stir_config import check_stir
 
 HDF5_MISMATCH = """import os, sys
@@ -85,7 +86,7 @@ def test_the_first_error_is_kept_when_the_second_try_does_not_end(tmp_path, monk
             raise subprocess.TimeoutExpired(command, 60)
         return subprocess.CompletedProcess(command, 1, "viewer modules loaded\n", error)
 
-    monkeypatch.setattr(stir_config.subprocess, "run", run)
+    monkeypatch.setattr(ChildRuns, "run", staticmethod(run))
     r = check_stir(str(fake_install(tmp_path / "inst")), {})
     assert len(commands) == 2 and "import importlib" not in r.message  # not the script that ran
     assert (
