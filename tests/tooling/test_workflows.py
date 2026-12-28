@@ -298,7 +298,7 @@ def test_the_review_agent_can_only_read_files():
     """`git log --output=.git/config` writes a file, so a rule such as Bash(git log:*) is not read-only."""
     review = _read("agent-pr.yml").split("\n  review:\n")[1].split("\n  fix:\n")[0]
     assert '            --tools "Read,Glob,Grep"\n' in review
-    fork = "${{ env.SAME_REPO != 'true' && format(',Read(/{0}/pr-head/**)', runner.temp) || '' }}"
+    fork = "${{ env.OWN != 'true' && format(',Read(/{0}/pr-head/**)', runner.temp) || '' }}"
     assert f'            --allowedTools "Read(./**){fork}"\n' in review
     _assert_reads_only_the_checkout(review)
     # what it reads instead of running git and gh
@@ -306,6 +306,84 @@ def test_the_review_agent_can_only_read_files():
         assert f"> .agent-input/{name}\n" in review and f"`.agent-input/{name}`" in review
     # no title, detail or file name of a finding is posted as it is
     assert "[redacted]" in review and not re.search(r"\$\{(?:f\.(?:title|detail|file)|r\.summary)\b", review)
+
+
+@needs_workflows
+def test_only_the_owner_starts_an_agent():
+    """`triggering_actor` is whoever runs a job again; `actor` stays the one who started it first."""
+    actor, again = (f"github.{who} == github.repository_owner" for who in ("actor", "triggering_actor"))
+    names = ["agent-implement.yml", "agent-pr.yml", "agent-readme.yml", "agent-triage.yml", "claude.yml"]
+    start = {name: " ".join(_read(name).split("    if: >-\n")[1].split("    runs-on:")[0].split()) for name in names}
+    for name in names:
+        assert "author_association" not in start[name] and "allowed_non_write_users" not in _read(name), name
+    for name in ("agent-implement.yml", "agent-triage.yml"):
+        assert start[name].startswith(f"{actor} && {again} && (github.event_name ==") and start[name].endswith("))")
+    by_hand = f"(github.event_name == 'workflow_dispatch' && {actor} && {again}) ||"
+    assert by_hand in start["agent-pr.yml"] and by_hand in start["agent-readme.yml"]
+    assert start["agent-pr.yml"].endswith(f"github.event.comment.user.login == github.repository_owner && {again})")
+    claude = start["claude.yml"]
+    assert claude.startswith(f"{again} && ((") and claude.endswith("))")
+    assert claude.count("github.event_name ==") == claude.count(".user.login == github.repository_owner)") == 3
+    steps = _read("claude.yml").split("    steps:\n")[1].split("\n\n")[1:]
+    assert len(steps) == 4 and all("        if: steps.guard.outputs.own == 'true'\n" in step for step in steps)
+
+
+@needs_workflows
+def test_the_triage_agent_can_only_read_the_checkout():
+    text = _read("agent-triage.yml")
+    assert '            --tools "Read,Glob,Grep"\n            --allowedTools "Read(./**)"\n' in text
+    assert "\n          allowed_bots: claude\n" in text  # keeps the token out of .git/config
+    _assert_reads_only_the_checkout(text)
+
+
+@needs_workflows
+def test_only_the_review_agent_runs_on_pull_requests_from_forks():
+    """The other agents run commands with a push token, so they must never have a fork's code in front of them."""
+    allowed = [path.name for path in WORKFLOWS.glob("*.y*ml") for _ in re.findall("allow_fork_prs", _read(path.name))]
+    assert allowed == ["agent-pr.yml"]
+    review, fix = _read("agent-pr.yml").split("\n  review:\n")[1].split("\n  fix:\n")
+    assert '\n          allow_fork_prs: "true"\n' in review
+    assert "needs.context.outputs.own == 'true'" in fix.split("    runs-on:")[0]
+    # the working directory of the job is never the fork's code
+    head, base = (review.split(f"- name: Check out the {what}")[1] for what in ("pull request\n", "base branch"))
+    assert head.startswith("        if: env.OWN == 'true'\n")
+    assert "ref:" not in base.split("      - name:")[0]
+
+
+@needs_workflows
+@needs_bash
+def test_the_files_of_a_fork_are_fetched_without_links_and_agent_configuration(tmp_path):
+    step = _read("agent-pr.yml").split("- name: Fetch the pull request's files (read only)\n")[1]
+    step = textwrap.dedent(step.split("        run: |\n")[1].split("\n\n")[0])
+    fork, server = tmp_path / "fork", tmp_path / "server"
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"]
+    subprocess.run([*git, "init", "-q", str(fork)], check=True)
+    for name in ("a.py", "CLAUDE.md", "sub/b.py", "sub/CLAUDE.md", "sub/AGENTS.md", "sub/.claude/settings.json"):
+        (fork / name).parent.mkdir(parents=True, exist_ok=True)
+        (fork / name).write_text("x\n", encoding="utf-8")
+    (fork / "sub" / "link").symlink_to("/proc/self/environ")
+    subprocess.run([*git, "add", "-A"], cwd=fork, check=True)
+    subprocess.run([*git, "commit", "-q", "--no-gpg-sign", "-m", "x"], cwd=fork, check=True)
+    subprocess.run([*git, "update-ref", "refs/pull/7/head", "HEAD"], cwd=fork, check=True)
+    head = subprocess.run([*git, "rev-parse", "HEAD"], cwd=fork, check=True, capture_output=True, text=True).stdout
+    subprocess.run([*git, "clone", "-q", "--mirror", str(fork), str(server / "me" / "repo.git")], check=True)
+    env = {
+        **os.environ,
+        "RUNNER_TEMP": str(tmp_path),
+        "GITHUB_REPOSITORY": "me/repo",
+        "PR": "7",
+        "HEAD_SHA": head.strip(),
+        "GIT_CONFIG_COUNT": "1",  # the server stands in for GitHub
+        "GIT_CONFIG_KEY_0": f"url.file://{server}/.insteadOf",
+        "GIT_CONFIG_VALUE_0": "https://github.com/",
+    }
+    moved = subprocess.run(["bash", "-e", "-c", step], cwd=tmp_path, env={**env, "HEAD_SHA": "0" * 40}, check=False)
+    assert moved.returncode == 1  # the review would be about another commit than its files
+    copy = tmp_path / "pr-head"
+    shutil.rmtree(copy)
+    subprocess.run(["bash", "-e", "-c", step], cwd=tmp_path, env=env, check=True)
+    assert "GIT_LFS_SKIP_SMUDGE=1" in step
+    assert sorted(str(p.relative_to(copy)) for p in copy.rglob("*") if not p.is_dir()) == ["a.py", "sub/b.py"]
 
 
 def _tool_rules(text: str, option: str) -> list[str]:

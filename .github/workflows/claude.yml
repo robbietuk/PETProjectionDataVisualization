@@ -1,9 +1,9 @@
 # On-demand Claude: mention @claude in an issue or pull request comment, or in a pull request review, to
-# ask a question or have it make a change. Only the owner, members and collaborators can call it.
+# ask a question or have it make a change. Only the repository owner can call it.
 # On an issue it works on a new `claude/...` branch and replies with a link to open the pull request;
-# on a pull request it can push to that pull request's branch. It does not run on pull requests from forks
-# (it would run the fork's code with a push token): use `/review` there. It only sees comments from the
-# repository owner and the agents. See docs/AGENT_WORKFLOW.md.
+# on a pull request it can push to that pull request's branch. It can run commands and push, so it
+# refuses issues and pull requests that someone else opened, whose text could steer it: use `/triage`, `/approve`
+# or `/review` there. It only sees comments from the repository owner and the agents. See docs/AGENT_WORKFLOW.md.
 name: claude
 
 on:
@@ -21,12 +21,13 @@ jobs:
   claude:
     name: "agent: claude"
     if: >-
-      (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude') &&
-        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)) ||
+      github.triggering_actor == github.repository_owner &&
+      ((github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude') &&
+        github.event.comment.user.login == github.repository_owner) ||
       (github.event_name == 'pull_request_review_comment' && contains(github.event.comment.body, '@claude') &&
-        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)) ||
+        github.event.comment.user.login == github.repository_owner) ||
       (github.event_name == 'pull_request_review' && contains(github.event.review.body, '@claude') &&
-        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.review.author_association))
+        github.event.review.user.login == github.repository_owner))
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     # the Claude GitHub App's token does the writing; this job's own token is in Claude's environment too,
@@ -41,34 +42,36 @@ jobs:
     env:
       QT_QPA_PLATFORM: offscreen
     steps:
-      - name: Refuse pull requests from forks
+      - name: Refuse what someone else opened
         id: guard
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
-            const number = context.payload.pull_request?.number ?? (context.payload.issue?.pull_request ? context.payload.issue.number : null);
-            let fork = false;
-            if (number) {
-              const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
-              fork = pr.head.repo?.full_name !== `${context.repo.owner}/${context.repo.repo}`;
+            const { owner, repo } = context.repo;
+            const authors = [owner, 'claude[bot]', 'github-actions[bot]'];
+            const { issue, pull_request } = context.payload;
+            let own = authors.includes((pull_request ?? issue).user?.login);
+            if (pull_request || issue.pull_request) {
+              const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: (pull_request ?? issue).number });
+              own &&= pr.head.repo?.full_name === `${owner}/${repo}`;
             }
-            if (fork) core.notice('@claude does not run on pull requests from forks; comment /review instead');
-            core.setOutput('fork', String(fork));
+            if (!own) core.notice("@claude works only on the owner's issues and pull requests; comment /triage or /review instead");
+            core.setOutput('own', String(own));
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.guard.outputs.fork == 'false'
+        if: steps.guard.outputs.own == 'true'
         with:
           fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        if: steps.guard.outputs.fork == 'false'
+        if: steps.guard.outputs.own == 'true'
         with:
           python-version: "3.12"
           cache: pip
 
       - name: Install the project, the Qt libraries and pre-commit
-        if: steps.guard.outputs.fork == 'false'
+        if: steps.guard.outputs.own == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
@@ -76,7 +79,7 @@ jobs:
           python -m pip install -e ".[test]" pre-commit
 
       - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
-        if: steps.guard.outputs.fork == 'false'
+        if: steps.guard.outputs.own == 'true'
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
