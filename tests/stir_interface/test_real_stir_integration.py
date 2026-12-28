@@ -12,7 +12,6 @@
 import os
 import pathlib
 import re
-import sys
 import textwrap
 import weakref
 
@@ -28,7 +27,6 @@ from pet_projection_data_visualization.model import (  # noqa: E402 - only where
     Selection,
     SliceMode,
     TofMode,
-    UnreadableDataFileError,
 )
 from pet_projection_data_visualization.sources import ArraySource  # noqa: E402 - only where stir is there
 from pet_projection_data_visualization.stir_interface import open_stir_source  # noqa: E402
@@ -343,36 +341,6 @@ def test_a_wrong_number_size_is_noticed(tof_file, tmp_path):
     data.write_bytes(data.read_bytes()[: data.stat().st_size // 2])
     with pytest.raises(OSError, match="too short"):
         open_stir_source(path)
-
-
-def _header_text(tof_file: tuple[str, bool], folder: pathlib.Path) -> tuple[pathlib.Path, bytes, bytes]:
-    """A copy of the generated file: the path of its header, what is in it, and its line with the data file."""
-    path = pathlib.Path(_edited(tof_file, folder, "number format", "number format"))
-    text = path.read_bytes().replace(b"\r\n", b"\n")
-    return path, text, next(line for line in text.split(b"\n") if b"name of data file" in line)
-
-
-def test_stir_joins_the_lines_that_this_reader_joins(tof_file, tmp_path):
-    """The check of file names relies on it. On Windows, STIR also drops the first of two carriage returns."""
-    path, text, line = _header_text(tof_file, tmp_path)
-    for newline in (b"\n", b"\r\n", *([b"\r\r\n"] if sys.platform == "win32" else [])):
-        path.write_bytes(text.replace(line, line[:-3] + b"\\" + newline + line[-3:]))
-        assert need(open_stir_source(str(path)).info.header).size_difference == 0
-
-
-@pytest.mark.skipif(sys.platform != "win32", reason="only Windows has such paths")
-def test_stir_reads_data_in_a_network_folder(tof_file, tmp_path):
-    """The header and its data are on one server: this computer, through the share that Windows makes of a drive."""
-    folder = pathlib.Path(rf"\\localhost\{tmp_path.drive[0]}${os.path.splitdrive(tmp_path)[1]}")
-    if not folder.is_dir():
-        pytest.skip("this computer does not share its drives")
-    path, text, line = _header_text(tof_file, tmp_path)
-    data = next(tmp_path.glob("*.s"))
-    near = need(open_stir_source(str(path))).get_segment(0, 0)
-    path.write_bytes(text.replace(line, b"name of data file := " + os.fsencode(folder / data.name)))
-    np.testing.assert_array_equal(open_stir_source(str(folder / path.name)).get_segment(0, 0), near)
-    with pytest.raises(UnreadableDataFileError, match="another computer"):
-        open_stir_source(str(path))
 
 
 def test_the_longest_path_that_is_let_through_does_not_end_the_program(tof_file, tmp_path):

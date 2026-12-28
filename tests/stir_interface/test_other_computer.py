@@ -8,11 +8,13 @@ from pathlib import Path
 
 import pytest
 
-from fakes import FakeGateway
+from fakes import FakeGateway, FakeProjData, make_fake_stir
+from helpers import need
 from pet_projection_data_visualization.model import HeaderMismatchError, UnreadableDataFileError
 from pet_projection_data_visualization.stir_interface import interfile_header, open_stir_source
 from pet_projection_data_visualization.stir_interface.interfile_header import InterfileHeader
 from pet_projection_data_visualization.stir_interface.other_computer import is_on_other_computer
+from pet_projection_data_visualization.stir_interface.swig_gateway import SwigStirGateway
 from pet_projection_data_visualization.viewmodel import ViewerViewModel
 
 FAR = r"\\other.invalid\data\scan.s"  # no computer can have a name that ends in .invalid
@@ -30,7 +32,7 @@ def write(folder: Path, *lines: str, end: str = f"{END}\n", newline: str = "\n")
     return str(path)
 
 
-def assert_refused(path: str, match: str = "is on another computer") -> None:
+def assert_refused(path: str, match: str = "may be on another computer") -> None:
     gateway = FakeGateway()
     with pytest.raises(HeaderMismatchError, match=match):
         open_stir_source(path, gateway=gateway)
@@ -55,7 +57,8 @@ def assert_refused(path: str, match: str = "is on another computer") -> None:
         "\\\\",
     ],
 )
-def test_a_server_that_the_user_did_not_choose_is_another_computer(name: str):
+def test_a_server_that_the_user_did_not_choose_is_another_computer(monkeypatch: pytest.MonkeyPatch, name: str):
+    monkeypatch.setattr(os.path, "realpath", str)  # it would look for the server
     for opened in (r"C:\scans\scan.hs", "scan.hs", r"\\lab.invalid\data\scan.hs"):
         assert is_on_other_computer(name, opened)
 
@@ -68,7 +71,8 @@ def test_other_names_are_on_no_other_computer(name: str):
 @pytest.mark.parametrize(
     "opened", [r"\\lab.invalid\data\scan.hs", "//LAB.invalid/other/scan.hs", r"\\?\UNC\lab.invalid\data\scan.hs"]
 )
-def test_the_server_of_the_header_itself_is_allowed(opened: str):
+def test_the_server_of_the_header_itself_is_allowed(monkeypatch: pytest.MonkeyPatch, opened: str):
+    monkeypatch.setattr(os.path, "realpath", str)
     assert not is_on_other_computer(r"\\lab.invalid\data\scan.s", opened)
 
 
@@ -110,22 +114,67 @@ def test_a_header_that_changes_while_open_is_checked_again(tmp_path: Path):
 
 
 @pytest.mark.usefixtures("windows")
-def test_a_comma_in_the_file_name_hides_nothing(tmp_path: Path):
-    """STIR then looks at the file named by the part before it to tell the kind, and skips empty lines."""
-    path = tmp_path / "scan,1.hs"
-    path.write_text(f"\n\n!INTERFILE :=\nname of data file := {FAR}\n", "utf-8")
-    assert_refused(str(path))
-    path.write_text("something else\n", "utf-8")
-    assert InterfileHeader.read(str(path)) is None
+def test_a_file_that_stir_takes_for_another_one_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """The check of one file would say nothing about the other."""
+    plain = Path(write(tmp_path, "name of data file := scan.s"))
+    comma = plain.with_name("scan.hs,1")
+    comma.write_bytes(plain.read_bytes())
+    assert_refused(str(comma), r"scan\.hs for the start of scan\.hs,1")
+    plain.unlink()
+    assert InterfileHeader.read(str(comma)) is not None  # STIR fails to open it, and the message says why
+
+    accented = comma.rename(tmp_path / "sc\u00e4n.hs")
+    monkeypatch.setattr(interfile_header.locale, "getencoding", lambda: "cp1252")
+    assert_refused(str(accented), "letters that STIR cannot use")
+    monkeypatch.setattr(interfile_header.locale, "getencoding", lambda: "cp65001")  # UTF-8, as STIR gets it
+    assert InterfileHeader.read(str(accented)) is not None
+
+
+@pytest.mark.usefixtures("windows")
+@pytest.mark.parametrize("encoding", ["cp932", "cp936", "cp950", "cp1254"])
+@pytest.mark.parametrize(
+    "line",
+    [
+        b"name of data file := ${\x83}" + FAR.encode(),
+        b"${\x83}name of data file := " + FAR.encode(),
+        b"${a\x83\\\n}name of data file := " + FAR.encode(),
+        b"name\xa0of data file := " + FAR.encode(),  # a blank in some languages
+        b"name of data f\xddle := " + FAR.encode(),  # a capital i in Turkish
+        b"x := \x83\\\nname of data file := " + FAR.encode(),
+    ],
+)
+def test_letters_of_other_languages_hide_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, encoding: str, line: bytes
+):
+    monkeypatch.setattr(interfile_header, "_encoding", lambda: encoding)
+    path = write(tmp_path, "name of data file := scan.s")
+    Path(path).write_bytes(Path(path).read_bytes().replace(b"!END", line + b"\n!END"))
+    if line.startswith(b"x"):  # for STIR all of it is the value of x
+        assert need(InterfileHeader.read(path)).values["name of data file"] == "scan.s"
+    else:
+        assert_refused(path)
 
 
 @pytest.mark.usefixtures("windows")
 def test_a_header_with_a_zero_byte_is_refused(tmp_path: Path):
     """What STIR makes of the lines after it depends on how it was built."""
-    assert_refused(write(tmp_path, "name of data file := scan.s", "comment := \0"), "contains a zero byte")
-    assert_refused(write(tmp_path, "name of data file := scan.s", "!END OF INTERFILE\\", "\0"), "contains a zero byte")
-    path = write(tmp_path, "name of data file := scan.s", END, "\0\0")  # data after the header
+    assert_refused(write(tmp_path, "name of data file := scan.s", "comment := \0x"), "contains a zero byte")
+    assert_refused(write(tmp_path, "name of data file := scan.s", "!END OF INTERFILE\\", "\0x"), "contains a zero byte")
+    for blank in "\v\f\r":  # with it, this is not the end for STIR
+        nearly = END.replace(" :=", f"{blank} :=")
+        assert_refused(write(tmp_path, "name of data file := scan.s", nearly, "\0x"), "contains a zero byte")
+    assert InterfileHeader.read(write(tmp_path, "name of data file := scan.s", end="\0\0")) is not None  # padding
+    path = write(tmp_path, "name of data file := scan.s", END, "\0x")  # data after the header
     assert InterfileHeader.read(path) is not None
+
+
+@pytest.mark.usefixtures("windows")
+def test_a_header_that_changes_after_the_first_check_does_not_reach_stir(tmp_path: Path):
+    path = write(tmp_path, f"name of data file := {FAR}")
+    module = make_fake_stir(FakeProjData())
+    module.ProjData.read_from_file = lambda name: pytest.fail("STIR got it")
+    with pytest.raises(UnreadableDataFileError):
+        SwigStirGateway(stir_module=module).open(path)
 
 
 def test_a_header_that_is_too_long_to_check_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -148,7 +197,7 @@ def test_the_window_says_so_in_one_line_and_the_log_says_what_to_do(tmp_path: Pa
         assert not vm.load(path)
     assert vm.load_message is not None
     assert vm.load_message.detail == "The header names a file on another computer."
-    assert FAR in caplog.text and "open a copy of the header" in caplog.text
+    assert FAR in caplog.text and "write only the file's name" in caplog.text
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="there it is a server")
