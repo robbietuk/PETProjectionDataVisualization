@@ -163,6 +163,8 @@ def test_plot_heights_saved_before_the_scanner_view_are_ignored(app, ini):
     settings.setValue("window/plot_column", old.saveState())
     settings.sync()
     win = _window(ini)
+    win.resize(1320, 840)  # wide enough for the plot column, whatever the screen
+    QtWidgets.QApplication.processEvents()
     assert win.pane.scanner_view.isVisible() and win.pane.scanner_view.height() >= 200
     _dispose(win)
 

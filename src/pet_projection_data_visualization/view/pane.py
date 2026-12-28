@@ -44,6 +44,7 @@ from .folding import FoldingPanel
 from .readout import DEFAULT_CORNER, near_for, readout_corner
 from .scanner_view import ScannerView
 from .styling import (
+    HaloLineROI,
     disable_gradient_menu,
     fit_graphics_width,
     let_title_shrink,
@@ -244,10 +245,10 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.glw.left.connect(self.vm.hover_leave)
         self.plot.scene().sigMouseClicked.connect(self._on_mouse_clicked)
         # the frozen LOR (a click) and the free line of the line profile, drawn on the image
-        self.freeze_marker = pg.ScatterPlotItem(symbol="+", size=22, antialias=True)
+        self.freeze_marker = pg.ScatterPlotItem(symbol="+", size=27, antialias=True)
         self.freeze_marker.setZValue(10)
         self.plot.addItem(self.freeze_marker)
-        self.free_roi = pg.LineSegmentROI([(0.0, 0.0), (1.0, 1.0)], movable=True, rotatable=False, resizable=False)
+        self.free_roi = HaloLineROI([(0.0, 0.0), (1.0, 1.0)], movable=True, rotatable=False, resizable=False)
         self.free_roi.setZValue(11)
         self.free_roi.setVisible(False)
         self.free_roi.sigRegionChangeFinished.connect(self._on_free_line_moved)
@@ -478,8 +479,10 @@ class ProjectionDataPane(QtWidgets.QWidget):
         for curve in self.overlay_curves:
             curve.setPen(self._overlay_pen())
         self.scanner_view.set_palette(p)
-        self.freeze_marker.setPen(pg.mkPen(p.marker, width=3))
+        self.freeze_marker.setBrush(pg.mkBrush(p.marker))
+        self.freeze_marker.setPen(pg.mkPen(p.halo, width=2))
         self.line_path.setPen(pg.mkPen(p.marker, width=1.5, style=QtCore.Qt.PenStyle.DashLine))
+        self.line_path.setShadowPen(pg.mkPen(p.halo, width=3.5))
         style_line_roi(self.free_roi, p)
         fit_graphics_width(self.glw)  # the plot title or the axes may have changed
 
