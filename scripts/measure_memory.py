@@ -5,8 +5,8 @@
     python scripts/measure_memory.py [--tof-bins 33] [--views 272] [--tangential 415] [--rings 71]
                                      [--max-segment 4] [--cache-size 1024]
 
-Give a file to learn what the data model needs for it; the window comes on top. A numpy file is read before the
-start, so its values are in the numbers from the start on. The synthetic data are for comparing versions of the data
+Give a file to learn what the data model needs for it; the window comes on top. A numpy file that is
+compressed or in Fortran order is read before the start, so its values are in the numbers from the start on. The synthetic data are for comparing versions of the data
 model without STIR: they are generated on demand, one (segment, TOF bin) at a time, as a single array. STIR
 makes copies of its own while it reads a segment, so a STIR file needs more than synthetic data of its size.
 

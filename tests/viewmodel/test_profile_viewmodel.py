@@ -522,7 +522,7 @@ def test_the_overlay_follows_a_new_data_set_of_the_same_shape():
     pane.set_show_tof_overlay(True)
     before = need(pane.line_profile).overlay
     other = small_demo()
-    other._data = {segment: 2 * data for segment, data in other._data.items()}
+    other._data = {segment: 2 * data for segment, data in other._data.items() if isinstance(data, np.ndarray)}
     pane.show_dataset(ProjDataset(other))
     assert np.allclose(need(pane.line_profile).overlay, 2 * np.asarray(before), equal_nan=True)
 
