@@ -242,20 +242,24 @@ def test_the_release_pull_request_brings_new_readme_pictures():
 FAKE_GH_PULLS = """#!/usr/bin/env bash
 case "$1 $2" in
   "pr list") jq -r --arg b "$4" "map(select(.head.ref == \\$b)) | ${*: -1}" <<< "$PULLS" ;;
-  "api "*)
+  "api repos/me/repo/pulls?"*)
     [ "$3" = --jq ] || exit 2
-    head=${2##*head=}
-    jq -r --arg h "${head%%&*}" "map(select(.head.label == \\$h)) | $4" <<< "$PULLS" ;;
+    jq -r --arg query "${2#*\\?}" "
+      (\\$query | split(\\"&\\") | map(split(\\"=\\") | {(.[0]): .[1]}) | add) as \\$q
+      | map(select(.head.label == \\$q.head and (\\$q.state == \\"all\\" or .state == (\\$q.state // \\"open\\"))
+          and (\\$q.base == null or .base.ref == \\$q.base)))
+      | $4" <<< "$PULLS" ;;
   *) echo "$*" >> "$GH_LOG" ;;
 esac
 """
 
 
-def _pull(number: int, repository: str, branch: str) -> dict[str, object]:
+def _pull(number: int, repository: str, branch: str, state: str = "open", into: str = "main") -> dict[str, object]:
     repo = None if repository == "deleted/fork" else {"full_name": repository}
     head = {"ref": branch, "label": f"{repository.split('/')[0]}:{branch}", "repo": repo}
     url = f"https://github.com/me/repo/pull/{number}"
-    return {"number": number, "url": url, "html_url": url, "head": head, "base": {"repo": {"full_name": "me/repo"}}}
+    base = {"ref": into, "repo": {"full_name": "me/repo"}}
+    return {"number": number, "state": state, "url": url, "html_url": url, "head": head, "base": base}
 
 
 @needs_workflows
@@ -269,6 +273,9 @@ def _pull(number: int, repository: str, branch: str) -> dict[str, object]:
 def test_a_workflow_takes_only_its_own_pull_request(tmp_path, name, branch, own):
     others = ["stranger/repo", "deleted/fork", "me/second-copy"]
     pulls = [_pull(900 + i, repository, branch) for i, repository in enumerate(others)]
+    pulls.append(_pull(70, "me/repo", branch, state="closed"))
+    if name != "agent-readme.yml":  # it only reports, so any open one from its branch will do
+        pulls.append(_pull(71, "me/repo", branch, into="other"))
     if own:
         pulls.append(_pull(85, "me/repo", branch))
     text = _read(name)
