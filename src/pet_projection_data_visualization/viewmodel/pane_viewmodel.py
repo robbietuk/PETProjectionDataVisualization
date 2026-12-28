@@ -28,6 +28,7 @@ import numpy.typing as npt
 
 from ..model import ProjDataInfo, ProjDataset, Selection, SliceImage, SliceMode, SliceStats, TofMode, finite_range
 from . import formatting
+from .error_log import log_error
 from .observable import ObservableObject, Observed
 from .options import COLORMAPS, ImageType, LevelMode, TofDisplay
 from .playback import PlayMode, next_play_value
@@ -253,6 +254,7 @@ class ProjectionPaneViewModel(ObservableObject):
         self._profile_lor: Lor | None = None  # the LOR the profiles on screen read
         self._tof_profile_of: tuple[Lor, Selection | None] | None = None  # what ``tof_profile`` was worked out for
         self._tof_profile_failed = False  # the TOF profile of that LOR could not be read: the next hover tries again
+        self._logged_profile_errors: set[str] = set()  # of the data on screen
         self._bin_images: tuple[SliceImage, ...] | None = None  # the image in every TOF bin, once the overlay needed it
         self._free_line_axes: tuple[str, str] | None = None  # the image axes the free line was drawn on
         self._free_line_drawn: FreeLine | None = None  # the free line as drawn, before a smaller image cut it
@@ -382,6 +384,7 @@ class ProjectionPaneViewModel(ObservableObject):
         self._free_line_axes = None
         self.free_line = None
         self._load_scanner(dataset.info)
+        self._logged_profile_errors.clear()
         self._commit(dataset, selection, rendered)
         if self.scanner_scene is None:  # the same data set again: for _commit nothing has changed
             self._update_scanner_scene()
@@ -612,7 +615,7 @@ class ProjectionPaneViewModel(ObservableObject):
         try:
             lo, hi = dataset.global_range(sel)
         except Exception as exc:  # noqa: BLE001 - keep the current levels, tell the user why
-            self._report_error(f"Could not compute the global range: {exc}")
+            self._report_error(f"Could not compute the global range: {exc}", exc)
             self._mark_changed("level_mode", "levels")  # snap the widgets back
             return
         if hi <= lo:
@@ -708,7 +711,8 @@ class ProjectionPaneViewModel(ObservableObject):
         assert levels is not None, "no data loaded"
         return levels
 
-    def _report_error(self, message: str) -> None:
+    def _report_error(self, message: str, exc: Exception) -> None:
+        log_error(_log, message, exc)
         self._on_error(message)
 
     def _lock_at(self, lock: _LevelLock) -> None:
@@ -737,7 +741,7 @@ class ProjectionPaneViewModel(ObservableObject):
             rendered = self._render(dataset, selection, self._lock)
         except Exception as exc:  # noqa: BLE001 - keep the previous picture, tell the user why
             self._set_play_axis(None)  # never keep playing into a stream of identical errors
-            self._report_error(f"Could not read the slice: {exc}")
+            self._report_error(f"Could not read the slice: {exc}", exc)
             self._mark_changed("axis_rows", "slice_mode", "tof_mode", "level_mode", "log_display")  # snap back
             return False
         self._commit(dataset, selection, rendered)
@@ -896,7 +900,7 @@ class ProjectionPaneViewModel(ObservableObject):
             except Exception as exc:  # noqa: BLE001 - the image stays, tell the user why
                 self.tof_profile = None  # not the previous LOR's counts
                 self._tof_profile_failed = True
-                self._profile_failed(f"TOF profile unavailable: {exc}")
+                self._profile_failed(f"TOF profile unavailable: {exc}", exc)
 
     def _load_scanner(self, info: ProjDataInfo) -> None:
         self._scanner_slice = None
@@ -945,19 +949,23 @@ class ProjectionPaneViewModel(ObservableObject):
             )
         except Exception as exc:  # noqa: BLE001 - the image stays, tell the user why
             self.line_profile = None
-            self._profile_failed(f"Line profile unavailable: {exc}")
+            self._profile_failed(f"Line profile unavailable: {exc}", exc)
 
-    def _profile_failed(self, message: str) -> None:
-        """The image can be read but a profile cannot: report it, once. Playback would repeat it at each step."""
+    def _profile_failed(self, message: str, exc: Exception) -> None:
+        """The image can be read but a profile cannot: report it, once. Playback would repeat it at each step.
+        The log has it once for each data set: a moving mouse tries again all the time."""
         self._set_play_axis(None)
-        self._report_error(message)
+        if message not in self._logged_profile_errors:
+            self._logged_profile_errors.add(message)
+            log_error(_log, message, exc)
+        self._on_error(message)
 
     def _read_bin_images(self, dataset: ProjDataset, sel: Selection, image: SliceImage) -> tuple[SliceImage, ...]:
         """The image in every TOF bin; none (so the profile is drawn without them) if one cannot be read."""
         try:
             return dataset.tof_slices(sel, image)
         except Exception as exc:  # noqa: BLE001 - the profile is shown without them
-            self._profile_failed(f"Profiles per TOF bin unavailable: {exc}")
+            self._profile_failed(f"Profiles per TOF bin unavailable: {exc}", exc)
             return ()
 
     def _update_free_line(self) -> None:

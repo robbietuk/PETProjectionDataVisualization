@@ -252,6 +252,8 @@ These came out of two independent code reviews, before the split from STIR:
 - A slice with NaN or infinite values says how many it has, in a label above the image and in the slice information.
   The statistics leave them out, and used to do so without a word. *Non-zero* leaves them out too; it counted them
   as zeros (#122).
+- The log, `viewer.log`, also has the errors after loading, such as a slice that could not be read, which only the
+  window showed. Unexpected errors are there with the details that a bug report needs (#327).
 - A TOF profile that could not be read is read again at the next mouse movement, also on the same pixel. It used to
   stay empty until the mouse moved to another pixel (#173).
 - The Windows app shows the text of `--help`, `--version` and a wrong option, in the terminal that started it or
