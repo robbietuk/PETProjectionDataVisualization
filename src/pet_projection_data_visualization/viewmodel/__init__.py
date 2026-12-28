@@ -23,8 +23,6 @@ from .options import (
 from .pane_viewmodel import (
     MAX_FPS,
     MIN_FPS,
-    TOOLBAR_DIMENSIONS,
-    AxisRow,
     ProjectionPaneViewModel,
 )
 from .playback import PlayMode, next_play_value
@@ -32,6 +30,7 @@ from .profiles import LineMode, LineProfile, TofProfile
 from .scanner_boxes import DetectorBoxes
 from .scanner_scene import ImagePanel, Role, ScannerScene, SceneLine
 from .stir_setup import StirSetupResult, StirSetupService, StirSetupViewModel
+from .toolbar_axes import TOOLBAR_DIMENSIONS, AxisRow
 from .viewer_viewmodel import LoadMessage, ViewerViewModel
 
 __all__ = [
