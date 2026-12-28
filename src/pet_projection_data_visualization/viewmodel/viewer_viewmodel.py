@@ -15,7 +15,7 @@ import functools
 import json
 import logging
 import os
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Concatenate, ParamSpec, TypeVar, cast
@@ -86,6 +86,40 @@ class PictureFile:
 
 def _cannot_write(_path: str, _data: bytes) -> None:
     raise OSError("no way to write files in this configuration")
+
+
+def _absolute(path: str) -> str:
+    # not Path.resolve(), which follows links: the list shows the path as it was opened
+    return os.path.abspath(path)  # noqa: PTH100 - see above
+
+
+def _recent(paths: Iterable[str]) -> tuple[str, ...]:
+    """The first ``MAX_RECENT_FILES`` of ``paths``; the same file (also typed differently) is listed once."""
+    first: dict[str, str] = {}
+    for path in paths:
+        first.setdefault(os.path.normcase(_absolute(path)), path)
+    return tuple(first.values())[:MAX_RECENT_FILES]
+
+
+def _parsed_settings(text: str) -> dict[str, object]:
+    """The settings in ``text``, or none if it is damaged."""
+    try:
+        saved: object = json.loads(text)
+    # guardlint: ignore[exceptions/no-silent-fallback] a damaged settings file must not stop the viewer
+    except ValueError:
+        return {}
+    return {str(k): v for k, v in cast(dict[object, object], saved).items()} if isinstance(saved, dict) else {}
+
+
+def _stored_files(saved: Mapping[str, object]) -> tuple[str, ...]:
+    files = saved.get("recent_files")
+    names = cast(list[object], files) if isinstance(files, list) else []  # parsed JSON: anything may be in it
+    return tuple(f for f in names if isinstance(f, str) and f)
+
+
+def _stored_pane(saved: Mapping[str, object]) -> dict[str, object]:
+    pane = saved.get("pane")
+    return {str(k): v for k, v in cast(dict[object, object], pane).items()} if isinstance(pane, dict) else {}
 
 
 def _why_stir_failed(exc: Exception) -> str | None:
@@ -164,6 +198,8 @@ class ViewerViewModel(ObservableObject):
         self._stir_not_used: tuple[str, ...] = ()  # what the user has been told about another STIR being used
         # the pane logs its errors itself
         self.pane = ProjectionPaneViewModel(on_status=self._set_status, on_error=self._show_error)
+        self._opened: tuple[str, ...] = ()  # the files opened since the settings were last saved, latest first
+        self._pane_as_saved = self.pane.settings()  # to tell what the user has changed since then
         self.refresh_stir_status()
 
     # ---- read access ------------------------------------------------------------------
@@ -203,24 +239,33 @@ class ViewerViewModel(ObservableObject):
     def restore_settings(self, saved: Mapping[str, object]) -> None:
         """Restore what ``settings`` returned in an earlier session; anything missing or malformed is
         skipped. Recent files are listed again even if they have gone (opening one then says so)."""
-        files = saved.get("recent_files")
-        if isinstance(files, list):
-            names = cast(list[object], files)  # parsed JSON: anything may be in it
-            self.recent_files = tuple(f for f in names if isinstance(f, str) and f)[:MAX_RECENT_FILES]
-        pane = saved.get("pane")
-        if isinstance(pane, dict):
-            self.pane.restore_settings({str(k): v for k, v in cast(dict[object, object], pane).items()})
+        if isinstance(saved.get("recent_files"), list):
+            self.recent_files = _stored_files(saved)[:MAX_RECENT_FILES]
+        self.pane.restore_settings(_stored_pane(saved))
+        self._pane_as_saved = self.pane.settings()
 
     @_command
     def restore_settings_text(self, text: str) -> None:
         """Restore what ``settings_text`` returned in an earlier session. A damaged text changes nothing."""
-        try:
-            saved: object = json.loads(text)
-        # guardlint: ignore[exceptions/no-silent-fallback] a damaged settings file must not stop the viewer
-        except ValueError:
-            return
-        if isinstance(saved, dict):
-            self.restore_settings({str(k): v for k, v in cast(dict[object, object], saved).items()})
+        saved = _parsed_settings(text)
+        if saved:
+            self.restore_settings(saved)
+
+    def settings_text_to_save(self, stored: str, all_choices: bool = False) -> str:
+        """The text to replace ``stored`` with, which another viewer may have saved since this one started. It
+        keeps the other viewer's recent files, after the ones opened here, and each of its choices that was not
+        changed here (with ``all_choices``, none of them). The next call counts what is opened and changed from
+        now on."""
+        saved = _parsed_settings(stored)
+        own = self.pane.settings()
+        merged = ProjectionPaneViewModel()  # skips damaged values, like the next start
+        merged.restore_settings(own)
+        merged.restore_settings(_stored_pane(saved))
+        merged.restore_settings({k: v for k, v in own.items() if all_choices or v != self._pane_as_saved[k]})
+        files = _recent((*self._opened, *_stored_files(saved), *self.recent_files))
+        self._opened = ()
+        self._pane_as_saved = own
+        return json.dumps({"recent_files": list(files), "pane": merged.settings()})
 
     @_command
     def load(self, obj: object) -> bool:
@@ -426,14 +471,9 @@ class ViewerViewModel(ObservableObject):
     def _remember(self, path: str) -> None:
         """Put ``path`` first in ``recent_files``; the same file (also typed differently) is listed once.
         A relative path is made absolute: the list outlives this session and its working folder."""
-        # not Path.resolve(), which follows links: the list shows the path as it was opened
-        path = os.path.abspath(path)  # noqa: PTH100 - see above
-
-        def same(p: str) -> str:
-            return os.path.normcase(os.path.abspath(p))  # noqa: PTH100 - see above
-
-        key = same(path)
-        self.recent_files = (path, *(p for p in self.recent_files if same(p) != key))[:MAX_RECENT_FILES]
+        path = _absolute(path)
+        self.recent_files = _recent((path, *self.recent_files))
+        self._opened = _recent((path, *self._opened))
 
     def _set_status(self, message: str) -> None:
         self.status = message

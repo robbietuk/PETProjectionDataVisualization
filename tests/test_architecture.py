@@ -7,6 +7,7 @@ Dynamic check: import the Qt-free layers in a clean interpreter and look at ``sy
 
 import ast
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -178,10 +179,130 @@ def test_theme_and_shared_viewmodel_logic_import_without_qt():
     assert r.returncode == 0, r.stderr
 
 
-def test_widgets_never_hard_code_colours():
-    for name in ("components.py", "window.py", "styling.py", "pane.py", "rail.py", "scanner_view.py", "tof_plot.py"):
-        text = (ROOT / "view" / name).read_text(encoding="utf-8")
-        assert not __import__("re").search(r"#[0-9a-fA-F]{6}\b", text), f"{name} hard-codes a colour; use the Palette"
+# A colour in a string: #rgb, #rrggbb and #aarrggbb, rgb(1, ...), and a name in a style sheet. {} stands for a value.
+NOT_A_NAME = r"(?!transparent|none|inherit|palette|url|q\w+gradient)"
+COLOUR_IN_TEXT = re.compile(
+    r"(?<!&)#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\b"
+    r"|\b(?:rgb|hsv|hsl)a?\(\s*\d"
+    rf"|(?:color|background)\s*:\s*{NOT_A_NAME}[a-z]"
+    rf"|(?:\d|px|\}})\s+(?:solid|dashed|dotted)\s+{NOT_A_NAME}[a-z]",
+    re.IGNORECASE,
+)
+# where Qt and pyqtgraph take a colour, also as a name, a number or a tuple: QColor, mkPen, setSymbolBrush, ...
+COLOUR_CALL = re.compile(r"(?:Color|Pen|Brush|ColorAt|setBackground|setRgb|from(?:Rgb|Hsv|Hsl)\w*)$")
+COLOUR_KEYWORD = re.compile(r"(?:color|pen|brush|background|foreground)$", re.IGNORECASE)
+
+
+def _is_literal(node: ast.expr) -> bool:
+    """Whether the value stands in the code: a text, a number or a tuple of them, but not one that means no colour."""
+    if isinstance(node, ast.Tuple | ast.List):
+        return all(map(_is_literal, node.elts))
+    if isinstance(node, ast.UnaryOp):  # a number with a sign
+        return _is_literal(node.operand)
+    if isinstance(node, ast.IfExp):
+        return _is_literal(node.body) or _is_literal(node.orelse)
+    if not isinstance(node, ast.Constant) or isinstance(node.value, bool):  # True is an option, not the number 1
+        return False
+    return node.value not in (None, "transparent")
+
+
+def _called_name(call: ast.Call) -> str:
+    """``f`` for both ``f(...)`` and ``x.f(...)``."""
+    if isinstance(call.func, ast.Attribute):
+        return call.func.attr
+    return call.func.id if isinstance(call.func, ast.Name) else ""
+
+
+def fixed_colours(code: str) -> list[int]:
+    """The lines of ``code`` that hold a colour instead of taking it from the palette. Docstrings and comments may."""
+    tree = ast.parse(code)
+    docstrings = {id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr)}
+    lines: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.JoinedStr):
+            text = "".join(str(v.value) if isinstance(v, ast.Constant) else "{}" for v in node.values)
+            found = COLOUR_IN_TEXT.search(text) is not None
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docstrings:
+            found = COLOUR_IN_TEXT.search(node.value) is not None
+        elif isinstance(node, ast.Attribute):
+            group = node.value.attr if isinstance(node.value, ast.Attribute) else ""
+            found = group in ("GlobalColor", "QColorConstants") and node.attr.lower() != "transparent"
+        elif isinstance(node, ast.Call):
+            name = _called_name(node)
+            # these may take a role or a position first; what follows the colour elsewhere is a width or the like
+            given = node.args[-1:] if name in ("setColor", "setColorAt") else node.args[:1]
+            found = (COLOUR_CALL.search(name) is not None and any(map(_is_literal, given))) or any(
+                COLOUR_KEYWORD.search(k.arg or "") is not None and _is_literal(k.value) for k in node.keywords
+            )
+        else:
+            continue
+        if found:
+            lines.add(node.lineno)
+    return sorted(lines)
+
+
+VIEW_FILES = sorted((ROOT / "view").rglob("*.py"))
+
+
+@pytest.mark.parametrize("path", VIEW_FILES, ids=lambda p: p.name)
+def test_only_the_theme_holds_colours(path: pathlib.Path):
+    lines = fixed_colours(path.read_text(encoding="utf-8"))
+    if path.name == "theme.py":
+        assert lines  # the palettes, so the search works
+    else:
+        assert not lines, f"{path.name} has a fixed colour in lines {lines}; use the Palette"
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "x = '#ff0000'",
+        "x = '#F00'",
+        "x = '#80ff0000'",
+        "x = f'border: {w}px solid #ff0000'",
+        "x = 'rgba(255, 0, 0, 50%)'",
+        "x = 'QLabel { color: red; }'",
+        "x = f'QLabel {{ background-color:red; margin: {m}px }}'",
+        "x = 'border: 1px solid red'",
+        "QtGui.QColor('red')",
+        "QColor(255, 0, 0)",
+        "QColor(0, 0, 0)",
+        "QtGui.QColor.fromRgb(255, 0, 0)",
+        "QtGui.QPen(QtGui.QColor('red'), 2)",
+        "painter.setPen(QtCore.Qt.GlobalColor.red)",
+        "painter.setPen(QtGui.QColorConstants.Red)",
+        "QtGui.QColor('white' if dark else 'black')",
+        "qp.setColor(role, 'red')",
+        "gradient.setColorAt(0, 'red')",
+        "curve.setSymbolBrush('r')",
+        "curve.setSymbolPen((255, 0, 0))",
+        "pg.mkPen('r', width=2)",
+        "pg.mkPen(color=(255, 0, 0))",
+        "plot.plot(x, y, symbolPen='r')",
+    ],
+)
+def test_a_fixed_colour_is_found_however_it_is_written(code: str):
+    assert fixed_colours(code) == [1]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "'See #103 and #ff0000.'  # not #ff0000",
+        "x = f'QLabel {{ color: {p.text}; background: transparent; border: 1px solid {p.border}; }}'",
+        "QtGui.QPen(QtGui.QColor(p.ring), 2.0)",
+        "pg.mkPen(p.curve, width=2)",
+        "painter.setPen(QtCore.Qt.PenStyle.NoPen)",
+        "plot.plot(x, y, pen=None)",
+        "option.setUsesPen(True)",
+        "x = f'background: qlineargradient(x1:0, stop:0 {p.canvas}, stop:1 {p.sheet})'",
+        "x = 'border: 1px solid palette(mid)'",
+        "x = 'The dashed line marks the TOF bin, 10 &#215; 20'",
+        "pixmap.fill(QtCore.Qt.GlobalColor.transparent)",
+    ],
+)
+def test_a_colour_of_the_palette_is_not_a_fixed_one(code: str):
+    assert fixed_colours(code) == []
 
 
 # ---- the projection data pane is self-contained (#36): a window arranges panes, never the other way round ----

@@ -12,10 +12,11 @@ QT_QPA_PLATFORM=offscreen pytest                    # the same tests CI runs
 QT_QPA_PLATFORM=offscreen pytest -n auto --dist loadfile --max-worker-restart=0      # in parallel, as CI does
 ```
 
-[uv](https://docs.astral.sh/uv/getting-started/installation/) installs the versions in `uv.lock`, the same as the
-**tests** workflow, and downloads Python if there is none. `uv sync --python 3.11` tries another version. Without uv,
-use pip and Python 3.11 or newer; it takes the newest versions instead. Do the same on macOS 13 or older, where the
-PySide6 in `uv.lock` does not install:
+[uv](https://docs.astral.sh/uv/getting-started/installation/) 0.9.17 or newer installs the versions in `uv.lock`, the
+same as the **tests** workflow, and downloads Python if there is none. An older uv warns `Failed to parse pyproject.toml`
+and ignores the project's settings for uv: update it with `uv self update`, or the way you installed it.
+`uv sync --python 3.11` tries another version. Without uv, use pip and Python 3.11 or newer; it takes the newest versions
+instead. Do the same on macOS 13 or older, where the PySide6 in `uv.lock` does not install:
 
 ```sh
 python -m venv .venv && . .venv/bin/activate
