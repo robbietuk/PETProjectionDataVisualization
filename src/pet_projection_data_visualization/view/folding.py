@@ -11,7 +11,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ._compat import override
 from .elevation import FloatingShadow
-from .styling import theme_colours
+from .styling import draw_focus_line, theme_colours
 from .theme import FLOATING, RADIUS_SMALL
 
 TAB_WIDTH = 32
@@ -38,8 +38,8 @@ class FoldTab(QtWidgets.QAbstractButton):
         role = QtGui.QPalette.ColorRole
         colours = theme_colours(self)
         chosen = self.isChecked()
-        line = role.Highlight if chosen or self.hasFocus() else role.PlaceholderText if self.underMouse() else role.Mid
-        ink = colours.color(role.HighlightedText if chosen else role.ButtonText)
+        line = role.Highlight if chosen else role.PlaceholderText if self.underMouse() else role.Mid
+        ink = role.HighlightedText if chosen else role.ButtonText
         painter = QtGui.QPainter(self)
         try:
             painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
@@ -48,7 +48,7 @@ class FoldTab(QtWidgets.QAbstractButton):
             painter.drawRoundedRect(
                 QtCore.QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), RADIUS_SMALL, RADIUS_SMALL
             )
-            painter.setPen(QtGui.QPen(ink, 1.6))
+            painter.setPen(QtGui.QPen(colours.color(ink), 1.6))
             tip = 2.5 if chosen else -2.5  # points right to put the panel away, left to bring it out
             x, y = self.width() / 2, 18.0
             painter.drawPolyline(
@@ -60,6 +60,8 @@ class FoldTab(QtWidgets.QAbstractButton):
             painter.drawText(text_area, int(QtCore.Qt.AlignmentFlag.AlignCenter), self.text())
         finally:
             painter.end()
+        if self.hasFocus():
+            draw_focus_line(self, ink=ink)
 
 
 class FoldingPanel(QtWidgets.QWidget):

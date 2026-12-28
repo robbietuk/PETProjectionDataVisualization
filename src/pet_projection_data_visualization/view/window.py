@@ -83,12 +83,14 @@ def _uses_key(widget: QtWidgets.QWidget, key: QtCore.Qt.Key) -> bool:
     """Does ``widget`` (the focused one) have its own meaning for ``key``?"""
     Key = QtCore.Qt.Key
     text_entry = (QtWidgets.QLineEdit, QtWidgets.QAbstractSpinBox, QtWidgets.QPlainTextEdit, QtWidgets.QTextEdit)
-    if key == Key.Key_Space:  # presses a button reached with Tab (see _buttons_focus_by_tab_only)
-        return isinstance(widget, (*text_entry, QtWidgets.QAbstractButton))
+    if key == Key.Key_Space:  # opens a list, and presses a button reached with Tab (see _buttons_focus_by_tab_only)
+        return isinstance(widget, (*text_entry, QtWidgets.QComboBox, QtWidgets.QAbstractButton))
     if key == Key.Key_Escape:  # closes the flyout or releases the profiles, wherever the focus is
         return False
     if key in (Key.Key_L, Key.Key_F):  # a letter: typed into text fields, type-ahead in combo boxes
         return isinstance(widget, (QtWidgets.QComboBox, *text_entry))
+    if key in (Key.Key_PageUp, Key.Key_PageDown) and isinstance(widget, QtWidgets.QScrollArea):
+        return True  # scrolls the flyout
     if key in (Key.Key_Left, Key.Key_Right) and isinstance(widget, ScannerView):
         return True  # turns the scanner
     if key in (Key.Key_Left, Key.Key_Right) and isinstance(widget, QtWidgets.QAbstractButton):
@@ -313,6 +315,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         card.body.addWidget(self.loaded_label)
         self.path_edit = QtWidgets.QLineEdit()
         self.path_edit.setPlaceholderText(PATH_PLACEHOLDER)
+        self.path_edit.setAccessibleName("Path of the file to open")
         self.path_edit.returnPressed.connect(self._load_typed_path)
         buttons = QtWidgets.QHBoxLayout()
         browse = QtWidgets.QPushButton("Browse...")
@@ -345,6 +348,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.info_view = QtWidgets.QPlainTextEdit()
         self.info_view.setReadOnly(True)
         self.info_view.setLineWrapMode(QtWidgets.QPlainTextEdit.LineWrapMode.NoWrap)
+        self.info_view.setAccessibleName("Metadata")
         self.info_view.setObjectName("Mono")  # monospace comes from the stylesheet
         self.info_view.setMinimumHeight(360)
         card.body.addWidget(self.info_view)
@@ -579,6 +583,19 @@ class ViewerWindow(QtWidgets.QMainWindow):
             return
         self._shortcut_commands[key]()
 
+    @override
+    def focusNextPrevChild(self, next: bool, /) -> bool:
+        """Tab and Shift+Tab. Qt scrolls to the control they reach only when they come from inside the same scroll
+        area; from outside, the focus could be on a control that is not on the screen."""
+        moved = super().focusNextPrevChild(next)
+        reached = self.focusWidget()
+        area = reached.parentWidget() if moved and reached is not None else None
+        while reached is not None and area is not None:
+            if isinstance(area, QtWidgets.QScrollArea):
+                area.ensureWidgetVisible(reached)
+            area = area.parentWidget()
+        return moved
+
     # ------------------------------------------------------------------ settings between sessions
     def _restore_settings(self) -> None:
         settings = self._settings
@@ -688,6 +705,12 @@ class ViewerWindow(QtWidgets.QMainWindow):
         path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Open projection data", "", FILE_DIALOG_FILTER)
         if path:
             self._run(self.vm.load, path)
+
+    def _open_recent(self, path: str) -> None:
+        opened: list[bool] = []
+        self._run(lambda: opened.append(self.vm.load(path)))
+        if any(opened):  # else stay, to try again or choose another
+            self.pages.setFocus()  # the next Space plays
 
     def _load_typed_path(self) -> None:
         if self.path_edit.text().strip():
@@ -873,6 +896,9 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.stir_state.style().polish(self.stir_state)
 
     def _paint_recent_files(self) -> None:
+        focus = self.focusWidget()
+        if any(button is focus for button in self.recent_buttons):
+            self.pages.setFocus()  # Qt would hand it to the next button, and Space would press that
         for button in self.recent_buttons:
             self.recent_list.removeWidget(button)
             button.hide()  # deleted later: until then it would lie over the new list
@@ -885,7 +911,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
             button.setToolTip(as_plain_text(path))
             button.setAccessibleName(f"Open recent file {path}")
             self._focus_by_tab_only(button)
-            button.clicked.connect(lambda _checked=False, p=path: self._run(self.vm.load, p))
+            button.clicked.connect(lambda _checked=False, p=path: self._open_recent(p))
             self.recent_list.addWidget(button)
             self.recent_buttons.append(button)
         self.no_recent_label.setVisible(not self.recent_buttons)

@@ -227,6 +227,63 @@ def test_data_flyout_lists_recent_files_and_opens_them(win: ViewerWindow):
     assert [b.text() for b in win.recent_buttons] == ["first.hs", "second.npz"]
 
 
+def test_space_plays_after_a_recent_file_is_opened_with_the_keyboard(win: ViewerWindow):
+    win.vm.load("/scans/first.hs")
+    win.vm.load("/scans/second.npz")
+    win.activateWindow()
+    for index in (1, 0):  # the list changes, and it does not: the file is first already
+        win.rail.buttons["data"].setFocus(QtCore.Qt.FocusReason.TabFocusReason)
+        _press(win.rail.buttons["data"], Key.Key_Space)
+        assert win.rail.open_flyout == "data"
+        win.recent_buttons[index].setFocus(QtCore.Qt.FocusReason.TabFocusReason)
+        _press(win.recent_buttons[index], Key.Key_Space)
+        assert win.vm.source_path == str(Path("/scans/first.hs").absolute())
+        assert QtWidgets.QApplication.focusWidget() is win.pages
+        _press(win.pages, Key.Key_Space)
+        assert win.vm.pane.playing and win.palette_tokens is DARK
+        _press(win.pages, Key.Key_Space)
+        _press(win.pages, Key.Key_Escape)
+
+
+def test_a_file_opened_another_way_takes_the_focus_off_the_recent_files(win: ViewerWindow):
+    win.vm.load("/scans/first.hs")
+    win.rail.open("data")
+    win.recent_buttons[0].setFocus(QtCore.Qt.FocusReason.TabFocusReason)
+    win.vm.load("/scans/second.npz")
+    assert win.focusWidget() is win.pages
+
+
+def test_the_focus_stays_on_a_recent_file_that_cannot_be_opened(win: ViewerWindow, monkeypatch: pytest.MonkeyPatch):
+    win.vm.load("/scans/first.hs")
+    win.rail.open("data")
+    button = win.recent_buttons[0]
+    button.setFocus(QtCore.Qt.FocusReason.TabFocusReason)
+    monkeypatch.setattr(win.vm, "_factory", lambda _path: 1 / 0)
+    _press(button, Key.Key_Space)
+    assert win.vm.error and win.focusWidget() is button
+
+
+def test_space_opens_the_colour_map_list(win: ViewerWindow):
+    win.rail.open("display")
+    win.activateWindow()
+    combo = win.cmap_control._combo
+    combo.setFocus(QtCore.Qt.FocusReason.TabFocusReason)
+    _press(combo, Key.Key_Space)
+    assert combo.view().isVisible() and not win.vm.pane.playing
+    _press(combo.view(), Key.Key_Down)
+    _press(combo.view(), Key.Key_Return)
+    assert not combo.view().isVisible() and win.vm.pane.colormap == win.cmap_control.options.value_at(1)
+
+
+def test_the_controls_of_the_flyouts_have_names_for_screen_readers(win: ViewerWindow):
+    captions = {label.buddy(): label.text() for label in win.rail.flyouts.findChildren(QtWidgets.QLabel)}
+    kinds = (QtWidgets.QLineEdit, QtWidgets.QComboBox, QtWidgets.QAbstractSpinBox, QtWidgets.QPlainTextEdit)
+    boxes = [w for w in win.rail.flyouts.findChildren(QtWidgets.QWidget) if isinstance(w, kinds)]
+    boxes = [w for w in boxes if not isinstance(w.parentWidget(), QtWidgets.QAbstractSpinBox)]  # its inner text field
+    names = {w.accessibleName() or captions.get(w) for w in boxes}
+    assert names == {"Path of the file to open", "Metadata", "Colour map", "Animation speed"}
+
+
 def test_data_flyout_shows_the_stir_status_and_checks_it_again_when_opened(win: ViewerWindow):
     assert win.stir_state.text() == "Not available" and "Install it" in win.stir_label.text()
     win.vm._stir_probe = lambda: (True, "STIR found in /opt/stir")
