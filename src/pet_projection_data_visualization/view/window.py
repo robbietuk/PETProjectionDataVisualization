@@ -261,6 +261,8 @@ class ViewerWindow(QtWidgets.QMainWindow):
     @override
     def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
         if event.type() == QtCore.QEvent.Type.MouseButtonPress and isinstance(watched, QtWidgets.QAbstractButton):
+            if watched is self.pane.global_button:
+                self.pane.global_button_pressed()  # before the focus moves, which takes a level still being typed
             self.pages.setFocus()
         return False
 
@@ -682,6 +684,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
                 self._paint_rows()  # the box shows the slice on screen again, for a window that is shown again
             self.pages.setFocus()  # and Space plays there, instead of pressing a button
         self.vm.pane.stop_playing()  # a closed window is only hidden: its timer would go on reading slices
+        self.vm.pane.cancel_global_range()  # the same
         self._was_closed = True
         if self.load_message_dialog is not None:
             self.load_message_dialog.close()

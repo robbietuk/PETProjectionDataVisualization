@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from fakes import non_tof_source, small_demo
-from helpers import as_is, need
+from helpers import as_is, lock_global_range, need
 from pet_projection_data_visualization.model import DIMENSIONS, ProjDataset, SliceMode, TofMode
 from pet_projection_data_visualization.viewmodel import (
     TOOLBAR_DIMENSIONS,
@@ -90,9 +90,9 @@ def test_the_window_view_model_owns_one_pane_and_relays_its_messages():
     assert vm.load(small_demo())
     vm.pane.set_level_mode(LevelMode.LOCKED)
     assert vm.status.startswith("Colour levels locked")
-    vm.pane.lock_global_range()
+    lock_global_range(vm.pane)
     need(vm.pane._dataset).global_range = lambda sel: (_ for _ in ()).throw(OSError("disk"))
-    vm.pane.lock_global_range()
+    lock_global_range(vm.pane)
     assert vm.error and "disk" in vm.error and vm.status == vm.error
 
 

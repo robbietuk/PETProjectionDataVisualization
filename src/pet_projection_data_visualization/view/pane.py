@@ -65,6 +65,9 @@ NO_PROFILE = "hover over the image"
 NO_LINE_PROFILE = "hover over the image, or choose Free and drag the line"
 FROZEN_ELSEWHERE = "the frozen LOR is not on this image (Esc releases it)"
 OVERLAY_ALPHA = 70  # 0-255: the per-TOF-bin curves are faint, behind the profile of the image
+# How long the global range is read before other events get a turn: short enough for a window that answers, long
+# enough that repainting costs little next to it
+GLOBAL_RANGE_TURN = 50  # ms
 READOUT_MARGIN = 8  # between the readout and the edges of the image
 LEVEL_LOCK_TIP = (
     "Colour levels (L): Adaptive recomputes Min/Max for every slice; Locked keeps Min/Max and the "
@@ -300,12 +303,13 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.level_control.setAccessibleName("Colour levels: adaptive or locked")
         self.level_control.setToolTip(LEVEL_LOCK_TIP)
         self.level_control.choiceChanged.connect(self._on_level_mode)
-        self.global_button = QtWidgets.QPushButton("Global range")
-        self.global_button.setAccessibleName("Lock colour levels to the global range of the data set")
-        self.global_button.setToolTip(
-            "Lock Min/Max at the range of the whole data set in the current TOF mode (reads every segment once)."
-        )
-        self.global_button.clicked.connect(lambda _=False: self._run(self.vm.lock_global_range))
+        self.global_button = QtWidgets.QPushButton()  # its text: _paint_global_button
+        self.global_button.clicked.connect(lambda _=False: self._on_global_button())
+        self._press_cancels = False  # see global_button_pressed
+        # let go: the press counts for its own click only, which comes first
+        self.global_button.released.connect(lambda: ui.soon(self, self._forget_press))
+        self._global_range_timer = QtCore.QTimer(self)  # at 0 ms: whenever no other event is waiting
+        self._global_range_timer.timeout.connect(self._advance_global_range)
         self.level_captions = {"high": QtWidgets.QLabel("Max"), "low": QtWidgets.QLabel("Min")}
         for caption in self.level_captions.values():
             caption.setObjectName("Section")
@@ -494,6 +498,25 @@ class ProjectionDataPane(QtWidgets.QWidget):
         with ui.wait_cursor():
             command(*args, **kwargs)
 
+    def _advance_global_range(self) -> None:
+        turn = QtCore.QDeadlineTimer(GLOBAL_RANGE_TURN)
+        self.vm.advance_global_range(lambda: not turn.hasExpired())
+
+    def global_button_pressed(self) -> None:
+        """The mouse press about to reach the *Global range* button. If the button says Cancel now, its click must
+        not start another read, also if this one ends before: at its end, or by a typed level that the press takes."""
+        self._press_cancels = self.vm.global_range_progress is not None
+
+    def _forget_press(self) -> None:
+        self._press_cancels = False
+
+    def _on_global_button(self) -> None:
+        cancels, self._press_cancels = self._press_cancels, False
+        if cancels:
+            self.vm.cancel_global_range()
+        else:
+            self.vm.toggle_global_range()
+
     def _on_level_mode(self, mode: LevelMode) -> None:
         self._run(self.vm.set_level_mode, mode)
 
@@ -602,6 +625,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         b(("levels", "level_mode"), self._paint_levels)  # after the image, as before
         b("level_mode", lambda: self.level_control.set_choice(self.vm.level_mode))
         b(("levels", "level_mode"), self._paint_level_edits)  # a failed read announces the mode: drop the typed value
+        b("global_range_progress", self._paint_global_button)
         b("log_display", self._paint_level_captions)
         b("readout", self._paint_readout)
         b(
@@ -632,6 +656,23 @@ class ProjectionDataPane(QtWidgets.QWidget):
             return
         for key, value in zip(("low", "high"), levels, strict=True):
             self.level_edits[key].set_value(value)
+
+    def _paint_global_button(self) -> None:
+        """While the global range is read, a piece at a time by the timer, the button shows how far it is and cancels."""
+        percent = self.vm.global_range_percent
+        if percent is None:
+            self._global_range_timer.stop()
+            self.global_button.setText("Global range")
+            self.global_button.setAccessibleName("Lock colour levels to the global range of the data set")
+            self.global_button.setToolTip(
+                "Lock Min/Max at the range of the whole data set in the current TOF mode (reads every segment once)."
+            )
+            return
+        self.global_button.setText(f"Cancel ({percent}%)")
+        if not self._global_range_timer.isActive():
+            self.global_button.setAccessibleName("Cancel reading the global range")
+            self.global_button.setToolTip("Reading the whole data set. Click to stop and keep the colour levels.")
+            self._global_range_timer.start(0)
 
     def _paint_level_captions(self) -> None:
         for key, name in (("high", "Max"), ("low", "Min")):
