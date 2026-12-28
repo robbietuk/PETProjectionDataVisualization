@@ -444,16 +444,16 @@ print(getattr(stir, "__file__", "") or "")
 
 
 def _run_import(
-    runs: ChildRuns,
     python: str,
     location: StirLocation,
     dll_dirs: Sequence[str],
     env: Mapping[str, str],
     strict: bool,
     timeout: float,
+    runs: ChildRuns | None = None,
 ) -> subprocess.CompletedProcess[str]:
     # -P: never import from the current folder. UTF-8: a path may not fit the system's code page
-    return runs.run(
+    return (runs or ChildRuns()).run(
         [
             python,
             "-P",
@@ -484,7 +484,6 @@ def check_stir(
     second test finds out whether a later start without it, such as from an icon, needs it.
 
     Another thread can end this with ``runs.stop()``: it then raises ``StoppedError``."""
-    runs = ChildRuns() if runs is None else runs
     text = path.strip()
     if not text:
         return StirCheck(False, "Choose the folder where STIR is installed.")
@@ -509,12 +508,12 @@ def check_stir(
     needs_library_path = False
     retry_problem = ""
     try:
-        result = _run_import(runs, python, location, windows_dll_dirs(location) if windows else [], env, False, timeout)
+        result = _run_import(python, location, windows_dll_dirs(location) if windows else [], env, False, timeout, runs)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return StirCheck(False, f"Couldn't test STIR. Details: {_test_problem(exc)}")
     if result.returncode != 0 and not windows and library_dirs(location):
         try:
-            retry = _run_import(runs, python, location, [], build_library_env(location, env, plat), True, timeout)
+            retry = _run_import(python, location, [], build_library_env(location, env, plat), True, timeout, runs)
         except (OSError, subprocess.TimeoutExpired) as exc:
             retry_problem = f"\nA second test, with STIR's own library folder, didn't finish: {_test_problem(exc)}"
         else:
@@ -531,7 +530,7 @@ def check_stir(
         is_set = (
             not windows
             and not needs_library_path
-            and _needs_the_path_it_has(runs, python, location, env, plat, timeout)
+            and _needs_the_path_it_has(python, location, env, plat, timeout, runs)
         )
         return StirCheck(
             True,
@@ -550,7 +549,12 @@ def check_stir(
 
 
 def _needs_the_path_it_has(
-    runs: ChildRuns, python: str, location: StirLocation, env: Mapping[str, str], platform: str, timeout: float
+    python: str,
+    location: StirLocation,
+    env: Mapping[str, str],
+    platform: str,
+    timeout: float,
+    runs: ChildRuns | None,
 ) -> bool:
     """Whether STIR, which loads with ``env``, does not load without its own library folders in it, but does in a
     viewer that adds them itself."""
@@ -558,10 +562,10 @@ def _needs_the_path_it_has(
     if split_path(without.get(library_path_var(platform), "")) == split_path(env.get(library_path_var(platform), "")):
         return False
     try:
-        if _run_import(runs, python, location, [], without, False, timeout).returncode == 0:
+        if _run_import(python, location, [], without, False, timeout, runs).returncode == 0:
             return False
         added = build_library_env(location, without, platform)
-        return _run_import(runs, python, location, [], added, True, timeout).returncode == 0
+        return _run_import(python, location, [], added, True, timeout, runs).returncode == 0
     # guardlint: ignore[exceptions/no-silent-fallback] not known: a later start then does not restart for it
     except (OSError, subprocess.TimeoutExpired):
         return False
