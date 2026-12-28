@@ -76,8 +76,8 @@ def open_stir_source(
     filename = os.fspath(obj)
     header = InterfileHeader.read(filename)
     if header is not None:
-        header.refuse_endless_line()
         header.refuse_too_long_path()
+        header.refuse_endless_line()
         header.refuse_compressed()
         header.refuse_missing_matrix_size()
         header.refuse_folder()
