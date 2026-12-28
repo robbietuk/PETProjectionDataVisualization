@@ -842,6 +842,22 @@ def test_tof_plot_wheel_zooms_y_only_and_double_click_or_auto_button_refits(
     assert _tof_x_range(shown) == pytest.approx(x0)
 
 
+def test_tof_plot_fits_the_counts_of_another_data_set_again(shown: ViewerWindow, app: QtWidgets.QApplication):
+    from fakes import shifted_tof_source
+
+    shown.vm.pane.hover_at(0, 3)
+    app.processEvents()
+    _wheel_over_tof_plot(shown, app)
+    assert not shown.pane.tof_view.autoRangeEnabled()[1]
+    shown.vm.load(shifted_tof_source(-3, tof_bins=7))
+    app.processEvents()
+    shown.vm.pane.hover_at(0, 3)
+    app.processEvents()
+    fitted, counts = _tof_y_range(shown), need(shown.vm.pane.tof_profile).y
+    assert fitted[0] <= min(counts) and max(counts) <= fitted[1]
+    assert shown.pane.tof_view.autoRangeEnabled()[0] is False  # the TOF bins stay fixed
+
+
 def test_tof_plot_y_cannot_be_panned_below_zero_for_non_negative_counts(
     shown: ViewerWindow, app: QtWidgets.QApplication
 ):

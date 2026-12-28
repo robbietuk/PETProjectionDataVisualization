@@ -307,6 +307,10 @@ These came out of two independent code reviews, before the split from STIR:
   both when it installs and when it uninstalls the app; it used to replace or delete it (#194).
 - Installed as root on Linux, for example with `--prefix /usr/local`, the program belongs to root. It used to belong
   to user number 1001, who could be anybody on that computer and could replace it. Install again to correct it (#145).
+- Opening another file fits the counts axis of the TOF profile again. A zoom made for the previous file could leave
+  the plot empty (#313).
+- The path box understands a pasted `file:///...` address, as file managers and browsers copy it (#316).
+- Going to a shorter segment and back by hand returns to the same axial position, as playback already did (#326).
 - The path box shows the loaded file again when the file already open is opened after another path failed to load.
 - The STIR setup window gives the real reason when STIR does not load: a version mismatch of another library, such as
   HDF5, is no longer called a Python mismatch, the first error is kept when the second test, with STIR's library

@@ -5,9 +5,11 @@
 from __future__ import annotations
 
 import math
+import os
 import re
 import textwrap
 from pathlib import Path
+from urllib.parse import unquote  # guardlint: ignore[python/no-io-in-viewmodel] only changes text, opens nothing
 
 from ..model import (
     ARRAY_FILE_TYPES,
@@ -355,9 +357,35 @@ def parse_number(text: str) -> float | None:
     return value if math.isfinite(value) else None
 
 
-def clean_path(text: str) -> str:
-    """Normalise a typed or pasted path: strip whitespace and one pair of surrounding quotes."""
+_FILE_ADDRESS = re.compile(r"file:(?://(?P<host>[^/]*)|(?!//))(?P<path>/.*)", re.IGNORECASE | re.DOTALL)
+
+
+def _path_of_address(text: str, windows: bool) -> str:
+    """The path of a ``file:`` address, such as a file manager or browser copies. Any other text, and an address
+    on another computer (which only Windows can open, as a network path), is returned as it is."""
+    address = _FILE_ADDRESS.fullmatch(text)
+    if address is None:
+        return text
+    host = unquote(address["host"] or "")
+    remote = host.lower() not in ("", "localhost")
+    if remote and not windows:
+        return text
+    path = unquote(address["path"], errors="surrogateescape")  # as Python writes file names that are not UTF-8
+    if not windows:
+        return path
+    if remote:
+        path = f"//{host}{path}"
+    elif re.match(r"/[A-Za-z]:", path):
+        path = path[1:]
+    else:
+        path = re.sub("^//+", "//", path)  # some programs write a network path with more slashes
+    return path.replace("/", "\\")
+
+
+def clean_path(text: str, windows: bool = os.name == "nt") -> str:
+    """Normalise a typed or pasted path: strip whitespace and one pair of surrounding quotes, and turn a local
+    ``file:`` address into its path."""
     text = (text or "").strip()
     if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
         text = text[1:-1].strip()
-    return text
+    return _path_of_address(text, windows)
