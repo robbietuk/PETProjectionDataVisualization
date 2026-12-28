@@ -37,6 +37,7 @@ class ProjDataInfo:
     axial_ranges: dict[int, tuple[int, int]]
     min_tof: int = 0
     max_tof: int = 0
+    tof_mash_factor: int = 0  # how many of the scanner's TOF bins were added into one, if known. 0 for non-TOF data
     # free-form (label, value) pairs shown in the info panel, e.g. scanner name
     extra: dict[str, str] = field(default_factory=dict)
     # where the bins lie in the scanner, if known; otherwise ``geometry_note`` says why not
@@ -72,7 +73,13 @@ class ProjDataInfo:
 
     @property
     def is_tof(self) -> bool:
+        """Are there TOF bins to choose from? See ``is_single_tof_bin`` for TOF data without that choice."""
         return self.num_tof_bins > 1
+
+    @property
+    def is_single_tof_bin(self) -> bool:
+        """TOF data whose TOF bins were all added into one. It is shown like non-TOF data, but not called that."""
+        return self.tof_mash_factor > 0 and self.num_tof_bins == 1
 
     def geometry_fits(self) -> bool:
         """Has ``geometry`` an entry for exactly the bins of this data?"""

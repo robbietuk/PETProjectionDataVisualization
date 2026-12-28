@@ -145,3 +145,11 @@ def test_any_other_single_comma_is_a_decimal_comma(text: str, value: float):
 @pytest.mark.parametrize("text", ["1,000,00", "1,00,000", "1.000,5", "0,000,000", "1,000,", "1,2,3"])
 def test_numbers_with_misplaced_commas_are_refused(text: str):
     assert formatting.parse_number(text) is None
+
+
+def test_tof_data_with_a_single_bin_is_not_called_non_tof():
+    """TOF data whose bins were all added into one: STIR still counts it as TOF."""
+    info = replace(non_tof_source().info, tof_mash_factor=27)
+    assert "TOF bins:    1  (TOF, all in one bin)" in formatting.describe_dataset(info)
+    assert "TOF: yes, 1 bin" in formatting.dataset_summary(info).splitlines()
+    assert "TOF: no" in formatting.dataset_summary(non_tof_source().info).splitlines()

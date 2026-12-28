@@ -2,8 +2,11 @@
 """packaging/make_installer.py: installer names and versions, and the Linux installer with a stand-in app."""
 
 import os
+import shutil
 import subprocess
 import sys
+import tarfile
+import time
 import xml.etree.ElementTree as ET
 
 import pytest
@@ -13,6 +16,7 @@ from helpers import load_script, need
 mi = load_script("make_installer", "packaging")
 
 linux_only = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="the Linux installer")
+AS_ROOT = sys.platform.startswith("linux") and os.geteuid() == 0
 
 
 @pytest.mark.parametrize(
@@ -53,9 +57,10 @@ def test_macos_distribution_offers_a_per_user_install_for_one_processor():
 
 @pytest.fixture
 def make(tmp_path):
-    """make(version, libraries): an installer for a stand-in app that prints its version and holds these libraries."""
+    """make(version, libraries): an installer for a stand-in app that prints its version and holds these libraries.
+    With ``foreign`` root builds it from files of user 1001; any other user is already a stranger to root."""
 
-    def build(version, libraries=()):
+    def build(version, libraries=(), *, foreign=False):
         bundle = tmp_path / version / mi.NAME
         (bundle / "_internal").mkdir(parents=True)
         for name in (version, *libraries):
@@ -63,6 +68,9 @@ def make(tmp_path):
         exe = bundle / mi.NAME
         exe.write_text(f"#!/bin/sh\necho {version}\n", encoding="utf-8")
         exe.chmod(0o755)
+        if foreign and AS_ROOT:
+            for path in (bundle, *bundle.rglob("*")):
+                os.chown(path, 1001, 1001)
         out = tmp_path / f"{version}.run"
         mi.build_linux(bundle, version, out)
         return out
@@ -98,6 +106,65 @@ def test_linux_install_update_and_uninstall(tmp_path, make):
     assert r.returncode == 0, r.stderr
     assert not app.exists() and not command.is_symlink() and not desktop.exists()
     assert _sh(tmp_path / "2026.12.1.run", "--uninstall", home=home).returncode == 1
+
+
+@linux_only
+@pytest.mark.parametrize(
+    ("folder", "command"),
+    [
+        ("my apps", '"{}/my apps/opt/{}" %f'),
+        ("a=b%fc", 'nice -n 0 "{}/a=b%%fc/opt/{}" %f'),
+        ('$a`b"c\\d', r'"{}/\\$a\\`b\\"c\\\\d/opt/{}" %f'),
+        (r"50%\\$x\n", r'nice -n 0 "{}/50%%\\\\\\\\\\$x\\\\n/opt/{}" %f'),
+    ],
+)
+def test_the_linux_menu_entry_starts_the_app_in_a_folder_with_special_characters(tmp_path, make, folder, command):
+    """Issue #340."""
+    r = _sh(make("2026.12.0"), "--prefix", tmp_path / folder, home=tmp_path)
+    assert r.returncode == 0, r.stderr
+    desktop = tmp_path / folder / "share" / "applications" / f"{mi.APP_ID}.desktop"
+    exe = f"{mi.NAME}/{mi.NAME}"
+    assert f"Exec={command.format(tmp_path, exe)}\n" in desktop.read_text(encoding="utf-8")
+    if gio := shutil.which("gio"):  # GLib starts it, as GNOME does
+        (tmp_path / folder / "opt" / exe).write_text(
+            '#!/bin/sh\necho "$1" > "$OUT.part" && mv "$OUT.part" "$OUT"\n', encoding="utf-8"
+        )
+        out = tmp_path / "out"
+        env = {**os.environ, "OUT": str(out)}
+        subprocess.run([gio, "launch", desktop, tmp_path / "scan %f.hs"], check=True, env=env, timeout=30)
+        end = time.monotonic() + 30  # gio does not wait for the app
+        while not out.exists() and time.monotonic() < end:
+            time.sleep(0.02)
+        assert out.read_text(encoding="utf-8") == f"{tmp_path / 'scan %f.hs'}\n"
+
+
+@linux_only
+def test_linux_archive_belongs_to_root(make):
+    """Issue #145: the build machine's user is a stranger on the computer it is installed on."""
+    with make("2026.12.0", foreign=True).open("rb") as f:
+        for _ in range(mi.linux_header("", "").count("\n")):
+            f.readline()
+        with tarfile.open(fileobj=f, mode="r|gz") as tar:
+            owners = {(m.uid, m.gid, m.uname, m.gname) for m in tar}
+    assert owners == {(0, 0, "root", "root")}
+
+
+@linux_only
+@pytest.mark.skipif(not AS_ROOT, reason="only root can give files away")
+def test_linux_install_as_root_belongs_to_root(tmp_path, make, monkeypatch):
+    """Issue #145: also when the archive names another owner."""
+    pack = mi.shutil.make_archive
+
+    def pack_with_builder(*args, **kwargs):
+        return pack(*args, **{**kwargs, "owner": None, "group": None})
+
+    monkeypatch.setattr(mi.shutil, "make_archive", pack_with_builder)
+    prefix = tmp_path / "usr"
+    r = _sh(make("2026.12.0", foreign=True), "--prefix", prefix, home=tmp_path)
+    assert r.returncode == 0, r.stderr
+    installed = [prefix, *prefix.rglob("*")]
+    assert prefix / "opt" / mi.NAME / "_internal" / "2026.12.0" in installed
+    assert {(p.lstat().st_uid, p.lstat().st_gid) for p in installed} == {(0, 0)}
 
 
 @linux_only
@@ -200,6 +267,63 @@ def test_a_damaged_linux_installer_changes_nothing(tmp_path, make):
     run.write_bytes(run.read_bytes()[:-100])
     assert _sh(run, "--prefix", tmp_path / "p", home=tmp_path).returncode != 0
     assert not list((tmp_path / "p" / "opt").iterdir())
+
+
+def _tool(folder, name, script):
+    """Put a stand-in for this command in ``folder``, and give the PATH that finds it first."""
+    folder.mkdir(exist_ok=True)
+    (folder / name).write_text(f"#!/bin/sh\n{script}\n", encoding="utf-8")
+    (folder / name).chmod(0o755)
+    return f"{folder}:{os.environ['PATH']}"
+
+
+# deletes the main program first, and then the installer is killed, as when the computer is switched off
+KILLED_WHILE_DELETING = f"""for f; do :; done
+[ -d "$f" ] || exec /bin/rm "$@"
+find "$f" -name {mi.NAME} -type f -delete; kill -KILL $PPID"""
+
+
+@linux_only
+def test_an_update_killed_while_it_deletes_the_old_version_leaves_the_new_one(tmp_path, make):
+    """Issue #337."""
+    app = tmp_path / ".local" / "opt" / mi.NAME / mi.NAME
+    assert _sh(make("2026.12.0"), home=tmp_path).returncode == 0
+    update = make("2026.12.1")
+    assert _sh(update, home=tmp_path, PATH=_tool(tmp_path / "tools", "rm", KILLED_WHILE_DELETING)).returncode < 0
+    assert subprocess.run([app], check=True, capture_output=True, text=True).stdout == "2026.12.1\n"
+    assert _sh(update, home=tmp_path).returncode == 0
+    assert _sh(update, "--uninstall", home=tmp_path).returncode == 0
+
+
+@linux_only
+@pytest.mark.parametrize("stop", ["", "kill -TERM $PPID", "kill -INT $PPID", "kill -PIPE $PPID"])
+@pytest.mark.parametrize("linked", [False, True])
+def test_an_update_that_stops_between_the_versions_puts_the_old_one_back(tmp_path, make, stop, linked):
+    """Issue #337. ``linked``: the user moved the app to another disk and left a link."""
+    app = tmp_path / ".local" / "opt" / mi.NAME
+    assert _sh(make("2026.12.0"), home=tmp_path).returncode == 0
+    if linked:
+        app.rename(app.parent / "elsewhere")
+        app.symlink_to("elsewhere")
+    before = sorted(app.parent.iterdir())
+    # the new version can't be put in place
+    mv = f'case "$1" in */opt/.*/{mi.NAME}) {stop or ":"}; exit 1 ;; esac; exec /bin/mv "$@"'
+    r = _sh(make("2026.12.1"), home=tmp_path, PATH=_tool(tmp_path / "tools", "mv", mv))
+    assert r.returncode == 1
+    assert subprocess.run([app / mi.NAME], check=True, capture_output=True, text=True).stdout == "2026.12.0\n"
+    assert sorted(app.parent.iterdir()) == before  # no temporary folder
+
+
+@linux_only
+def test_a_killed_uninstall_can_be_repeated(tmp_path, make):
+    """Issue #337."""
+    run = make("2026.12.0")
+    assert _sh(run, home=tmp_path).returncode == 0
+    path = _tool(tmp_path / "tools", "rm", KILLED_WHILE_DELETING)
+    assert _sh(run, "--uninstall", home=tmp_path, PATH=path).returncode < 0
+    r = _sh(run, "--uninstall", home=tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert not [p for p in (tmp_path / ".local").rglob("*") if not p.is_dir()]
 
 
 BUNDLED = ["libxkbcommon.so.0", "libfontconfig.so.1", "libdbus-1.so.3", "libxcb-cursor.so.0"]

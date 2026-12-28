@@ -88,7 +88,8 @@ def test_the_data_offset_does_not_count_as_data(tmp_path: Path, keyword: str):
         "data offset in bytes[2] := 4000",
         "number of time frames := 2",
         "number of energy windows := 2",
-        "%number of scan data types := 1",
+        "number of scan data types := 2",
+        "number of scan data types := 1",
     ],
 )
 def test_several_data_sets_in_one_file_may_be_longer(tmp_path: Path, line: str):
@@ -210,6 +211,43 @@ def test_a_folder_is_no_data_file(tmp_path: Path):
     (tmp_path / "scan.s").mkdir()
     why = need(header(write(tmp_path, size=None)).why_not_opened())
     assert isinstance(why, UnreadableDataFileError) and why.short == "The data file scan.s is not a file."
+
+
+@pytest.mark.parametrize(
+    ("name", "short"),
+    [
+        (None, "The header does not name a data file."),
+        ("", "The header does not name a data file."),
+        ("${PET_TEST_UNSET}", "The header does not name a data file."),
+        ("folder", "The data file folder is not a file."),
+    ],
+)
+def test_a_header_that_leads_to_a_folder_is_refused_before_stir_opens_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str | None, short: str
+):
+    """STIR opens a folder on Linux, and says "error reading data" for each slice."""
+    monkeypatch.delenv("PET_TEST_UNSET", raising=False)
+    (tmp_path / "folder").mkdir()
+    gateway = FakeGateway()
+    with pytest.raises(UnreadableDataFileError) as refused:
+        open_stir_source(write(tmp_path, name_of_data_file=name), gateway=gateway)
+    assert refused.value.short == short and gateway.opened == []
+
+
+def test_a_data_file_name_that_is_too_long_is_still_named(tmp_path: Path):
+    class Refusing(FakeGateway):
+        def open(self, filename: str):
+            raise OSError("STIR could not read it")
+
+    with pytest.raises(UnreadableDataFileError, match="does not exist"):
+        open_stir_source(write(tmp_path, name_of_data_file="n" * 300 + ".s"), gateway=Refusing())
+
+
+def test_a_data_file_line_that_only_stir_understands_is_left_to_stir(tmp_path: Path):
+    path = write(tmp_path, **{"name of data file": None, "name of data file[0]": "scan.s"})
+    gateway = FakeGateway()
+    open_stir_source(path, gateway=gateway)
+    assert gateway.opened == [path]
 
 
 def test_a_long_data_file_name_is_shortened_for_the_window(tmp_path: Path):

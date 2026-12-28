@@ -329,12 +329,25 @@ class InterfileHeader:
                 "differences, where STIR needs it. Add the number of bins along each axis to the header"
             )
 
+    def refuse_folder(self) -> None:
+        """Raises ``HeaderMismatchError`` if the data file is a folder, as it is when the header names none: on Linux
+        STIR opens a folder too, and only reading the data fails."""
+        if _DATA_FILE not in self.values and any(self.data_file_names):
+            return  # STIR may read a line that this reader does not, such as one with the index [0]
+        is_folder = os.path.isdir(self.data_path)  # noqa: PTH112 - Path raises for a name that is too long
+        if is_folder and (why := self.why_not_opened()) is not None:
+            raise why
+
     def why_not_opened(self) -> HeaderMismatchError | None:
         """What STIR refused the file for, where it says no more than "unsupported file format"."""
         header = _shown(self.path.name)
-        for keyword in (_DATA_FILE, _BYTES_PER_VALUE):
-            if keyword not in self.values:
-                return HeaderMismatchError(f"the header {header} has no '{keyword}' line")
+        if _DATA_FILE not in self.values:
+            return UnreadableDataFileError(
+                f"the header {header} has no '{_DATA_FILE}' line with a file name",
+                "The header does not name a data file.",
+            )
+        if _BYTES_PER_VALUE not in self.values:
+            return HeaderMismatchError(f"the header {header} has no '{_BYTES_PER_VALUE}' line")
         data = self.data_path
         try:
             if stat.S_ISREG(data.stat().st_mode):

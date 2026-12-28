@@ -13,7 +13,6 @@ Shared behaviour is written once:
 from __future__ import annotations
 
 import contextlib
-import re
 from collections.abc import Callable, Generator, Hashable, Iterable
 from typing import Generic, TypeVar
 
@@ -22,12 +21,12 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from ..viewmodel.formatting import format_number, parse_number
 from ..viewmodel.options import ChoiceOptions
 from ._compat import override
-from .styling import theme_colours
-from .theme import CHIP_HEIGHT, GAP, PAD, RADIUS_SMALL
+from .label_text import ZERO_WIDTH_SPACE, as_plain_text, breakable
+from .styling import draw_focus_line, theme_colours
+from .theme import CHIP_HEIGHT, GAP, PAD
+from .wheel import wheel_needs_focus
 
 T = TypeVar("T", bound=Hashable)
-LONGEST_WORD = 25  # characters; a longer word may not fit in a flyout or a peek
-ZERO_WIDTH_SPACE = "\u200b"  # invisible; a line may break there
 
 
 @contextlib.contextmanager
@@ -73,19 +72,6 @@ class ChoiceControl(QtWidgets.QWidget, Generic[T]):
 
     def choice(self) -> T | None:  # pragma: no cover - interface
         raise NotImplementedError
-
-
-def draw_focus_line(button: QtWidgets.QPushButton, inset: float = 2.5) -> None:
-    """Show the keyboard focus on a button filled with the accent colour: a line inside the fill, in the colour of
-    the label. The stylesheet's focus border alone has the colour of the fill in the light theme."""
-    painter = QtGui.QPainter(button)
-    try:
-        painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
-        painter.setPen(QtGui.QPen(theme_colours(button).color(QtGui.QPalette.ColorRole.HighlightedText), 1))
-        radius = RADIUS_SMALL - inset  # follows the corners of the fill
-        painter.drawRoundedRect(QtCore.QRectF(button.rect()).adjusted(inset, inset, -inset, -inset), radius, radius)
-    finally:
-        painter.end()
 
 
 class PrimaryButton(QtWidgets.QPushButton):
@@ -228,9 +214,11 @@ class ChoiceCombo(ChoiceControl[T]):
         super().__init__(options, parent)
         self._combo = ComboBox()
         self._combo.addItems(list(options.labels))
+        wheel_needs_focus(self._combo)
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self._combo)
+        self.setFocusProxy(self._combo)
         self._combo.activated.connect(self._on_activated)
 
     def _on_activated(self, i: int) -> None:
@@ -385,7 +373,8 @@ class SpinBox(QtWidgets.QSpinBox):
 
 
 class LabeledRow(QtWidgets.QWidget):
-    """Caption on the left, any control on the right (used for display options)."""
+    """Caption on the left, any control on the right (used for display options). Screen readers read the caption as
+    the control's name."""
 
     def __init__(self, caption: str, control: QtWidgets.QWidget, parent: QtWidgets.QWidget | None = None) -> None:
         super().__init__(parent)
@@ -393,6 +382,7 @@ class LabeledRow(QtWidgets.QWidget):
         row.setContentsMargins(0, 0, 0, 0)
         self.caption = QtWidgets.QLabel(caption)
         self.caption.setObjectName("Muted")
+        self.caption.setBuddy(control.focusProxy() or control)  # the part that gets the focus is the one that is read
         row.addWidget(self.caption)
         row.addStretch(1)
         row.addWidget(control)
@@ -406,7 +396,13 @@ class ElidedLabel(QtWidgets.QLabel):
 
     def __init__(self, text: str = "", parent: QtWidgets.QWidget | None = None) -> None:
         super().__init__(text, parent)
+        self.setTextFormat(QtCore.Qt.TextFormat.PlainText)  # as it is painted
         self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Fixed)
+
+    @override
+    def setText(self, text: str, /) -> None:
+        super().setText(text)
+        self._update_tooltip()
 
     def is_elided(self) -> bool:
         return self._elided_text() != self.text()
@@ -434,7 +430,10 @@ class ElidedLabel(QtWidgets.QLabel):
     @override
     def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
         super().resizeEvent(event)
-        self.setToolTip(self.text() if self.is_elided() else "")
+        self._update_tooltip()
+
+    def _update_tooltip(self) -> None:
+        self.setToolTip(as_plain_text(self.text()) if self.is_elided() else "")
 
 
 class ElidedButton(QtWidgets.QPushButton):
@@ -469,23 +468,13 @@ class ElidedButton(QtWidgets.QPushButton):
             self._fit_text()
 
 
-def breakable(text: str) -> str:
-    """``text`` for a wrapping label: a long path may break after each ``/`` and ``\\``, and other long words, such as
-    file names, anywhere, instead of being cut off. Qt itself never breaks after ``\\``."""
-
-    def with_breaks(word: re.Match[str]) -> str:
-        parts: list[str] = re.findall(r"[^/\\]*[/\\]|[^/\\]+", word[0])
-        return ZERO_WIDTH_SPACE.join(ZERO_WIDTH_SPACE.join(p) if len(p) >= LONGEST_WORD else p for p in parts)
-
-    return re.sub(rf"\S{{{LONGEST_WORD},}}", with_breaks, text)
-
-
 class CopyableLabel(QtWidgets.QLabel):
     """A wrapping label for a message with a path, which can be selected and copied. The text is ``breakable``;
     what is copied is the text without the invisible break characters, so that a copied path works."""
 
     def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
         super().__init__(parent)
+        self.setTextFormat(QtCore.Qt.TextFormat.PlainText)
         self.setWordWrap(True)
         self.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
 
@@ -687,6 +676,7 @@ class Banner(QtWidgets.QFrame):
         row = QtWidgets.QHBoxLayout(self)
         row.setContentsMargins(12, 8, 6, 8)
         self.label = QtWidgets.QLabel("")
+        self.label.setTextFormat(QtCore.Qt.TextFormat.PlainText)  # it may hold a file name
         self.label.setWordWrap(True)
         close = QtWidgets.QPushButton("✕")
         close.setToolTip("Dismiss")
@@ -697,7 +687,8 @@ class Banner(QtWidgets.QFrame):
         self.setVisible(False)
 
     def show_message(self, text: str | None) -> None:
-        self.label.setText(text or "")
+        self.label.setText(breakable(text or ""))  # a long file name must not widen the window
+        self.label.setAccessibleName(text or "")  # without the breaks, which a screen reader might read out
         self.setVisible(bool(text))
 
 
