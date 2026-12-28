@@ -645,7 +645,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
     # ------------------------------------------------------------------ view-model -> widgets
     def _declare_bindings(self) -> None:
         b = self.bindings.bind
-        b("title", lambda: self.title_label.setText(self.vm.title))
+        b(("title", "title_path"), lambda: self.title_label.set_text_and_details(self.vm.title, self.vm.title_path))
         b("scanner_title", lambda: self.scanner_dock.set_title(self.vm.scanner_title))
         b(("scanner_note", "show_scanner_view"), self._paint_scanner_available)
         b("scanner_boxes", lambda: self.scanner_view.set_scanner(self.vm.scanner_boxes))
