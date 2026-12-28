@@ -500,3 +500,12 @@ def test_a_token_where_a_long_plan_is_cut_is_hidden():
     env = {"ISSUE": "7", "OUT": json.dumps({**plan, "plan": [], "duplicate_of": 0})}
     step = "Post the triage and set labels"
     assert "ghs_" not in _run(step, workflow="agent-triage.yml", event="issues", runs=[[]], env=env)["bodies"][0]
+
+
+@pytest.mark.parametrize(("ci_ok", "severity"), [("false", "nit"), ("true", "blocker"), ("true", "major")])
+def test_the_workflow_overrules_an_approval(ci_ok, severity):
+    finding = {"severity": severity, "file": "a.py", "line": 0, "title": "t", "detail": "d"}
+    out = json.dumps({"verdict": "approve", "summary": "s", "findings": [finding]})
+    log = _publish(out=out, ci_ok=ci_ok)
+    assert log["outputs"]["verdict"] == "request_changes" and log["statuses"][-1][0] == "failure"
+    assert "agent:ready-to-merge" not in log["labels"]

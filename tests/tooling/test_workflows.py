@@ -249,7 +249,8 @@ case "$1 $2" in
       | map(select(.head.label == \\$q.head and (\\$q.state == \\"all\\" or .state == (\\$q.state // \\"open\\"))
           and (\\$q.base == null or .base.ref == \\$q.base)))
       | $4" <<< "$PULLS" ;;
-  *) echo "$*" >> "$GH_LOG" ;;
+  *) echo "$*" >> "$GH_LOG"
+    if [ "$2" = -X ] && [ -n "$NO_LABEL" ]; then echo "gh: refused (HTTP $NO_LABEL)" >&2; exit 1; fi ;;
 esac
 """
 
@@ -300,6 +301,7 @@ def test_a_workflow_takes_only_its_own_pull_request(tmp_path, name, branch, own)
         "BRANCH": branch,
         "status": "pr_opened",
     }
+    env["NO_LABEL"] = "404"  # the usual case
     r = subprocess.run(["bash", "-e", "-c", step], env=env, check=False, capture_output=True, text=True)
     if name == "agent-readme.yml":
         assert r.returncode == (0 if own else 1), r.stderr
@@ -312,6 +314,8 @@ def test_a_workflow_takes_only_its_own_pull_request(tmp_path, name, branch, own)
         # the push before this step replaced the commit that was reviewed
         assert calls.pop(0) == "api -X DELETE repos/me/repo/issues/85/labels/agent:ready-to-merge"
     assert calls[0].startswith("pr edit 85 " if own else f"pr create --head {branch} --base main ")
+    r = subprocess.run(["bash", "-e", "-c", step], env={**env, "NO_LABEL": "500"}, check=False, capture_output=True)
+    assert r.returncode == int(own)  # the label must not stay without anyone noticing
 
 
 @needs_workflows
