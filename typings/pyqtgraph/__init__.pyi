@@ -138,6 +138,8 @@ class Handle(QtWidgets.QGraphicsObject):
     pen: QtGui.QPen
 
 class LineSegmentROI(GraphicsObject):
+    hoverPen: QtGui.QPen
+    def setMouseHover(self, hover: bool) -> None: ...
     sigRegionChangeFinished: QtCore.SignalInstance
     def __init__(
         self, positions: list[tuple[float, float]], *, movable: bool = ..., rotatable: bool = ..., resizable: bool = ...

@@ -127,6 +127,7 @@ def style_line_roi(roi: HaloLineROI, palette: Palette) -> None:
     """A draggable line on the image (and its end handles) in the accent colour."""
     roi.halo = pg.mkPen(palette.halo, width=5)
     roi.setPen(pg.mkPen(palette.ring, width=2))
+    roi.hoverPen = pg.mkPen(palette.marker, width=2)  # pyqtgraph's yellow fades on the white halo
     for handle in roi.getHandles():
         handle.pen = pg.mkPen(palette.ring, width=2)
         handle.update()

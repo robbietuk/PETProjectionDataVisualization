@@ -886,15 +886,16 @@ def test_the_lines_on_the_image_show_on_every_part_of_every_colour_map(app: QtWi
 
 
 @pytest.mark.parametrize("theme", [DARK, LIGHT], ids=["dark", "light"])
-@pytest.mark.parametrize("guide", ["row", "mark", "free"])
+@pytest.mark.parametrize("guide", ["row", "mark", "free", "hovered"])
 def test_the_lines_on_the_image_have_a_halo(win: ViewerWindow, theme: Palette, guide: str):
     pane = win.pane
     win.set_palette(theme)
     pane.vm.click_at(2.0, 4.0)
-    pane.line_mode_control._buttons[2 if guide == "free" else 0].click()
-    items = {"row": pane.line_path, "mark": pane.freeze_marker, "free": pane.free_roi}
-    for name, item in items.items():
-        item.setVisible(name == guide)
+    pane.line_mode_control._buttons[2 if guide in ("free", "hovered") else 0].click()
+    items = {"row": pane.line_path, "mark": pane.freeze_marker, "free": pane.free_roi, "hovered": pane.free_roi}
+    for item in items.values():
+        item.setVisible(item is items[guide])
+    pane.free_roi.setMouseHover(guide == "hovered")
     pane.img.setVisible(False)  # only the sheet is left behind the line
     QtWidgets.QApplication.processEvents()
     picture = pane.glw.grab().toImage()
