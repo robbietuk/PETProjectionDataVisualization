@@ -465,9 +465,9 @@ def test_stirs_warnings_and_reasons_are_passed_on(tof_file: tuple[str, bool], tm
         open_stir_source(str(odd))
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="STIR's OpenMP is not found there, and reads are not slow")
 def test_reads_use_one_of_stirs_threads():
-    """More are slow while other programs keep the processor busy (#437); see also test_busy_computer.py."""
+    """More are slow while other programs keep the processor busy (#437); see also test_busy_computer.py. On Windows
+    STIR's OpenMP is not found, and reads are not slow: they work with the threads that STIR has."""
     scanner = stir.Scanner.get_scanner_from_name("Siemens mMR")
     info = stir.ProjDataInfo.construct_proj_data_info(scanner, 1, 1, 63, 21, False)
     data = stir.ProjDataInMemory(stir.ExamInfo(), info)
@@ -498,7 +498,7 @@ def test_reads_use_one_of_stirs_threads():
         handle.read_segment(0, 0)
         handle.read_sinogram(0, 1, 0)
         handle.read_viewgram(0, 1, 0)
-        assert seen == [1, 1, 1]
+        assert seen == ([3] * 3 if sys.platform == "win32" else [1] * 3)
         assert stir.get_max_num_threads() == 3
     finally:
         stir.set_num_threads(before)
