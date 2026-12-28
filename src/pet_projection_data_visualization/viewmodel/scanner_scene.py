@@ -29,6 +29,7 @@ import numpy.typing as npt
 
 from ..model import ScannerGeometry, Selection, SliceMode, TofMode
 from .profiles import Lor
+from .read_only import make_read_only, read_only
 from .scanner_boxes import DetectorBoxes
 
 SINOGRAM_FAN = math.radians(12)  # between the LORs drawn for an oblique sinogram
@@ -57,6 +58,9 @@ class SceneLine:
     role: Role
     side: int = 0  # which side of the image panel: -1, or +1 (its normal); 0 without a panel
 
+    def __post_init__(self) -> None:
+        make_read_only(self, points=self.points)
+
 
 @dataclass(frozen=True, eq=False)
 class ImagePanel:
@@ -67,6 +71,9 @@ class ImagePanel:
     columns: npt.NDArray[np.intp]  # the image column at each of a number of even steps from first to last s
     rows: npt.NDArray[np.intp]  # the same for m
 
+    def __post_init__(self) -> None:
+        make_read_only(self, corners=self.corners, normal=self.normal, columns=self.columns, rows=self.rows)
+
 
 @dataclass(frozen=True, eq=False)
 class ScannerScene:
@@ -74,6 +81,10 @@ class ScannerScene:
     fills: tuple[Points, ...]  # translucent polygons
     panel: ImagePanel | None
     lit: npt.NDArray[np.bool_]  # which boxes the LORs of the slice end on
+
+    def __post_init__(self) -> None:
+        make_read_only(self, lit=self.lit)
+        object.__setattr__(self, "fills", tuple(map(read_only, self.fills)))
 
 
 def build_scene(geometry: ScannerGeometry, boxes: DetectorBoxes, sel: Selection, lor: Lor | None) -> ScannerScene:

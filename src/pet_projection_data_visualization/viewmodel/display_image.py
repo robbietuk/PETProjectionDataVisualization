@@ -8,6 +8,8 @@ from dataclasses import dataclass
 import numpy as np
 import numpy.typing as npt
 
+from .read_only import make_read_only
+
 
 @dataclass(frozen=True)
 class DisplayImage:
@@ -22,6 +24,9 @@ class DisplayImage:
     row_label: str
     col_label: str
     title: str
+
+    def __post_init__(self) -> None:
+        make_read_only(self, data=self.data)
 
     @property
     def x1(self) -> float:
