@@ -8,7 +8,7 @@ narrow (1064 px, about the least) width. Used for the before/after evidence of v
 
     QT_QPA_PLATFORM=offscreen python scripts/screenshots.py --readme [--out-dir docs/screenshots]
 
-Retakes the pictures that README.md shows (``README_PICTURES``). The release workflow runs this for every
+Retakes the pictures that README.md shows (``README_FILES``). The release workflow runs this for every
 release pull request (release.yml, job ``pictures``). It needs Pillow, which writes the animation, and the
 Inter font for the look the viewer is designed with.
 """
@@ -33,8 +33,10 @@ if TYPE_CHECKING:
 
 WIDTHS = (1320, 1064)
 HEIGHT = 840
-README_HEIGHT = 900  # room for both profiles with all their captions
+README_WIDTH = 1440
+README_HEIGHT = 900  # at least: `grab_with_plots` makes a window higher until all its plots fit
 HALF_SCREEN = 960  # half of a 1920 px screen
+START_SIZE = (880, 460)
 GIF_WIDTH = 880  # about the width of a README on GitHub
 GIF_FRAME_MS = 350
 HOT_SPOT = (12.0, 43.0)  # (tangential, view) of a bright spot in the first sinogram of the demo data
@@ -76,6 +78,26 @@ def frozen_sinogram(window: ViewerWindow) -> None:
     window.vm.pane.click_at(*HOT_SPOT)
 
 
+def grab_with_plots(app: QtWidgets.QApplication, window: ViewerWindow, width: int) -> QtGui.QPixmap:
+    """The window just high enough for the whole plot column: in a lower one the last plots are scrolled away."""
+    height = README_HEIGHT
+    picture = grab(app, window, width, height)
+    for _ in range(3):  # without a scroll bar the captions wrap differently, so the need can change a little
+        if (missing := hidden_plot_height(window)) <= 0:
+            return picture
+        height += missing
+        picture = grab(app, window, width, height)
+    raise RuntimeError(f"the plots do not fit in a window of {width} x {height}")
+
+
+def hidden_plot_height(window: ViewerWindow) -> int:
+    """How many pixels of the plot column are scrolled away; 0 or less when all of it is on screen."""
+    plots = window.pane.plot_splitter
+    viewport = plots.parentWidget()
+    assert viewport is not None  # of the scroll area around the plots
+    return plots.minimumSizeHint().height() - viewport.height()
+
+
 def viewgram(window: ViewerWindow) -> None:
     """A viewgram summed over TOF in another colour map, with the profile of every TOF bin."""
     from pet_projection_data_visualization.viewmodel import ImageType, TofDisplay
@@ -100,12 +122,57 @@ def popped_out_profiles(window: ViewerWindow) -> None:
 
 # file name: (theme, window width, what to show)
 README_PICTURES: dict[str, tuple[str, int, Callable[[ViewerWindow], None]]] = {
-    "dark.png": ("dark", WIDTHS[0], frozen_sinogram),
-    "light.png": ("light", WIDTHS[0], frozen_sinogram),
-    "viewgram.png": ("dark", WIDTHS[0], viewgram),
+    "dark.png": ("dark", README_WIDTH, frozen_sinogram),
+    "light.png": ("light", README_WIDTH, frozen_sinogram),
+    "viewgram.png": ("dark", README_WIDTH, viewgram),
     "narrow.png": ("light", HALF_SCREEN, popped_out_profiles),
 }
+README_START = "start.png"
+README_SCANNER = "scanner.png"
 README_ANIMATION = "tof.gif"
+README_FILES = frozenset({*README_PICTURES, README_START, README_SCANNER, README_ANIMATION})
+
+
+def save_start(app: QtWidgets.QApplication, path: Path) -> None:
+    """The window before any data is loaded."""
+    from pet_projection_data_visualization.app import build
+
+    _, window = build(theme="dark")
+    window.show()
+    try:
+        save(grab(app, window, *START_SIZE), path)
+    finally:
+        window.close()
+
+
+def save_scanner_views(app: QtWidgets.QApplication, path: Path) -> None:
+    """The scanner view of the three image types side by side, all through the same line of response."""
+    from PySide6 import QtCore, QtGui
+
+    from pet_projection_data_visualization.viewmodel import ImageType
+
+    tangential, view = HOT_SPOT
+    cards: list[QtGui.QPixmap] = []
+    with demo_window(app, "dark") as window:
+        pane = window.vm.pane
+        grab_with_plots(app, window, README_WIDTH)
+        frozen_sinogram(window)
+        pane.set_value("view", int(view))
+        pane.set_value("tangential", int(tangential))
+        for image_type in (ImageType.SINOGRAM, ImageType.VIEWGRAM, ImageType.TANGENTIAL):
+            pane.set_slice_mode(image_type)
+            grab_with_plots(app, window, README_WIDTH)
+            cards.append(window.pane.scanner_dock.grab())
+    gap = 8
+    sheet = QtGui.QPixmap(sum(c.width() + gap for c in cards) - gap, max(c.height() for c in cards))
+    sheet.fill(QtCore.Qt.GlobalColor.transparent)
+    painter = QtGui.QPainter(sheet)
+    x = 0
+    for card in cards:
+        painter.drawPixmap(x, 0, card)
+        x += card.width() + gap
+    painter.end()
+    save(sheet, path)
 
 
 def save_animation(app: QtWidgets.QApplication, path: Path) -> None:
@@ -117,13 +184,14 @@ def save_animation(app: QtWidgets.QApplication, path: Path) -> None:
     with demo_window(app, "dark") as window:
         pane = window.vm.pane
         frozen_sinogram(window)
+        height = grab_with_plots(app, window, README_WIDTH).height()  # the same for every frame
         pane.lock_global_range()
         while pane.global_range_progress is not None:
             pane.advance_global_range()
         tof = pane.dimension("tof")
         for tof_bin in range(tof.lo, tof.hi + 1):
             pane.set_value("tof", tof_bin)
-            shot = grab(app, window, WIDTHS[0], README_HEIGHT).toImage()
+            shot = grab(app, window, README_WIDTH, height).toImage()
             shot = shot.scaledToWidth(GIF_WIDTH, QtCore.Qt.TransformationMode.SmoothTransformation)
             shot = shot.convertToFormat(shot.Format.Format_RGB888)
             raw = bytes(shot.constBits())
@@ -149,7 +217,9 @@ def take_readme_pictures(app: QtWidgets.QApplication, out_dir: Path) -> None:
         with demo_window(app, theme) as window:
             grab(app, window, width, README_HEIGHT)  # the final layout first: a narrow window folds its profiles
             prepare(window)
-            save(grab(app, window, width, README_HEIGHT), out_dir / name)
+            save(grab_with_plots(app, window, width), out_dir / name)
+    save_start(app, out_dir / README_START)
+    save_scanner_views(app, out_dir / README_SCANNER)
     save_animation(app, out_dir / README_ANIMATION)
 
 

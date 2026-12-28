@@ -250,7 +250,8 @@ After the release, the README agent ([agent-readme.yml](.github/workflows/agent-
 with the app and, if something is out of date, opens a pull request with the corrections.
 
 The pictures come from `python scripts/screenshots.py --readme` (needs `pip install -e ".[test]"`, and the Inter font to
-look the same). To add one, add it to `README_PICTURES` there and show it in the README; the tests check that both agree.
+look the same). To add one, add it to `README_PICTURES` there (or to `README_FILES`, if it is not a picture of the whole
+window) and show it in the README; the tests check that both agree.
 
 Merges without Unreleased entries (docs, CI, tests) release nothing. The tag comes last, so a release that fails
 leaves none: re-run the failed jobs of that run. If the fix needs a new commit, merge it and start the workflow by
