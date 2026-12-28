@@ -59,7 +59,7 @@ Pick one from the drop-down and press F5:
 
 - **Viewer: demo data** starts the viewer on the built-in synthetic data set (`--demo`, needs no STIR).
 - **Viewer: pick a file** asks for a `.hs`, `.npy` or `.npz` file, then opens the viewer on it. Type the full
-  path without quotes; `~` is not expanded. `.hs` files need STIR.
+  path; quotes around it and a `~` at its start are fine. `.hs` files need STIR.
 - **Pytest: current file** runs pytest on the test file open in the editor. Only this configuration sets
   `QT_QPA_PLATFORM=offscreen`; the viewer configurations open real windows.
 

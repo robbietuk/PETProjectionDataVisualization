@@ -36,6 +36,12 @@ _MAX_WARNINGS = 5  # more would push the slice information far down
 _WARNING_WIDTH = 33  # characters that fit in the Info flyout, which does not wrap its lines
 
 
+def _tof_bins(info: ProjDataInfo) -> str:
+    if info.is_tof:
+        return f"{info.num_tof_bins}  ({info.min_tof} .. {info.max_tof})"
+    return f"{info.num_tof_bins}  ({'TOF, all in one bin' if info.is_single_tof_bin else 'non-TOF'})"
+
+
 def describe_dataset(info: ProjDataInfo) -> str:
     lines = [f"Source:      {info.name}"]
     lines += [f"{k}: {v}" for k, v in info.extra.items()]
@@ -44,8 +50,7 @@ def describe_dataset(info: ProjDataInfo) -> str:
         f"Views:       {info.num_views}  ({info.min_view} .. {info.max_view})",
         f"Tangential:  {info.num_tangential}  ({info.min_tangential} .. {info.max_tangential})",
         "Axial:       " + ", ".join(f"seg {s}: {info.num_axial(s)}" for s in info.segments),
-        f"TOF bins:    {info.num_tof_bins}"
-        + (f"  ({info.min_tof} .. {info.max_tof})" if info.is_tof else "  (non-TOF)"),
+        f"TOF bins:    {_tof_bins(info)}",
         f"Total bins:  {info.total_bins:,}  (~{info.total_bins * 4 / 1e6:.1f} MB as float32)",
     ]
     if data_set := describe_data_set(info.header):
@@ -183,7 +188,7 @@ def dataset_summary(info: ProjDataInfo) -> str:
     """The Data set rail button's hover peek: scanner, dimensions and whether it has TOF."""
     axial = sorted({info.num_axial(s) for s in info.segments})
     axial_text = str(axial[0]) if len(axial) == 1 else f"{axial[0]}-{axial[-1]}"
-    tof = f"yes, {info.num_tof_bins} bins" if info.is_tof else "no"
+    tof = f"yes, {info.num_tof_bins} bins" if info.is_tof else "yes, 1 bin" if info.is_single_tof_bin else "no"
     return "\n".join(
         [
             f"Scanner: {info.extra.get('scanner') or 'not recorded'}",

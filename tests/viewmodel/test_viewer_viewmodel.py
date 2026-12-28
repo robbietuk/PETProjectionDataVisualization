@@ -4,7 +4,7 @@ import pytest
 
 from fakes import CountingSource, non_tof_source, shifted_tof_source, small_demo
 from helpers import as_is, need
-from pet_projection_data_visualization.model import TofMode
+from pet_projection_data_visualization.model import ProjDataset, TofMode
 from pet_projection_data_visualization.viewmodel import COLORMAPS, ImageType, LevelMode, TofDisplay, ViewerViewModel
 from pet_projection_data_visualization.viewmodel.pane_viewmodel import MAX_FPS, MIN_FPS
 
@@ -655,3 +655,64 @@ def test_a_file_that_cannot_be_opened_leaves_the_whole_cache():
     cached = need(vm.pane._dataset).cached_bytes
     assert not vm.load("typo.hs")
     assert need(vm.pane._dataset).cached_bytes == cached
+
+
+@pytest.mark.parametrize(
+    ("typed", "files", "opened"),
+    [
+        ('"a.npy"', (), "a.npy"),
+        ('"a.npy"', ('"a.npy"', "a.npy"), '"a.npy"'),  # the quotes are part of the name
+        (" a.npy", (" a.npy",), " a.npy"),
+        (" a.npy ", ("a.npy",), "a.npy"),
+        ("a.npy ", ("a.npy ",), "a.npy "),
+        ("a.npy ", ("a.npy", "a.npy "), "a.npy"),  # as Windows answers for a.npy
+    ],
+)
+def test_a_typed_path_that_exists_is_opened_as_typed(typed, files, opened):
+    vm = ViewerViewModel(lambda _obj: small_demo(), file_exists=lambda path: path in files)
+    assert vm.load_path(typed) and vm.source_path == opened
+
+
+# ---- the banner about a TOF profile that could not be read (#226) ----------------------------------------------
+def _vm_whose_tof_profile_failed(monkeypatch):
+    vm, _ = make_vm()
+    read = ProjDataset.tof_profile
+
+    def fail(*_args):
+        raise OSError("disk went away")
+
+    monkeypatch.setattr(ProjDataset, "tof_profile", fail)
+    vm.pane.hover_at(0, 5)
+    assert vm.error == vm.status == "TOF profile unavailable: disk went away"
+    vm.pane.hover_at(1, 5)  # fails again
+    assert vm.pane.tof_profile is None and vm.error is not None
+    monkeypatch.setattr(ProjDataset, "tof_profile", read)
+    return vm
+
+
+def test_the_error_about_a_tof_profile_goes_once_one_is_read(monkeypatch):
+    vm = _vm_whose_tof_profile_failed(monkeypatch)
+    vm.pane.hover_at(1, 5)
+    assert vm.pane.tof_profile is not None
+    assert vm.error is None and "unavailable" not in vm.status
+
+
+def test_a_dismissed_error_about_a_tof_profile_leaves_the_status_too(monkeypatch):
+    vm = _vm_whose_tof_profile_failed(monkeypatch)
+    vm.clear_error()
+    vm.pane.hover_at(1, 5)
+    assert vm.error is None and vm.status == f"Loaded {vm.source_label}"
+
+
+def test_a_tof_profile_that_is_read_leaves_other_messages(monkeypatch):
+    vm = _vm_whose_tof_profile_failed(monkeypatch)
+    vm.report_error("Could not save the image")
+    vm.pane.hover_at(1, 5)
+    assert vm.pane.tof_profile is not None
+    assert vm.error == vm.status == "Could not save the image"
+
+
+def test_a_newer_status_stays_when_the_tof_profile_is_read(monkeypatch):
+    vm = _vm_whose_tof_profile_failed(monkeypatch)
+    vm.pane.click_at(1, 5)
+    assert vm.error is None and vm.status.startswith("Profiles frozen")
