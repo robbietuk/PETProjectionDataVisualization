@@ -247,3 +247,25 @@ def test_closing_keeps_what_another_viewer_saved_meanwhile(app: QtWidgets.QAppli
     finally:
         _dispose(again)
     assert saved_theme(QtCore.QSettings(ini, QtCore.QSettings.Format.IniFormat)) == "dark"
+
+
+def test_a_theme_given_at_the_first_start_is_saved_over_another_viewers(app: QtWidgets.QApplication, ini):
+    win = _window(ini, LIGHT)  # as with --theme light, and nothing saved yet
+    _as_other_viewer(ini, "s.setValue('window/theme', 'dark')")
+    _dispose(win)
+    assert saved_theme(QtCore.QSettings(ini, QtCore.QSettings.Format.IniFormat)) == "light"
+
+
+def test_a_restart_keeps_the_look_of_its_window_and_the_files_of_both(app: QtWidgets.QApplication, ini):
+    win = _window(ini)
+    other = ViewerViewModel(as_is)
+    other.recent_files = ("/data/other.hs",)
+    other.pane.set_colormap("magma")
+    _as_other_viewer(ini, f"s.setValue({KEY_STATE!r}, {other.settings_text()!r})\ns.setValue('window/theme', 'light')")
+    win.save_settings(for_restart=True)
+    settings = QtCore.QSettings(ini, QtCore.QSettings.Format.IniFormat)
+    restarted = ViewerViewModel(as_is)
+    restarted.restore_settings_text(str(settings.value(KEY_STATE)))
+    _dispose(win)
+    assert saved_theme(settings) == "dark" and restarted.pane.colormap == "viridis"
+    assert restarted.recent_files == ("/data/other.hs",)

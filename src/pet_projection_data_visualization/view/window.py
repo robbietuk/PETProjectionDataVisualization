@@ -49,14 +49,14 @@ from .rail import IconRail
 from .scanner_view import ScannerView
 from .stir_setup_dialog import StirSetupDialog
 from .styling import apply_theme
-from .theme import DARK, GAP, GUTTER, LIGHT, PALETTES, SHEET, TOOLBAR, Palette
+from .theme import DARK, DEFAULT_PALETTE, GAP, GUTTER, LIGHT, PALETTES, SHEET, TOOLBAR, Palette
 from .theme_switch import ThemeSwitch
 
 TOOLBAR_PAD = 8  # above and below the toolbar's content (a card has PAD)
 TOOLBAR_ROW_SPACING = 2  # between the toolbar's axis rows
 STEP_WAIT_MS = 5  # from a step key to its picture: time to collect the repeats that queued up during a slow step
 # QSettings keys
-KEY_STATE = "viewer/state"  # ViewerViewModel.settings_text()
+KEY_STATE = "viewer/state"  # ViewerViewModel.settings_text_to_save()
 KEY_THEME = "window/theme"
 KEY_GEOMETRY = "window/geometry"
 KEY_PLOT_COLUMN = (
@@ -144,7 +144,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         super().__init__()
         self.vm = vm
         self._settings = settings
-        self._theme_as_saved = (saved_theme(settings) if settings is not None else None) or palette.name
+        self._theme_as_saved = (saved_theme(settings) if settings is not None else None) or DEFAULT_PALETTE.name
         self._pending_plot_sizes: QtCore.QByteArray | None = None
         self.palette_tokens = palette
         apply_theme(self, palette)
@@ -589,17 +589,19 @@ class ViewerWindow(QtWidgets.QMainWindow):
         if sizes is not None:
             self.pane.plot_splitter.restoreState(sizes)
 
-    def save_settings(self) -> None:
+    def save_settings(self, for_restart: bool = False) -> None:
         """Write what the next session restores (done when the window closes). Another viewer may have saved its
-        own since this one started: what was not changed here stays as it is there, except the window's sizes."""
+        own since this one started: what was not changed here stays as it is there, except the window's sizes.
+        ``for_restart`` saves all of this window's choices: the restarted viewer must look the same."""
         settings = self._settings
         if settings is None:
             return
         settings.sync()  # read the file again
         stored = settings.value(KEY_STATE)
-        settings.setValue(KEY_STATE, self.vm.settings_text_to_save(stored if isinstance(stored, str) else ""))
+        stored = stored if isinstance(stored, str) else ""
+        settings.setValue(KEY_STATE, self.vm.settings_text_to_save(stored, for_restart))
         theme = self.palette_tokens.name
-        if theme != self._theme_as_saved or saved_theme(settings) is None:
+        if for_restart or theme != self._theme_as_saved or saved_theme(settings) is None:
             settings.setValue(KEY_THEME, theme)
         self._theme_as_saved = theme
         settings.setValue(KEY_GEOMETRY, self.saveGeometry())
@@ -726,7 +728,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         finally:
             self._stir_setup_pending = False
             self._stir_setup_dialog = None
-        self.save_settings()  # a restart ends this process without closing the window
+        self.save_settings(for_restart=True)  # a restart ends this process without closing the window
         self._run(self.vm.finish_stir_setup)  # after Save: restart, or load the file again
 
     def _on_load_message(self) -> None:

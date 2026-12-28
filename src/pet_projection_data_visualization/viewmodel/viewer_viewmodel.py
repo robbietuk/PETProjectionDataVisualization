@@ -251,16 +251,17 @@ class ViewerViewModel(ObservableObject):
         if saved:
             self.restore_settings(saved)
 
-    def settings_text_to_save(self, stored: str) -> str:
+    def settings_text_to_save(self, stored: str, all_choices: bool = False) -> str:
         """The text to replace ``stored`` with, which another viewer may have saved since this one started. It
         keeps the other viewer's recent files, after the ones opened here, and each of its choices that was not
-        changed here. The next call counts what is opened and changed from now on."""
+        changed here (with ``all_choices``, none of them). The next call counts what is opened and changed from
+        now on."""
         saved = _parsed_settings(stored)
         own = self.pane.settings()
         merged = ProjectionPaneViewModel()  # skips damaged values, like the next start
         merged.restore_settings(own)
         merged.restore_settings(_stored_pane(saved))
-        merged.restore_settings({key: value for key, value in own.items() if value != self._pane_as_saved[key]})
+        merged.restore_settings({k: v for k, v in own.items() if all_choices or v != self._pane_as_saved[k]})
         files = _recent((*self._opened, *_stored_files(saved), *self.recent_files))
         self._opened = ()
         self._pane_as_saved = own
