@@ -643,7 +643,8 @@ def _label_at(file: File, node: ast.Constant) -> str:
         name = ast.unparse(around.targets[0] if isinstance(around, ast.Assign) else around.target)
     if _FOR_TEXT.search(name):
         return rf"{_LABEL}|\w+( \w+){{2}}"
-    return rf"{_PHRASE}|\w+( \w+){{4}}" if name else r"[A-Z]\w* \(?\w+ \w"  # not "number of time frames"
+    # not "number of time frames" or "GE Discovery", which are keys and values of a header
+    return r"[A-Z]\w* \(?\w+ \w" + (r"|\w+( \w+){4}" if name else "")
 
 
 _PHRASE = r"[A-Z]\w* \(?\w"
@@ -686,7 +687,7 @@ _FOR_TEXT = re.compile(r"(title|label|text|description|caption|heading|note|tip|
         "from typing import TypeVar\nK = TypeVar('K')\nNAN = float('nan')\nSUFFIX = '.hs'\nKIND = 'not cylindrical'",
         "def f(name, x, spec):\n    path = name + '.hs'\n    return path, x % 2, 7 + x, name.format(x)",
         "def f(x):\n    raise ValueError('segment ' + str(x) + ' is missing, %d' % x)",
-        "import numpy as np\nORDER = 'F'\nUNIT: str = 'HU'\nVENDOR = 'Siemens'\nKEY = 'number of time frames'\nnp.ravel(1, order='C')",
+        "import numpy as np\nORDER = 'F'\nUNIT: str = 'HU'\nVENDOR = 'GE Discovery'\nKEY = 'number of time frames'\nnp.ravel(1, order='C')",
         "def f(line, key):\n    return line.startswith(key + ' :=')",
         "def f(info, n):\n    return info.range('axial') + at(n, 'TOF bin')",
         '__all__ = ["ProjDataset"]\nAXES = ("segment", "axial")\nclass A:\n    """Holds a segment."""\n    x: "A"',

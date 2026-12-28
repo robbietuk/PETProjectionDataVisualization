@@ -18,8 +18,9 @@ def read_only(data: npt.NDArray[_Item]) -> npt.NDArray[_Item]:
     return shown
 
 
-def make_read_only(shown: object, **arrays: npt.NDArray[np.generic]) -> None:
+def make_read_only(shown: object, **arrays: npt.NDArray[np.generic] | None) -> None:
     """For ``__post_init__`` of a frozen dataclass: give it its ``arrays`` again, by the names of the fields, so that
-    nobody who gets it can write to them."""
+    nobody who gets it can write to them. An array may be missing (None)."""
     for name, data in arrays.items():
-        object.__setattr__(shown, name, read_only(data))
+        if data is not None:
+            object.__setattr__(shown, name, read_only(data))

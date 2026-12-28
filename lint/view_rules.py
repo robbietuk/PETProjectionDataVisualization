@@ -188,6 +188,15 @@ _CHANGES = frozenset(  # methods that change their object: of an array, and of a
 )
 
 
+def _names_in(target: ast.expr) -> Iterator[ast.Name]:
+    """The names that ``target = ...`` gives a value."""
+    return (n for n in ast.walk(target) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store))
+
+
+def _is_in(node: ast.AST, part: object) -> bool:
+    return isinstance(part, list) and any(one is node for one in part)
+
+
 class _ViewModelObjects(LocalValues):
     """Which expressions of a file are an object that belongs to a view model, such as ``im.data`` after
     ``im = self.vm.image``. Not what is worked out from one, or a copy."""
@@ -197,7 +206,7 @@ class _ViewModelObjects(LocalValues):
     def __init__(self, file: File) -> None:
         self._members = {file.node(use) for use in file.uses if use.certain and not use.is_call}
         self._view_models = view_models(file.tree)
-        self._given = dict[str, list[tuple[ast.stmt | ast.expr, ast.expr | None]]]()  # by name, in order
+        self._given = dict[str, list[tuple[ast.stmt | ast.expr, ast.expr, bool]]]()  # by name, in order
         for node in ast.walk(file.tree):
             pairs: list[tuple[ast.expr, ast.expr]] = []
             if isinstance(node, ast.Assign):
@@ -207,35 +216,59 @@ class _ViewModelObjects(LocalValues):
             elif isinstance(node, ast.For):
                 pairs = [(node.target, node.iter)]
             for target, value in pairs:
-                if isinstance(target, ast.Name):
-                    self._given.setdefault(target.id, []).append((node, value))
-                else:
-                    for one in (
-                        n for n in ast.walk(target) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
-                    ):
-                        self._given.setdefault(one.id, []).append((node, None))
+                for one in _names_in(target):
+                    self._given.setdefault(one.id, []).append((node, value, one is target))
         for given in self._given.values():
             given.sort(key=lambda one: (one[0].lineno, one[0].col_offset))
+        self._replaced = dict[tuple[ast.Name, int], bool]()
         super().__init__(file)
 
     def _is_replaced(self, name: ast.Name) -> bool:
         """Whether something else was surely given to ``name`` before this use: ``data = data.copy()``."""
+        key = name, sum(map(len, self._locals.values()))  # what is known only grows
+        if key not in self._replaced:
+            self._replaced[key] = self._find_replaced(name)
+        return self._replaced[key]
+
+    def _find_replaced(self, name: ast.Name) -> bool:
+        inside: ast.AST = name
+        for around in self._file.parents(name):  # [row.pop() for row in lines] has its own `row`
+            comprehensions = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+            for loop in around.generators if isinstance(around, comprehensions) else ():
+                if name.id in {one.id for one in _names_in(loop.target)} and inside is not loop:
+                    return not self._holds_one(loop.iter)
+            inside = around
+        given = self._given.get(name.id, [])
+        scope = next((s for s in self.scopes_of(name) if any(self._scope[one[0]] is s for one in given)), None)
+        blocks = set(self._blocks(name))
+        is_inner = scope is not self._scope[name]  # a function inside sees what the name holds in the end
         replaced = False
-        around = set(self._file.parents(name))
-        for node, value in self._given.get(name.id, ()):
-            if self._scope[node] is not self._scope[name]:
+        for node, value, is_whole in given:
+            if self._scope[node] is not scope:
                 continue
-            body = node.body[0] if isinstance(node, ast.For) else node
-            is_before = (
-                (body.lineno, body.col_offset) if isinstance(node, ast.For) else (node.end_lineno, node.end_col_offset)
+            is_loop = isinstance(node, ast.For)
+            start = (
+                (node.body[0].lineno, node.body[0].col_offset) if is_loop else (node.end_lineno, node.end_col_offset)
             )
-            if is_before > (name.lineno, name.col_offset):
+            if not is_inner and start > (name.lineno, name.col_offset):
                 break
-            if value is None or isinstance(value, ast.Constant) or self.has(value):
+            holds = self.has(value) if is_whole and not is_loop else self._holds_one(value)
+            if holds or isinstance(value, ast.Constant):
                 replaced = False
-            elif next(self._file.parents(node)) in around:  # not in a branch that may not have run
+            elif ((node, "body") if is_loop else next(self._blocks(node))) in blocks:  # else it may not have run
                 replaced = True
         return replaced
+
+    def _holds_one(self, value: ast.expr) -> bool:
+        """Whether an object of the view model is somewhere in ``value``, such as ``enumerate(vm.rows)``."""
+        return any(self.has(part) for part in ast.walk(value) if isinstance(part, ast.expr))
+
+    def _blocks(self, node: ast.AST) -> Iterator[tuple[ast.AST, str]]:
+        """The blocks of statements around ``node``, such as the ``orelse`` of an ``if``, from the inside out."""
+        for around in self._file.parents(node):
+            if isinstance(node, (ast.stmt, ast.ExceptHandler, ast.match_case)):
+                yield around, next((name for name, part in ast.iter_fields(around) if _is_in(node, part)), "")
+            node = around
 
     def is_view_model(self, node: ast.expr) -> bool:
         """Whether ``node`` is the view model itself, whose methods are commands."""
@@ -300,6 +333,7 @@ _WAYS_TO_HOLD = [
     "data = vm.image.data\n    {data}\n    data = data.copy()",
     "data = np.zeros(3)\n    if vm.image:\n        data = vm.image.data\n    {data}",
     "data = vm.image.data\n    if vm.playing:\n        data = data.copy()\n    {data}",
+    "data = vm.image.data\n    if vm.playing:\n        data = data.copy()\n    else:\n        {data}",
 ]
 _COPIES = [
     "data = vm.image.data.copy()\n    {data}",
@@ -309,6 +343,8 @@ _COPIES = [
     "data = np.zeros(vm.image.width)\n    {data}",
     "data = vm.image.data\n    print(data)\n    for data in ([1], [2]):\n        {data}",
     "data = vm.image.data[vm.image.data > 0]\n    {data}",
+    "data = vm.image.data\n    data = data.copy()\n    def inner():\n        {data}",
+    "for data in vm.images:\n        print(data)\n    for index, data in enumerate([[1], [2]]):\n        {data}",
     "one = vm.image.data\n    def inner(one):\n        {one}",
 ]
 

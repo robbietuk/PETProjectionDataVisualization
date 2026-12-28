@@ -76,12 +76,14 @@ def _named_values(node: ast.AST) -> Iterator[tuple[str, ast.expr]]:
         yield from ((a.arg, d) for a, d in zip(node.kwonlyargs, node.kw_defaults, strict=True) if d is not None)
 
 
-def _is_colour_for(name: str, value: ast.expr) -> bool:
+def _is_colour_for(name: str, value: ast.expr, *, is_argument: bool) -> bool:
     """Whether ``value`` is a colour, given to something called ``name``. A `background` can also be counts."""
+    if is_argument and not re.search("ground", name, re.IGNORECASE):  # pen=3 and pen="d" are colours of pyqtgraph
+        return _is_literal(value)
     if isinstance(value, ast.IfExp):
-        return _is_colour_for(name, value.body) or _is_colour_for(name, value.orelse)
+        return any(_is_colour_for(name, one, is_argument=is_argument) for one in (value.body, value.orelse))
     if isinstance(value, ast.Constant) and isinstance(value.value, str):
-        return _COLOUR_AFTER_NAME.fullmatch(value.value) is not None
+        return _is_literal(value) and (is_argument or _COLOUR_AFTER_NAME.fullmatch(value.value) is not None)
     if isinstance(value, (ast.Tuple, ast.List)):
         return _is_literal(value)
     return re.search("colou?r", name, re.IGNORECASE) is not None and _is_literal(value)
@@ -111,7 +113,9 @@ def _colours(file: File, node: ast.AST) -> Iterator[ast.AST]:
         if _COLOUR_CALL.search(name) is not None:
             yield from filter(_is_literal, given)
     for name, value in _named_values(node):
-        if _COLOUR_NAME.search(name) is not None and _is_colour_for(name, value):
+        if _COLOUR_NAME.search(name) is not None and _is_colour_for(
+            name, value, is_argument=isinstance(node, ast.Call)
+        ):
             yield value
 
 
@@ -152,6 +156,10 @@ def _colours(file: File, node: ast.AST) -> Iterator[ast.AST]:
         "def f(x, colour='grey'): ...",
         "def f(*, pen=(1, 2, 3)): ...",
         "LINE_COLOURS = ('r', 'g')",
+        "plot.plot(x, pen='steelblue')",
+        "plot.plot(x, pen=3, symbolBrush=None)",
+        "plot.plot(x, pen='d')",
+        "pg.PlotWidget(background='gainsboro')",
         "MARKER = 'crimson'\nself.edge = 'darkred'",
     ],
     good=[
