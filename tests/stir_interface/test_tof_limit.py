@@ -62,5 +62,5 @@ def test_ge_raw_data_is_refused_only_with_tof(tmp_path: Path, tof_bins: int):
 
 def test_other_tof_files_are_not_taken_for_ge_raw_data(tmp_path: Path):
     header = tmp_path / "scan.hs"
-    header.write_bytes(b"!INTERFILE")
+    header.write_text("!INTERFILE :=\nname of data file := scan.s\n", "utf-8")
     assert open_stir_source(header, gateway=FakeGateway(small_demo())).info.num_tof_bins > 1

@@ -164,6 +164,8 @@ These came out of two independent code reviews, before the split from STIR:
 - The saved STIR folder is read when an editor added a UTF-8 byte order mark to `config.json`; the file used
   to be ignored, and the next save lost its other settings. If `config.json` is a link, saving
   writes to the file it points to instead of replacing the link (#186).
+- A STIR header that names no data file, or a folder, is refused with a message that says so. On Linux it opened, and
+  every slice failed with "error reading data" (#308).
 - A STIR file whose folder and data file name are 1,000 bytes or longer together is refused with a message that says so.
   STIR cannot handle such a path, and it ended the viewer (#129).
 - When the STIR from `STIR_PYTHON_PATH` or the saved setting does not load and another one is used, a pop-up says so.
