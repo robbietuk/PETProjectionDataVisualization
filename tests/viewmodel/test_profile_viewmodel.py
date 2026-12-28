@@ -930,6 +930,33 @@ def test_the_reference_fits_unless_it_would_flatten_the_profile(counts, referenc
     assert TofProfile(tuple(range(len(counts))), counts, "", reference=reference).reference_fits is fits
 
 
+def test_the_tof_plot_is_shown_for_tof_data_unless_it_is_switched_off():
+    pane, _ = _pane()
+    assert pane.tof_plot_shown
+    pane.set_show_tof_profile(False)
+    assert not pane.tof_plot_shown
+    pane.set_show_tof_profile(True)
+    pane.show_dataset(ProjDataset(non_tof_source()))
+    assert pane.show_tof_profile and not pane.tof_plot_shown
+
+
+def test_a_frozen_lor_is_off_the_image_only_where_the_line_profile_cannot_follow_it():
+    pane, _ = _pane()
+    pane.set_slice_mode(ImageType.VIEWGRAM)
+    assert not pane.frozen_off_image  # nothing is frozen
+    im = need(pane.image)
+    pane.click_at(im.x0 + 0.5, im.y1 - 0.5)  # the last axial position
+    assert pane.frozen_at is not None and not pane.frozen_off_image
+    pane.set_value("segment", 1)  # fewer axial positions
+    assert pane.frozen_off_image
+    pane.set_line_mode(LineMode.FREE)  # reads the line on the image, wherever the LOR is
+    assert not pane.frozen_off_image
+    pane.set_line_mode(LineMode.ROW)
+    assert pane.frozen_off_image
+    pane.release_freeze()
+    assert not pane.frozen_off_image
+
+
 @pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf")])
 def test_a_collapsed_value_that_is_not_a_number_is_no_reference(bad):
     data = np.tile(np.array([1.0, bad, 2.0], dtype=np.float32)[:, None, None, None], (1, 6, 4, 7))

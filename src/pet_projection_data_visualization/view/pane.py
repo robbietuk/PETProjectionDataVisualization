@@ -794,13 +794,12 @@ class ProjectionDataPane(QtWidgets.QWidget):
             set_elided_title(self.plot, im.title)
 
     def _paint_tof_available(self) -> None:
-        self.tof_dock.setVisible(self.vm.tof_available and self.vm.show_tof_profile)
+        self.tof_dock.setVisible(self.vm.tof_plot_shown)
 
     def _paint_line_available(self) -> None:
         self.line_dock.setVisible(self.vm.show_line_profile)
         self.overlay_switch.setVisible(self.vm.tof_available)
-        tof_shown = self.vm.tof_available and self.vm.show_tof_profile
-        shown = tof_shown or self.vm.show_line_profile or self.vm.show_scanner_view
+        shown = self.vm.tof_plot_shown or self.vm.show_line_profile or self.vm.show_scanner_view
         self.plot_panel.set_in_use(shown)  # no plots: the image takes the room
         self._fit_body()
 
@@ -831,7 +830,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         if prof is None:
             self.line_curve.setData([], [])
             self._set_overlay(())
-            self.line_title.setText(NO_LINE_PROFILE if self.vm.frozen_at is None else FROZEN_ELSEWHERE)
+            self.line_title.setText(FROZEN_ELSEWHERE if self.vm.frozen_off_image else NO_LINE_PROFILE)
             return
         extent = (self.vm.data_number, prof.x_label, prof.x[0], prof.x[-1])
         if extent != self._line_extent:  # other data, axis or length: a zoom made for the old one would hide the curve

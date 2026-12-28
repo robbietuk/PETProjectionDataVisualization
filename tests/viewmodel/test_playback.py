@@ -14,9 +14,8 @@ from pet_projection_data_visualization.viewmodel import (
     TofDisplay,
     ViewerViewModel,
     next_play_value,
-    play_blocker,
-    toolbar_axes,
 )
+from pet_projection_data_visualization.viewmodel.toolbar_axes import play_blocker, toolbar_axes
 
 
 def make_vm(source=None):

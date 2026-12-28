@@ -6,14 +6,17 @@ Dynamic check: import the Qt-free layers in a clean interpreter and look at ``sy
 """
 
 import ast
+import inspect
 import pathlib
 import re
 import subprocess
 import sys
+from typing import get_type_hints
 
 import pytest
 
 from helpers import need
+from pet_projection_data_visualization import viewmodel
 
 PKG = "pet_projection_data_visualization"
 SRC = pathlib.Path(__file__).resolve().parents[1] / "src"
@@ -324,6 +327,18 @@ def test_the_pane_does_not_depend_on_the_window(rel):
     tree = ast.parse((ROOT / rel).read_text(encoding="utf-8"))
     imported = {a.name for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) for a in node.names}
     assert not imported & WINDOW_NAMES, f"{rel} imports {sorted(imported & WINDOW_NAMES)}"
+
+
+def test_the_viewmodel_package_offers_no_function_that_needs_a_model_object():
+    """The view may import only from ``viewmodel``, so it could not call one."""
+    functions = [function for _, function in inspect.getmembers(viewmodel, inspect.isfunction)]
+    assert functions
+    needs_model = [
+        function.__name__
+        for function in functions
+        if any(f"{PKG}.model." in repr(hint) for hint in get_type_hints(function).values())
+    ]
+    assert needs_model == []
 
 
 @pytest.mark.parametrize("path", sorted((ROOT / "viewmodel").glob("*.py")), ids=lambda p: p.name)

@@ -22,7 +22,7 @@ import functools
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from typing import Concatenate, Final, ParamSpec, TypeVar
+from typing import Concatenate, ParamSpec, TypeVar
 
 import numpy as np
 import numpy.typing as npt
@@ -54,58 +54,16 @@ from .profiles import (
 from .scanner_boxes import DetectorBoxes
 from .scanner_card import NO_CARD, SCANNER_TITLE, scanner_card, view_angle
 from .scanner_scene import ScannerScene, build_slice, with_lor
+from .toolbar_axes import DIM_LABELS, DIM_NOUNS, AxisRow, play_blocker, toolbar_axes
 
 _log = logging.getLogger(__name__)
 
-DIM_LABELS = {
-    "segment": "Segment",
-    "axial": "Axial position",
-    "view": "View",
-    "tangential": "Tangential position",
-    "tof": "TOF bin",
-}
-TOOLBAR_DIMENSIONS: Final = tuple(DIM_LABELS)  # every axis that can have a toolbar row, from top to bottom
-DIM_NOUNS = {dim: label if label.startswith("TOF") else label.lower() for dim, label in DIM_LABELS.items()}
 MIN_FPS, MAX_FPS = 1, 30
 
 MessageSink = Callable[[str], None]
 
 _P = ParamSpec("_P")
 _R = TypeVar("_R")
-
-
-@dataclass(frozen=True)
-class AxisRow:
-    """One row of the slice toolbar: an axis that is not shown in the image (the segment, the fixed axis
-    of the image type and, for TOF data, the TOF bin)."""
-
-    name: str
-    label: str
-    lo: int
-    hi: int
-    value: int
-    enabled: bool  # the value can be changed: more than one value and, for TOF, a single bin shown
-    can_play: bool
-    play_tip: str  # what the play button plays, or why it cannot
-    playing: bool  # this axis is the one playing
-
-
-def toolbar_axes(info: ProjDataInfo, sel: Selection) -> tuple[str, ...]:
-    """The axes with a toolbar row, in order: segment, the fixed axis of the image type, then TOF."""
-    return ("segment", sel.slice_mode.fixed_dimension) + (("tof",) if info.is_tof else ())
-
-
-def play_blocker(info: ProjDataInfo, sel: Selection, dim: str) -> str | None:
-    """Why ``dim`` cannot be played in ``sel``, or None if it can."""
-    if dim not in toolbar_axes(info, sel):
-        return f"{DIM_LABELS.get(dim, dim)} is an axis of the image"
-    lo, hi = sel.range(info, dim)
-    if hi <= lo:
-        return f"Only one {DIM_NOUNS[dim]}: nothing to play"
-    if dim == "tof" and sel.tof_mode is not TofMode.BIN:
-        how = sel.tof_mode.name.capitalize()
-        return f"The image shows the {how} over all TOF bins: choose Bin to play through the TOF bins"
-    return None
 
 
 @dataclass(frozen=True)
@@ -214,6 +172,17 @@ class ProjectionPaneViewModel(ObservableObject):
         """The image to paint into the 3D scanner view: a viewgram, while that view is shown."""
         shown = self.show_scanner_view and not self.scanner_note and self.slice_mode is ImageType.VIEWGRAM
         return self.image if shown else None
+
+    @property
+    def tof_plot_shown(self) -> bool:
+        """Whether the TOF profile has a place on screen: only for TOF data, while the user has it switched on."""
+        return self.tof_available and self.show_tof_profile
+
+    @property
+    def frozen_off_image(self) -> bool:
+        """Whether the line plot is empty because the frozen LOR is not on this image. Only for the plot's caption:
+        also True while there is no line profile for another reason (its plot is hidden, or it could not be read)."""
+        return self.frozen_at is not None and self.line_profile is None
 
     @property
     def global_range_percent(self) -> int | None:
