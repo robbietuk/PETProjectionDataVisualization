@@ -131,8 +131,9 @@ first release, everything under Unreleased below is the work since the viewer wa
 - A saved STIR whose libraries no longer fit the viewer does not stop the viewer at every start. After one start that ends without
   a window, the next one opens without those libraries and says what is wrong. The viewer also no longer restarts for a
   saved folder that STIR has left (#131).
-- A STIR that closes the viewer while it is loading does so only once. The next STIR file you open tests that STIR in
-  a separate process first; if that fails, the viewer stays open and says why (#389).
+- A STIR that closes the viewer while it is loading no longer does so every time. The next STIR file you open tests that
+  STIR in a separate process first; if that fails, the viewer stays open and says why. After two closes in a row the
+  viewer no longer loads that STIR until you save its folder again (#389).
 - With two viewers open, the one closed last no longer overwrites the other's recent files, theme and display
   choices: the files of both are remembered, and each choice changed in either (#325).
 - The number boxes for the segment, axial position, view, tangential position and TOF bin show their number

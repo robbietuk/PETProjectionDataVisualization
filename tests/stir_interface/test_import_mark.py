@@ -4,6 +4,7 @@
 import os
 import subprocess
 import sys
+import time
 import types
 from pathlib import Path
 
@@ -11,7 +12,7 @@ import pytest
 
 from helpers import fake_install, need
 from pet_projection_data_visualization.model import StirNotFoundError
-from pet_projection_data_visualization.stir_interface import import_mark, stir_config
+from pet_projection_data_visualization.stir_interface import import_mark, start_mark, stir_config, swig_gateway
 from pet_projection_data_visualization.stir_interface.start_mark import read_mark
 from pet_projection_data_visualization.stir_interface.stir_config import (
     StirSetupActions,
@@ -89,8 +90,12 @@ def test_a_stir_that_ends_only_the_viewer_is_not_tried_a_third_time(stir):
 def test_another_library_path_gets_its_own_two_tries(stir, monkeypatch):
     stir.body(ABORTS_IN_VIEWER)
     assert stir.ends() and stir.ends() and not stir.ends()
-    monkeypatch.setenv(stir_config.library_path_var(), str(stir.inst / "lib"))
-    assert stir.ends()
+    with monkeypatch.context() as other:
+        other.setenv(stir_config.library_path_var(), str(stir.inst / "lib"))
+        assert stir.ends() and stir.ends() and not stir.ends()
+    assert not stir.ends()
+    StirSetupActions().save(str(stir.inst))
+    assert not list(stir.mark.parent.glob("stir-import-*"))
 
 
 def test_another_stir_in_use_does_not_clear_the_mark(stir, tmp_path, monkeypatch):
@@ -112,15 +117,23 @@ def test_plain_import_stir_is_marked_too(stir, monkeypatch):
     assert not stir.ends()
 
 
-@pytest.mark.parametrize("body", [WORKS, "raise RuntimeError('broken')\n", "raise KeyboardInterrupt\n"])
-def test_an_import_that_returns_needs_no_test_and_leaves_no_mark(stir, no_test, body):
-    marked = "import pathlib, os\nSEEN = list(pathlib.Path(os.environ['PET_PDV_CONFIG_DIR']).glob('stir-import-*'))\n"
-    stir.body(marked + "assert SEEN\n" + body)
-    if body == WORKS:
+@pytest.mark.parametrize(
+    ("body", "error"),
+    [
+        (WORKS, None),
+        ("raise RuntimeError('broken')\n", StirNotFoundError),
+        ("raise KeyboardInterrupt\n", KeyboardInterrupt),
+    ],
+)
+def test_an_import_that_returns_needs_no_test_and_leaves_no_mark(stir, no_test, tmp_path, body, error):
+    seen = tmp_path / "seen"
+    stir.body(f"import pathlib, shutil\nshutil.copy({str(stir.mark)!r}, {str(seen)!r})\n{body}")
+    if error is None:
         import_stir()
     else:
-        with pytest.raises((StirNotFoundError, KeyboardInterrupt)):
+        with pytest.raises(error):
             import_stir()
+    assert need(read_mark(seen)).pid == os.getpid()
     assert not stir.mark.exists()
 
 
@@ -155,10 +168,20 @@ def test_a_mark_that_cannot_be_written_does_not_stop_the_import(stir, tmp_path, 
     assert import_stir(str(stir.inst)).MARK == "fake"
 
 
-def test_the_packaged_app_has_no_mark(stir, monkeypatch, no_test):
+def test_the_packaged_app_counts_without_a_test(stir, monkeypatch, no_test):
+    for module in (import_mark, swig_gateway):
+        monkeypatch.setattr(module, "is_frozen", lambda: True)
+    monkeypatch.setenv(ENV_VAR, str(stir.inst))
+    stir.body(ABORTS_IN_VIEWER)  # not the app itself, but it leaves the same marks
+    assert stir.ends() and stir.ends()
+    with pytest.raises(StirNotFoundError, match=r"the last two times\. To try again, delete"):
+        import_stir()
+
+
+def test_the_packaged_app_does_not_watch_its_own_stir(stir, monkeypatch):
     monkeypatch.setattr(import_mark, "is_frozen", lambda: True)
-    stir.body("import pathlib\n" + f"assert not pathlib.Path({str(stir.mark)!r}).exists()\n" + WORKS)
-    import_stir(str(stir.inst))
+    with import_mark.import_marked(stir_config.locate_stir(str(stir.inst)), chosen=False):
+        assert not stir.mark.exists()
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no signals to name")
@@ -167,11 +190,32 @@ def test_a_library_that_says_nothing_is_reported_by_its_signal(stir):
     assert "SIGABRT" in check.message
 
 
-def test_a_test_that_does_not_end_is_a_failure(stir, monkeypatch):
+def test_a_test_that_does_not_end_says_nothing_about_stir(stir, monkeypatch):
     def hang(*args):
         raise subprocess.TimeoutExpired("python", args[-1])
 
     assert stir.ends()
+    stir.body(WORKS)
     monkeypatch.setattr(stir_config, "_run_import", hang)
-    with pytest.raises(StirNotFoundError, match="timed out after 20 seconds"):
-        import_stir()
+    import_stir()
+
+
+def test_the_test_looks_where_this_process_looks(stir, tmp_path, monkeypatch):
+    (tmp_path / "extra").mkdir()
+    (tmp_path / "extra" / "stir_needs_this.py").write_text("", encoding="utf-8")
+    assert stir.ends()
+    stir.body("import stir_needs_this\n" + WORKS)
+    monkeypatch.syspath_prepend(str(tmp_path / "extra"))
+    import_stir()
+
+
+def test_a_process_that_has_ended_is_not_running():
+    with subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE) as process:
+        assert start_mark._is_running(process.pid)
+        need(process.stdin).close()
+        deadline = time.monotonic() + 30
+        while start_mark._is_running(process.pid) and time.monotonic() < deadline:  # not waited for: a zombie on Linux
+            if sys.platform == "darwin":  # which has no /proc to tell
+                process.wait()
+            time.sleep(0.02)
+        assert not start_mark._is_running(process.pid)

@@ -115,7 +115,7 @@ def test_a_viewer_that_is_still_starting_has_not_failed(failed_start, monkeypatc
     assert failed_start.start(ABORTS)[0]
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="there are no restarts, and os.kill would send Ctrl-C")
+@pytest.mark.skipif(sys.platform == "win32", reason="it does not use os.kill there, see test_import_mark.py")
 def test_whether_a_process_is_running(monkeypatch):
     assert start_mark._is_running(os.getpid())
     for error, running in ((PermissionError, True), (ProcessLookupError, False)):

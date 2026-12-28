@@ -207,8 +207,8 @@ on macOS, `viewer.ini` is in `~/.config/PETProjectionDataVisualization/` instead
 
 If a library of STIR closes the viewer while STIR is loading, the next STIR file you open tests that STIR in a separate
 process first. If the test fails, the viewer stays open and says why, or uses the next STIR in the order above. After two
-such closes in a row although the test passes, the viewer waits until you save the folder again or delete the
-`stir-import-….json` file that it names.
+such closes in a row, the viewer waits until you save the folder again or delete the `stir-import-….json` file
+that it names. The packaged app has no such test: it waits after two closes.
 
 If `STIR_CONFIG_DIR` does not point at STIR's own tables, the viewer sets it to `share/STIR-<version>/config` of the
 STIR it uses. conda-forge's STIR needs this to read `.hs` files.

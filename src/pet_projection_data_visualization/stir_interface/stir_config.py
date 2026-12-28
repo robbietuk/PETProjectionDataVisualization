@@ -187,12 +187,30 @@ def _mark_path(config_file: Path | None = None) -> Path | None:
     return None if file is None else file.with_name(MARK_FILE_NAME)
 
 
+def _short_hash(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()[:16]
+
+
+def _import_mark_start(python_dir: str) -> str:
+    return f"stir-import-{_short_hash(os.path.normcase(os.path.realpath(python_dir)))}-"
+
+
 def import_mark_path(python_dir: str, config_file: Path | None = None) -> Path | None:
-    """The mark of an import of the STIR in ``python_dir`` (see ``import_mark``) is there too."""
+    """The mark of an import of the STIR in ``python_dir`` with the library path of this process (see
+    ``import_mark``) is there too."""
     file = config_file_path() if config_file is None else config_file
-    folder = os.path.normcase(os.path.realpath(python_dir))
-    name = hashlib.sha256(folder.encode("utf-8", "surrogatepass")).hexdigest()[:16]
-    return None if file is None else file.with_name(f"stir-import-{name}.json")
+    if file is None:
+        return None
+    libraries = _short_hash(os.environ.get(library_path_var(), ""))
+    return file.with_name(f"{_import_mark_start(python_dir)}{libraries}.json")
+
+
+def _remove_import_marks(python_dir: str, config_file: Path | None) -> None:
+    """Those of every library path."""
+    file = config_file_path() if config_file is None else config_file
+    if file is not None:
+        for mark in file.parent.glob(f"{_import_mark_start(python_dir)}*.json"):
+            remove_mark(mark)
 
 
 def _read_config(file: Path | None) -> dict[str, object]:
@@ -566,13 +584,16 @@ def _needs_the_path_it_has(
 
 
 def why_import_fails(location: StirLocation, use_dll_dirs: bool) -> str | None:
-    """Why ``import stir`` from ``location`` fails in a child process with exactly the environment of this one, or
-    None if it works. ``check_stir`` also tries what a restart could change; this says what an import here would do."""
+    """Why ``import stir`` from ``location`` fails in a child process with the environment and ``sys.path`` of this
+    one. None if it works, or if the test itself does not work or takes too long, which says nothing about STIR.
+    ``check_stir`` also tries what a restart could change; this says what an import here would do."""
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(p for p in sys.path if p)}
     dll_dirs: list[str] = windows_dll_dirs(location) if use_dll_dirs and sys.platform == "win32" else []
     try:
-        result = _run_import(sys.executable, location, dll_dirs, os.environ, False, _START_TEST_TIMEOUT)
+        result = _run_import(sys.executable, location, dll_dirs, env, False, _START_TEST_TIMEOUT)
     except (OSError, subprocess.TimeoutExpired) as exc:
-        return _test_problem(exc)
+        _log.info("cannot test STIR: %s", _test_problem(exc))
+        return None
     return None if result.returncode == 0 else _reason(result)
 
 
@@ -787,7 +808,7 @@ class StirSetupActions:
         path = expand_home(path)
         file = save_path(path, self._config_file, needs_library_path=path == self._needs_library_path)
         remove_mark(_mark_path(self._config_file))  # the path has just been tested
-        remove_mark(import_mark_path(locate_stir(path).python_dir, self._config_file))
+        _remove_import_marks(locate_stir(path).python_dir, self._config_file)
         return str(file)
 
     def apply(self, path: str, file: str) -> str | None:
