@@ -905,4 +905,11 @@ def test_the_lines_on_the_image_have_a_halo(win: ViewerWindow, theme: Palette, g
         for x in range(area.left(), area.right())
         for y in range(area.top(), area.bottom())
     }
-    assert theme.halo in seen and (theme.ring if guide == "free" else theme.marker) in seen
+
+    def distance(a: str, b: str) -> int:
+        return sum(abs(x - y) for x, y in zip(bytes.fromhex(a[1:]), bytes.fromhex(b[1:]), strict=True))
+
+    # where a line lies between two rows of pixels, it may fill none of them completely
+    assert min(distance(theme.halo, colour) for colour in seen) < distance(theme.halo, theme.sheet) / 2
+    line = theme.ring if guide == "free" else theme.marker
+    assert min(distance(line, colour) for colour in seen) <= 0.3 * distance(line, theme.halo)
