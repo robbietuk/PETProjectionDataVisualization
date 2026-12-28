@@ -254,8 +254,8 @@ def test_merged_rings_are_the_ones_stir_merges(name, span, max_ring_difference):
     pd, info = make_projdata(name, max_ring_difference, 63 if "mMR" in name else 72, 11, span=span)
     g = SwigStirGateway(stir_module=stir).wrap(pd).geometry()
     assert isinstance(g, ScannerGeometry)
-    if g.ring_differences is None:
-        pytest.skip("this STIR does not tell the ring differences of opened data")
+    # not a skip: CI would pass without this test if STIR renamed the methods. STIR 6.3 has none and fails here
+    assert g.ring_differences is not None, "STIR does not tell the ring differences of opened data"
     expected: dict[tuple[int, int], set[tuple[int, int]]] = {}
     for a in range(g.num_rings):  # which bin STIR puts a coincidence of two rings in
         for b in range(g.num_rings):

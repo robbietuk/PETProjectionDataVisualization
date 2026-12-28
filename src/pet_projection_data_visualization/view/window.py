@@ -53,6 +53,7 @@ from .theme import DARK, DEFAULT_PALETTE, GAP, GUTTER, LIGHT, PALETTES, SHEET, T
 from .theme_switch import ThemeSwitch
 from .wheel import wheel_needs_focus
 
+FIRST_SIZE = QtCore.QSize(1320, 840)
 TOOLBAR_PAD = 8  # above and below the toolbar's content (a card has PAD)
 TOOLBAR_ROW_SPACING = 2  # between the toolbar's axis rows
 STEP_WAIT_MS = 5  # from a step key to its picture: time to collect the repeats that queued up during a slow step
@@ -149,7 +150,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self._pending_plot_sizes: QtCore.QByteArray | None = None
         self.palette_tokens = palette
         apply_theme(self, palette)
-        self.resize(1320, 840)
+        self.resize(self._first_size())
         self._stir_setup_pending = False  # the STIR setup window is scheduled or open
         self._stir_setup_dialog: StirSetupDialog | None = None  # while open
         self.load_message_dialog: LoadMessageDialog | None = None  # while open
@@ -173,6 +174,13 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self._restore_settings()
 
     # ------------------------------------------------------------------ construction
+    def _first_size(self) -> QtCore.QSize:
+        """The size of a window that no session has saved one for: ``FIRST_SIZE``, or less on a small screen. The
+        height of the title bar is not known yet. Under 8/9 of the screen in both directions there is room for it,
+        and Qt centres the window on Windows and macOS (``QPlatformWindow::initialGeometry``)."""
+        screen = self.screen().availableGeometry()
+        return FIRST_SIZE.boundedTo(QtCore.QSize(screen.width() * 8 // 9 - 1, screen.height() * 8 // 9 - 1))
+
     def _build_menu(self) -> None:
         """The top bar: the menus on the left and the light/dark switch on the right. The switch is not a
         corner widget of the menu bar, because on macOS the menus leave the window and would take it along."""

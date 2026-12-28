@@ -88,7 +88,8 @@ def test_the_data_offset_does_not_count_as_data(tmp_path: Path, keyword: str):
         "data offset in bytes[2] := 4000",
         "number of time frames := 2",
         "number of energy windows := 2",
-        "%number of scan data types := 1",
+        "number of scan data types := 2",
+        "number of scan data types := 1",
     ],
 )
 def test_several_data_sets_in_one_file_may_be_longer(tmp_path: Path, line: str):

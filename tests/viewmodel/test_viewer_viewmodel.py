@@ -447,6 +447,26 @@ def test_read_failure_keeps_the_last_good_image_and_reports():
     assert vm.pane.image is not good and need(vm.pane._selection).segment == 1
 
 
+@pytest.mark.parametrize(
+    ("control", "shown", "use"),
+    [
+        ("slice_mode", lambda pane: pane.slice_mode, lambda pane: pane.set_slice_mode(ImageType.VIEWGRAM)),
+        ("tof_mode", lambda pane: pane.tof_mode, lambda pane: pane.set_tof_mode(TofDisplay.SUM)),
+        ("axis_rows", lambda pane: pane.axis_rows, lambda pane: pane.set_value("segment", 1)),
+    ],
+)
+def test_a_control_goes_back_when_its_slice_cannot_be_read(control, shown, use):
+    """The control already shows the user's choice, and the view model's value never changed: it is announced again."""
+    src = CountingSource(small_demo())
+    vm, notes = make_vm(src)
+    before = shown(vm.pane)
+    need(vm.pane._dataset)._raw.clear()  # every choice has to read the segment again
+    src.fail = True
+    use(vm.pane)
+    assert "disk went away" in need(vm.error)
+    assert shown(vm.pane) == before and any(control in n for n in notes)
+
+
 @pytest.mark.parametrize("log_display", [False, True])
 def test_a_failed_switch_of_the_log_display_is_undone(log_display):
     src = CountingSource(small_demo())
