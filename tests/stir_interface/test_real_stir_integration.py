@@ -12,6 +12,7 @@
 import os
 import pathlib
 import re
+import sys
 import textwrap
 import weakref
 
@@ -462,3 +463,42 @@ def test_stirs_warnings_and_reasons_are_passed_on(tof_file: tuple[str, bool], tm
     odd.write_text(text.replace(key, f"{key} 1 }}\n;"), encoding="utf-8")
     with pytest.raises(OSError, match="per-segment information is inconsistent"):
         open_stir_source(str(odd))
+
+
+def test_reads_use_one_of_stirs_threads():
+    """More are slow while other programs keep the processor busy (#437); see also test_busy_computer.py. On Windows
+    STIR's OpenMP is not found, and reads are not slow: they work with the threads that STIR has."""
+    scanner = stir.Scanner.get_scanner_from_name("Siemens mMR")
+    info = stir.ProjDataInfo.construct_proj_data_info(scanner, 1, 1, 63, 21, False)
+    data = stir.ProjDataInMemory(stir.ExamInfo(), info)
+    seen: list[int] = []
+
+    class Watched:
+        """The data, noting STIR's number of threads at each read."""
+
+        def get_segment_by_view(self, *args: object) -> object:
+            seen.append(stir.get_max_num_threads())
+            return data.get_segment_by_view(*args)
+
+        def get_sinogram(self, *args: object) -> object:
+            seen.append(stir.get_max_num_threads())
+            return data.get_sinogram(*args)
+
+        def get_viewgram(self, *args: object) -> object:
+            seen.append(stir.get_max_num_threads())
+            return data.get_viewgram(*args)
+
+    before = stir.get_max_num_threads()
+    stir.set_num_threads(3)  # also where there is one core, or OMP_NUM_THREADS=1
+    try:
+        if stir.get_max_num_threads() != 3:
+            pytest.skip("this STIR was built without OpenMP")
+        handle = SwigStirGateway(stir_module=stir).wrap(data)
+        handle._pd = Watched()
+        handle.read_segment(0, 0)
+        handle.read_sinogram(0, 1, 0)
+        handle.read_viewgram(0, 1, 0)
+        assert seen == ([3] * 3 if sys.platform == "win32" else [1] * 3)
+        assert stir.get_max_num_threads() == 3
+    finally:
+        stir.set_num_threads(before)

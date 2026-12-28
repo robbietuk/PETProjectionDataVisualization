@@ -120,8 +120,9 @@ def test_axis_check_that_cannot_run_warns_once(monkeypatch):
     monkeypatch.setattr(FakeSegment, "get_sinogram", broken)
     gw, pd = gateway()
     handle = gw.wrap(pd)
-    with pytest.warns(RuntimeWarning, match=r"axis order.*no sinogram"):
+    with pytest.warns(RuntimeWarning, match=r"axis order.*no sinogram") as caught:
         handle.read_segment(0, 0)
+    assert caught[0].filename == __file__  # the warning names the code that asked for the segment
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         handle.read_segment(1, 0)
