@@ -10,6 +10,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..viewmodel import ViewerViewModel
 from ._compat import override
+from .application_filter import install_application_filter
 from .components import soon
 
 
@@ -61,5 +62,5 @@ def install_file_open_handler(
 ) -> FileOpenHandler:
     # parented to the application, so the handler lives exactly as long as the application does
     handler = FileOpenHandler(vm, window, parent=app)
-    app.installEventFilter(handler)
+    install_application_filter(app, handler)
     return handler

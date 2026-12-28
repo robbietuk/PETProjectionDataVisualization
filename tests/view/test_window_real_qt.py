@@ -11,7 +11,7 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6 import QtCore, QtGui, QtWidgets
+from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
 from fakes import non_tof_source, small_demo
 from helpers import as_is, need
@@ -499,6 +499,31 @@ def test_save_image_writes_a_png(win: ViewerWindow, tmp_path, monkeypatch):
     assert win.vm.error is None and win.statusBar().currentMessage() == f"Saved {out}"
 
 
+def test_a_tag_in_a_file_name_is_shown_as_it_is_in_the_replace_question(win: ViewerWindow, tmp_path, monkeypatch):
+    out = tmp_path / "s<b>.png"
+    try:
+        out.write_bytes(b"old")
+    except OSError:
+        pytest.skip("this system does not allow such a file name")
+    _save_as(monkeypatch, tmp_path / "s<b>")  # the viewer adds the ending, so the save dialog did not ask
+    asked = _answer(monkeypatch, QtWidgets.QMessageBox.StandardButton.No)
+    win._save_image()
+    document = QtGui.QTextDocument()
+    document.setHtml(asked[0])
+    assert "s<b>.png" in document.toPlainText().replace("\u200b", "")
+
+
+def test_a_long_file_name_in_an_error_does_not_widen_the_window(win: ViewerWindow):
+    win.resize(900, 640)
+    win.show()
+    QtWidgets.QApplication.processEvents()
+    width = win.width()
+    win.vm.report_error("Could not read " + "patient_0123_" * 20 + ".hs")
+    QtWidgets.QApplication.processEvents()
+    assert win.banner.isVisible() and win.width() == width
+    win.vm.clear_error()
+
+
 @pytest.mark.parametrize(
     ("typed", "written"),
     [("slice", "slice.png"), ("tof_0.5", "tof_0.5.png"), ("SLICE.PNG", "SLICE.PNG"), ("slice.jpg", "slice.jpg")],
@@ -551,6 +576,39 @@ def test_saving_to_the_same_file_again_is_announced_again(win: ViewerWindow, tmp
     win.statusBar().clearMessage()  # as the menu does, when the mouse moves over it
     win._save_image()
     assert win.statusBar().currentMessage() == f"Saved {out}"
+
+
+def test_the_status_line_survives_the_menus(win: ViewerWindow, app: QtWidgets.QApplication):
+    """Qt shows the status tip of the menu entry under the mouse, and ours have none (#314)."""
+    win.show()
+    app.processEvents()
+    status = win.vm.status
+    assert status and win.statusBar().currentMessage() == status
+    bar = win.menu_bar
+    for action in bar.actions():
+        QtTest.QTest.mouseMove(bar, bar.actionGeometry(action).center())
+        app.processEvents()
+        assert win.statusBar().currentMessage() == status
+    file_menu = bar.actions()[0]
+    QtTest.QTest.mouseClick(bar, QtCore.Qt.MouseButton.LeftButton, pos=bar.actionGeometry(file_menu).center())
+    popup = QtWidgets.QApplication.activePopupWidget()
+    assert isinstance(popup, QtWidgets.QMenu)
+    try:
+        for action in popup.actions():
+            popup.setActiveAction(action)
+            assert win.statusBar().currentMessage() == status
+        win.vm.status = "news"  # what happens meanwhile is shown too
+    finally:
+        popup.close()
+    app.processEvents()
+    assert win.statusBar().currentMessage() == "news"
+
+
+def test_a_status_tip_is_shown_until_the_mouse_leaves_its_entry(win: ViewerWindow):
+    status = win.vm.status
+    for tip, shown in (("Save the slice as a picture", "Save the slice as a picture"), ("", status)):
+        QtWidgets.QApplication.sendEvent(win, QtGui.QStatusTipEvent(tip))
+        assert win.statusBar().currentMessage() == shown
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="needs a limit on the size of a file")
@@ -815,6 +873,22 @@ def test_tof_plot_wheel_zooms_y_only_and_double_click_or_auto_button_refits(
     assert shown.pane.tof_view.autoRangeEnabled()[0] is False and shown.pane.tof_view.autoRangeEnabled()[1]
     assert _tof_y_range(shown) == pytest.approx(refitted)
     assert _tof_x_range(shown) == pytest.approx(x0)
+
+
+def test_tof_plot_fits_the_counts_of_another_data_set_again(shown: ViewerWindow, app: QtWidgets.QApplication):
+    from fakes import shifted_tof_source
+
+    shown.vm.pane.hover_at(0, 3)
+    app.processEvents()
+    _wheel_over_tof_plot(shown, app)
+    assert not shown.pane.tof_view.autoRangeEnabled()[1]
+    shown.vm.load(shifted_tof_source(-3, tof_bins=7))
+    app.processEvents()
+    shown.vm.pane.hover_at(0, 3)
+    app.processEvents()
+    fitted, counts = _tof_y_range(shown), need(shown.vm.pane.tof_profile).y
+    assert fitted[0] <= min(counts) and max(counts) <= fitted[1]
+    assert shown.pane.tof_view.autoRangeEnabled()[0] is False  # the TOF bins stay fixed
 
 
 def test_tof_plot_y_cannot_be_panned_below_zero_for_non_negative_counts(

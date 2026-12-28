@@ -40,6 +40,7 @@ class Palette:
     plot_grid: str
     curve: str
     marker: str
+    halo: str  # under the lines on the image, light under dark ones: they show on every part of a colour map
 
 
 DARK = Palette(
@@ -66,6 +67,7 @@ DARK = Palette(
     plot_grid="#444444",
     curve="#62c6d3",
     marker="#ffb454",
+    halo="#161616",
 )
 
 LIGHT = Palette(
@@ -92,6 +94,7 @@ LIGHT = Palette(
     plot_grid="#dbe4eb",
     curve="#0b5f6b",
     marker="#b45309",
+    halo="#ffffff",
 )
 
 PALETTES = {p.name: p for p in (DARK, LIGHT)}
@@ -189,7 +192,7 @@ def build_stylesheet(p: Palette) -> str:
     saturated colour (selection, primary action, focus, checked state).
 
     The control with the keyboard focus has a line in the ``ring`` colour, or a filled handle (slider). In the
-    light theme an accent fill has that same colour, so ``components.draw_focus_line`` adds a line inside it.
+    light theme an accent fill has that same colour, so ``styling.draw_focus_line`` adds a line inside it.
 
     The first rule gives every widget a background, so that one from the stylesheet of the caller's program does not
     get between the viewer's texts and their surfaces."""
@@ -309,6 +312,8 @@ QCheckBox::indicator:hover {{ border-color: {p.text_muted}; }}
 QCheckBox::indicator:checked {{ background: {p.accent}; border-color: {p.accent}; }}
 QCheckBox::indicator:disabled {{ background: {p.surface}; border-color: {p.border_subtle}; }}
 QScrollArea {{ background: transparent; border: none; }}
+QScrollArea#FlyoutScroll {{ border: 1px solid transparent; border-radius: {RADIUS + 1}px; }}
+QScrollArea#FlyoutScroll:focus {{ border-color: {p.ring}; }}
 QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
 QScrollBar::handle:vertical {{ background: {p.border}; border-radius: 3px; min-height: 28px; }}
 QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 2px; }}
@@ -318,4 +323,5 @@ QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; width: 0; }}
 QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 QSplitter::handle {{ background: transparent; }}
 QPlainTextEdit {{ background: {p.raised}; border: 1px solid {p.border_subtle}; border-radius: {RADIUS_SMALL}px; padding: 8px; }}
+QPlainTextEdit:focus {{ border-color: {p.ring}; }}
 """.strip()

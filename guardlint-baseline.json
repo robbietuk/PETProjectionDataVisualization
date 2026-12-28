@@ -70,15 +70,6 @@
     "tests/fakes.py": {
       "attributes/no-dynamic-access": {
         "FakeHandle.read_sinogram: self.sinogram_reads = getattr(self, \"sinogram_reads\", 0) + 1": 1
-      },
-      "typing/no-unexplained-ignore": {
-        "FakeProjData: get_max_segment_num = lambda self: 1 # noqa: E731": 1,
-        "FakeProjData: get_max_tangential_pos_num = lambda self: 2 # noqa: E731": 1,
-        "FakeProjData: get_max_tof_pos_num = lambda self: 1 # noqa: E731": 1,
-        "FakeProjData: get_max_view_num = lambda self: 3 # noqa: E731": 1,
-        "FakeProjData: get_min_tangential_pos_num = lambda self: -2 # noqa: E731": 1,
-        "FakeProjData: get_min_tof_pos_num = lambda self: -1 # noqa: E731": 1,
-        "FakeProjData: get_min_view_num = lambda self: 0 # noqa: E731": 1
       }
     },
     "tests/model/test_selection.py": {
@@ -88,7 +79,6 @@
     },
     "tests/stir_interface/test_real_stir_integration.py": {
       "typing/no-unexplained-ignore": {
-        "from pet_projection_data_visualization.model import ProjDataset, Selection, SliceMode, TofMode # noqa: E402": 1,
         "from pet_projection_data_visualization.stir_interface import open_stir_source # noqa: E402": 1,
         "from pet_projection_data_visualization.stir_interface.swig_gateway import SwigStirGateway # noqa: E402": 1,
         "from pet_projection_data_visualization.viewmodel import ViewerViewModel # noqa: E402": 1,

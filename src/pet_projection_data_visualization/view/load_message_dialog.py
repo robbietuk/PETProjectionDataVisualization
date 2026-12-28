@@ -9,6 +9,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..viewmodel import LoadMessage
 from .components import PrimaryButton
+from .label_text import as_plain_text
 
 
 class LoadMessageDialog(QtWidgets.QDialog):
@@ -30,17 +31,18 @@ class LoadMessageDialog(QtWidgets.QDialog):
         layout.addWidget(self.detail)
         self.path_box = QtWidgets.QLineEdit(message.path)
         self.path_box.setReadOnly(True)
-        self.path_box.setToolTip(message.path)
+        self.path_box.setAccessibleName("Path of the file")
+        self.path_box.setToolTip(as_plain_text(message.path))
         layout.addWidget(self.path_box)
         buttons = QtWidgets.QDialogButtonBox()
         self.log_button = buttons.addButton("Open log", QtWidgets.QDialogButtonBox.ButtonRole.ActionRole)
-        self.log_button.setToolTip(message.log_path)
+        self.log_button.setToolTip(as_plain_text(message.log_path))
         self.log_button.setVisible(bool(message.log_path))
         url = QtCore.QUrl.fromLocalFile(message.log_path)
         self.log_button.clicked.connect(lambda: QtGui.QDesktopServices.openUrl(url))
         self.ok_button = PrimaryButton("OK")
         buttons.addButton(self.ok_button, QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole)
-        self.ok_button.setDefault(True)
         self.ok_button.clicked.connect(self.accept)
         layout.addWidget(buttons)
+        self.ok_button.setDefault(True)  # not Open log; only a button already in the window can be it
         self.ok_button.setFocus()  # not the path, which would then be shown selected

@@ -45,19 +45,29 @@ if [ -L "$link" ] && ! [ "$link" -ef "$app/$NAME" ]; then
   case "$target" in */opt/"$NAME/$NAME") [ -e "$link" ] || other= ;; esac
 fi
 
-remove() {
-  # only a folder that holds this app
-  if [ -e "$app" ]; then
-    [ -x "$app/$NAME" ] || { echo "$app is not an installation of $TITLE; nothing was changed" >&2; exit 1; }
-    rm -rf "$app"
+# replace or delete only a folder that holds this app
+check() {
+  [ ! -e "$app" ] || [ -x "$app/$NAME" ] ||
+    { echo "$app is not an installation of $TITLE; nothing was changed" >&2; exit 1; }
+}
+
+# an update that stops before the new version is in place puts the old one back
+clean_up() {
+  trap '' HUP INT PIPE TERM
+  if [ ! -e "$app" ] && { [ -e "$new/old" ] || [ -L "$new/old" ]; }; then
+    mv "$new/old" "$app" || { echo "The old version is now in $new/old" >&2; return; }
   fi
+  rm -rf "$new" || :
 }
 
 if [ "$action" = uninstall ]; then
   [ -e "$app" ] || { echo "$TITLE is not installed in $prefix" >&2; exit 1; }
-  remove
+  check
   [ ! -L "$link" ] || [ -n "$other" ] || rm -f "$link"
   rm -f "$desktop"
+  # the main program last: without it, a second attempt after an interruption would refuse
+  [ -L "$app" ] || rm -rf "$app/_internal"
+  rm -rf "$app"
   echo "Removed $TITLE from $prefix"
   [ -z "$other" ] || echo "$other"
   exit 0
@@ -74,21 +84,30 @@ fi
 
 mkdir -p "$prefix/opt" "$prefix/bin" "$prefix/share/applications"
 new=$(mktemp -d "$prefix/opt/.$NAME.XXXXXX")
-trap 'rm -rf "$new"' EXIT
-trap 'exit 1' HUP INT TERM
+trap clean_up EXIT
+trap 'exit 1' HUP INT PIPE TERM
 echo "Installing $TITLE $VERSION in $app"
-tail -n "+$PAYLOAD_LINE" "$0" | tar -xzf - -C "$new"
+# the files belong to whoever installs: root's tar would otherwise give them to the owner named in the archive.
+# Not tar -C, which reads a backslash in the folder's name as its own
+tail -n "+$PAYLOAD_LINE" "$0" | (cd "$new" && tar --no-same-owner -xzf -)
 [ -x "$new/$NAME/$NAME" ] || { echo "The installer is damaged; download it again" >&2; exit 1; }
-# unpacked completely: now replace an older version
-remove
+# unpacked completely: now replace an older version, which is deleted at the end
+check
+[ ! -e "$app" ] || mv "$app" "$new/old"
 mv "$new/$NAME" "$app"
 [ -n "$other" ] || ln -sfn "$app/$NAME" "$link"
+# the characters that a menu entry reads as its own; each backslash is read twice
+exec=$(printf '%s\n' "$app/$NAME" | sed -e 's/\\/\\\\\\\\/g' -e 's/["`$]/\\\\&/g' -e 's/%/%%/g')
+exec="\"$exec\" %f"
+# GNOME looks for the program before it reads %% as %, so it has to find another one there. "nice -n 0" changes
+# nothing; "env" would take a path with = for a variable.
+case "$app" in *%*) exec="nice -n 0 $exec" ;; esac
 cat > "$desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=$TITLE
 Comment=Viewer for STIR projection data
-Exec="$app/$NAME" %f
+Exec=$exec
 Terminal=false
 Categories=Science;MedicalSoftware;
 EOF

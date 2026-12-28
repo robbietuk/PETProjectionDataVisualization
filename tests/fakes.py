@@ -3,11 +3,14 @@
 
 from __future__ import annotations
 
+import ctypes
 import dataclasses
 import math
+import sys
 import types
 
 import numpy as np
+import pytest
 
 from helpers import need
 from pet_projection_data_visualization.model import ProjDataInfo, StirInUse
@@ -37,6 +40,47 @@ def shifted_tof_source(min_tof: int, **kw) -> ArraySource:
         name=f"tof from {min_tof}",
         geometry=dataclasses.replace(need(src.info.geometry), min_tof=min_tof),
     )
+    return src
+
+
+# No axis starts at 0, and each segment has its own axial numbers. STIR's data in memory can have such axial and
+# tangential numbers; the views and TOF bins are shifted too, so that a wrong offset shows on every axis.
+SHIFTED = ProjDataInfo(
+    name="numbered from elsewhere",
+    min_segment=-1,
+    max_segment=1,
+    min_view=3,
+    max_view=6,
+    min_tangential=-1,
+    max_tangential=3,
+    axial_ranges={-1: (2, 4), 0: (5, 8), 1: (-4, -2)},
+    min_tof=-4,
+    max_tof=-2,
+)
+
+
+def shifted_value(segment: int, view: int, axial: int, tangential: int, tof: int) -> float:
+    """What the bin with these numbers holds in the data of ``SHIFTED``: no other bin holds the same."""
+    return float(100_000 * (segment + 2) + 10_000 * (tof + 5) + 1000 * view + 10 * (axial + 5) + tangential + 1)
+
+
+def shifted_segment(segment: int, tof: int) -> np.ndarray:
+    i = SHIFTED
+    first, last = i.axial_range(segment)
+    tangentials = range(i.min_tangential, i.max_tangential + 1)
+    return np.array(
+        [
+            [[shifted_value(segment, view, axial, t, tof) for t in tangentials] for axial in range(first, last + 1)]
+            for view in range(i.min_view, i.max_view + 1)
+        ],
+        dtype=np.float32,
+    )
+
+
+def shifted_source() -> ArraySource:
+    """The data of ``SHIFTED``, without STIR."""
+    src = ArraySource({s: np.stack([shifted_segment(s, k) for k in SHIFTED.tof_bins]) for s in SHIFTED.segments})
+    src.info = SHIFTED
     return src
 
 
@@ -201,23 +245,40 @@ class FakeGateway:
 
 
 # ---- a fake `stir` module, mimicking the SWIG API surface the real gateway calls ----------
+# test_fake_is_like_stir.py checks that reading is as strict as in STIR 6.5
 class FakeArray:
     def __init__(self, a):
         self._a = a
 
     def as_array(self):
-        return self._a
+        """A new array with one reference too many, as in STIR, which never frees it."""
+        out = self._a.copy()
+        if sys.implementation.name == "cpython":
+            ctypes.pythonapi.Py_IncRef(ctypes.py_object(out))
+        return out
+
+    as_array.__module__ = "stir"  # the viewer gives that reference back only for STIR's own methods
+
+
+def _with_odd_columns(a: np.ndarray, make_odd: bool) -> np.ndarray:
+    """STIR's ``make_num_tangential_poss_odd``: an even number of tangential positions gets one more, of zeros."""
+    return np.pad(a, ((0, 0), (0, 1))) if make_odd and a.shape[1] % 2 == 0 else a
 
 
 class FakeSegment(FakeArray):
-    """``as_array`` returns ``a``; ``get_sinogram`` is served from ``truth`` (view, axial, tang)."""
+    """``as_array`` returns ``a``; ``get_sinogram`` is served from ``truth`` (view, axial, tang),
+    whose axial positions are numbered from ``first_axial``."""
 
-    def __init__(self, a, truth=None):
+    def __init__(self, a, truth=None, first_axial=0):
         super().__init__(a)
         self._truth = a if truth is None else truth
+        self._first_axial = first_axial
 
     def get_sinogram(self, axial):
-        return FakeArray(self._truth[:, axial, :])
+        index = axial - self._first_axial
+        if not 0 <= index < self._truth.shape[1]:  # not an exception, which the viewer could catch
+            pytest.fail(f"can end the whole process: the segment has no axial position {axial}")
+        return FakeArray(self._truth[:, index, :])
 
 
 class FakeScanner:
@@ -301,7 +362,8 @@ class FakeProjDataInfo:
 
 
 class FakeProjData:
-    """Segments -1..1, 4 views, 5 tangential (-2..2), TOF bins -1..1; axial 3 + (1 - |s|).
+    """Segments -1..1, 4 views, 6 tangential (-3..2), TOF bins -1..1; axial 3 + (1 - |s|).
+    The first bin of every segment and TOF bin is NaN.
     With a ``scanner`` it also knows where its bins lie."""
 
     def __init__(self, transpose: bool = False, scanner: FakeScanner | None = None):
@@ -309,20 +371,35 @@ class FakeProjData:
             self.get_proj_data_info = lambda: FakeProjDataInfo(scanner)
         rng = np.random.default_rng(0)
         self.data = {
-            (s, t): rng.random((4, 3 + (1 - abs(s)), 5)).astype(np.float32) for s in (-1, 0, 1) for t in (-1, 0, 1)
+            (s, t): rng.random((4, 3 + (1 - abs(s)), 6)).astype(np.float32) for s in (-1, 0, 1) for t in (-1, 0, 1)
         }
+        for a in self.data.values():
+            a[0, 0, 0] = np.nan
         self.transpose = transpose
 
     def get_min_segment_num(self) -> int:
         return -1
 
-    get_max_segment_num = lambda self: 1  # noqa: E731
-    get_min_view_num = lambda self: 0  # noqa: E731
-    get_max_view_num = lambda self: 3  # noqa: E731
-    get_min_tangential_pos_num = lambda self: -2  # noqa: E731
-    get_max_tangential_pos_num = lambda self: 2  # noqa: E731
-    get_min_tof_pos_num = lambda self: -1  # noqa: E731
-    get_max_tof_pos_num = lambda self: 1  # noqa: E731
+    def get_max_segment_num(self) -> int:
+        return 1
+
+    def get_min_view_num(self) -> int:
+        return 0
+
+    def get_max_view_num(self) -> int:
+        return 3
+
+    def get_min_tangential_pos_num(self) -> int:
+        return -3
+
+    def get_max_tangential_pos_num(self) -> int:
+        return 2
+
+    def get_min_tof_pos_num(self) -> int:
+        return -1
+
+    def get_max_tof_pos_num(self) -> int:
+        return 1
 
     def get_min_axial_pos_num(self, segment) -> int:
         return 0
@@ -330,17 +407,66 @@ class FakeProjData:
     def get_max_axial_pos_num(self, segment) -> int:
         return 3 + (1 - abs(segment)) - 1
 
+    def _part(self, error: str, segment: int, tof: int, axial: int | None = None, view: int | None = None):
+        """All of one segment and TOF bin. ``RuntimeError``, as in STIR, if it, or this part of it, does not exist."""
+        exists = (
+            self.get_min_segment_num() <= segment <= self.get_max_segment_num()
+            and self.get_min_tof_pos_num() <= tof <= self.get_max_tof_pos_num()
+            and (axial is None or self.get_min_axial_pos_num(segment) <= axial <= self.get_max_axial_pos_num(segment))
+            and (view is None or self.get_min_view_num() <= view <= self.get_max_view_num())
+        )
+        if not exists:
+            raise RuntimeError(error)
+        return self.data[(segment, tof)]
+
     def get_segment_by_view(self, seg_or_idx, tof=0):
         """Both SWIG overloads: (segment, timing_pos) and (SegmentIndices)."""
         seg, tof = (seg_or_idx, tof) if isinstance(seg_or_idx, int) else (seg_or_idx.seg, seg_or_idx.tof)
-        a = self.data[(seg, tof)]
-        return FakeSegment(a.transpose(1, 0, 2).copy() if self.transpose else a, truth=a)
+        a = self._part("ProjDataFromStream: error reading data", seg, tof)
+        shown = a.transpose(1, 0, 2).copy() if self.transpose else a
+        return FakeSegment(shown, truth=a, first_axial=self.get_min_axial_pos_num(seg))
 
     def get_sinogram(self, axial, segment, make_num_tangential_poss_odd=False, timing_pos=0):
-        return FakeArray(self.data[(segment, timing_pos)][:, axial - self.get_min_axial_pos_num(segment), :])
+        a = self._part("Sinogram constructed with out-of-range indices", segment, timing_pos, axial=axial)
+        a = a[:, axial - self.get_min_axial_pos_num(segment)]
+        return FakeArray(_with_odd_columns(a, make_num_tangential_poss_odd))
 
     def get_viewgram(self, view, segment, make_num_tangential_poss_odd=False, timing_pos=0):
-        return FakeArray(self.data[(segment, timing_pos)][view])
+        a = self._part("Viewgram constructed with out-of-range indices", segment, timing_pos, view=view)
+        a = a[view - self.get_min_view_num()]
+        return FakeArray(_with_odd_columns(a, make_num_tangential_poss_odd))
+
+
+class ShiftedProjData(FakeProjData):
+    """The data of ``SHIFTED``, as STIR gives it."""
+
+    def __init__(self, scanner: FakeScanner | None = None):
+        super().__init__(scanner=scanner)
+        self.data = {(s, k): shifted_segment(s, k) for s in SHIFTED.segments for k in SHIFTED.tof_bins}
+
+    def get_min_view_num(self) -> int:
+        return SHIFTED.min_view
+
+    def get_max_view_num(self) -> int:
+        return SHIFTED.max_view
+
+    def get_min_tangential_pos_num(self) -> int:
+        return SHIFTED.min_tangential
+
+    def get_max_tangential_pos_num(self) -> int:
+        return SHIFTED.max_tangential
+
+    def get_min_tof_pos_num(self) -> int:
+        return SHIFTED.min_tof
+
+    def get_max_tof_pos_num(self) -> int:
+        return SHIFTED.max_tof
+
+    def get_min_axial_pos_num(self, segment) -> int:
+        return SHIFTED.axial_range(segment)[0]
+
+    def get_max_axial_pos_num(self, segment) -> int:
+        return SHIFTED.axial_range(segment)[1]
 
 
 class FakeProjDataIndicesOnly(FakeProjData):
@@ -404,3 +530,29 @@ class FakeStreamProjData(FakeProjData):
     def get_viewgram(self, view, segment, make_num_tangential_poss_odd=False, timing_pos=0):
         self._seek(segment, timing_pos)
         return super().get_viewgram(view, segment, make_num_tangential_poss_odd, timing_pos)
+
+
+class FakeGeProjData(FakeProjData):
+    """Like STIR's class for GE raw data (RDF9), which has viewgrams and segments but no single sinograms.
+    Without TOF, unless asked for. The first axial position is 1."""
+
+    def __init__(self, tof: bool = False) -> None:
+        super().__init__()
+        self.sinograms_asked = self.segments_read = 0
+        if not tof:
+            self.get_min_tof_pos_num = self.get_max_tof_pos_num = lambda: 0
+            self.data = {(segment, k): a for (segment, k), a in self.data.items() if k == 0}
+
+    def get_min_axial_pos_num(self, segment):
+        return 1
+
+    def get_max_axial_pos_num(self, segment):
+        return super().get_max_axial_pos_num(segment) + 1
+
+    def get_segment_by_view(self, seg_or_idx, tof=0):
+        self.segments_read += 1
+        return super().get_segment_by_view(seg_or_idx, tof)
+
+    def get_sinogram(self, axial, segment, make_num_tangential_poss_odd=False, timing_pos=0):
+        self.sinograms_asked += 1
+        raise RuntimeError("ProjDataGEHDF5::get_sinogram not implemented yet")

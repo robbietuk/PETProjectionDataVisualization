@@ -208,6 +208,24 @@ def test_saved_setup_applies_the_path_and_opens_the_file_again():
     assert svc.applied == [("/good", "a.hs")] and vm.loaded and vm.error is None and vm.stir_setup_file is None
 
 
+def test_the_stir_status_is_read_again_after_the_setup():
+    svc = FakeService()
+    status = [(False, "missing")]
+    svc.on_apply = lambda: status.append((True, "found"))
+
+    def factory(obj):
+        if not status[-1][0]:
+            raise StirNotFoundError("no stir")
+        return small_demo()
+
+    vm = ViewerViewModel(factory, stir_setup=svc, stir_probe=lambda: status[-1])
+    assert not vm.load("a.hs") and (vm.stir_available, vm.stir_status) == (False, "missing")
+    setup = need(vm.open_stir_setup())
+    setup.set_path("/good")
+    assert setup.save() and vm.finish_stir_setup()
+    assert (vm.stir_available, vm.stir_status) == (True, "found")
+
+
 def test_save_reports_a_settings_file_that_cannot_be_written(monkeypatch):
     svc = FakeService()
     monkeypatch.setattr(svc, "save", lambda path: (_ for _ in ()).throw(PermissionError("read-only")))

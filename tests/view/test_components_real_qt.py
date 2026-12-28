@@ -9,10 +9,11 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
-from helpers import need
+from helpers import need, without_garbage_collection
 from pet_projection_data_visualization.view import components as ui
+from pet_projection_data_visualization.view.label_text import ZERO_WIDTH_SPACE, as_plain_text, breakable
 from pet_projection_data_visualization.view.styling import apply_theme, theme_colours
 from pet_projection_data_visualization.view.theme import CHIP_HEIGHT, DARK, LIGHT, SHADOW_ALPHA
 from pet_projection_data_visualization.viewmodel import COLORMAP_OPTIONS, SLICE_MODE_OPTIONS, ImageType
@@ -34,7 +35,7 @@ def app():
     ],
 )
 def test_long_paths_break_after_separators_and_long_names_anywhere(text: str, shown: str):
-    assert ui.breakable(text) == shown.replace("|", "\u200b")
+    assert breakable(text) == shown.replace("|", "\u200b")
 
 
 @pytest.mark.parametrize(
@@ -99,6 +100,41 @@ def test_banner_shows_hides_and_emits_dismissed(app: QtWidgets.QApplication):
     assert b.isHidden()
 
 
+def test_a_long_name_in_the_banner_breaks_instead_of_widening_it(app: QtWidgets.QApplication):
+    b = ui.Banner()
+    b.show_message("Could not load it")
+    width = b.minimumSizeHint().width()
+    for name in ("patient_0123_" * 20 + ".hs", "C:\\scans\\" + "x" * 300, "/scans/" + "y" * 300):
+        b.show_message(f"Could not load {name}")
+        assert b.minimumSizeHint().width() <= max(width, 200)
+        assert b.label.text().replace(ZERO_WIDTH_SPACE, "") == f"Could not load {name}" == b.label.accessibleName()
+
+
+def test_labels_show_a_tag_in_a_file_name_as_it_is(app: QtWidgets.QApplication):
+    name = "scan<b>1</b>.hs"
+    banner, copyable = ui.Banner(), ui.CopyableLabel()
+    banner.show_message(name)
+    copyable.set_message(name)
+    plain = QtWidgets.QLabel()
+    plain.setTextFormat(QtCore.Qt.TextFormat.PlainText)
+    plain.setText(name)
+    for label in (banner.label, copyable, ui.ElidedLabel(name)):
+        assert label.textFormat() is QtCore.Qt.TextFormat.PlainText and label.text() == name
+    assert ui.ElidedLabel(name).sizeHint().width() == plain.sizeHint().width()
+
+
+@pytest.mark.parametrize("text", ["a & b.hs", "x < 3", "C:\\scans\\a.hs", ""])
+def test_text_without_a_tag_needs_no_escaping(text: str):
+    assert as_plain_text(text) == text
+
+
+@pytest.mark.parametrize("text", ["scan<b>1</b> &amp; 2.hs", "two  spaces<br>\nand a line"])
+def test_text_with_a_tag_is_shown_as_it_is(app: QtWidgets.QApplication, text: str):
+    document = QtGui.QTextDocument()
+    document.setHtml(as_plain_text(text))
+    assert document.toPlainText() == text
+
+
 def test_card_title_and_body(app: QtWidgets.QApplication):
     assert ui.Card("Slice").title_label.text() == "SLICE" and ui.Card().title_label.isHidden()
     card = ui.Card("x")
@@ -119,8 +155,9 @@ def test_compact_buttons_are_as_wide_as_their_text_in_any_style(app: QtWidgets.Q
     if style.lower() not in [k.lower() for k in QtWidgets.QStyleFactory.keys()]:  # noqa: SIM118 - a static method of Qt, not a dict
         pytest.skip(f"no {style} style here")
     old_style, old_sheet = app.style().name(), app.styleSheet()
-    app.setStyleSheet("")
-    app.setStyle(style)
+    with without_garbage_collection():
+        app.setStyleSheet("")
+        app.setStyle(style)
     try:
         for text in ("‹", "›", ui.PLAY_TEXT, ui.PAUSE_TEXT, "Bin"):
             plain, compact = QtWidgets.QPushButton(text), ui.CompactButton(text)
@@ -132,12 +169,14 @@ def test_compact_buttons_are_as_wide_as_their_text_in_any_style(app: QtWidgets.Q
         for b in (row._prev, row._next, row.play_button):
             assert isinstance(b, ui.CompactButton) and b.sizeHint().width() < 60
         # the stylesheet's own (smaller) width is kept
-        app.setStyleSheet("QPushButton { padding: 0 1px; min-width: 4px; border: 1px solid gray; }")
+        with without_garbage_collection():
+            app.setStyleSheet("QPushButton { padding: 0 1px; min-width: 4px; border: 1px solid gray; }")
         b, plain = ui.CompactButton("Bin"), QtWidgets.QPushButton("Bin")
         assert b.sizeHint().width() == plain.sizeHint().width()
     finally:
-        app.setStyle(old_style)
-        app.setStyleSheet(old_sheet)
+        with without_garbage_collection():
+            app.setStyle(old_style)
+            app.setStyleSheet(old_sheet)
 
 
 def test_empty_state_actions_call_back(app: QtWidgets.QApplication):
@@ -340,3 +379,17 @@ def test_the_number_in_a_spin_box_has_room(app: QtWidgets.QApplication, buttons)
     text = box.lineEdit()
     assert text.width() >= text.fontMetrics().horizontalAdvance("9999") and box.rect().contains(text.geometry())
     box.close()
+
+
+def test_the_tooltip_of_an_elided_label_follows_its_text(app: QtWidgets.QApplication):
+    label = ui.ElidedLabel("patient_A " * 20)
+    label.resize(100, 30)
+    _settle(app, label)
+    assert label.toolTip() == label.text()
+    label.setText("patient_B " * 20)  # the same size: no resize event
+    assert label.toolTip() == "patient_B " * 20
+    label.setText("B")
+    assert label.toolTip() == ""
+    label.setText("<b>patient_C</b> " * 20)
+    assert "&lt;b&gt;patient_C" in label.toolTip()
+    label.close()
