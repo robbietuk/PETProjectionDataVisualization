@@ -237,6 +237,63 @@ def test_a_damaged_linux_installer_changes_nothing(tmp_path, make):
     assert not list((tmp_path / "p" / "opt").iterdir())
 
 
+def _tool(folder, name, script):
+    """Put a stand-in for this command in ``folder``, and give the PATH that finds it first."""
+    folder.mkdir(exist_ok=True)
+    (folder / name).write_text(f"#!/bin/sh\n{script}\n", encoding="utf-8")
+    (folder / name).chmod(0o755)
+    return f"{folder}:{os.environ['PATH']}"
+
+
+# deletes the main program first, and then the installer is killed, as when the computer is switched off
+KILLED_WHILE_DELETING = f"""for f; do :; done
+[ -d "$f" ] || exec /bin/rm "$@"
+find "$f" -name {mi.NAME} -type f -delete; kill -KILL $PPID"""
+
+
+@linux_only
+def test_an_update_killed_while_it_deletes_the_old_version_leaves_the_new_one(tmp_path, make):
+    """Issue #337."""
+    app = tmp_path / ".local" / "opt" / mi.NAME / mi.NAME
+    assert _sh(make("2026.12.0"), home=tmp_path).returncode == 0
+    update = make("2026.12.1")
+    assert _sh(update, home=tmp_path, PATH=_tool(tmp_path / "tools", "rm", KILLED_WHILE_DELETING)).returncode < 0
+    assert subprocess.run([app], check=True, capture_output=True, text=True).stdout == "2026.12.1\n"
+    assert _sh(update, home=tmp_path).returncode == 0
+    assert _sh(update, "--uninstall", home=tmp_path).returncode == 0
+
+
+@linux_only
+@pytest.mark.parametrize("stop", ["", "kill -TERM $PPID", "kill -INT $PPID", "kill -PIPE $PPID"])
+@pytest.mark.parametrize("linked", [False, True])
+def test_an_update_that_stops_between_the_versions_puts_the_old_one_back(tmp_path, make, stop, linked):
+    """Issue #337. ``linked``: the user moved the app to another disk and left a link."""
+    app = tmp_path / ".local" / "opt" / mi.NAME
+    assert _sh(make("2026.12.0"), home=tmp_path).returncode == 0
+    if linked:
+        app.rename(app.parent / "elsewhere")
+        app.symlink_to("elsewhere")
+    before = sorted(app.parent.iterdir())
+    # the new version can't be put in place
+    mv = f'case "$1" in */opt/.*/{mi.NAME}) {stop or ":"}; exit 1 ;; esac; exec /bin/mv "$@"'
+    r = _sh(make("2026.12.1"), home=tmp_path, PATH=_tool(tmp_path / "tools", "mv", mv))
+    assert r.returncode == 1
+    assert subprocess.run([app / mi.NAME], check=True, capture_output=True, text=True).stdout == "2026.12.0\n"
+    assert sorted(app.parent.iterdir()) == before  # no temporary folder
+
+
+@linux_only
+def test_a_killed_uninstall_can_be_repeated(tmp_path, make):
+    """Issue #337."""
+    run = make("2026.12.0")
+    assert _sh(run, home=tmp_path).returncode == 0
+    path = _tool(tmp_path / "tools", "rm", KILLED_WHILE_DELETING)
+    assert _sh(run, "--uninstall", home=tmp_path, PATH=path).returncode < 0
+    r = _sh(run, "--uninstall", home=tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert not [p for p in (tmp_path / ".local").rglob("*") if not p.is_dir()]
+
+
 BUNDLED = ["libxkbcommon.so.0", "libfontconfig.so.1", "libdbus-1.so.3", "libxcb-cursor.so.0"]
 OPENGL = ["libEGL.so.1", "libGL.so.1", "libOpenGL.so.0"]
 
