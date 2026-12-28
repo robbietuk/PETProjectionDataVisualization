@@ -247,6 +247,8 @@ These came out of two independent code reviews, before the split from STIR:
   the close (#218). The same goes for the STIR setup window (#227).
 - Ctrl-C in the terminal ends a viewer started from the command line; it printed `KeyboardInterrupt` and went on.
   As when a program is killed, the window's settings are not saved; close the window to keep them.
+- Ctrl-C also stops `launch()` in a script: it closes the window, saves its settings and raises `KeyboardInterrupt`. It
+  did nothing. A program that handles Ctrl-C itself keeps its own handler (#330).
 - A slice with NaN or infinite values says how many it has, in a label above the image and in the slice information.
   The statistics leave them out, and used to do so without a word. *Non-zero* leaves them out too; it counted them
   as zeros (#122).
