@@ -464,6 +464,7 @@ print("viewer modules loaded", flush=True)
 sys.path.insert(0, sys.argv[1])
 for d in sys.argv[4:]:
     os.add_dll_directory(d)
+os.chdir(sys.argv[1])  # like the viewer, see own_folder
 import stir
 if not hasattr(stir, "ProjData"):
     sys.exit("the 'stir' module found there is not STIR (it has no ProjData)")

@@ -446,4 +446,10 @@ These came out of two independent code reviews, before the split from STIR:
   checked. A file that is written to while it is open has to be opened again. Archives made with `np.savez_compressed` and arrays in Fortran order are still
   read whole. Segments of an `ArraySource` in memory no longer count towards the limit (#140).
 
+### Security
+
+- The viewer loads STIR and its libraries from the folder where STIR is installed, whatever folder you start it in, and
+  so does the test in the STIR setup window. If you set `LD_LIBRARY_PATH` or `DYLD_LIBRARY_PATH` for STIR yourself, use
+  absolute paths in it.
+
 [Unreleased]: https://github.com/robbietuk/PETProjectionDataVisualization/commits/main
