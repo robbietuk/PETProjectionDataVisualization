@@ -3,6 +3,7 @@
 slice toolbar. Real PySide6 + pyqtgraph, offscreen."""
 
 import os
+from types import SimpleNamespace
 
 import pytest
 
@@ -396,3 +397,17 @@ def test_the_scanner_card_does_not_raise_the_windows_minimum_height(win, app):
     win.scanner_view_switch.setChecked(False)
     app.processEvents()
     assert win.minimumSizeHint().height() == with_card
+
+
+@pytest.mark.parametrize(
+    ("screen", "size"),
+    [((1920, 1040), (1320, 840)), ((1366, 728), (1213, 646)), ((1280, 1000), (1136, 840))],
+    ids=["desktop", "small laptop", "narrow"],
+)
+def test_the_first_window_fits_the_screen(app: QtWidgets.QApplication, monkeypatch, screen, size):
+    """#317: under 8/9 of the screen in both directions, so that there is room for the title bar."""
+    small = SimpleNamespace(availableGeometry=lambda: QtCore.QRect(0, 0, *screen))
+    monkeypatch.setattr(ViewerWindow, "screen", lambda _window: small)
+    window = ViewerWindow(ViewerViewModel(as_is))
+    assert (window.width(), window.height()) == size
+    window.close()

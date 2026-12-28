@@ -6,6 +6,7 @@ Two defences, both checked here: pip never installs PySide6 6.12 with Python < 3
 """
 
 import pathlib
+import subprocess
 import sys
 
 import pytest
@@ -53,10 +54,24 @@ def test_guard_is_needed_only_on_cpython_before_3_12():
 def test_guard_makes_none_true_false_effectively_immortal_and_is_idempotent():
     assert guard.protect_singletons()  # conftest already applied it once: no double count
     counts = [sys.getrefcount(o) for o in guard.SINGLETONS]
-    assert all(guard.EXTRA_REFERENCES <= c < 2 * guard.EXTRA_REFERENCES for c in counts), counts
+    # no upper limit: PySide6 6.12 may have taken more references than there were at the start, and the guard of a later
+    # launch then adds its own once more
+    assert all(c >= guard.EXTRA_REFERENCES for c in counts), counts
     assert guard.protect_singletons()
     after = [sys.getrefcount(o) for o in guard.SINGLETONS]
     assert all(abs(a - c) < 1000 for a, c in zip(after, counts, strict=True)), (counts, after)
+
+
+@pytest.mark.skipif(not guard.needs_guard(), reason="None/True/False are immortal from Python 3.12")
+def test_the_guard_adds_its_references_once():
+    """In a Python of its own, where PySide6 has not taken any."""
+    code = (
+        "import sys\nfrom pet_projection_data_visualization import _refcount_guard as guard\n"
+        "assert guard.protect_singletons() and guard.protect_singletons()\n"
+        "counts = [sys.getrefcount(o) for o in guard.SINGLETONS]\n"
+        "assert all(guard.EXTRA_REFERENCES <= c < 2 * guard.EXTRA_REFERENCES for c in counts), counts\n"
+    )
+    subprocess.run([sys.executable, "-c", code], check=True)
 
 
 @pytest.mark.skipif(guard.needs_guard(), reason="only where the objects are already immortal")

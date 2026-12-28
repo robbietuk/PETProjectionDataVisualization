@@ -40,6 +40,7 @@ from ..viewmodel import (
 )
 from . import components as ui
 from ._compat import override
+from .application_filter import install_application_filter
 from .elevation import ShadowedWidget
 from .keys import BACK_KEY, LOCK_KEY, PLAY_KEY, key_name, keys_text
 from .label_text import as_plain_text, breakable
@@ -50,14 +51,16 @@ from .scanner_view import KEY_HELP as SCANNER_KEY_HELP
 from .scanner_view import ScannerView
 from .stir_setup_dialog import StirSetupDialog
 from .styling import apply_theme
-from .theme import DARK, GAP, GUTTER, LIGHT, PALETTES, SHEET, TOOLBAR, Palette
+from .theme import DARK, DEFAULT_PALETTE, GAP, GUTTER, LIGHT, PALETTES, SHEET, TOOLBAR, Palette
 from .theme_switch import ThemeSwitch
+from .wheel import wheel_needs_focus
 
+FIRST_SIZE = QtCore.QSize(1320, 840)
 TOOLBAR_PAD = 8  # above and below the toolbar's content (a card has PAD)
 TOOLBAR_ROW_SPACING = 2  # between the toolbar's axis rows
 STEP_WAIT_MS = 5  # from a step key to its picture: time to collect the repeats that queued up during a slow step
 # QSettings keys
-KEY_STATE = "viewer/state"  # ViewerViewModel.settings_text()
+KEY_STATE = "viewer/state"  # ViewerViewModel.settings_text_to_save()
 KEY_THEME = "window/theme"
 KEY_GEOMETRY = "window/geometry"
 KEY_PLOT_COLUMN = (
@@ -82,12 +85,14 @@ def _uses_key(widget: QtWidgets.QWidget, key: QtCore.Qt.Key) -> bool:
     """Does ``widget`` (the focused one) have its own meaning for ``key``?"""
     Key = QtCore.Qt.Key
     text_entry = (QtWidgets.QLineEdit, QtWidgets.QAbstractSpinBox, QtWidgets.QPlainTextEdit, QtWidgets.QTextEdit)
-    if key == Key.Key_Space:  # presses a button reached with Tab (see _buttons_focus_by_tab_only)
-        return isinstance(widget, (*text_entry, QtWidgets.QAbstractButton))
+    if key == Key.Key_Space:  # opens a list, and presses a button reached with Tab (see _buttons_focus_by_tab_only)
+        return isinstance(widget, (*text_entry, QtWidgets.QComboBox, QtWidgets.QAbstractButton))
     if key == BACK_KEY:  # closes the flyout or releases the profiles, wherever the focus is
         return False
     if key in (Key.Key_L, Key.Key_F):  # a letter: typed into text fields, type-ahead in combo boxes
         return isinstance(widget, (QtWidgets.QComboBox, *text_entry))
+    if key in (Key.Key_PageUp, Key.Key_PageDown) and isinstance(widget, QtWidgets.QScrollArea):
+        return True  # scrolls the flyout
     if key in (Key.Key_Left, Key.Key_Right) and isinstance(widget, ScannerView):
         return True  # turns the scanner
     if key in (Key.Key_Left, Key.Key_Right) and isinstance(widget, QtWidgets.QAbstractButton):
@@ -152,10 +157,11 @@ class ViewerWindow(QtWidgets.QMainWindow):
         super().__init__()
         self.vm = vm
         self._settings = settings
+        self._theme_as_saved = (saved_theme(settings) if settings is not None else None) or DEFAULT_PALETTE.name
         self._pending_plot_sizes: QtCore.QByteArray | None = None
         self.palette_tokens = palette
         apply_theme(self, palette)
-        self.resize(1320, 840)
+        self.resize(self._first_size())
         self._stir_setup_pending = False  # the STIR setup window is scheduled or open
         self._stir_setup_dialog: StirSetupDialog | None = None  # while open
         self.load_message_dialog: LoadMessageDialog | None = None  # while open
@@ -180,6 +186,13 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self._restore_settings()
 
     # ------------------------------------------------------------------ construction
+    def _first_size(self) -> QtCore.QSize:
+        """The size of a window that no session has saved one for: ``FIRST_SIZE``, or less on a small screen. The
+        height of the title bar is not known yet. Under 8/9 of the screen in both directions there is room for it,
+        and Qt centres the window on Windows and macOS (``QPlatformWindow::initialGeometry``)."""
+        screen = self.screen().availableGeometry()
+        return FIRST_SIZE.boundedTo(QtCore.QSize(screen.width() * 8 // 9 - 1, screen.height() * 8 // 9 - 1))
+
     def _build_menu(self) -> None:
         """The top bar: the menus on the left and the light/dark switch on the right. The switch is not a
         corner widget of the menu bar, because on macOS the menus leave the window and would take it along."""
@@ -312,6 +325,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         card.body.addWidget(self.loaded_label)
         self.path_edit = QtWidgets.QLineEdit()
         self.path_edit.setPlaceholderText(PATH_PLACEHOLDER)
+        self.path_edit.setAccessibleName("Path of the file to open")
         self.path_edit.returnPressed.connect(self._load_typed_path)
         buttons = QtWidgets.QHBoxLayout()
         browse = QtWidgets.QPushButton("Browse...")
@@ -344,6 +358,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.info_view = QtWidgets.QPlainTextEdit()
         self.info_view.setReadOnly(True)
         self.info_view.setLineWrapMode(QtWidgets.QPlainTextEdit.LineWrapMode.NoWrap)
+        self.info_view.setAccessibleName("Metadata")
         self.info_view.setObjectName("Mono")  # monospace comes from the stylesheet
         self.info_view.setMinimumHeight(360)
         card.body.addWidget(self.info_view)
@@ -375,6 +390,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         card.body.addWidget(self.line_profile_switch)
         card.body.addWidget(_section("Animation"))
         self.fps_spin = ui.SpinBox()
+        wheel_needs_focus(self.fps_spin)  # the flyout scrolls in a low window
         self.fps_spin.setRange(MIN_FPS, MAX_FPS)
         self.fps_spin.setSuffix(" fps")
         self.fps_spin.setAccessibleName("Animation speed")
@@ -541,7 +557,8 @@ class ViewerWindow(QtWidgets.QMainWindow):
     def _wait_with(self, waiting: _Waiting) -> None:
         self._waiting_steps = waiting
         self._step_timer.start(STEP_WAIT_MS)
-        self._app().installEventFilter(self._press_watcher)  # only while steps wait: a Python filter sees every event
+        # only while steps wait: a Python filter sees every event
+        install_application_filter(self._app(), self._press_watcher)
 
     def _take_waiting_steps(self) -> _Waiting | None:
         waiting, self._waiting_steps = self._waiting_steps, None
@@ -595,6 +612,41 @@ class ViewerWindow(QtWidgets.QMainWindow):
             return
         self._shortcut_commands[key]()
 
+    @override
+    def focusNextPrevChild(self, next: bool, /) -> bool:
+        """Tab and Shift+Tab. Qt also stops at the controls under an open flyout or the popped-out profile plots;
+        here they are passed over. And Qt scrolls to the control reached only when it comes from inside the same
+        scroll area; from outside, the focus could be on a control that is not on the screen."""
+        passed: list[QtWidgets.QWidget] = []
+        while super().focusNextPrevChild(next):
+            reached = self.focusWidget()
+            if reached is None or reached in passed:
+                return True
+            self._scroll_to(reached)  # first: it can move the control under a panel, or out from under it
+            if not self._is_covered(reached):
+                return True
+            passed.append(reached)
+        return False
+
+    @staticmethod
+    def _scroll_to(control: QtWidgets.QWidget) -> None:
+        area = control.parentWidget()
+        while area is not None:
+            if isinstance(area, QtWidgets.QScrollArea):
+                area.ensureWidgetVisible(control)
+            area = area.parentWidget()
+
+    def _is_covered(self, control: QtWidgets.QWidget) -> bool:
+        """Does the open flyout, or the popped-out profile plots, lie over the middle of ``control``? A slider with
+        only its end under a flyout can still be seen and used."""
+        shown = self.childAt(control.mapTo(self, control.rect().center()))
+        if shown is None:
+            return False
+        floating: list[QtWidgets.QWidget] = [self.rail.flyouts]
+        if self.pane.plot_panel.popped_out:
+            floating.append(self.pane.plot_column)
+        return any((f is shown or f.isAncestorOf(shown)) and not f.isAncestorOf(control) for f in floating)
+
     # ------------------------------------------------------------------ settings between sessions
     def _restore_settings(self) -> None:
         settings = self._settings
@@ -615,13 +667,21 @@ class ViewerWindow(QtWidgets.QMainWindow):
         if sizes is not None:
             self.pane.plot_splitter.restoreState(sizes)
 
-    def save_settings(self) -> None:
-        """Write what the next session restores (done when the window closes)."""
+    def save_settings(self, for_restart: bool = False) -> None:
+        """Write what the next session restores (done when the window closes). Another viewer may have saved its
+        own since this one started: what was not changed here stays as it is there, except the window's sizes.
+        ``for_restart`` saves all of this window's choices: the restarted viewer must look the same."""
         settings = self._settings
         if settings is None:
             return
-        settings.setValue(KEY_STATE, self.vm.settings_text())
-        settings.setValue(KEY_THEME, self.palette_tokens.name)
+        settings.sync()  # read the file again
+        stored = settings.value(KEY_STATE)
+        stored = stored if isinstance(stored, str) else ""
+        settings.setValue(KEY_STATE, self.vm.settings_text_to_save(stored, for_restart))
+        theme = self.palette_tokens.name
+        if for_restart or theme != self._theme_as_saved or saved_theme(settings) is None:
+            settings.setValue(KEY_THEME, theme)
+        self._theme_as_saved = theme
         settings.setValue(KEY_GEOMETRY, self.saveGeometry())
         if (
             self.vm.loaded and self._pending_plot_sizes is None
@@ -697,6 +757,12 @@ class ViewerWindow(QtWidgets.QMainWindow):
         if path:
             self._run(self.vm.load, path)
 
+    def _open_recent(self, path: str) -> None:
+        opened: list[bool] = []
+        self._run(lambda: opened.append(self.vm.load(path)))
+        if any(opened):  # else stay, to try again or choose another
+            self.pages.setFocus()  # the next Space plays
+
     def _load_typed_path(self) -> None:
         if self.path_edit.text().strip():
             self._run(self.vm.load_path, self.path_edit.text())
@@ -746,7 +812,8 @@ class ViewerWindow(QtWidgets.QMainWindow):
         finally:
             self._stir_setup_pending = False
             self._stir_setup_dialog = None
-        self.save_settings()  # a restart ends this process without closing the window
+        # a restart, which only a saved STIR leads to, ends this process without closing the window
+        self.save_settings(for_restart=setup.saved_path is not None)
         self._run(self.vm.finish_stir_setup)  # after Save: restart, or load the file again
 
     def _on_load_message(self) -> None:
@@ -774,11 +841,19 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self._run_waiting_steps()  # or the tick would put a slider that was just moved back
         self.vm.pane.tick()
 
+    @override
+    def event(self, event: QtCore.QEvent) -> bool:
+        if event.type() == QtCore.QEvent.Type.StatusTip:
+            # the menu entry under the mouse sends its tip, or an empty one, which would clear the status line
+            self.statusBar().showMessage(cast(QtGui.QStatusTipEvent, event).tip() or self._status_text())
+            return True
+        return super().event(event)
+
     # ------------------------------------------------------------------ view-model -> widgets
     def _declare_bindings(self) -> None:
         b = self.bindings.bind
         b("window_title", lambda: self.setWindowTitle(self.vm.window_title))
-        b("status", self._paint_status)
+        b("status", lambda: self.statusBar().showMessage(self._status_text()))
         b("source_path", lambda: self.path_edit.setText(self.vm.source_path))  # a real path or empty
         b("source_label", lambda: self.loaded_label.setText(breakable(self.vm.source_label)))
         b("loaded", self._show_page)
@@ -866,9 +941,9 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.play_hint.setText(f"{key_name(PLAY_KEY)} {does} the {pane.play_noun}" if pane.play_noun else "")
         self.play_hint.setEnabled(pane.can_play)
 
-    def _paint_status(self) -> None:
+    def _status_text(self) -> str:
         how = f" (click again or press {key_name(BACK_KEY)} to release)" if self.vm.status_says_frozen else ""
-        self.statusBar().showMessage(self.vm.status + how)
+        return self.vm.status + how
 
     def _paint_stir_available(self) -> None:
         available = self.vm.stir_available
@@ -878,6 +953,9 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.stir_state.style().polish(self.stir_state)
 
     def _paint_recent_files(self) -> None:
+        focus = self.focusWidget()
+        if any(button is focus for button in self.recent_buttons):
+            self.pages.setFocus()  # Qt would hand it to the next button, and Space would press that
         for button in self.recent_buttons:
             self.recent_list.removeWidget(button)
             button.hide()  # deleted later: until then it would lie over the new list
@@ -890,7 +968,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
             button.setToolTip(as_plain_text(path))
             button.setAccessibleName(f"Open recent file {path}")
             self._focus_by_tab_only(button)
-            button.clicked.connect(lambda _checked=False, p=path: self._run(self.vm.load, p))
+            button.clicked.connect(lambda _checked=False, p=path: self._open_recent(p))
             self.recent_list.addWidget(button)
             self.recent_buttons.append(button)
         self.no_recent_label.setVisible(not self.recent_buttons)

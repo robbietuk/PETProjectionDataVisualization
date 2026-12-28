@@ -21,6 +21,7 @@ from PySide6 import QtCore, QtWidgets
 
 from fakes import small_demo
 from pet_projection_data_visualization import app as app_module
+from pet_projection_data_visualization.stir_interface.stir_config import StirSetupActions
 from pet_projection_data_visualization.view.window import ViewerWindow
 from pet_projection_data_visualization.viewmodel import LoadMessage, ViewerViewModel
 
@@ -114,6 +115,36 @@ def test_launch_with_demo_shows_the_demo_data(opened, gave_up):
     assert shown == ["demo phantom (synthetic)"] and not gave_up
 
 
+def test_launch_passes_its_options_on_and_starts_the_log(opened, gave_up, monkeypatch, tmp_path: Path):
+    monkeypatch.setenv("PET_PDV_CONFIG_DIR", str(tmp_path / "config"))
+    asked: list[tuple[object, object]] = []
+    monkeypatch.setattr(app_module, "make_source", lambda obj, path: asked.append((obj, path)) or small_demo())
+    monkeypatch.setattr(app_module, "probe_stir", lambda path: (True, f"STIR in {path}"))
+    seen = {}
+
+    def close():
+        window = _shown_window()
+        vm = window.vm
+        seen.update(theme=window.palette_tokens.name, status=vm.stir_status, cache=vm._cache_bytes, log=vm._log_path)
+        assert isinstance(vm._stir_service, StirSetupActions)
+        seen["restart"] = vm._stir_service._restartable
+        window.close()
+
+    QtCore.QTimer.singleShot(20, close)
+    options = {"stir_path": "/my/stir", "theme": "light", "restart_on_save": True, "cache_bytes": 5 << 20}
+    assert app_module.launch("a.hs", **options) == 0
+    log = tmp_path / "config" / "viewer.log"
+    assert asked == [("a.hs", "/my/stir")] and not gave_up
+    assert seen == {
+        "theme": "light",
+        "status": "STIR in /my/stir",
+        "cache": 5 << 20,
+        "log": str(log),
+        "restart": True,
+    }
+    assert "Loaded" in log.read_text("utf-8")
+
+
 SCRIPT = """
 import os, sys, tracemalloc, weakref
 import numpy as np
@@ -197,6 +228,7 @@ def test_launch_from_another_thread_is_refused_and_python_goes_on(tmp_path: Path
 
 NO_DISPLAY_SCRIPT = """
 import os
+import sys
 
 from PySide6 import QtCore, QtWidgets
 
@@ -205,7 +237,7 @@ from pet_projection_data_visualization.app import launch
 try:
     launch(demo=True)
 except RuntimeError as error:
-    assert "no display" in str(error), error
+    assert sys.argv[1] in str(error), error
 else:
     raise AssertionError("launch returned")
 assert QtWidgets.QApplication.instance() is None, "the refused launch left a QApplication"
@@ -225,12 +257,24 @@ def _without_display() -> dict[str, str]:
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Windows and macOS always have a display")
-def test_launch_without_a_display_is_refused_and_python_goes_on(tmp_path: Path):
-    """Qt used to abort Python (#297), hence the process of its own."""
+@pytest.mark.parametrize(
+    ("variables", "message"),
+    [({}, "no display"), ({"DISPLAY": ":4321"}, "does not answer")],
+    ids=["unset", "dead"],
+)
+def test_launch_without_a_display_is_refused_and_python_goes_on(
+    tmp_path: Path, variables: dict[str, str], message: str
+):
+    """Qt used to abort Python (#297, #381), hence the process of its own."""
     script = tmp_path / "script.py"
     script.write_text(NO_DISPLAY_SCRIPT, encoding="utf-8")
     done = subprocess.run(
-        [sys.executable, str(script)], capture_output=True, text=True, timeout=120, check=False, env=_without_display()
+        [sys.executable, str(script), message],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+        env=_without_display() | variables,
     )
     assert done.returncode == 0 and "launched in the caller's application" in done.stdout, done.stderr
 
@@ -312,6 +356,16 @@ def test_launch_inside_a_running_event_loop_blocks_until_the_window_is_closed(op
     assert _all_freed(opened)
 
 
+def test_the_callers_next_event_loop_runs_after_launch(app: QtWidgets.QApplication, opened, gave_up):
+    """The event with which Qt quits after the last window stayed behind, and ended a dialog opened later (#394)."""
+    assert app_module.launch(small_demo()) == 0
+    app.processEvents()
+    loop, ran = QtCore.QEventLoop(), []
+    QtCore.QTimer.singleShot(0, lambda: (ran.append(True), loop.quit()))
+    loop.exec()
+    assert ran and not gave_up
+
+
 def test_launch_returns_when_its_window_closes_though_the_caller_has_another_open(opened, gave_up):
     other = QtWidgets.QWidget()
     other.show()
@@ -322,6 +376,52 @@ def test_launch_returns_when_its_window_closes_though_the_caller_has_another_ope
     finally:
         other.close()
         other.deleteLater()
+
+
+@pytest.mark.parametrize("nested", [False, True])
+@pytest.mark.parametrize("when", ["loading", "showing"])
+@pytest.mark.parametrize("how", ["closed", "deleted"])
+def test_launch_returns_when_its_window_goes_before_its_event_loop_starts(
+    app: QtWidgets.QApplication, monkeypatch, gave_up, nested, when, how
+):
+    """For example by a timer of the caller that runs while the window is loading or being shown (#221)."""
+    show, load, shown = ViewerWindow.show, ViewerViewModel.load, []
+
+    def end(window: ViewerWindow) -> None:
+        window.close() if how == "closed" else app_module._destroy(window)
+
+    def show_and_end(self):
+        shown.append(True)
+        show(self)
+        if when == "showing":
+            end(self)
+
+    def load_and_end(self, obj):
+        loaded = load(self, obj)
+        if when == "loading":
+            end(next(w for w in app.topLevelWidgets() if isinstance(w, ViewerWindow) and w.vm is self))
+        return loaded
+
+    monkeypatch.setattr(ViewerWindow, "show", show_and_end)
+    monkeypatch.setattr(ViewerViewModel, "load", load_and_end)
+    outer, results = QtCore.QEventLoop(), []
+
+    def slot():
+        try:
+            results.append(app_module.launch(small_demo()))
+        finally:
+            outer.quit()
+
+    if nested:
+        QtCore.QTimer.singleShot(0, slot)
+        outer.exec()
+    else:
+        slot()
+    assert results == [0] and not gave_up
+    assert shown == ([True] if when == "showing" else [])  # a window that has gone is not shown again
+
+    QtCore.QTimer.singleShot(50, lambda: app.exit(7))
+    assert app.exec() == 7  # the caller's next event loop does not end at once
 
 
 def test_launch_returns_where_closing_the_last_window_does_not_quit(app: QtWidgets.QApplication, opened, gave_up):
@@ -528,3 +628,55 @@ def test_a_ctrl_c_handler_set_while_the_window_is_open_stays(opened, monkeypatch
         assert signal.getsignal(signal.SIGINT) is _own_handler
     finally:
         signal.signal(signal.SIGINT, before)
+
+
+# ---- the path given to launch, or on the command line (#41) ----------------------------------------------------
+@pytest.fixture
+def opened_paths(monkeypatch, tmp_path: Path):
+    """What each launch showed: (path, error)."""
+    seen: list[tuple[str, str | None]] = []
+    monkeypatch.setitem(sys.modules, "stir", None)
+    monkeypatch.setenv("HOME", str(tmp_path))  # POSIX
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))  # Windows
+    np.save(tmp_path / "a b.npy", np.zeros((4, 3, 5), dtype=np.float32))
+
+    def show_and_close(self):
+        seen.append((self.vm.source_path, self.vm.error))
+        self.close()
+
+    monkeypatch.setattr(ViewerWindow, "show", show_and_close)
+    return seen
+
+
+@pytest.mark.parametrize("given", ["{}", '"{}"', "'{}'", " {} "])
+@pytest.mark.parametrize("folder", ["whole", "~"])
+def test_launch_opens_a_path_as_people_paste_it(opened_paths, tmp_path: Path, given: str, folder: str):
+    path = str(tmp_path / "a b.npy")
+    app_module.launch(given.format(path if folder == "whole" else "~/a b.npy"))
+    ((shown, error),) = opened_paths
+    assert error is None and Path(shown) == Path(path)
+
+
+def test_launch_opens_a_path_object(opened_paths, tmp_path: Path):
+    app_module.launch(Path("~/a b.npy"))
+    ((shown, error),) = opened_paths
+    assert error is None and Path(shown) == tmp_path / "a b.npy"
+
+
+@pytest.mark.parametrize("given", ["", "  ", '""'])
+def test_an_empty_path_opens_the_viewer_without_data(opened_paths, given: str):
+    app_module.launch(given)
+    assert opened_paths == [("", None)]
+
+
+def test_the_command_line_opens_an_empty_path_without_data(opened_paths):
+    from pet_projection_data_visualization.cli import main
+
+    assert main([""]) == 0
+    assert opened_paths == [("", None)]
+
+
+def test_launch_with_a_folder_says_that_it_is_one(opened_paths, tmp_path: Path):
+    app_module.launch(str(tmp_path))
+    ((shown, error),) = opened_paths
+    assert shown == "" and error is not None and "is a folder" in error and "STIR" not in error

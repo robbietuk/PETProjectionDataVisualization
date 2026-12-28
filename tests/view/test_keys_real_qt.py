@@ -9,7 +9,7 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from fakes import non_tof_source
 from helpers import as_is
@@ -66,6 +66,8 @@ def test_the_status_line_says_how_to_release_frozen_profiles(win: ViewerWindow):
     pane = win.vm.pane
     pane.toggle_freeze()
     assert win.statusBar().currentMessage() == pane.frozen_text + " (click again or press Esc to release)"
+    QtWidgets.QApplication.sendEvent(win, QtGui.QStatusTipEvent(""))  # as the menu does under the mouse
+    assert win.statusBar().currentMessage().endswith("to release)")
     pane.release_freeze()
     assert win.statusBar().currentMessage() == "Profiles follow the cursor"
     pane.toggle_freeze()

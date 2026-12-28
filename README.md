@@ -231,7 +231,8 @@ viewer from a terminal.
 Ctrl-C closes the window and raises a `KeyboardInterrupt`, unless your program handles Ctrl-C itself, as `asyncio.run`
 does. While a file is being read, the window closes after that; press Ctrl-C again to stop sooner.
 
-On Linux without a display, such as over SSH or in a notebook on a server, `launch` raises a `RuntimeError` too.
+On Linux without a display, such as over SSH or in a notebook on a server, `launch` raises a `RuntimeError` too. It
+also raises one when the display does not answer, such as one left over from a closed SSH connection.
 
 In a program with Qt windows of its own, `launch` changes neither their look nor pyqtgraph's settings.
 
@@ -317,7 +318,7 @@ following the cursor until you click the tab again or press Esc. The plots are:
   a cylinder. Drag to rotate, turn the wheel to zoom and double-click to reset (or, once it is clicked, the arrow
   keys, `+` / `-` and Home); *Along axis*, *Side* and *Face view* (along the LORs of the current view) turn it to
   those angles. While a single TOF bin is shown, the part of the LOR it covers is thicker. It never changes the slice. Detectors are drawn as simplified blocks, and
-  for axially compressed data every detector that adds to a bin is lit (with STIR 6.5 or newer; older versions do
+  for axially compressed data every detector that adds to a bin is lit (with STIR 6.4 or newer; older versions do
   not say which rings were merged, so only those around the average line are). Arc-corrected bins outside the detector ring
   have no LOR, so nothing is drawn for them. It needs STIR data from a cylindrical scanner: other data shows a
   note instead, and the demo's scanner is invented;
