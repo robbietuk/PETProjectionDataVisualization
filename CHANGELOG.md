@@ -154,6 +154,8 @@ These came out of two independent code reviews, before the split from STIR:
   are. The mask used to be dropped without a word, so the hidden values set the levels, statistics and Sum (#307).
 - numpy data that cannot be shown as it is gets refused with a message that says why: complex numbers (they lost
   their imaginary part), dates, text, Python objects, and values beyond ±3.4e38 (they became infinite) (#169).
+- A `.npy` or `.npz` file that is damaged, or something else under that name, is called that. The message said that it
+  holds "pickled data" and how to load it unsafely (#334).
 - Changing a numpy array after passing it to `ArraySource` no longer changes the picture, which then disagreed with its
   statistics and levels. The array is copied; `copy=False` saves that memory (#191).
 - The global level range covers every TOF bin, so levels locked to it do not change during playback.
