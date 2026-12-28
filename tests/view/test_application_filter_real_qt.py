@@ -43,7 +43,8 @@ event_filter = Filter()
 gc.set_threshold(1)  # as often as possible, so also while PySide creates a class
 gc.enable()
 install_application_filter(app, event_filter)
-assert event_filter.collecting and not any(event_filter.collecting)
+# only the first event: a collection right after the installation sends events too
+assert event_filter.collecting[:1] == [False]
 assert gc.isenabled(), "the caller's garbage collection was switched off"
 box.show()
 app.processEvents()
