@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from helpers import NEEDS_LIB, Exec, fake_install, fake_stir, need
+from helpers import NEEDS_LIB, Exec, fake_install, fake_stir, need, run_test
 from pet_projection_data_visualization._library_path import (
     RESTART_MARKER,
     restart_command,
@@ -23,6 +23,7 @@ from pet_projection_data_visualization._library_path import (
 )
 from pet_projection_data_visualization.model import StirCheck, StirNotFoundError
 from pet_projection_data_visualization.stir_interface import stir_config, swig_gateway
+from pet_projection_data_visualization.stir_interface.child_runs import ChildRuns
 from pet_projection_data_visualization.stir_interface.start_mark import MARK_FILE_NAME, remove_mark
 from pet_projection_data_visualization.stir_interface.stir_config import (
     CONFIG_DIR_ENV_VAR,
@@ -547,7 +548,7 @@ def test_check_reports_a_missing_folder_and_a_folder_without_stir(tmp_path):
 def test_a_path_that_is_too_long_is_reported(tmp_path, tail):
     path = f"{tmp_path}/{tail}"
     actions = StirSetupActions(config_file=tmp_path / "config.json")
-    r = actions.test(path)
+    r = run_test(actions, path)
     # Windows does not tell such a path from a missing folder
     assert not r.ok and ("doesn't exist" if sys.platform == "win32" else "This path is too long") in r.message
     assert actions.apply(path, "scan.hs") is None
@@ -718,7 +719,7 @@ def test_check_does_not_try_a_library_path_on_windows(tmp_path, monkeypatch):
         commands.append(command)
         return subprocess.CompletedProcess(command, 1, "", "ImportError: DLL load failed while importing _stir")
 
-    monkeypatch.setattr(stir_config.subprocess, "run", failed)
+    monkeypatch.setattr(ChildRuns, "run", staticmethod(failed))
     r = check_stir(str(fake_install(tmp_path / "inst")), {}, "win32")
     assert not r.ok and not r.needs_library_path and "DLL load failed" in r.message
     assert len(commands) == 1  # a new viewer with another library path would not help there
@@ -858,7 +859,7 @@ def test_actions_initial_path_follows_the_precedence(tmp_path, monkeypatch):
 
 
 def needs_library_path(monkeypatch):
-    monkeypatch.setattr(stir_config, "check_stir", lambda path: StirCheck(True, "fine", needs_library_path=True))
+    monkeypatch.setattr(stir_config, "check_stir", lambda path, **_: StirCheck(True, "fine", needs_library_path=True))
 
 
 def test_actions_test_save_and_apply_with_restart(tmp_path, monkeypatch):
@@ -872,7 +873,7 @@ def test_actions_test_save_and_apply_with_restart(tmp_path, monkeypatch):
         config_file=tmp_path / "c.json",
         restart=lambda loc, args: restarts.append((loc, args)) or True,
     )
-    assert actions.test(str(inst)).ok
+    assert run_test(actions, str(inst)).ok
     assert actions.save(str(inst)) == str(tmp_path / "c.json")
     assert load_saved_path(tmp_path / "c.json") == str(inst)
     assert saved_path_needs_library_path(tmp_path / "c.json")
@@ -893,7 +894,7 @@ def test_actions_take_a_path_in_the_home_folder(tmp_path: Path, monkeypatch: pyt
         restartable=True, config_file=tmp_path / "c.json", restart=lambda _loc, args: restarts.append(args) or True
     )
     typed = str(Path("~") / "inst")
-    assert actions.test(typed).ok
+    assert run_test(actions, typed).ok
     actions.save(typed)
     assert load_saved_path(tmp_path / "c.json") == inst and saved_path_needs_library_path(tmp_path / "c.json")
     assert actions.apply(typed, "a.hs") is None
@@ -922,7 +923,7 @@ def test_a_restart_keeps_the_cache_size(tmp_path, monkeypatch):
             cache_mib=mib,
             restart=lambda loc, args, restarts=restarts: restarts.append(args) or True,
         )
-        assert actions.test(str(inst)).ok
+        assert run_test(actions, str(inst)).ok
         assert actions.apply(str(inst), "a.hs") is None
         parsed = build_parser().parse_args(restarts[0])
         assert parsed.cache_size == mib and parsed.path == "a.hs"
@@ -933,7 +934,7 @@ def test_actions_apply_does_not_restart_when_the_library_path_is_not_needed(tmp_
     actions = StirSetupActions(
         None, restartable=True, restart=lambda *a: restarts.append(a) or True, config_file=tmp_path / "c.json"
     )
-    assert actions.test(str(inst)).ok
+    assert run_test(actions, str(inst)).ok
     actions.save(str(inst))
     assert actions.apply(str(inst), "a.hs") is None
     assert actions.stir_path == str(inst) and restarts == []
@@ -946,7 +947,7 @@ def test_actions_apply_loads_directly_when_the_library_path_is_already_set(tmp_p
     inst = fake_install(tmp_path / "inst")
     monkeypatch.setenv(stir_config.library_path_var(), str(inst / "lib"))
     actions = StirSetupActions(None, restartable=True, restart=lambda *a: pytest.fail("no restart needed"))
-    actions.test(str(inst))
+    run_test(actions, str(inst))
     assert actions.apply(str(inst), "a.hs") is None
 
 
@@ -967,7 +968,7 @@ def test_actions_apply_says_what_to_do_where_a_restart_is_not_possible(tmp_path,
     inst = fake_install(tmp_path / "inst")
     for restartable in (False, True):  # launch(), and a viewer that restarted before
         actions = StirSetupActions(None, restartable=restartable, restart=lambda *a: False)
-        actions.test(str(inst))
+        run_test(actions, str(inst))
         todo = need(actions.apply(str(inst), "a.hs"))
         assert "LIBRARY_PATH" in todo and str(inst / "lib") in todo
 

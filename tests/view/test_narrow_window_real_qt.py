@@ -176,3 +176,19 @@ def test_every_width_shows_everything_and_settles(win: ViewerWindow, app: QtWidg
         state = (win.pane.plot_panel.folded, win.toolbar_row.stacked)
         assert states.setdefault(width, state) == state
     assert len(set(states.values())) >= 2
+
+
+def test_long_labels_above_the_image_do_not_widen_the_window(win: ViewerWindow, app: QtWidgets.QApplication):
+    """Labels that did not fit made a narrow window wider, for good (#275)."""
+    for _ in range(2):  # the plots fold away first
+        _resize(app, win, 0)
+    least = win.width()
+    chips = win.pane.chips
+    levels = "Levels locked -1.235e+04 – 1.235e+05  (log)"
+    chips.set_chips(["Tangential", "segment -10", "tangential -123", "TOF bin -13", levels, "12345 not finite"])
+    _resize(app, win, 0)
+    assert win.width() == least and win.pane.title_label.width() > 0
+    by_text = {chip.label.text(): chip.label for chip in chips._chips}
+    assert by_text[levels].is_elided() and by_text[levels].toolTip()
+    _resize(app, win, WIDE)
+    assert not any(label.is_elided() for label in by_text.values())

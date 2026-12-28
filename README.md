@@ -182,7 +182,8 @@ the demo never need STIR, so they never open it. Enter, or **Browse...** to, one
 
 **Test** tries `import stir` in a separate Python process and reports the result. It also says when that
 STIR was built for a different Python version than the one running the viewer. **Save and open** tests the path
-again and stores it in `config.json` in your config folder:
+too, unless you have just done so, and stores it in `config.json` in your config folder. **Cancel** also stops a test
+that is running.
 
 | Platform | Config file |
 | --- | --- |
@@ -421,7 +422,7 @@ Shared component logic lives in two places: Qt-free `viewmodel/options.py` (`Cho
 the labels/order of slice modes, TOF modes, level modes and colour maps) and `viewmodel/bindings.py`
 (`BindingRegistry`: declarative property -> widget bindings, each run once per command), and Qt
 `view/components.py` (`SegmentedControl` and `ChoiceCombo` share one `ChoiceControl` contract; `Card`,
-`LabeledRow`, `ChipRow`, `MetricGrid`, `Banner`, `EmptyState`, `AxisRowControl`). Errors appear in an inline,
+`LabeledRow`, `MetricGrid`, `Banner`, `EmptyState`, `AxisRowControl`). The labels above the image are in `view/chips.py`. Errors appear in an inline,
 dismissable banner instead of a modal dialog, and an empty state is shown until data is loaded.
 
 ## Tests

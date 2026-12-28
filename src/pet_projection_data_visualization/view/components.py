@@ -23,7 +23,7 @@ from ..viewmodel.options import ChoiceOptions
 from ._compat import override
 from .label_text import ZERO_WIDTH_SPACE, as_plain_text, breakable
 from .styling import draw_focus_line, theme_colours
-from .theme import CHIP_HEIGHT, GAP, PAD
+from .theme import GAP, PAD
 from .wheel import wheel_needs_focus
 
 T = TypeVar("T", bound=Hashable)
@@ -436,6 +436,14 @@ class ElidedLabel(QtWidgets.QLabel):
         self.setToolTip(as_plain_text(self.text()) if self.is_elided() else "")
 
 
+class YieldingLabel(ElidedLabel):
+    """An ``ElidedLabel`` that gets only the room that its neighbours leave: add it to a layout with a stretch."""
+
+    @override
+    def sizeHint(self) -> QtCore.QSize:
+        return self.minimumSizeHint()
+
+
 class ElidedButton(QtWidgets.QPushButton):
     """A button that shortens a long text in its middle, so that both ends of a file name stay readable.
 
@@ -522,56 +530,6 @@ class CopyableLabel(QtWidgets.QLabel):
         menu.addAction("Select All").triggered.connect(lambda: self._select_all())
         menu.popup(event.globalPos())
         event.accept()
-
-
-class Chip(QtWidgets.QFrame):
-    """A pill with one line of text. It never shrinks below its text: the padding is in the layout margins
-    (not in the label's stylesheet, which Qt leaves out of the label's size hint), and the height is at
-    least ``CHIP_HEIGHT``, which the stylesheet's radius (``CHIP_HEIGHT / 2``) is made for."""
-
-    def __init__(self, text: str, parent: QtWidgets.QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.setObjectName("Chip")
-        lay = QtWidgets.QHBoxLayout(self)
-        lay.setContentsMargins(10, 2, 10, 2)
-        self.label = QtWidgets.QLabel(text)
-        self.label.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-        lay.addWidget(self.label)
-        self.setMinimumHeight(CHIP_HEIGHT)
-        self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Fixed, QtWidgets.QSizePolicy.Policy.Fixed)
-
-    @override
-    def sizeHint(self) -> QtCore.QSize:
-        return super().sizeHint().expandedTo(self.minimumSize())
-
-
-class ChipRow(QtWidgets.QWidget):
-    """Chips side by side. The row keeps its size hint (``Minimum`` policy), so a neighbour such as a long
-    title gives way instead of the chips being squeezed."""
-
-    def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Minimum, QtWidgets.QSizePolicy.Policy.Fixed)
-        self._row = QtWidgets.QHBoxLayout(self)
-        self._row.setContentsMargins(0, 0, 0, 0)
-        self._row.setSpacing(6)
-        self._row.addStretch(1)
-        self._chips: list[Chip] = []
-
-    def texts(self) -> list[str]:
-        return [c.label.text() for c in self._chips if not c.isHidden()]
-
-    def set_chips(self, texts: Iterable[str]) -> None:
-        texts = list(texts)
-        while len(self._chips) < len(texts):
-            chip = Chip("")
-            self._row.insertWidget(len(self._chips), chip)
-            self._chips.append(chip)
-        for chip, text in zip(self._chips, texts, strict=False):  # spare chips are hidden below
-            chip.label.setText(text)
-            chip.setVisible(True)
-        for chip in self._chips[len(texts) :]:
-            chip.setVisible(False)
 
 
 class MetricTile(QtWidgets.QFrame):
