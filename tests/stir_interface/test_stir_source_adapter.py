@@ -105,3 +105,13 @@ def test_the_note_is_passed_on_when_there_is_no_geometry():
     h.geometry = lambda: GeometryNote.UNREADABLE
     info = StirProjDataSource(h).info
     assert info.geometry is None and info.geometry_note is GeometryNote.UNREADABLE
+
+
+def test_a_file_is_named_without_its_folder_and_keeps_its_path():
+    info = open_stir_source("/data/hospital/scan_a.hs", gateway=FakeGateway()).info
+    assert info.name == "scan_a.hs" and info.path == "/data/hospital/scan_a.hs"
+
+
+def test_an_object_has_no_path():
+    info = open_stir_source(object(), gateway=FakeGateway()).info
+    assert info.name == "wrapped" and info.path == ""

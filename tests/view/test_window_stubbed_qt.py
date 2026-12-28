@@ -326,7 +326,7 @@ def test_path_box_shows_file_paths_only_never_data_set_labels(window_module, tmp
     h = Harness(window_module)
     shown, titles = [], []
     h.win.path_edit.setText = shown.append
-    h.win.pane.title_label.setText = titles.append
+    h.win.pane.title_label.set_text_and_details = lambda text, details: titles.append(text)
     h.vm.load(small_demo())
     assert all(t == "" for t in shown) and "demo" in titles[-1]  # the label goes to the title, never the path box
     f = tmp_path / "a.npy"
