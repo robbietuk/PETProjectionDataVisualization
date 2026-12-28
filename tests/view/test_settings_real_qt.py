@@ -3,6 +3,8 @@
 recent files and the pane's choices, in a QSettings INI file. Real PySide6, offscreen."""
 
 import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -213,3 +215,35 @@ def test_the_config_folder_variable_also_holds_the_viewer_settings(app: QtWidget
     monkeypatch.delenv("PET_PDV_CONFIG_DIR")
     assert Path(app_module.open_settings().fileName()).name == "viewer.ini"
     assert app_module.open_settings().value("window/theme") is None
+
+
+def _as_other_viewer(ini: str, code: str) -> None:
+    """Change the settings file in another process: here, all ``QSettings`` of one file share what they hold."""
+    script = f"""
+from PySide6.QtCore import QSettings
+s = QSettings({ini!r}, QSettings.Format.IniFormat)
+{code}
+s.sync()
+"""
+    subprocess.run([sys.executable, "-c", script], check=True, timeout=60)
+
+
+def test_closing_keeps_what_another_viewer_saved_meanwhile(app: QtWidgets.QApplication, ini):
+    """#325: with two viewers open, the one closed last overwrote the other's recent files and choices."""
+    win = _window(ini)
+    win.vm.pane.set_fps(12)
+    other = ViewerViewModel(as_is)
+    other.recent_files = ("/data/other.hs",)
+    other.pane.set_colormap("magma")
+    _as_other_viewer(ini, f"s.setValue({KEY_STATE!r}, {other.settings_text()!r})\ns.setValue('window/theme', 'light')")
+    _dispose(win)
+    again = _window(ini)
+    try:
+        pane = again.vm.pane
+        assert again.vm.recent_files == ("/data/other.hs",) and (pane.colormap, pane.fps) == ("magma", 12)
+        assert saved_theme(QtCore.QSettings(ini, QtCore.QSettings.Format.IniFormat)) == "light"
+        again.set_palette(LIGHT)
+        again.set_palette(DARK)  # opened dark over a saved light theme, as with --theme dark
+    finally:
+        _dispose(again)
+    assert saved_theme(QtCore.QSettings(ini, QtCore.QSettings.Format.IniFormat)) == "dark"

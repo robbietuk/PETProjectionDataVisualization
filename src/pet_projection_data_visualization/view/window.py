@@ -144,6 +144,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         super().__init__()
         self.vm = vm
         self._settings = settings
+        self._theme_as_saved = (saved_theme(settings) if settings is not None else None) or palette.name
         self._pending_plot_sizes: QtCore.QByteArray | None = None
         self.palette_tokens = palette
         apply_theme(self, palette)
@@ -589,12 +590,18 @@ class ViewerWindow(QtWidgets.QMainWindow):
             self.pane.plot_splitter.restoreState(sizes)
 
     def save_settings(self) -> None:
-        """Write what the next session restores (done when the window closes)."""
+        """Write what the next session restores (done when the window closes). Another viewer may have saved its
+        own since this one started: what was not changed here stays as it is there, except the window's sizes."""
         settings = self._settings
         if settings is None:
             return
-        settings.setValue(KEY_STATE, self.vm.settings_text())
-        settings.setValue(KEY_THEME, self.palette_tokens.name)
+        settings.sync()  # read the file again
+        stored = settings.value(KEY_STATE)
+        settings.setValue(KEY_STATE, self.vm.settings_text_to_save(stored if isinstance(stored, str) else ""))
+        theme = self.palette_tokens.name
+        if theme != self._theme_as_saved or saved_theme(settings) is None:
+            settings.setValue(KEY_THEME, theme)
+        self._theme_as_saved = theme
         settings.setValue(KEY_GEOMETRY, self.saveGeometry())
         if (
             self.vm.loaded and self._pending_plot_sizes is None

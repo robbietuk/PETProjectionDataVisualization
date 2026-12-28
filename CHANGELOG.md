@@ -129,6 +129,8 @@ first release, everything under Unreleased below is the work since the viewer wa
 
 ### Fixed
 
+- With two viewers open, the one closed last no longer overwrites the other's recent files, theme and display
+  choices: the files of both are remembered, and each choice changed in either (#325).
 - The number boxes for the segment, axial position, view, tangential position and TOF bin show their number
   again with PySide6 6.11.3 and 6.12.0, where they were empty (#214).
 - An array with an axis of length 0 is refused with a message that names the axis (#171).
