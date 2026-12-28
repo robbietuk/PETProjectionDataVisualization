@@ -319,6 +319,12 @@ These came out of two independent code reviews, before the split from STIR:
   folder, cannot run, and an error of several lines is shown from its start, not only its last line (#133).
 - The STIR setup window shows a message for a path that is too long or a folder that may not be read; *Test* and
   *Save and open* used to do nothing (#251).
+- The STIR setup window names the right Python version for a STIR in a conda environment with another Python. It said
+  "Python 3.1", the name of a link that conda makes (#328).
+- The STIR setup window notices that a STIR needs its library folder also when that folder is already on
+  `LD_LIBRARY_PATH` (`DYLD_LIBRARY_PATH` on macOS). The saved STIR then also loads when the command is started later from
+  another terminal or an icon. If you saved yours before, save it again (#329).
+- The STIR setup window shows long file names and paths in full; they were cut off (#411).
 - Data compressed by a Siemens scanner is refused with a message that says so, and no longer shows as noise. STIR
   cannot uncompress it. The log says what to do.
 - TOF data with more than 2,147,483,647 values in a TOF bin, such as from a Quadra at full resolution, is refused with a
