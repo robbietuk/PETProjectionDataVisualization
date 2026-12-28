@@ -243,7 +243,7 @@ def _wait_until_in_use(library: Path, viewer: subprocess.Popen[bytes], seconds: 
     end = time.monotonic() + seconds
     while viewer.poll() is None and time.monotonic() < end:
         try:
-            library.open("ab").close()
+            library.open("r+b").close()
         except PermissionError:  # guardlint: ignore[exceptions/no-silent-fallback] the refusal is what this waits for
             return
         time.sleep(0.5)
@@ -251,7 +251,8 @@ def _wait_until_in_use(library: Path, viewer: subprocess.Popen[bytes], seconds: 
 
 
 def check_refused_while_open(app: Path, installer: Path) -> None:
-    """Windows: with the viewer open, neither an update nor an uninstall may change anything, and both must fail."""
+    """Windows: with the viewer open, neither an update nor an uninstall may change anything, and both must fail.
+    Once it is closed, the same update must work."""
     env = without_build_environment(dict(os.environ))
     env["QT_QPA_PLATFORM"] = "offscreen"
     before = _files(app)
@@ -277,6 +278,9 @@ def check_refused_while_open(app: Path, installer: Path) -> None:
         viewer.kill()
         viewer.wait()
     print("== with the viewer open, the update and the uninstall changed nothing", flush=True)
+    subprocess.run(commands["update"], check=True, timeout=300)
+    if _files(app).keys() != before.keys():
+        raise SystemExit("the update after closing the viewer did not install the same files")
 
 
 def archive(bundle: Path, dist: Path) -> Path:

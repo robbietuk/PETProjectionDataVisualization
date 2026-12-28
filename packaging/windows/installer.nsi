@@ -33,8 +33,8 @@ VIAddVersionKey "LegalCopyright" "Apache-2.0"
 !define OPEN_MESSAGE "${TITLE} is open. Close it, and then choose Retry.$\r$\n$\r$\nNothing has been changed yet."
 
 ; Only what the installer wrote: never the whole folder, which might hold the user's files.
-; The program goes first: Windows refuses to delete it while it runs, and nothing has been changed by then. Once it is
-; gone, nobody can start it halfway through. A silent run stops with exit code 2.
+; The program goes first: Windows refuses to delete it while it runs, and nothing has been changed by then.
+; A silent run stops with exit code 2, which a caller of the uninstaller only sees with _?= (see the README).
 !macro RemoveApp
   ${Do}
     ClearErrors

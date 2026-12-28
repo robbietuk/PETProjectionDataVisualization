@@ -66,8 +66,9 @@ None of them needs an administrator, and each replaces an older version of the a
 
 - **Windows** (NSIS, conda-forge `nsis`): installs for the current user in `%LOCALAPPDATA%\Programs`, with a Start
   menu entry; uninstall from *Settings > Apps*. Silent: `...-setup.exe /S`.
-  While the viewer is open, updating and uninstalling change nothing and ask to close it. A silent run ends with exit
-  code 2.
+  While the viewer is open, updating and uninstalling change nothing and ask to close it. A silent update ends with
+  exit code 2. `uninstall.exe /S` always returns 0 at once, because it carries on in a copy of itself; to get its exit
+  code, add the folder as the last argument, without quotes: `uninstall.exe /S _?=<folder>`.
 - **macOS** (`pkgbuild`, `productbuild`): installs in `/Applications` for everyone, or in `~/Applications` for the
   current user. Uninstall by dragging the app to the Bin.
 - **Linux** (a shell script with the app attached): `sh ...-linux-x86_64.run` installs in `~/.local`, with a menu entry
