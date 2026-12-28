@@ -575,6 +575,8 @@ class _ModelObjects(LocalValues):
             f"from {PKG}.model import SliceMode\nclass V:\n    _labels: dict[SliceMode, str]\n"
             "    def show(self):\n        merged = {**self._labels}\n        self.modes = list(merged)"
         ),
+        f"from {PKG}.model import Selection\ncurrent: Selection | None = None",
+        f"from {PKG}.model import Selection\nselection: Observed[Selection | None] = Observed(None)",
         f"from {PKG}.model import Selection\nCURRENT = cast('Selection', load())",
     ],
     good=[
@@ -645,7 +647,7 @@ class _ModelObjects(LocalValues):
             "    def b(self, rows):\n        self.first = rows[0]\n        self.name = rows.get('name')"
         ),
         (
-            f"from {PKG}.model import Selection\nimport re\nPAIRS = re.compile('[\\ud800-\\udfff]')\n"
+            f"from {PKG}.model import Selection\nimport re\n_last: Selection | None = None\nPAIRS = re.compile('[\\ud800-\\udfff]')\n"
             "class V:\n    def show(self, limit: int):\n        counts = {'a': 1}\n"
             "        counts = {max(counts): limit}\n        self.counts = list(counts)"
         ),
@@ -687,6 +689,9 @@ def no_model_through_viewmodel(file: File) -> Iterator[tuple[ast.stmt, str]]:
     for node in file.tree.body:
         if isinstance(node, _Function):
             add_function(node, node.name)
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            for kind in types.in_type(node.annotation):
+                add(node, node.target.id, f"a `{kind}`")
     add_values(file.tree.body, "")
     for owner in (node for node in ast.walk(file.tree) if isinstance(node, ast.ClassDef)):
         if owner.name.startswith("_") or "Protocol" in _bases(owner):
