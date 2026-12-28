@@ -357,6 +357,8 @@ def test_a_double_click_on_the_histogram_takes_back_a_zoom(win: ViewerWindow, lo
     hist, port, pane = win.pane.hist, win.pane.glw.viewport(), win.vm.pane
     if locked:
         pane.set_manual_levels(0.5, 40.0)
+    else:
+        hist.autoHistogramRange()  # the window is shared: an earlier test may have left a zoom
     QtWidgets.QApplication.processEvents()
     hist.vb.updateAutoRange()
     levels, fitted = pane.levels, hist.getHistogramRange()

@@ -138,6 +138,10 @@ first release, everything under Unreleased below is the work since the viewer wa
   viewer shows 32-bit values; they used to be rounded without a word (#170).
 - GE raw data (RDF9) opens again with STIR 6.5, which reads it without TOF. STIR's development version after 6.5
   keeps the TOF bins but crashes when it reads them, so such data is refused there with a message (#292).
+- A long file name in an error message goes on to the next line, instead of making the window wider for good (#312).
+- The tooltip of a shortened title above the picture names the file on screen, not the one before it (#318).
+- A file name that contains a tag, such as `scan<b>1</b>.hs`, is shown as it is in messages, summaries and
+  tooltips, instead of as formatted text (#319).
 
 These came out of two independent code reviews, before the split from STIR:
 

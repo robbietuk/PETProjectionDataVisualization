@@ -19,6 +19,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from . import components as ui
 from ._compat import override
 from .elevation import FloatingShadow
+from .label_text import breakable
 from .theme import CARD, FLOATING
 
 RAIL_WIDTH = 76
@@ -72,6 +73,7 @@ class IconRail(QtWidgets.QFrame):
         self.flyouts.setVisible(False)
         self.peek = QtWidgets.QLabel()
         self.peek.setObjectName("Peek")
+        self.peek.setTextFormat(QtCore.Qt.TextFormat.PlainText)  # it may hold a file name
         self.peek.setWordWrap(True)
         self.peek.setFixedWidth(PEEK_WIDTH)
         self.peek.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.NoTextInteraction)
@@ -171,7 +173,7 @@ class IconRail(QtWidgets.QFrame):
             self._peek_shadow.follow()
             return
         self._peeking = key
-        self.peek.setText(ui.breakable(self._peek_text[key]()))
+        self.peek.setText(breakable(self._peek_text[key]()))
         self.peek.adjustSize()
         button = self.buttons[key]
         top = button.mapTo(self._host, QtCore.QPoint(0, 0)).y()

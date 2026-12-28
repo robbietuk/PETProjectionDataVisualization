@@ -111,3 +111,9 @@ def test_the_pop_up_shows_the_path_and_opens_the_log(app: QtWidgets.QApplication
     assert without.log_button.isHidden() and without.detail.isHidden()
     dialog.close()
     without.close()
+
+
+def test_the_tooltips_show_a_tag_in_a_path_as_it_is(app: QtWidgets.QApplication):
+    box = LoadMessageDialog(LoadMessage("Error loading data", "/scans/s<b>1</b>.hs", "/logs/<i>v</i>.log"))
+    assert "s&lt;b&gt;1" in box.path_box.toolTip() and "&lt;i&gt;v" in box.log_button.toolTip()
+    box.close()

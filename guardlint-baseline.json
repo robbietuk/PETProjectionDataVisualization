@@ -70,9 +70,6 @@
     "tests/fakes.py": {
       "attributes/no-dynamic-access": {
         "FakeHandle.read_sinogram: self.sinogram_reads = getattr(self, \"sinogram_reads\", 0) + 1": 1
-      },
-      "typing/no-unexplained-ignore": {
-        "FakeProjData: get_max_segment_num = lambda self: 1 # noqa: E731": 1
       }
     },
     "tests/model/test_selection.py": {
