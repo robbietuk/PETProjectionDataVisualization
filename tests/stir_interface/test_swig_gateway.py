@@ -264,6 +264,13 @@ def test_a_viewgram_of_an_unexpected_shape_is_refused(monkeypatch):
         gw.wrap(pd).read_viewgram(1, 2, 0)
 
 
+def test_a_sinogram_of_an_unexpected_shape_is_refused(monkeypatch):
+    gw, pd = gateway()
+    monkeypatch.setattr(pd, "get_sinogram", lambda *_args: pd.get_viewgram(0, 1))
+    with pytest.raises(RuntimeError, match=r"unexpected sinogram shape \(3, 6\) for segment 1, axial 2"):
+        gw.wrap(pd).read_sinogram(1, 2, 0)
+
+
 def test_a_sinogram_stir_cannot_read_on_its_own_is_taken_from_the_segment():
     pd = FakeGeProjData()
     handle = SwigStirGateway(stir_module=make_fake_stir(pd)).wrap(pd)
