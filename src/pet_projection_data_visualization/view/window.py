@@ -42,6 +42,7 @@ from . import components as ui
 from ._compat import override
 from .elevation import ShadowedWidget
 from .keys import BACK_KEY, LOCK_KEY, PLAY_KEY, key_name, keys_text
+from .label_text import as_plain_text, breakable
 from .load_message_dialog import LoadMessageDialog
 from .pane import ProjectionDataPane
 from .rail import IconRail
@@ -306,6 +307,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
     def _build_data_flyout(self, card: ui.Card) -> None:
         self.loaded_label = QtWidgets.QLabel("")  # name of the loaded data set
         self.loaded_label.setObjectName("Muted")
+        self.loaded_label.setTextFormat(QtCore.Qt.TextFormat.PlainText)
         self.loaded_label.setWordWrap(True)
         card.body.addWidget(self.loaded_label)
         self.path_edit = QtWidgets.QLineEdit()
@@ -716,12 +718,12 @@ class ViewerWindow(QtWidgets.QMainWindow):
                 return
             self.vm.save_picture(file, _encoded(picture, file.format))
         except Exception as exc:  # noqa: BLE001 - show it in the banner, don't crash the viewer
-            self.vm.report_error(f"Could not save the image: {exc}")
+            self.vm.report_error(f"Could not save the image: {exc}", exc)
 
     def _confirmed(self, question: str) -> bool:
         buttons = QtWidgets.QMessageBox.StandardButton
         answer = QtWidgets.QMessageBox.question(
-            self, "Save image", ui.breakable(question), buttons.Yes | buttons.No, buttons.No
+            self, "Save image", as_plain_text(breakable(question)), buttons.Yes | buttons.No, buttons.No
         )
         return answer == buttons.Yes
 
@@ -778,7 +780,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         b("window_title", lambda: self.setWindowTitle(self.vm.window_title))
         b("status", self._paint_status)
         b("source_path", lambda: self.path_edit.setText(self.vm.source_path))  # a real path or empty
-        b("source_label", lambda: self.loaded_label.setText(ui.breakable(self.vm.source_label)))
+        b("source_label", lambda: self.loaded_label.setText(breakable(self.vm.source_label)))
         b("loaded", self._show_page)
         b("loaded", lambda: self.act_save.setEnabled(self.vm.loaded))
         b("loaded", self._enable_controls)
@@ -885,7 +887,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
             button = ui.ElidedButton(Path(path).name or path)
             button.setProperty("variant", "ghost")
             button.setProperty("align", "left")
-            button.setToolTip(path)
+            button.setToolTip(as_plain_text(path))
             button.setAccessibleName(f"Open recent file {path}")
             self._focus_by_tab_only(button)
             button.clicked.connect(lambda _checked=False, p=path: self._run(self.vm.load, p))

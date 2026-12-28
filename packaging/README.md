@@ -18,8 +18,8 @@ projection data opens without any STIR install.
 - `PETProjectionDataVisualization.spec`: the shared PyInstaller spec. It bundles the STIR SWIG
   module, the libraries it links, STIR's config tables (the folder that holds
   `radionuclide_info.json`) and `scripts/ci_smoke.py` for the self-test.
-- `entry.py`: the frozen entry point. If `STIR_CONFIG_DIR` is unset, it points it at the bundled
-  config tables, then calls `pet_projection_data_visualization.cli:main`.
+- `entry.py`: the frozen entry point. If `STIR_CONFIG_DIR` is unset, or names a folder without
+  STIR's tables, it points it at the bundled ones, then calls `pet_projection_data_visualization.cli:main`.
 - `build_app.py`: freezes the viewer, ad-hoc signs it on macOS, self-tests it, and with
   `--installer` or `--archive` packs it.
 - `make_installer.py`, `windows/installer.nsi`, `linux/install.sh`: the installers.

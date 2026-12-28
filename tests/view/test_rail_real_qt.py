@@ -443,6 +443,14 @@ def test_long_file_names_stay_recognisable_in_the_data_flyout_and_its_peek(win: 
     assert f"{name}_A&B.hs" in peek.text().replace("\u200b", "") and widest.width() <= peek.width()
 
 
+def test_a_tag_in_a_file_name_is_shown_as_it_is(win: ViewerWindow):
+    win.vm.load("/scans/s<b>1</b>.hs")
+    win.rail.show_peek("data")
+    for label in (win.rail.peek, win.loaded_label):
+        assert label.textFormat() is QtCore.Qt.TextFormat.PlainText
+    assert "s&lt;b&gt;1" in win.recent_buttons[0].toolTip()
+
+
 def test_the_theme_can_be_changed_before_any_data_is_loaded(app: QtWidgets.QApplication):
     window = ViewerWindow(ViewerViewModel(_factory))
     assert window.theme_switch.isEnabled()

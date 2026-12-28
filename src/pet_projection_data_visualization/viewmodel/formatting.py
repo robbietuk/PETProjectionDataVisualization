@@ -341,6 +341,11 @@ def format_number(value: float) -> str:
 _WITH_THOUSANDS_SEPARATORS = re.compile(r"[+-]?[1-9]\d{0,2}(,\d{3})+(\.\d*)?")
 
 
+def frozen_at_text(lor: dict[str, int]) -> str:
+    """The status line for profiles frozen at ``lor``."""
+    return "Profiles frozen at segment {segment}, view {view}, axial {axial}, tangential {tangential}".format(**lor)
+
+
 def parse_number(text: str) -> float | None:
     """The finite float in ``text`` (``1e-8``, ``-3``, `` 2.5 ``), or None if it is not one.
 

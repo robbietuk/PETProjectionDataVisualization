@@ -30,8 +30,8 @@ def test_the_scanner_is_read():
 def test_tables_have_one_entry_per_bin_and_the_right_values():
     g = geometry()
     np.testing.assert_allclose(g.phi, 0.1 + np.arange(4) * np.pi / 4)
-    assert (g.min_view, g.min_tangential, g.min_tof) == (0, -2, -1)
-    assert g.s == (-37, -17, 3, 23, 43)
+    assert (g.min_view, g.min_tangential, g.min_tof) == (0, -3, -1)
+    assert g.s == (-57, -37, -17, 3, 23, 43)
     assert g.min_axial == {-1: 0, 0: 0, 1: 0}
     assert g.m == {-1: (-5, 0, 5), 0: (-7.5, -2.5, 2.5, 7.5), 1: (-5, 0, 5)}
     assert g.k == (-40, 0, 40)
@@ -138,7 +138,7 @@ def test_non_tof_data_has_no_tof_positions(monkeypatch):
 def test_a_file_without_usable_geometry_still_opens(scanner, note):
     src = source(FakeProjData(scanner=None if scanner is None else FakeScanner(**scanner)))
     assert src.info.geometry is None and src.info.geometry_note == note
-    assert src.get_segment(0, 0).shape == (4, 4, 5)
+    assert src.get_segment(0, 0).shape == (4, 4, 6)
 
 
 @pytest.mark.parametrize("method", ["get_phi", "get_s", "get_sampling_in_m", "get_tantheta", "get_k"])

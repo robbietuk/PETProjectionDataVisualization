@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# Keeps one open tracking issue for a scheduled CI job (used by docs/workflows/stir-master.yml).
+# Keeps one open tracking issue for a scheduled CI job (used by .github/workflows/stir-master.yml).
 #
 #   ci_tracking_issue.sh fail <label> <title> <body-file>   comment on the open issue with <label>, or open one
 #   ci_tracking_issue.sh pass <label> <title> <body-file>   close the open issue with <label>, if there is one
