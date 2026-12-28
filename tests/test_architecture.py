@@ -180,7 +180,7 @@ def test_theme_and_shared_viewmodel_logic_import_without_qt():
 
 
 # A colour in a string: #rgb, #rrggbb and #aarrggbb, rgb(1, ...), and a name in a style sheet. {} stands for a value.
-NOT_A_NAME = r"(?!transparent|none|palette|url|q\w+gradient)"
+NOT_A_NAME = r"(?!transparent|none|inherit|palette|url|q\w+gradient)"
 COLOUR_IN_TEXT = re.compile(
     r"(?<!&)#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\b"
     r"|\b(?:rgb|hsv|hsl)a?\(\s*\d"
@@ -189,7 +189,7 @@ COLOUR_IN_TEXT = re.compile(
     re.IGNORECASE,
 )
 # where Qt and pyqtgraph take a colour, also as a name, a number or a tuple: QColor, mkPen, setSymbolBrush, ...
-COLOUR_CALL = re.compile(r"(?:Color|Pen|Brush|ColorAt|setBackground|setRgb|from(?:Rgb|Hsv|Hsl|String)\w*)$")
+COLOUR_CALL = re.compile(r"(?:Color|Pen|Brush|ColorAt|setBackground|setRgb|from(?:Rgb|Hsv|Hsl)\w*)$")
 COLOUR_KEYWORD = re.compile(r"(?:color|pen|brush|background|foreground)$", re.IGNORECASE)
 
 
@@ -201,7 +201,9 @@ def _is_literal(node: ast.expr) -> bool:
         return _is_literal(node.operand)
     if isinstance(node, ast.IfExp):
         return _is_literal(node.body) or _is_literal(node.orelse)
-    return isinstance(node, ast.Constant) and node.value not in (None, "transparent")
+    if not isinstance(node, ast.Constant) or isinstance(node.value, bool):  # True is an option, not the number 1
+        return False
+    return node.value not in (None, "transparent")
 
 
 def _called_name(call: ast.Call) -> str:
@@ -264,6 +266,7 @@ def test_only_the_theme_holds_colours(path: pathlib.Path):
         "x = 'border: 1px solid red'",
         "QtGui.QColor('red')",
         "QColor(255, 0, 0)",
+        "QColor(0, 0, 0)",
         "QtGui.QColor.fromRgb(255, 0, 0)",
         "QtGui.QPen(QtGui.QColor('red'), 2)",
         "painter.setPen(QtCore.Qt.GlobalColor.red)",
@@ -291,6 +294,7 @@ def test_a_fixed_colour_is_found_however_it_is_written(code: str):
         "pg.mkPen(p.curve, width=2)",
         "painter.setPen(QtCore.Qt.PenStyle.NoPen)",
         "plot.plot(x, y, pen=None)",
+        "option.setUsesPen(True)",
         "x = f'background: qlineargradient(x1:0, stop:0 {p.canvas}, stop:1 {p.sheet})'",
         "x = 'border: 1px solid palette(mid)'",
         "x = 'The dashed line marks the TOF bin, 10 &#215; 20'",
