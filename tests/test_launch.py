@@ -4,6 +4,7 @@ Real PySide6, offscreen."""
 
 import gc
 import os
+import signal
 import subprocess
 import sys
 import weakref
@@ -21,7 +22,7 @@ from PySide6 import QtCore, QtWidgets
 from fakes import small_demo
 from pet_projection_data_visualization import app as app_module
 from pet_projection_data_visualization.view.window import ViewerWindow
-from pet_projection_data_visualization.viewmodel import LoadMessage
+from pet_projection_data_visualization.viewmodel import LoadMessage, ViewerViewModel
 
 GIVE_UP_MS = 30_000  # a launch that does not return by itself is ended, so that the test fails instead of hanging
 
@@ -98,6 +99,19 @@ def test_launch_frees_the_window_the_view_model_and_the_data(opened):
         assert _all_freed(opened)
     finally:
         gc.enable()
+
+
+def test_launch_with_demo_shows_the_demo_data(opened, gave_up):
+    shown = []
+
+    def close():
+        window = _shown_window()
+        shown.append(window.vm.source_label)
+        window.close()
+
+    QtCore.QTimer.singleShot(20, close)
+    assert app_module.launch(demo=True) == 0
+    assert shown == ["demo phantom (synthetic)"] and not gave_up
 
 
 SCRIPT = """
@@ -386,3 +400,131 @@ def test_an_error_in_the_callers_own_code_does_not_keep_the_viewer(opened, monke
     app_module.launch(small_demo())
     assert len(last) == 1
     assert _all_freed(opened)
+
+
+CTRL_C_SCRIPT = """
+import os, signal, sys
+signal.signal(signal.SIGINT, signal.default_int_handler)  # as in a terminal, also if the test run ignores Ctrl-C
+from PySide6 import QtCore, QtWidgets
+from pet_projection_data_visualization.app import launch
+
+app = QtWidgets.QApplication([])
+QtCore.QTimer.singleShot(500, lambda: print("running", flush=True))
+result = []
+
+
+def run():
+    try:
+        launch(demo=True)
+    except KeyboardInterrupt:
+        result.append("interrupted")
+    app.quit()
+
+
+if sys.argv[1] == "nested":
+    QtCore.QTimer.singleShot(0, run)
+    app.exec()
+else:
+    run()
+open_windows = [w for w in app.topLevelWidgets() if w.isVisible()]
+print(result, open_windows, signal.getsignal(signal.SIGINT) is signal.default_int_handler, flush=True)
+os._exit(0)  # PySide6 can crash while Python shuts down
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows cannot send Ctrl-C to one child process only")
+@pytest.mark.parametrize("where", ["script", "nested"])
+def test_ctrl_c_closes_the_window_and_interrupts_the_script(tmp_path: Path, where: str):
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PET_PDV_CONFIG_DIR=str(tmp_path))
+    command = [sys.executable, "-c", CTRL_C_SCRIPT, where]
+    with subprocess.Popen(command, env=env, stdout=subprocess.PIPE, text=True) as script:
+        try:
+            assert script.stdout is not None and script.stdout.readline() == "running\n"
+            script.send_signal(signal.SIGINT)  # and nothing else happens: no mouse, no key
+            out, _ = script.communicate(timeout=20)
+        finally:
+            script.kill()
+    assert out == "['interrupted'] [] True\n"
+    assert (tmp_path / "viewer.ini").exists()  # closed as by hand: the settings are saved
+
+
+@pytest.fixture
+def pythons_ctrl_c():
+    """Python's own handler, also if the test run ignores Ctrl-C."""
+    before = signal.signal(signal.SIGINT, signal.default_int_handler)
+    yield
+    signal.signal(signal.SIGINT, before)
+
+
+def test_ctrl_c_frees_everything_too(opened, pythons_ctrl_c):
+    QtCore.QTimer.singleShot(0, lambda: signal.raise_signal(signal.SIGINT))
+    with pytest.raises(KeyboardInterrupt) as caught:
+        app_module.launch(small_demo())
+    assert _all_freed(opened)
+    assert caught.value.__traceback__ is not None  # held until here, with its frames
+
+
+def test_ctrl_c_while_loading_is_not_lost(monkeypatch, pythons_ctrl_c, gave_up):
+    def load(self: ViewerViewModel, obj: object, load=ViewerViewModel.load) -> bool:
+        signal.raise_signal(signal.SIGINT)
+        return load(self, obj)
+
+    monkeypatch.setattr(ViewerViewModel, "load", load)
+    with pytest.raises(KeyboardInterrupt):
+        app_module.launch(small_demo())  # no one closes the window
+    assert not gave_up
+
+
+def test_a_second_ctrl_c_interrupts_code_that_does_not_end(opened, pythons_ctrl_c):
+    interrupted: list[bool] = []
+
+    def busy() -> None:
+        signal.raise_signal(signal.SIGINT)
+        try:
+            signal.raise_signal(signal.SIGINT)
+        except KeyboardInterrupt:
+            interrupted.append(True)
+
+    QtCore.QTimer.singleShot(0, busy)
+    with pytest.raises(KeyboardInterrupt):
+        app_module.launch(small_demo())
+    assert interrupted == [True]
+
+
+def test_a_second_ctrl_c_while_the_window_closes_does_not_keep_it_open(monkeypatch, pythons_ctrl_c, gave_up):
+    def close(self: ViewerWindow, close=ViewerWindow.close) -> bool:
+        signal.raise_signal(signal.SIGINT)
+        return close(self)
+
+    monkeypatch.setattr(ViewerWindow, "close", close)
+    QtCore.QTimer.singleShot(0, lambda: signal.raise_signal(signal.SIGINT))
+    with pytest.raises(KeyboardInterrupt):
+        app_module.launch(small_demo())
+    assert not gave_up
+    assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
+
+
+def _own_handler(_signal: int, _frame: object) -> None:
+    """What a program may do at Ctrl-C."""
+
+
+@pytest.mark.parametrize("handler", [signal.SIG_IGN, signal.SIG_DFL, _own_handler])
+def test_launch_leaves_the_callers_ctrl_c_handler_alone(opened, monkeypatch, handler):
+    during: list[object] = []
+    monkeypatch.setattr(ViewerWindow, "save_settings", lambda _self: during.append(signal.getsignal(signal.SIGINT)))
+    before = signal.signal(signal.SIGINT, handler)
+    try:
+        assert app_module.launch(small_demo()) == 0
+        assert during == [handler] and signal.getsignal(signal.SIGINT) == handler
+    finally:
+        signal.signal(signal.SIGINT, before)
+
+
+def test_a_ctrl_c_handler_set_while_the_window_is_open_stays(opened, monkeypatch):
+    monkeypatch.setattr(ViewerWindow, "save_settings", lambda _self: signal.signal(signal.SIGINT, _own_handler))
+    before = signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        assert app_module.launch(small_demo()) == 0
+        assert signal.getsignal(signal.SIGINT) is _own_handler
+    finally:
+        signal.signal(signal.SIGINT, before)

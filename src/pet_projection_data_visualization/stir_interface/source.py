@@ -15,7 +15,7 @@ from ..model.geometry import GeometryNote, ScannerGeometry
 from ..model.info import ProjDataInfo
 from .gateway import StirGateway, StirProjDataHandle
 from .interfile_header import InterfileHeader
-from .tof_limit import refuse_too_large_tof
+from .tof_limit import refuse_ge_tof, refuse_too_large_tof
 
 _log = logging.getLogger(__name__)
 
@@ -58,8 +58,8 @@ def open_stir_source(
     """``obj`` is a filename or a ``stir.ProjData``. ``gateway`` defaults to the real SWIG one.
 
     The header of an Interfile file is checked against its data file (see ``interfile_header``). A path that
-    is too long for STIR or a header without a matrix size is refused, and so is TOF data that is too large for it
-    (see ``tof_limit``)."""
+    is too long for STIR, a header without a matrix size and one whose data file is a folder or not named are refused,
+    and so is TOF data that is too large for it or in GE's raw format (see ``tof_limit``)."""
     if gateway is None:
         from .swig_gateway import SwigStirGateway  # imported here so the module can be loaded without stir
 
@@ -78,6 +78,7 @@ def open_stir_source(
         header.refuse_too_long_path()
         header.refuse_compressed()
         header.refuse_missing_matrix_size()
+        header.refuse_folder()
     try:
         source = StirProjDataSource(gateway.open(filename))
     except OSError as exc:
@@ -87,6 +88,7 @@ def open_stir_source(
         if why is None:
             raise
         raise why from exc
+    refuse_ge_tof(source.info, filename)
     source.info = replace(source.info, stir=gateway.stir_in_use)
     if header is not None:  # first: too large a size may also be a mistake in the header
         source.info = replace(source.info, header=header.check(source.info.total_bins))

@@ -69,7 +69,14 @@ def linux_header(version: str, machine: str) -> str:
 
 def build_linux(bundle: Path, version: str, out: Path) -> None:
     with tempfile.TemporaryDirectory() as tmp:
-        payload = shutil.make_archive(str(Path(tmp) / "app"), "gztar", root_dir=bundle.parent, base_dir=bundle.name)
+        payload = shutil.make_archive(
+            str(Path(tmp) / "app"),
+            "gztar",
+            root_dir=bundle.parent,
+            base_dir=bundle.name,
+            owner="root",  # not the build machine's user, who is somebody else where it is installed
+            group="root",
+        )
         with out.open("wb") as f, Path(payload).open("rb") as p:
             f.write(linux_header(version, platform.machine()).encode())
             shutil.copyfileobj(p, f)

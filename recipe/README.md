@@ -104,4 +104,6 @@ the feedstock exists; after that, change the recipe in the feedstock instead.
   check the dependencies still match `pyproject.toml`, then merge it.
 - For recipe-only fixes, bump `build.number` in the feedstock and open a PR there.
 - Keep `run` requirements in step with `[project].dependencies` in
-  `pyproject.toml`, plus `stir`, which is not on PyPI and so is listed only here.
+  `pyproject.toml`, plus `stir`, which is not on PyPI and so is listed only here. The recipe
+  has one list for every Python, so a version that `pyproject.toml` excludes on one Python only
+  (PySide6 6.12 on Python 3.11) is excluded for all.
