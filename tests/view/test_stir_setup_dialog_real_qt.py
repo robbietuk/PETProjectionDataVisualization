@@ -140,6 +140,29 @@ def test_save_with_a_good_path_closes_the_window(dialog: DialogAndService):
     assert not d.save_button.isEnabled()
 
 
+def test_enter_in_the_path_box_saves(dialog: DialogAndService, monkeypatch: pytest.MonkeyPatch):
+    d, svc = dialog
+    browsed: list[bool] = []
+    monkeypatch.setattr(
+        stir_setup_dialog.QtWidgets.QFileDialog,
+        "getExistingDirectory",
+        staticmethod(lambda *_a, **_k: browsed.append(True) or ""),
+    )
+    d.show()
+    d.activateWindow()
+    QtWidgets.QApplication.processEvents()
+    d.browse_button.setFocus()
+    QtTest.QTest.keyClick(d.browse_button, QtCore.Qt.Key.Key_Return)
+    assert browsed == [True] and svc.saved == []  # Enter presses a button that has the focus
+
+    assert d.path_edit.accessibleName()
+    d.path_edit.setFocus()
+    d.path_edit.selectAll()
+    QtTest.QTest.keyClicks(d.path_edit, "/good")
+    QtTest.QTest.keyClick(d.path_edit, QtCore.Qt.Key.Key_Return)
+    assert browsed == [True] and svc.saved == ["/good"] and not d.isVisible()
+
+
 def test_browse_puts_the_chosen_folder_in_the_box(dialog: DialogAndService, monkeypatch):
     d, _ = dialog
     monkeypatch.setattr(

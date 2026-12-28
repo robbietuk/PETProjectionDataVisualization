@@ -28,6 +28,7 @@ from . import formatting
 Lor = dict[str, int]
 FreeLine = tuple[float, float, float, float]  # x0, y0, x1, y1 in axis coordinates of the image
 LOR_AXES = ("segment", "view", "axial", "tangential")
+TOF_PROFILE_ERROR = "TOF profile unavailable"  # how the message about one that cannot be read starts
 FREE_LINE_INSET = 0.15  # the default free line runs corner to corner, this fraction in from the edges
 
 

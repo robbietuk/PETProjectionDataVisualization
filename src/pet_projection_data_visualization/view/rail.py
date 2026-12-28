@@ -53,6 +53,24 @@ class _DismissWatcher(QtCore.QObject):
         return kind == QtCore.QEvent.Type.KeyPress  # Esc is used up; the click still reaches what was clicked
 
 
+class _FlyoutScroll(QtWidgets.QScrollArea):
+    """Holds a flyout's page; a tall flyout in a short window scrolls. Tab stops here only then: some of a page, such
+    as the list of keyboard shortcuts, has no control that would bring it into view."""
+
+    def __init__(self, page: QtWidgets.QWidget) -> None:
+        super().__init__()
+        self.setObjectName("FlyoutScroll")
+        self.setWidgetResizable(True)
+        self.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
+        self.setAccessibleName(page.accessibleName())
+        self.setWidget(page)
+        self.verticalScrollBar().rangeChanged.connect(self._on_range)
+
+    def _on_range(self, _least: int, most: int) -> None:
+        self.setFocusPolicy(QtCore.Qt.FocusPolicy.TabFocus if most > 0 else QtCore.Qt.FocusPolicy.NoFocus)
+
+
 class IconRail(QtWidgets.QFrame):
     """The rail's buttons. ``flyouts`` holds one page per button and ``peek`` the hover summary; both float
     beside the rail, in the rail's parent widget."""
@@ -113,11 +131,8 @@ class IconRail(QtWidgets.QFrame):
             self._peek_text[key] = peek
         page = ui.Card(title)
         page.setFixedWidth(FLYOUT_WIDTH)
-        scroll = QtWidgets.QScrollArea()  # a tall flyout in a short window scrolls
-        scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setWidget(page)
-        self.flyouts.addWidget(scroll)
+        page.setAccessibleName(title)
+        self.flyouts.addWidget(_FlyoutScroll(page))
         self.pages[key] = page
         return page
 

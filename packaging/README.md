@@ -44,6 +44,11 @@ packaging/macos/build_app.sh --sample path/to/smalllong.hs
 That script creates `build/env` with py-rattler: no conda install and no shell-profile changes.
 `FRESH=1` recreates the environment.
 
+The build first installs the viewer from this checkout into the environment (`pip install --no-deps -e .`, which
+needs the network), because that writes the version. The version comes from the git tags: without them it is a
+development version such as `0.0.1.dev5`. To choose it yourself, as in a copy without git, set
+`SETUPTOOLS_SCM_PRETEND_VERSION=2026.12.0`.
+
 The self-test runs the frozen executable headless (`QT_QPA_PLATFORM=offscreen`) on the demo data,
 and also on `--sample` (or `$STIR_TEST_PROJDATA`) when given. It fails unless `stir` is imported
 from inside the bundle, or when fontconfig or ROOT prints an error about a missing file. With STIR's own

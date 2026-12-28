@@ -59,7 +59,7 @@ Pick one from the drop-down and press F5:
 
 - **Viewer: demo data** starts the viewer on the built-in synthetic data set (`--demo`, needs no STIR).
 - **Viewer: pick a file** asks for a `.hs`, `.npy` or `.npz` file, then opens the viewer on it. Type the full
-  path without quotes; `~` is not expanded. `.hs` files need STIR.
+  path; quotes around it and a `~` at its start are fine. `.hs` files need STIR.
 - **Pytest: current file** runs pytest on the test file open in the editor. Only this configuration sets
   `QT_QPA_PLATFORM=offscreen`; the viewer configurations open real windows.
 
@@ -241,6 +241,10 @@ Merges without Unreleased entries (docs, CI, tests) release nothing. The tag com
 leaves none: re-run the failed jobs of that run. If the fix needs a new commit, merge it and start the workflow by
 hand on `main` (Actions › **release** › **Run workflow**). That releases `main` as it is then: if other changes were
 merged in the meantime, first move their entries from Unreleased to the version being released.
+
+Something merged while a release still runs gets no release pull request, because the tag is missing, and its run warns.
+Wait until the release is out, then start the workflow by hand on `main`, or merge something else. Do not start it
+before that: it would release the same version a second time.
 
 The section of a released version stays as it was at its tag. A pull request from before a release adds its line under
 Unreleased, but when it is merged after the release, git puts that line under the released version without a conflict.

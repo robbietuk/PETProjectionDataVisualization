@@ -148,9 +148,23 @@ first release, everything under Unreleased below is the work since the viewer wa
 - GE raw data (RDF9) opens again with STIR 6.5, which reads it without TOF. STIR's development version after 6.5
   keeps the TOF bins but crashes when it reads them, so such data is refused there with a message (#292).
 - A long file name in an error message goes on to the next line, instead of making the window wider for good (#312).
+- TOF data whose TOF bins were all added into one is no longer called non-TOF in the *Data set* panel. STIR writes such
+  data to a file as non-TOF data, so this is for `stir.ProjData` objects and files of other programs (#21).
+- `launch` and the command line open a path in quotes and one that starts with `~`, and an empty path opens the viewer
+  without data. A folder is refused as a folder, instead of asking for STIR (#41).
+- `launch` returns when its window is closed while it is still loading or being shown, instead of never (#221).
+- The error message about a TOF profile goes away once a profile can be read again (#226).
 - The tooltip of a shortened title above the picture names the file on screen, not the one before it (#318).
 - A file name that contains a tag, such as `scan<b>1</b>.hs`, is shown as it is in messages, summaries and
   tooltips, instead of as formatted text (#319).
+- After a recent file is opened with the keyboard, Space plays the slices, instead of changing the theme. Space on
+  the colour map list opens it, instead of starting to play (#315).
+- Screen readers get a name for the path boxes, the metadata, the colour map list and the STIR folder box (#322).
+- The *Profiles* tab, the metadata text and a flyout that scrolls show when they have the keyboard focus. Tab skips
+  the image and the profile plots, where no key does anything (#363).
+  Tab and Shift+Tab scroll to the control they reach.
+- Enter in the path box of the STIR setup window saves the folder, instead of opening *Browse...* (#365). Enter in
+  the path box of the message about a file closes the message, instead of opening the log.
 
 These came out of two independent code reviews, before the split from STIR:
 
@@ -304,7 +318,8 @@ These came out of two independent code reviews, before the split from STIR:
   new log file (`viewer.log` in the config folder), which explains what is wrong.
 - `launch()` from a thread other than the main one raises an error that says so. It could crash Python (#127).
 - Without a display on Linux, such as over SSH or in a notebook on a server, `launch()` raises a `RuntimeError` and
-  the command line prints a message. Qt used to end the whole Python session (#297).
+  the command line prints a message. Qt used to end the whole Python session (#297). The same goes for a display that
+  does not answer, such as one left over from a closed SSH connection (#381).
 - `launch()` accepts a `pathlib.Path` as `stir_path`, not only a string (#185).
 - Closing the window stops playback. In a program that goes on after the close, the hidden window kept reading and
   drawing slices (#180).
