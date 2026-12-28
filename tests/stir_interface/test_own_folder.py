@@ -137,7 +137,7 @@ if sys.argv[3] == "faulthandler":
 try:
     import_stir(sys.argv[1])
 except ImportError:
-    print("failed")
+    print("failed", flush=True)  # the crash loses what is not written yet
 signal.raise_signal(int(sys.argv[2]))
 print("survived")
 """
