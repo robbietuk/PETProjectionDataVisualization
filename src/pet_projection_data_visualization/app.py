@@ -370,7 +370,8 @@ def _check_widgets_are_freed() -> None:
     PySide6 takes that thread for the main one, and leaves widgets that Python deletes elsewhere half alive. From 6.12.0
     on, a signal to such a widget ends Python (pyqtgraph sends one). ``QThread.isMainThread`` does not tell: it is right
     again after the first ``QObject``. Needs a ``QApplication``."""
-    if PySide6.__version_info__[:3] < (6, 12, 0):
+    version: tuple[int, ...] = PySide6.__version_info__[:2]
+    if version < (6, 12):
         return  # works, though the widgets stay in memory
     freed: list[bool] = []
     widget = QtWidgets.QWidget()
