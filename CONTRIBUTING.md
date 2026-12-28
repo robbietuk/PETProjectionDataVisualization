@@ -78,7 +78,8 @@ Only these two files in `.vscode/` are tracked; others, such as `settings.json`,
 ## Linting
 
 [pre-commit](https://pre-commit.com) runs every check on the code, on `git commit` and in CI: whitespace, YAML
-and TOML, [Ruff](https://docs.astral.sh/ruff/) (lint and format), Pyrefly (types) and guardlint (this project's own rules). The last two
+and TOML, [Ruff](https://docs.astral.sh/ruff/) (lint and format), Pyrefly (types), [zizmor](https://docs.zizmor.sh)
+(security of the workflows, settings in `.github/zizmor.yml`) and guardlint (this project's own rules). Pyrefly and guardlint
 have their own sections below.
 
 ```sh

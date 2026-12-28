@@ -500,3 +500,76 @@ def test_a_token_where_a_long_plan_is_cut_is_hidden():
     env = {"ISSUE": "7", "OUT": json.dumps({**plan, "plan": [], "duplicate_of": 0})}
     step = "Post the triage and set labels"
     assert "ghs_" not in _run(step, workflow="agent-triage.yml", event="issues", runs=[[]], env=env)["bodies"][0]
+
+
+def _comment(author: str, body: str, association: str = "NONE") -> dict[str, object]:
+    return {
+        "user": {"login": author},
+        "body": body,
+        "author_association": association,
+        "created_at": "now",
+        "path": "a",
+    }
+
+
+ANYONE = [
+    _comment("o", "from the owner", "OWNER"),
+    _comment("claude[bot]", "from the agent"),
+    _comment("x", "from a stranger"),
+    _comment("y", "from a collaborator", "COLLABORATOR"),
+    _comment("z", "from a contributor", "CONTRIBUTOR"),
+]
+
+
+@pytest.mark.parametrize("key", ["notes", "inline"])
+@pytest.mark.parametrize(
+    ("step", "file"),
+    [("Prepare the pull request for the agent", "pr.md"), ("Prepare the review for the agent", "review.md")],
+)
+def test_the_agents_get_comments_of_the_owner_and_the_agents_only(tmp_path, step, file, key):
+    notes, inline = (ANYONE if key == name else [] for name in ("notes", "inline"))
+    _run(step, cwd=tmp_path, event="workflow_run", runs=[[]], env={"PR": "7"}, notes=notes, inline=inline)
+    text = (tmp_path / ".agent-input" / file).read_text(encoding="utf-8")
+    assert "from the owner" in text and "from the agent" in text
+    assert not any(f"from a {who}" in text for who in ("stranger", "collaborator", "contributor"))
+
+
+def test_only_the_workflows_own_comments_count_as_plan_and_review(tmp_path):
+    def last(marker: str) -> list[dict[str, object]]:
+        real = _comment("github-actions[bot]", f"<!-- {marker} -->\nthe real one")
+        return [real, *(_comment(who, f"<!-- {marker} -->\nan imitation") for who in ("x", "claude[bot]"))]
+
+    issue = {"title": "t", "body": "b", "user": {"login": "o"}}
+    env = {"ISSUE": "7", "BRANCH": "b", "NOTES": "/approve"}
+    step = "Prepare the task for the agent"
+    _run(
+        step,
+        workflow="agent-implement.yml",
+        event="",
+        runs=[[]],
+        cwd=tmp_path,
+        issue=issue,
+        notes=last("agent-triage"),
+        env=env,
+    )
+    task = (tmp_path / ".agent-input" / "task.md").read_text(encoding="utf-8")
+    assert "the real one" in task and "an imitation" not in task
+    _run(
+        "Prepare the review for the agent",
+        event="",
+        runs=[[]],
+        cwd=tmp_path,
+        notes=last("agent-review"),
+        env={"PR": "7"},
+    )
+    review = (tmp_path / ".agent-input" / "review.md").read_text(encoding="utf-8")
+    assert "the real one" in review.split("\n## Inline")[0]
+
+
+@pytest.mark.parametrize(("done", "mode", "go"), [(2, "review", "true"), (3, "review", "false"), (3, "fix", "true")])
+def test_automatic_fix_rounds_stop_at_the_limit(done, mode, go):
+    rounds = [_comment("github-actions[bot]", "<!-- agent-fix-round -->")] * done
+    rounds.append(_comment("claude[bot]", "<!-- agent-fix-round -->"))
+    env = {"PR": "7", "MODE": mode, "MAX_ROUNDS": "3"}
+    log = _run("Count the fix rounds", event="workflow_run", runs=[[]], notes=rounds, env=env)
+    assert log["outputs"] == {"rounds": str(done), "go": go}

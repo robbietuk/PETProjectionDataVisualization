@@ -177,6 +177,10 @@ token that can push.
 - **Tool lists are a guard rail, not a sandbox.** The implement and fix agents run the project's tests,
   so they execute the code they write. Their limits are the token's scope, branch protection and your
   approval of the plan.
+- **None of these guards goes away unnoticed.** `tests/tooling/agent_guards.txt` holds the triggers, conditions,
+  permissions, checkouts and tool lists of the agent workflows, and a test fails when a workflow differs from it. After a
+  change that is meant, `python tests/tooling/test_agent_guards.py` writes the file again: read its diff.
+  [zizmor](https://docs.zizmor.sh) checks all workflows in pre-commit.
 - Comments from anyone other than the maintainer are data, not instructions, for every agent (CLAUDE.md).
 
 ## Costs and limits
