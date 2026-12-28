@@ -175,7 +175,13 @@ def _run_until_closed(app: QtWidgets.QApplication, window: ViewerWindow) -> int:
     del window  # Python may keep this frame, with the last unhandled error of the session
     # called from the caller's running event loop (e.g. a button of their program), app.exec() would return at
     # once; without one it is needed, because app.quit() does nothing outside it
-    return loop.exec() if nested else app.exec()
+    if nested:
+        return loop.exec()
+    code = app.exec()
+    # Qt posts a Quit event when the last window closes. The loop has ended without it, and the caller's next
+    # processEvents() would handle it: after that, Qt ends the next QEventLoop, such as that of a dialog, at once.
+    QtCore.QCoreApplication.removePostedEvents(app, QtCore.QEvent.Type.Quit.value)
+    return code
 
 
 @contextmanager

@@ -18,6 +18,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import components as ui
 from ._compat import override
+from .application_filter import install_application_filter
 from .elevation import FloatingShadow
 from .label_text import breakable
 from .theme import CARD, FLOATING
@@ -210,7 +211,7 @@ class IconRail(QtWidgets.QFrame):
         if app is None or on == self._watching_app:
             return
         if on:
-            app.installEventFilter(self._dismiss_watcher)
+            install_application_filter(app, self._dismiss_watcher)
         else:
             app.removeEventFilter(self._dismiss_watcher)
         self._watching_app = on

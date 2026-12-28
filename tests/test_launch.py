@@ -312,6 +312,16 @@ def test_launch_inside_a_running_event_loop_blocks_until_the_window_is_closed(op
     assert _all_freed(opened)
 
 
+def test_the_callers_next_event_loop_runs_after_launch(app: QtWidgets.QApplication, opened, gave_up):
+    """The event with which Qt quits after the last window stayed behind, and ended a dialog opened later (#394)."""
+    assert app_module.launch(small_demo()) == 0
+    app.processEvents()
+    loop, ran = QtCore.QEventLoop(), []
+    QtCore.QTimer.singleShot(0, lambda: (ran.append(True), loop.quit()))
+    loop.exec()
+    assert ran and not gave_up
+
+
 def test_launch_returns_when_its_window_closes_though_the_caller_has_another_open(opened, gave_up):
     other = QtWidgets.QWidget()
     other.show()

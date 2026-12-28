@@ -41,6 +41,7 @@ from ..viewmodel import (
 )
 from . import components as ui
 from ._compat import override
+from .application_filter import install_application_filter
 from .elevation import ShadowedWidget
 from .label_text import as_plain_text, breakable
 from .load_message_dialog import LoadMessageDialog
@@ -516,7 +517,8 @@ class ViewerWindow(QtWidgets.QMainWindow):
     def _wait_with(self, waiting: _Waiting) -> None:
         self._waiting_steps = waiting
         self._step_timer.start(STEP_WAIT_MS)
-        self._app().installEventFilter(self._press_watcher)  # only while steps wait: a Python filter sees every event
+        # only while steps wait: a Python filter sees every event
+        install_application_filter(self._app(), self._press_watcher)
 
     def _take_waiting_steps(self) -> _Waiting | None:
         waiting, self._waiting_steps = self._waiting_steps, None

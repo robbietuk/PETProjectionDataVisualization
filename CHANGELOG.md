@@ -134,6 +134,10 @@ first release, everything under Unreleased below is the work since the viewer wa
 - An array with an axis of length 0 is refused with a message that names the axis (#171).
 - `launch` with an object that it cannot show, such as a numpy array, says what it accepts, instead of naming a
   missing STIR method or asking for STIR (#172).
+- After `launch` returns, a program that calls `processEvents()` can open its own dialogs again; the next one used to
+  close at once (#394).
+- A possible crash is avoided, seen in the tests on Python 3.15: when Python deleted other windows of the same program
+  while a flyout was open or an arrow key was used (#361).
 - The *Data set* panel says when counts above 16,777,216 (2^24) in a numpy file or array are rounded because the
   viewer shows 32-bit values; they used to be rounded without a word (#170).
 - GE raw data (RDF9) opens again with STIR 6.5, which reads it without TOF. STIR's development version after 6.5
