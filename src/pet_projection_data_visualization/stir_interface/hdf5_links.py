@@ -7,8 +7,11 @@ header (see ``other_computer``), Windows connects to the server in such a name. 
 a file that refers to any other is refused.
 
 The HDF5 library that STIR has loaded does the looking, so nothing is read in another way than STIR reads it. None of
-the calls here follows a reference: a link is opened only after the library said that it stays in the file, and a
-dataset is asked where its values are, not for its values or its size.
+the calls here follows a reference: an object is opened by its place in the file, not through its link, and a dataset
+is asked where its values are, not for its values or its size.
+
+The links of a group are read in the order in which they are stored. The other orders rely on the number of links that a
+large group states, which need not be right, and which STIR does not use: it finds a link by its name.
 """
 
 from __future__ import annotations
@@ -27,7 +30,7 @@ _SIGNATURE = b"\x89HDF\r\n\x1a\n"
 _FIRST_VERSION = (1, 10)  # older ones have 32-bit identifiers
 
 # from HDF5's public headers; the numbers are part of its binary interface
-_READ_ONLY, _DEFAULT, _BY_NAME, _INCREASING = 0, 0, 0, 0
+_READ_ONLY, _DEFAULT, _BY_NAME, _AS_STORED = 0, 0, 0, 2
 _HARD_LINK, _SOFT_LINK = 0, 1  # both stay in the file
 _GROUP, _DATATYPE, _DATASET = 2, 3, 5
 _LAYOUTS_IN_FILE = (0, 1, 2)  # compact, contiguous and chunked; 3 is virtual: made of parts of other files
@@ -36,24 +39,18 @@ _Id = ctypes.c_int64
 
 
 class _LinkInfo(ctypes.Structure):
-    """``H5L_info1_t`` and ``H5L_info2_t``, which differ only in what ``target`` holds."""
+    """``H5L_info1_t``. ``address`` is only for hard links."""
 
     _fields_ = (
         ("type", ctypes.c_int),
         ("has_order", ctypes.c_bool),
         ("order", ctypes.c_int64),
         ("character_set", ctypes.c_int),
-        ("target", ctypes.c_uint64 * 2),  # tells the object of a hard link from the others in the file
+        ("address", ctypes.c_uint64),
     )
 
 
-class _GroupInfo(ctypes.Structure):
-    _fields_ = (
-        ("storage", ctypes.c_int),
-        ("links", ctypes.c_uint64),
-        ("last_order", ctypes.c_int64),
-        ("mounted", ctypes.c_bool),
-    )
+_Visit = ctypes.PYFUNCTYPE(ctypes.c_int, _Id, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_void_p)
 
 
 class _UncheckedError(Exception):
@@ -66,25 +63,20 @@ class Hdf5Library:
     def __init__(self, library: ctypes.PyDLL) -> None:
         """``library`` keeps Python's lock during a call: STIR may use the same library in another thread, and most
         builds of it allow only one at a time. Raises ``AttributeError`` for a library without these functions."""
-        place = (_Id, ctypes.c_char_p, ctypes.c_int, ctypes.c_int, ctypes.c_uint64)
+        number, address = ctypes.POINTER(ctypes.c_uint), ctypes.c_void_p
+        visit = (_Id, ctypes.c_int, ctypes.c_int, address, _Visit, address)
         try:
-            self._link_info = _function(
-                library, "H5Lget_info_by_idx1", ctypes.c_int, *place, ctypes.POINTER(_LinkInfo), _Id
-            )
+            self._visit_links = _function(library, "H5Literate1", ctypes.c_int, *visit)
         # guardlint: ignore[exceptions/no-silent-fallback] before 1.12 it has its first name
         except AttributeError:
-            self._link_info = _function(
-                library, "H5Lget_info_by_idx", ctypes.c_int, *place, ctypes.POINTER(_LinkInfo), _Id
-            )
-        number, address = ctypes.POINTER(ctypes.c_uint), ctypes.c_void_p
-        self._open_by_index = _function(library, "H5Oopen_by_idx", _Id, *place, _Id)
+            self._visit_links = _function(library, "H5Literate", ctypes.c_int, *visit)
+        self._open_at = _function(library, "H5Oopen_by_addr", _Id, _Id, ctypes.c_uint64)
         self._version = _function(library, "H5get_libversion", ctypes.c_int, number, number, number)
         self._open_file = _function(library, "H5Fopen", _Id, ctypes.c_char_p, ctypes.c_uint, _Id)
         self._close_file = _function(library, "H5Fclose", ctypes.c_int, _Id)
         self._open_object = _function(library, "H5Oopen", _Id, _Id, ctypes.c_char_p, _Id)
         self._close_object = _function(library, "H5Oclose", ctypes.c_int, _Id)
         self._type = _function(library, "H5Iget_type", ctypes.c_int, _Id)
-        self._group_info = _function(library, "H5Gget_info", ctypes.c_int, _Id, ctypes.POINTER(_GroupInfo))
         self._properties = _function(library, "H5Dget_create_plist", _Id, _Id)
         self._close_properties = _function(library, "H5Pclose", ctypes.c_int, _Id)
         self._external_files = _function(library, "H5Pget_external_count", ctypes.c_int, _Id)
@@ -105,7 +97,7 @@ class Hdf5Library:
             return self._has_reference(file)
 
     def _has_reference(self, file: int) -> bool:
-        seen: set[tuple[int, ...]] = set()  # objects can be linked from several places, also from within themselves
+        seen: set[int] = set()  # objects can be linked from several places, also from within themselves
         waiting = [_checked(self._open_object(file, b"/", _DEFAULT))]
         try:
             while waiting:
@@ -115,24 +107,32 @@ class Hdf5Library:
                         return True
                     if kind not in (_GROUP, _DATATYPE, _DATASET):
                         raise _UncheckedError
-                    if kind != _GROUP:
-                        continue
-                    group = _GroupInfo()
-                    _checked(self._group_info(found, ctypes.byref(group)))
-                    for index in range(group.links):
-                        place = (found, b".", _BY_NAME, _INCREASING, index)
-                        link = _LinkInfo()
-                        _checked(self._link_info(*place, ctypes.byref(link), _DEFAULT))
-                        if link.type not in (_HARD_LINK, _SOFT_LINK):
-                            return True
-                        target = tuple(link.target)
-                        if link.type == _HARD_LINK and target not in seen:
-                            seen.add(target)
-                            waiting.append(_checked(self._open_by_index(*place, _DEFAULT)))
+                    links = self._links(found) if kind == _GROUP else []
+                    if any(link not in (_HARD_LINK, _SOFT_LINK) for link, _ in links):
+                        return True
+                    for address in {address for link, address in links if link == _HARD_LINK} - seen:
+                        seen.add(address)
+                        waiting.append(_checked(self._open_at(file, address)))
             return False
         finally:
             for left in waiting:
                 self._close_object(left)
+
+    def _links(self, group: int) -> list[tuple[int, int]]:
+        """The type of every link in the group, and the address of what it links to."""
+        links: list[tuple[int, int]] = []
+
+        def visit(_group: int, _name: bytes, info: int, _data: int | None) -> int:
+            try:
+                link = _LinkInfo.from_address(info)
+                links.append((link.type, link.address))
+            # guardlint: ignore[exceptions/no-silent-fallback] the -1 ends the visit, and the file is refused
+            except BaseException:  # noqa: BLE001 - it cannot pass through HDF5, and would be lost
+                return -1
+            return 0
+
+        _checked(self._visit_links(group, _BY_NAME, _AS_STORED, None, _Visit(visit), None))
+        return links
 
     def _is_elsewhere(self, dataset: int) -> bool:
         with _closing(self._properties(dataset), self._close_properties) as properties:
@@ -213,10 +213,15 @@ def _is_hdf5(path: Path) -> bool:
 def refuse_references(filename: str) -> None:
     """Raises ``UnreadableDataFileError`` on Windows for an HDF5 file that refers to another file, or that cannot be
     checked for that. This must come before STIR opens the file, and after STIR was imported."""
-    path = Path(filename)
-    if not _WINDOWS or not path.is_file() or not _is_hdf5(path):
+    if not _WINDOWS:
         return
-    name = path.name.encode("utf-8", "replace").decode("utf-8")
+    for name in dict.fromkeys((filename, filename.partition(",")[0])):  # STIR opens the part before a comma
+        path = Path(name)
+        if path.is_file() and _is_hdf5(path):
+            _refuse_references(name, path.name.encode("utf-8", "replace").decode("utf-8"))
+
+
+def _refuse_references(filename: str, name: str) -> None:
     try:
         libraries = _loaded_libraries()
         if not libraries:
@@ -225,8 +230,8 @@ def refuse_references(filename: str) -> None:
     except (_UncheckedError, AttributeError) as exc:
         raise UnreadableDataFileError(
             f"{name} could not be checked for references to other files, which may be on another computer, so it was not "
-            "opened. It may be damaged, or this STIR was built with an HDF5 library that the viewer cannot use for this. "
-            "STIR from conda-forge can be used",
+            "opened. The file may be damaged, or this STIR has no HDF5 library that the viewer can use for this. STIR "
+            "from conda-forge has one",
             "The file could not be checked for references to other files.",
         ) from exc
     if refers:

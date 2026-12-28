@@ -75,6 +75,11 @@ def test_a_file_that_hdf5_does_not_know_is_left_to_stir(tmp_path: Path, library:
     hdf5_links.refuse_references(write(tmp_path, start))
 
 
+def test_the_file_that_stir_finds_before_a_comma_is_checked(tmp_path: Path, library: FakeLibrary):
+    with pytest.raises(UnreadableDataFileError):
+        hdf5_links.refuse_references(f"{write(tmp_path)},1")
+
+
 def test_a_missing_file_is_left_to_stir(tmp_path: Path, library: FakeLibrary):
     hdf5_links.refuse_references(str(tmp_path / "missing.rdf"))
 

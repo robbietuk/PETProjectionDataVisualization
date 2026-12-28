@@ -2,6 +2,7 @@
 """Write HDF5 files with the library that STIR brings along, as the tests have no h5py."""
 
 import ctypes
+import struct
 import sys
 from pathlib import Path
 from typing import Self
@@ -31,12 +32,15 @@ def library() -> ctypes.PyDLL:
 class Hdf5Writer:
     """A new file, open for writing until the end of the ``with`` block."""
 
-    def __init__(self, path: Path, user_block: int = 0) -> None:
+    def __init__(self, path: Path, user_block: int = 0, new_format: bool = False) -> None:
         self._lib = library()
         self._call("H5open")
         creation = self._call("H5Pcreate", self._constant("H5P_CLS_FILE_CREATE_ID_g"))
         self._call("H5Pset_userblock", creation, ctypes.c_uint64(user_block))
-        self._file = self._call("H5Fcreate", str(path).encode(), ctypes.c_uint(2), creation, _ID(0))
+        access = self._call("H5Pcreate", self._constant("H5P_CLS_FILE_ACCESS_ID_g"))
+        if new_format:  # of HDF5 1.8 to 1.10
+            self._call("H5Pset_libver_bounds", access, 1, 2)
+        self._file = self._call("H5Fcreate", str(path).encode(), ctypes.c_uint(2), creation, access)
         self._parents = self._call("H5Pcreate", self._constant("H5P_CLS_LINK_CREATE_ID_g"))
         self._call("H5Pset_create_intermediate_group", self._parents, ctypes.c_uint(1))
 
@@ -97,6 +101,40 @@ class Hdf5Writer:
 
     def soft_link(self, name: str, target: str) -> None:
         self._call("H5Lcreate_soft", target.encode(), self._file, name.encode(), self._parents, _ID(0))
+
+
+def _checksum(data: bytes | bytearray) -> int:
+    """Bob Jenkins' lookup3 (public domain), which HDF5 uses for its own records."""
+
+    def turned(value: int, by: int) -> int:
+        return (value << by | value >> (32 - by)) & 0xFFFFFFFF
+
+    a = b = c = (0xDEADBEEF + len(data)) & 0xFFFFFFFF
+    blocks = [data[start : start + 12].ljust(12, b"\0") for start in range(0, len(data), 12)]
+    for number, block in enumerate(blocks, 1):
+        a, b, c = ((old + new) & 0xFFFFFFFF for old, new in zip((a, b, c), struct.unpack("<3I", block), strict=True))
+        if number < len(blocks):
+            for by in (4, 6, 8, 16, 19, 4):
+                a = ((a - c) & 0xFFFFFFFF) ^ turned(c, by)
+                c = (c + b) & 0xFFFFFFFF
+                a, b, c = b, c, a
+    for by in (14, 11, 25, 16, 4, 14, 24):
+        c = ((c ^ b) - turned(b, by)) & 0xFFFFFFFF
+        a, b, c = b, c, a
+    return b
+
+
+def change_link_counts(path: Path, count: int) -> int:
+    """Make every large group of the new format state another number of links. Returns how many there are."""
+    data, found, start = bytearray(path.read_bytes()), 0, -1
+    while (start := data.find(b"BTHD", start + 1)) >= 0:
+        assert struct.unpack_from("<I", data, start + 34)[0] == _checksum(data[start : start + 34])
+        if data[start + 5] == 5:  # links by name
+            struct.pack_into("<Q", data, start + 26, count)
+            struct.pack_into("<I", data, start + 34, _checksum(data[start : start + 34]))
+            found += 1
+    path.write_bytes(data)
+    return found
 
 
 def write_ge_sinograms(file: Hdf5Writer) -> None:
