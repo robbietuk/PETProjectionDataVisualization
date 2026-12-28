@@ -1,7 +1,9 @@
-# Triage agent. Reads each new issue and posts a summary, a classification and a proposed plan.
+# Triage agent. Reads the owner's new issues, and anyone else's when the owner comments `/triage`, and posts a
+# summary, a classification and a proposed plan.
 # A maintainer then replies `/approve` (agent-implement.yml builds it) or asks for changes.
 #
-# Anyone can open an issue on this public repository, so the agent here is locked down:
+# Anyone can open an issue on this public repository, but only the owner starts an agent on it, and this one is
+# locked down:
 # - it gets no write tools at all: it can only read the checkout and two JSON files this job prepares;
 # - its answer is structured JSON, and a plain script in this workflow posts the comment and sets labels;
 # - the only token it runs with is this job's GITHUB_TOKEN (contents: read, issues: write).
@@ -26,19 +28,18 @@ permissions:
 jobs:
   triage:
     name: "agent: triage"
-    # - a new or reopened issue (not from a bot);
-    # - `/triage` from a maintainer on an issue (not a pull request);
-    # - the issue author replying while the triage agent is waiting for information.
+    # - a new or reopened issue of the repository owner;
+    # - `/triage` from the owner on any issue (not a pull request);
+    # - the owner replying on their own issue while the triage agent is waiting for information.
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'issues' && !endsWith(github.event.issue.user.login, '[bot]')) ||
+      github.actor == github.repository_owner && github.triggering_actor == github.repository_owner &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'issues' && github.event.issue.user.login == github.repository_owner) ||
       (github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
-        !endsWith(github.event.comment.user.login, '[bot]') &&
-        ((startsWith(github.event.comment.body, '/triage') &&
-          contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)) ||
-         (github.event.comment.user.login == github.event.issue.user.login &&
+        (startsWith(github.event.comment.body, '/triage') ||
+         (github.event.issue.user.login == github.repository_owner &&
           !startsWith(github.event.comment.body, '/') &&
-          contains(github.event.issue.labels.*.name, 'agent:needs-info'))))
+          contains(github.event.issue.labels.*.name, 'agent:needs-info')))))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     concurrency:
@@ -70,8 +71,8 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           github_token: ${{ github.token }}
-          # issue authors do not need write access; this is why the agent has no write tools
-          allowed_non_write_users: "*"
+          # with this set, the action keeps the token out of .git/config, which the agent could read
+          allowed_bots: claude
           prompt: |
             You are the triage agent for the GitHub repository ${{ github.repository }}.
             Read CLAUDE.md first: it describes the project, its layers and its rules.
@@ -95,8 +96,10 @@ jobs:
           claude_args: |
             --model ${{ vars.AGENT_TRIAGE_MODEL || 'claude-sonnet-5-5' }}
             --max-turns 30
+            --permission-mode dontAsk
+            --tools "Read,Glob,Grep"
             --allowedTools "Read(./**)"
-            --disallowedTools "Read(//proc/**),Read(//sys/**)"
+            --disallowedTools "Read(./.git/**),Read(//proc/**),Read(//sys/**)"
             --json-schema '{"type":"object","additionalProperties":false,"required":["kind","summary","analysis","plan","acceptance_criteria","questions","size","ready","duplicate_of"],"properties":{"kind":{"type":"string","enum":["bug","feature","docs","question","other"]},"summary":{"type":"string","description":"2 to 4 sentences: what is asked and why"},"analysis":{"type":"string","description":"What the code does today and where the change belongs, with file paths"},"plan":{"type":"array","items":{"type":"string"}},"acceptance_criteria":{"type":"array","items":{"type":"string"}},"questions":{"type":"array","items":{"type":"string"}},"size":{"type":"string","enum":["small","medium","large"]},"ready":{"type":"boolean"},"duplicate_of":{"type":"integer"}}}'
 
       - name: Post the triage and set labels
@@ -111,18 +114,25 @@ jobs:
             const t = JSON.parse(process.env.OUT || '{}');
             // the text comes from a model that read public input: never let it @-mention anyone
             // and redact anything that looks like a credential, and cap the length
-            const safe = (s) => String(s ?? '').slice(0, 4000)
+            // Other people's issues, comments and titles can talk the model into text that a comment hides (HTML
+            // comments, link titles, invisible characters), and the implement agent would read it. So the
+            // maintainer, who approves the plan, sees it as plain text.
+            const safe = (s) => String(s ?? '').replace(/[\p{Cf}\p{Variation_Selector}]/gu, '').slice(0, 4000)
               .replace(/(sk-ant-[\w-]+|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,})/g, '[redacted]')
               .replace(/@(?=[A-Za-z0-9-])/g, '@\u200b');
+            const block = (s) => {
+              const fence = '`'.repeat(Math.max(2, ...(s.match(/`+/g) ?? []).map(x => x.length)) + 1);
+              return `${fence}text\n${s.replace(/(.{1,100})(?:\s+|$)|(.{100})/g, '$1$2\n').trim()}\n${fence}`;   // wrapped
+            };
             const list = (xs, bullet) => xs.slice(0, 20).map((x, i) => `${bullet === '1.' ? `${i + 1}.` : bullet} ${safe(x)}`).join('\n');
             const marker = '<!-- agent-triage -->';
             const run = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
             let body = `${marker}\n### Agent triage\n\n`;
             body += `**Type:** ${t.kind} · **Size:** ${t.size} · **Ready to implement:** ${t.ready ? 'yes' : 'no, questions below'}\n\n`;
-            body += `**Summary**\n\n${safe(t.summary)}\n\n**What I found**\n\n${safe(t.analysis)}\n\n`;
-            if (t.plan?.length) body += `**Proposed plan**\n\n${list(t.plan, '1.')}\n\n`;
-            if (t.acceptance_criteria?.length) body += `**Acceptance criteria**\n\n${list(t.acceptance_criteria, '- [ ]')}\n\n`;
-            if (t.questions?.length) body += `**Questions**\n\n${list(t.questions, '-')}\n\n`;
+            body += `**Summary**\n\n${block(safe(t.summary))}\n\n**What I found**\n\n${block(safe(t.analysis))}\n\n`;
+            if (t.plan?.length) body += `**Proposed plan**\n\n${block(list(t.plan, '1.'))}\n\n`;
+            if (t.acceptance_criteria?.length) body += `**Acceptance criteria**\n\n${block(list(t.acceptance_criteria, '- [ ]'))}\n\n`;
+            if (t.questions?.length) body += `**Questions**\n\n${block(list(t.questions, '-'))}\n\n`;
             if (t.duplicate_of > 0) body += `**Possible duplicate of** #${t.duplicate_of}\n\n`;
             body += `---\n<sub>Maintainers: reply \`/approve\` to have the implement agent build this plan and open a pull request; `;
             body += `text after \`/approve\` is passed to it as extra instructions. \`/triage\` runs triage again. [Run log](${run})</sub>`;

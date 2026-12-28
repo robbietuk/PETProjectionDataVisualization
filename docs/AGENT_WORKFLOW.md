@@ -1,13 +1,13 @@
 # Agent workflow: issue → plan → approval → pull request → review → merge
 
 Claude agents run in GitHub Actions on this repository. They triage issues, build what the maintainer
-approves, review every pull request, and fix what the review finds. **Only the maintainer merges.**
+approves, review the maintainer's pull requests, and fix what the review finds. **Only the maintainer merges.**
 The rules every agent follows are in [CLAUDE.md](../CLAUDE.md).
 
 ```mermaid
 flowchart LR
     A[Issue opened] --> T[Triage agent<br/>summary + plan]
-    T -->|questions| Q[agent:needs-info] -->|author replies| T
+    T -->|questions| Q[agent:needs-info] -->|owner replies| T
     T --> M{Maintainer}
     M -->|/approve + notes| I[Implement agent<br/>branch agent/issue-N]
     I --> P[Pull request]
@@ -22,22 +22,22 @@ flowchart LR
 
 | Workflow | Agent | Starts on | Can write |
 | --- | --- | --- | --- |
-| [`agent-triage.yml`](../.github/workflows/agent-triage.yml) | Triage | a new or reopened issue; `/triage`; the author replying while `agent:needs-info` | nothing. It returns JSON; the workflow posts one "Agent triage" comment and labels |
+| [`agent-triage.yml`](../.github/workflows/agent-triage.yml) | Triage | a new or reopened issue of the owner, or the owner's reply on it while `agent:needs-info`; `/triage` on anyone's issue | nothing. It returns JSON; the workflow posts one "Agent triage" comment and labels |
 | [`agent-implement.yml`](../.github/workflows/agent-implement.yml) | Implement | `/approve` on an issue, the label `agent:approved`, or a manual run | the branch `agent/issue-N`, the pull request, comments |
-| [`agent-pr.yml`](../.github/workflows/agent-pr.yml) | Review | CI finishing on a non-draft pull request from this repository; `/review` | nothing. The workflow posts the findings as inline comments, one "Agent review" comment, a label and the `agent/review` status |
+| [`agent-pr.yml`](../.github/workflows/agent-pr.yml) | Review | CI finishing on a non-draft pull request of the owner or this repository's own bots; `/review` on anyone's | nothing. The workflow posts the findings as inline comments, one "Agent review" comment, a label and the `agent/review` status |
 | [`agent-pr.yml`](../.github/workflows/agent-pr.yml) | Fix | a review that asks for changes on an `agent/` branch or a pull request labelled `agent:autofix`; `/fix` | that pull request's branch, comments |
 | [`agent-readme.yml`](../.github/workflows/agent-readme.yml) | README | a release published from `main` (not a pre-release); a manual run | the branch `docs/readme-<version>`, a pull request that corrects `README.md` and `docs/`. No pull request if nothing is out of date |
-| [`claude.yml`](../.github/workflows/claude.yml) | On demand | `@claude` in a comment or review | a `claude/...` branch, or the pull request's branch |
+| [`claude.yml`](../.github/workflows/claude.yml) | On demand | `@claude` in the owner's comment or review, on an issue or pull request of the owner or the bots | a `claude/...` branch, or the pull request's branch |
 
-### Commands (owner, members and collaborators only)
+### Commands (the repository owner only)
 
 | Where | Comment | Effect |
 | --- | --- | --- |
 | Issue | `/approve` *optional notes* | The implement agent builds the triage plan. Notes override the plan |
 | Issue | `/triage` | Triage again, for example after the issue was edited |
 | Pull request | `/review` *optional notes* | Review the current head commit again |
-| Pull request | `/fix` *optional notes* | Fix the latest review's findings, on any pull request from this repository and past the round limit |
-| Anywhere | `@claude` *request* | Ask a question or for a change |
+| Pull request | `/fix` *optional notes* | Fix the latest review's findings, on a pull request of the owner or the bots, past the round limit too |
+| The owner's issues and pull requests | `@claude` *request* | Ask a question or for a change |
 
 Every agent can also be started from the Actions tab (**Run workflow**) or from a terminal, which is
 how a local or cloud Claude Code session hands work to them:
@@ -63,7 +63,13 @@ passed. The workflow, not the model, makes this call: failing CI or a blocking f
 - the "Agent review" comment says so.
 
 The maintainer merges with a merge commit. Each new push starts CI and the review again and replaces
-the status. A review that a push overtakes is not published.
+the status, except on someone else's, where you ask for each review. A review that a push overtakes is not published.
+
+### Other people's issues and pull requests
+
+No agent starts on them by itself. Read them first, then comment `/triage` on an issue or `/review` on a pull
+request. The review is advice (see the security model). To have the agents work on such a change, approve the plan of
+an issue with `/approve`.
 
 ### Labels
 
@@ -90,10 +96,10 @@ in [CLAUDE.md](../CLAUDE.md#agent-labels). `scripts/agent_labels.sh` creates the
 3. **Create the labels:** `scripts/agent_labels.sh`.
 4. **Protect `main` and the release tags** (Settings › Rules › Rulesets), with no bypass for the
    Claude app:
-   - `main`: require a pull request, require `agent/review` (from GitHub Actions) and the checks of the **tests**,
-     **build** and **pre-commit** workflows, block force-pushes and deletion. Do not require those of **real STIR** and
-     **app**: they skip some pull requests, which would then wait for them for ever;
-   - tags `v*`: restrict creation, update and deletion to yourself, because a tag publishes a release.
+   - `main`: require a pull request and the checks of the **tests**, **build** and **pre-commit** workflows, block
+     force-pushes and deletion. Don't require `agent/review`: it is never green on someone else's pull request. Don't require the checks
+     of **real STIR** and **app** either: they skip some pull requests, which would then wait for them for ever;
+   - tags `v*`: restrict update and deletion. Creation has to stay open, because `release.yml` makes the tag.
 
    This is what stops an agent from merging, pushing to `main` or releasing, whatever it is told.
 
@@ -109,27 +115,42 @@ the default branch's copy. So a pull request cannot change what the agents may d
 
 This is a public repository, so anyone can open an issue or a pull request.
 
-- **Triage** reads text from anyone. It can only read files in the checkout (not `/proc`), has no write
+The danger is prompt injection: text in an issue, a pull request, a file or a log that talks an agent into something.
+No filter finds all of it, so the rule is that an agent never has other people's text together with commands or a
+token that can push.
+
+- **Only the repository owner starts an agent.** Nobody else's issue, comment or pull request starts one. By
+  themselves, agents start only on the owner's own issues and pull requests, on those of the agents and of this
+  repository's workflows, and after a release.
+- **Triage** can read text from anyone, once the owner asks. It can only read files in the checkout, has no write
   tools, and runs with only this job's `GITHUB_TOKEN` (`contents: read`, `issues: write`). A script
-  posts its JSON answer, capped in length, with @-mentions defused and anything that looks like a token
-  redacted. Every new issue costs one triage run.
-- **Nothing is built without the maintainer.** The implement agent starts only on `/approve` or the
-  `agent:approved` label from someone with write access. Read the triage plan before approving: the
-  agent follows it.
-- **Agents never read comments from the public.** The workflows hand the implement, review and fix
-  agents a file with the plan that the triage *workflow* posted, the pull request description, and
-  the comments of the maintainers and the agents only. A stranger cannot post a fake plan or talk the
-  review into approving. `@claude` sees only the owner's and the agents' comments.
+  posts its JSON answer, capped in length, with @-mentions defused, anything that looks like a token
+  redacted. The plan is posted as plain text, so that nothing in it is hidden from you.
+- **Nothing is built without the maintainer.** The implement agent starts only on the owner's `/approve` or
+  `agent:approved` label. Read the triage plan before approving: the agent follows it. It does not get the text of an
+  issue that someone else wrote, only the plan and your comments.
+- **Give write access only to people you would trust with the Claude credential.** Someone who can push can read the
+  repository's secrets with a workflow of their own, edit other people's comments, and push to an agent's branch.
+  None of the rules here holds against that. Before `/review`, `/fix` or `/approve`, check that nobody else pushed there.
+- **Agents that can run commands never read text from the public.** The workflows hand the implement and fix
+  agents a file with the plan or the review that a *workflow* posted, and the comments of the owner and the agents
+  only. `@claude` refuses issues and pull requests that someone else opened.
 - **The jobs' own tokens are read-only where an agent runs code.** The Claude GitHub App's short-lived
   token does all pushing and pull request work; the job's `GITHUB_TOKEN` (also visible to the agent)
   can at most comment and label.
-- **Fork pull requests** get no secrets on the `pull_request` event, so they are not reviewed
-  automatically. `/review` reviews them with the fork's files outside the checkout, stripped of agent
-  configuration (`CLAUDE.md`, `.claude/`), read-only. The fix agent and `@claude` never run on them.
+- **Someone else's pull request**, from a fork or not (Dependabot's too), is reviewed only on the owner's `/review`
+  or manual run. Its files go outside the checkout, stripped of agent configuration (`CLAUDE.md`, `.claude/`), and
+  the review agent can only read them. That step alone sets `allow_fork_prs`, without which the Claude action skips
+  forks. The fix agent and `@claude` refuse it. Look at the change before you press **Approve workflows to run**, and
+  do that before `/review`: CI that still waits counts as not passed.
+- **That review is advice.** The author can write text that misleads the model, decides what their CI runs, and can
+  push again without starting a new review. So the workflow leaves `agent/review` pending at best and never sets
+  `agent:ready-to-merge`. Their green checks prove nothing if they change workflows. What counts for all this is who
+  opened a pull request, not who wrote its commits: don't open one yourself for someone else's branch.
 - **Pull requests that change the agent workflows** are reviewed by `main`'s copy of them, so the change
   itself is not in use yet. A draft made ready after CI has finished is the exception: the Claude action refuses
   to run a changed copy, and the review says so. Look at all of those by hand as well.
-- **The review agent can only read files**, in the checkout and, for a fork, in the copy of its files. It has no
+- **The review agent can only read files**, in the checkout and, for someone else's pull request, in the copy of its files. It has no
   shell, because even `git log` can write files (`--output=.git/config`), and git runs commands that its
   configuration names. The workflow writes the change, its commits and the logs of failed CI to files for it,
   and redacts anything that looks like a token from the review it posts.
@@ -142,8 +163,7 @@ This is a public repository, so anyone can open an issue or a pull request.
 - **Tool lists are a guard rail, not a sandbox.** The implement and fix agents run the project's tests,
   so they execute the code they write. Their limits are the token's scope, branch protection and your
   approval of the plan.
-- Comments from anyone other than the maintainer or a collaborator are data, not instructions, for
-  every agent (CLAUDE.md).
+- Comments from anyone other than the maintainer are data, not instructions, for every agent (CLAUDE.md).
 
 ## Costs and limits
 
