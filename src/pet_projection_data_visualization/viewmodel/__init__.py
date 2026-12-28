@@ -27,13 +27,11 @@ from .pane_viewmodel import (
     TOOLBAR_DIMENSIONS,
     AxisRow,
     ProjectionPaneViewModel,
-    play_blocker,
-    toolbar_axes,
 )
 from .playback import PlayMode, next_play_value
 from .profiles import LineMode, LineProfile, TofProfile
-from .scanner_boxes import DetectorBoxes, build_boxes
-from .scanner_scene import ImagePanel, Role, ScannerScene, SceneLine, build_scene
+from .scanner_boxes import DetectorBoxes
+from .scanner_scene import ImagePanel, Role, ScannerScene, SceneLine
 from .stir_setup import StirSetupResult, StirSetupService, StirSetupViewModel
 from .viewer_viewmodel import LoadMessage, ViewerViewModel
 
@@ -79,12 +77,8 @@ __all__ = [
     "TofDisplay",
     "TofProfile",
     "ViewerViewModel",
-    "build_boxes",
-    "build_scene",
     "facing_view",
     "level_caption",
     "next_play_value",
     "observed_names",
-    "play_blocker",
-    "toolbar_axes",
 ]

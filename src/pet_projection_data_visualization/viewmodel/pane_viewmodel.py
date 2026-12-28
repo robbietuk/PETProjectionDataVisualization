@@ -248,6 +248,16 @@ class ProjectionPaneViewModel(ObservableObject):
         return self.image if shown else None
 
     @property
+    def tof_plot_shown(self) -> bool:
+        """Whether the TOF profile has a place on screen: only for TOF data, while the user has it switched on."""
+        return self.tof_available and self.show_tof_profile
+
+    @property
+    def frozen_off_image(self) -> bool:
+        """Whether there is no line profile although the profiles are frozen: their LOR is not on this image."""
+        return self.frozen_at is not None and self.line_profile is None
+
+    @property
     def view_angle(self) -> float | None:
         """The angle phi of the view on screen, in radians; None without one, or without a 3D view."""
         current = self._current()
