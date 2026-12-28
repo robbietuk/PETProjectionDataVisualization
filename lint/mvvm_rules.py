@@ -53,7 +53,9 @@ _NUMPY = frozenset(
 )
 _MAY_IMPORT = {
     "model": _PURE | _NUMPY,
-    "view model": _PURE | _NUMPY | {"json", "os", "os.path", "pathlib"},  # for paths, and for text it is given
+    "view model": _PURE
+    | _NUMPY
+    | {"json", "os", "os.path", "pathlib", "urllib.parse"},  # for paths, and for text it is given
     "view": _PURE
     | _NUMPY
     | {"PySide6.QtCore", "PySide6.QtGui", "PySide6.QtWidgets", "pyqtgraph", "pyqtgraph.exporters"}
@@ -98,6 +100,8 @@ _NUMPY_FILES = [
     "fromfile",
     "fromregex",
     "genfromtxt",
+    "lib.format.open_memmap",
+    "lib.npyio.DataSource",
     "load",
     "loadtxt",
     "memmap",
@@ -112,6 +116,7 @@ _READS_FILES = [
     "builtins.__import__",
     "builtins.input",
     "builtins.open",
+    "contextlib.chdir",
     "logging.FileHandler",
     "logging.basicConfig",
     *(f"pathlib.Path.{name}" for name in _PATH_METHODS),
@@ -345,8 +350,12 @@ def only_listed_imports_in_model(file: File) -> Iterator[tuple[ast.AST, str]]:
         "import scipy",
         "import time",
         "from urllib.request import urlopen",
+        "from urllib import request",
     ],
-    good=["import json, os\nimport os.path\nfrom os import path\nfrom pathlib import Path\nimport numpy as np"],
+    good=[
+        "from urllib.parse import unquote\nfrom urllib import parse",
+        "import json, os\nimport os.path\nfrom os import path\nfrom pathlib import Path\nimport numpy as np",
+    ],
 )
 def only_listed_imports_in_viewmodel(file: File) -> Iterator[tuple[ast.AST, str]]:
     """Bans every import in the view model but a list of modules that only calculate."""
@@ -620,6 +629,9 @@ def no_io_in_view(file: File) -> Iterator[tuple[Use | ast.AST, str]]:
         "import os.path\nos.path.getsize('a')",
         "from os import path\npath.exists('a')",
         "import numpy as np\nnp.loadtxt('a')",
+        "import numpy as np\nnp.lib.format.open_memmap('a', mode='w+')",
+        "import numpy as np\nnp.lib.npyio.DataSource()",
+        "import contextlib\ncontextlib.chdir('a')",
         "import logging\nlogging.basicConfig(filename='a')",
         "__import__('subprocess')",
         "import sys\nsys.version_info",

@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-import gc
+import gc  # guardlint: ignore[python/only-listed-imports-in-view] pauses the garbage collector around a call of Qt that it can crash
 
 from PySide6 import QtCore, QtWidgets
 
