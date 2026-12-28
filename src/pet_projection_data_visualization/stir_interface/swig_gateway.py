@@ -33,6 +33,7 @@ import numpy.typing as npt
 
 from ..model.file_types import FILE_CHANGED
 from ..model.geometry import GeometryNote, ScannerGeometry
+from ..model.header import HeaderMismatchError
 from ..model.stir_setup import StirInUse
 from .gateway import ProjDataLayout, StirNotFoundError
 from .import_mark import import_marked
@@ -682,7 +683,13 @@ class SwigStirGateway:
 
     def open(self, filename: str) -> SwigProjData:
         name = os.fspath(filename)
-        watch = _try(lambda: FileWatch(name))  # before STIR reads the header
+        try:
+            watch = FileWatch(name)  # before STIR reads the header
+        except HeaderMismatchError:  # the header is not the one of the first check
+            raise
+        # guardlint: ignore[exceptions/no-silent-fallback] STIR says what is wrong with the file
+        except (OSError, ValueError):
+            watch = None
         console = ConsoleOutput()
         try:
             with capture_console(console):

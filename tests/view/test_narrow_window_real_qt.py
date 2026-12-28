@@ -12,7 +12,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6 import QtCore, QtTest, QtWidgets
 
+from fakes import FakeGateway
 from pet_projection_data_visualization.sources import make_demo_source
+from pet_projection_data_visualization.stir_interface import open_stir_source
 from pet_projection_data_visualization.view.pane import PLOT_COLUMN_WIDTH
 from pet_projection_data_visualization.view.window import ViewerWindow
 from pet_projection_data_visualization.viewmodel import ViewerViewModel
@@ -192,3 +194,17 @@ def test_long_labels_above_the_image_do_not_widen_the_window(win: ViewerWindow, 
     assert by_text[levels].is_elided() and by_text[levels].toolTip()
     _resize(app, win, WIDE)
     assert not any(label.is_elided() for label in by_text.values())
+
+
+def test_the_heading_shows_the_name_of_a_stir_file_in_a_long_folder(app: QtWidgets.QApplication):
+    """The path was shown instead, without its end, so that files of one folder had the same heading (#440)."""
+    window = ViewerWindow(ViewerViewModel(lambda obj: open_stir_source(obj, gateway=FakeGateway())))
+    path = "/archive/" + "reconstruction/" * 8 + "scan_a.hs"
+    window.vm.load(path)
+    window.show()
+    _resize(app, window, HALF_SCREEN)
+    heading = window.pane.title_label
+    assert heading.text() == "scan_a.hs" and not heading.is_elided() and heading.toolTip() == path
+    window.close()
+    window.deleteLater()
+    QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)

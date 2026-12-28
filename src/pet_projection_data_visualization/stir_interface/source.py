@@ -7,6 +7,7 @@ from __future__ import annotations
 import logging
 import os
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import numpy.typing as npt
@@ -91,7 +92,7 @@ def open_stir_source(
             raise
         raise why from exc
     refuse_ge_tof(source.info, filename)
-    source.info = replace(source.info, stir=gateway.stir_in_use)
+    source.info = replace(source.info, name=Path(filename).name or filename, path=filename, stir=gateway.stir_in_use)
     if header is not None:  # first: too large a size may also be a mistake in the header
         source.info = replace(source.info, header=header.check(source.info.total_bins))
     refuse_too_large_tof(source.info, gateway.stir_version)
