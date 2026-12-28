@@ -9,7 +9,6 @@ input to the view model and shows its state; testing, saving and restarting happ
 from __future__ import annotations
 
 import html
-from collections.abc import Callable
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -69,13 +68,13 @@ class StirSetupDialog(QtWidgets.QDialog):
         buttons.addButton(self.save_button, QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole)
         self.cancel_button = buttons.addButton(QtWidgets.QDialogButtonBox.StandardButton.Cancel)
         # clicked, not the box's accepted/rejected: Save closes the window only when it worked
-        self.test_button.clicked.connect(lambda: self._start(self.test_button, setup.test))
-        self.save_button.clicked.connect(lambda: self._start(self.save_button, setup.save))
+        self.test_button.clicked.connect(setup.test)
+        self.save_button.clicked.connect(self._save)
         self.cancel_button.clicked.connect(self.reject)
         layout.addWidget(buttons)
         self.save_button.setDefault(True)  # Enter saves, not Browse; only a button already in the window can be it
 
-        self._focus_after_test: QtWidgets.QPushButton | None = None
+        self._focus_after_test: QtWidgets.QWidget | None = None
         self._poll_timer = QtCore.QTimer(self)
         self._poll_timer.setInterval(_POLL_MS)
         self._poll_timer.timeout.connect(self._poll)
@@ -110,13 +109,8 @@ class StirSetupDialog(QtWidgets.QDialog):
         if folder:
             self.setup.set_path(folder)
 
-    def _start(self, button: QtWidgets.QPushButton, command: Callable[[], None]) -> None:
-        if self.focusWidget() is button:
-            # The button is disabled during the test. Qt would give the focus to Cancel, where a second press of
-            # Space or Enter would stop the test
-            self._focus_after_test = button
-            self.result_label.setFocus()
-        command()
+    def _save(self) -> None:
+        self.setup.save()
         self._close_if_saved()
 
     def _poll(self) -> None:
@@ -129,6 +123,11 @@ class StirSetupDialog(QtWidgets.QDialog):
 
     def _paint_buttons(self) -> None:
         testing = self.setup.testing
+        if testing and self.focusWidget() in (self.test_button, self.save_button):
+            # Qt would give the focus of the button, once disabled, to Cancel, where a second press of Space or
+            # Enter would stop the test
+            self._focus_after_test = self.focusWidget()
+            self.result_label.setFocus()
         self.test_button.setEnabled(not testing)
         self.browse_button.setEnabled(not testing)  # its window would stay open over one that a Save closes
         self.save_button.setEnabled(not testing and self.setup.saved_path is None)

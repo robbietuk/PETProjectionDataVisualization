@@ -33,7 +33,8 @@ def quick(monkeypatch: pytest.MonkeyPatch):
 
 def wait_for_start(install: Path) -> None:
     end = time.monotonic() + 30
-    while not (install / "notes").exists():
+    notes = install / "notes"
+    while not (notes.exists() and notes.read_text(encoding="utf-8")):
         assert time.monotonic() < end, "the test import did not start"
         time.sleep(0.01)
 

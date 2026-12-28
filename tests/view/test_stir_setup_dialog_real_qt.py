@@ -214,6 +214,34 @@ def test_save_with_a_good_path_closes_the_window(dialog: DialogAndService):
     assert not d.save_button.isEnabled()
 
 
+def test_save_after_a_good_test_closes_the_window(dialog: DialogAndService):
+    d, svc = dialog
+    d.show()
+    d.setup.set_path("/good")
+    d.test_button.click()
+    wait_for_test(d)
+    d.save_button.click()
+    assert d.result() == QtWidgets.QDialog.DialogCode.Accepted and svc.saved == ["/good"] and not d.isVisible()
+
+
+def test_the_focus_stays_on_save_when_the_choice_cannot_be_stored(
+    dialog: DialogAndService, monkeypatch: pytest.MonkeyPatch
+):
+    d, svc = dialog
+
+    def refuse(_path: str) -> str:
+        raise PermissionError("read-only")
+
+    monkeypatch.setattr(svc, "save", refuse)
+    d.show()
+    d.setup.set_path("/good")
+    d.test_button.click()
+    wait_for_test(d)
+    d.save_button.setFocus()
+    d.save_button.click()  # without a second test
+    assert "read-only" in d.result_label.text() and d.isVisible() and d.focusWidget() is d.save_button
+
+
 def test_enter_in_the_path_box_saves(dialog: DialogAndService, monkeypatch: pytest.MonkeyPatch):
     d, svc = dialog
     browsed: list[bool] = []
@@ -382,6 +410,22 @@ def test_no_setup_opens_once_the_window_is_closed(harness: Harness):
     vm.load(str(tmp / "scan.hs"))
     QtWidgets.QApplication.processEvents()
     assert RecordingDialog.shown == [str(tmp / "scan.hs")]
+
+
+def test_a_test_ends_with_a_setup_window_that_qt_ended(harness: Harness, monkeypatch: pytest.MonkeyPatch):
+    _win, vm, svc, tmp = harness
+
+    class EndedDialog(RecordingDialog):
+        def exec(self):  # as after QApplication.exit(): no "finished" signal
+            svc.held = True
+            self.setup.test()
+            return 0
+
+    monkeypatch.setattr(window_module, "StirSetupDialog", EndedDialog)
+    (tmp / "scan.hs").write_text("", encoding="utf-8")
+    vm.load(str(tmp / "scan.hs"))
+    QtWidgets.QApplication.processEvents()
+    assert svc.cancelled == ["/start"]
 
 
 def test_closing_the_window_cancels_the_open_setup(

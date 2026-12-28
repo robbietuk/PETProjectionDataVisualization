@@ -782,6 +782,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
                 return
             self._stir_setup_dialog = StirSetupDialog(setup, self)
             self._stir_setup_dialog.exec()
+            setup.cancel()  # a test may still run if QApplication.exit() ended the dialog
         finally:
             self._stir_setup_pending = False
             self._stir_setup_dialog = None
