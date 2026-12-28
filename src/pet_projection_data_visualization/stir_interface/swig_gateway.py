@@ -36,6 +36,7 @@ from ..model.geometry import GeometryNote, ScannerGeometry
 from ..model.header import HeaderMismatchError
 from ..model.stir_setup import StirInUse
 from .gateway import ProjDataLayout, StirNotFoundError
+from .hdf5_links import refuse_references
 from .import_mark import import_marked
 from .interfile_header import FileWatch, file_identity
 from .leaked_arrays import ArrayReader, check_memory
@@ -690,6 +691,7 @@ class SwigStirGateway:
         # guardlint: ignore[exceptions/no-silent-fallback] STIR says what is wrong with the file
         except (OSError, ValueError):
             watch = None
+        refuse_references(name)
         console = ConsoleOutput()
         try:
             with capture_console(console):
@@ -709,6 +711,7 @@ class SwigStirGateway:
         def reopen() -> StirObject:
             if file_identity(name) != identity:  # another scan must not be mixed with what was read before
                 raise OSError(FILE_CHANGED)
+            refuse_references(name)
             return self._stir.ProjData.read_from_file(name)
 
         can_reopen = reopen if identity is not None else None
