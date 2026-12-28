@@ -126,6 +126,14 @@ first release, everything under Unreleased below is the work since the viewer wa
   On Windows, STIR's `bin` and `lib` folders are registered for DLL loading.
   A path may be the STIR install prefix, its `python` folder or a conda environment.
 
+### Security
+
+- On Windows, the viewer connects only to file servers that you chose. A STIR header that names a file on another
+  computer is refused with a message, unless the header is on that computer too. Data next to its header in a network
+  folder, or on a drive with a letter, opens as before.
+- A STIR header without an end in its first 4 MiB is refused, because it cannot be checked. On Windows, so is one with
+  a zero byte in it.
+
 ### Fixed
 
 - A saved STIR whose libraries no longer fit the viewer does not stop the viewer at every start. After one start that ends without

@@ -1,0 +1,176 @@
+# SPDX-License-Identifier: Apache-2.0
+"""On Windows, a header cannot choose which other computers are connected to."""
+
+import logging
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+from fakes import FakeGateway
+from pet_projection_data_visualization.model import HeaderMismatchError, UnreadableDataFileError
+from pet_projection_data_visualization.stir_interface import interfile_header, open_stir_source
+from pet_projection_data_visualization.stir_interface.interfile_header import InterfileHeader
+from pet_projection_data_visualization.stir_interface.other_computer import is_on_other_computer
+from pet_projection_data_visualization.viewmodel import ViewerViewModel
+
+FAR = r"\\other.invalid\data\scan.s"  # no computer can have a name that ends in .invalid
+END = "!END OF INTERFILE :="
+
+
+@pytest.fixture
+def windows(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(interfile_header, "_WINDOWS", True)
+
+
+def write(folder: Path, *lines: str, end: str = f"{END}\n", newline: str = "\n") -> str:
+    path = folder / "scan.hs"
+    path.write_bytes(newline.join(["!INTERFILE :=", *lines, end]).encode())
+    return str(path)
+
+
+def assert_refused(path: str, match: str = "is on another computer") -> None:
+    gateway = FakeGateway()
+    with pytest.raises(HeaderMismatchError, match=match):
+        open_stir_source(path, gateway=gateway)
+    assert gateway.opened == []  # STIR must not see it
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        FAR,
+        FAR.replace("\\", "/"),
+        r"\/other.invalid\data/scan.s",
+        "\xa0" + FAR,
+        r"\\?\UNC\other.invalid\data\scan.s",
+        r"\\.\UNC\other.invalid\data\scan.s",
+        r"\??\UNC\other.invalid\data\scan.s",
+        r"\\.\C:\..\UNC\other.invalid\data\scan.s",
+        r"\\\other.invalid\data\scan.s",
+        r"\\lab.invalid\..\other.invalid\scan.s",
+        r"\\lab\data\scan.s",  # it may be another computer than lab.invalid
+        r"\\lab.invalid@8080\data\scan.s",
+        "\\\\",
+    ],
+)
+def test_a_server_that_the_user_did_not_choose_is_another_computer(name: str):
+    for opened in (r"C:\scans\scan.hs", "scan.hs", r"\\lab.invalid\data\scan.hs"):
+        assert is_on_other_computer(name, opened)
+
+
+@pytest.mark.parametrize("name", ["scan.s", r"..\raw\scan.s", r"C:\raw\scan.s", "Z:/raw/scan.s", r"\raw\scan.s", ""])
+def test_other_names_are_on_no_other_computer(name: str):
+    assert not is_on_other_computer(name, r"C:\scans\scan.hs")
+
+
+@pytest.mark.parametrize(
+    "opened", [r"\\lab.invalid\data\scan.hs", "//LAB.invalid/other/scan.hs", r"\\?\UNC\lab.invalid\data\scan.hs"]
+)
+def test_the_server_of_the_header_itself_is_allowed(opened: str):
+    assert not is_on_other_computer(r"\\lab.invalid\data\scan.s", opened)
+
+
+def test_the_server_behind_a_drive_letter_is_allowed(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(os.path, "realpath", lambda path: path.replace("Z:", r"\\lab.invalid\data"))
+    assert not is_on_other_computer(r"\\lab.invalid\data\scan.s", r"Z:\scan.hs")
+    assert is_on_other_computer(FAR, r"Z:\scan.hs")
+
+
+@pytest.mark.usefixtures("windows")
+@pytest.mark.parametrize(
+    "lines",
+    [
+        [f"name of data file := {FAR}"],
+        [f"!Name_of  data file:={FAR}"],
+        [f"name of data file[1] := {FAR}"],
+        [f"name of data file := {FAR}", "name of data file := scan.s"],
+        ["name of data file := scan.s", f"name of crystal map := {FAR}"],
+        ["name of data file := scan.s", END, f"name of data file := {FAR}"],
+        ["name of data file := \\", FAR],
+        ["name of data file := ${PET_TEST_FAR}"],
+    ],
+    ids=["plain", "spelling", "index", "then-another", "crystal-map", "after-the-end", "continued", "variable"],
+)
+@pytest.mark.parametrize("newline", ["\n", "\r\n", "\r\r\n"])
+def test_the_file_is_not_touched(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lines: list[str], newline: str):
+    monkeypatch.setenv("PET_TEST_FAR", FAR)
+    assert_refused(write(tmp_path, *lines, newline=newline))
+
+
+@pytest.mark.usefixtures("windows")
+def test_a_header_that_changes_while_open_is_checked_again(tmp_path: Path):
+    path = write(tmp_path, "name of data file := scan.s")
+    (tmp_path / "scan.s").write_bytes(b"")
+    interfile_header.file_identity(path)
+    write(tmp_path, f"name of data file := {FAR}")
+    with pytest.raises(UnreadableDataFileError):
+        interfile_header.file_identity(path)
+
+
+@pytest.mark.usefixtures("windows")
+def test_a_comma_in_the_file_name_hides_nothing(tmp_path: Path):
+    """STIR then looks at the file named by the part before it to tell the kind, and skips empty lines."""
+    path = tmp_path / "scan,1.hs"
+    path.write_text(f"\n\n!INTERFILE :=\nname of data file := {FAR}\n", "utf-8")
+    assert_refused(str(path))
+    path.write_text("something else\n", "utf-8")
+    assert InterfileHeader.read(str(path)) is None
+
+
+@pytest.mark.usefixtures("windows")
+def test_a_header_with_a_zero_byte_is_refused(tmp_path: Path):
+    """What STIR makes of the lines after it depends on how it was built."""
+    assert_refused(write(tmp_path, "name of data file := scan.s", "comment := \0"), "contains a zero byte")
+    assert_refused(write(tmp_path, "name of data file := scan.s", "!END OF INTERFILE\\", "\0"), "contains a zero byte")
+    path = write(tmp_path, "name of data file := scan.s", END, "\0\0")  # data after the header
+    assert InterfileHeader.read(path) is not None
+
+
+def test_a_header_that_is_too_long_to_check_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    size = 1000
+    monkeypatch.setattr(interfile_header, "_MAX_HEADER_BYTES", size)
+    comment = "; " + "x" * size
+    assert_refused(write(tmp_path, "name of data file := scan.s", comment), r"scan\.hs is longer than 1,000 bytes")
+    assert InterfileHeader.read(write(tmp_path, "name of data file := scan.s", END, comment)) is not None
+    start = "!INTERFILE :=\n"
+    cut_off = start + ";" * (size - len(start) - len("\n!END OF INTERFILE")) + "\n!END OF INTERFILE"
+    (tmp_path / "scan.hs").write_bytes(f"{cut_off} is not here\n".encode())
+    assert_refused(str(tmp_path / "scan.hs"), "is longer than")
+
+
+@pytest.mark.usefixtures("windows")
+def test_the_window_says_so_in_one_line_and_the_log_says_what_to_do(tmp_path: Path, caplog: pytest.LogCaptureFixture):
+    path = write(tmp_path, f"name of data file := {FAR}")
+    vm = ViewerViewModel(lambda obj: open_stir_source(obj, gateway=FakeGateway()), log_path="viewer.log")
+    with caplog.at_level(logging.ERROR):
+        assert not vm.load(path)
+    assert vm.load_message is not None
+    assert vm.load_message.detail == "The header names a file on another computer."
+    assert FAR in caplog.text and "open a copy of the header" in caplog.text
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="there it is a server")
+def test_two_slashes_are_an_ordinary_path_elsewhere(tmp_path: Path):
+    (tmp_path / "scan.s").write_bytes(b"")
+    gateway, path = FakeGateway(), write(tmp_path, f"name of data file := /{tmp_path}/scan.s")
+    open_stir_source(path, gateway=gateway)
+    assert gateway.opened == [path]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows has such paths")
+def test_a_header_in_a_network_folder_opens(tmp_path: Path):
+    """Through the share that Windows makes of each drive, on this computer."""
+    drive, rest = os.path.splitdrive(tmp_path)
+    folder = Path(rf"\\localhost\{drive[0]}${rest}")
+    if not folder.is_dir():
+        pytest.skip("this computer does not share its drives")
+    (tmp_path / "scan.s").write_bytes(b"")
+    for name in ("scan.s", str(folder / "scan.s"), str(tmp_path / "scan.s")):
+        gateway, path = FakeGateway(), str(folder / "scan.hs")
+        write(tmp_path, f"name of data file := {name}")
+        open_stir_source(path, gateway=gateway)
+        assert gateway.opened == [path]
+    write(tmp_path, f"name of data file := {folder / 'scan.s'}")
+    assert_refused(str(tmp_path / "scan.hs"))
