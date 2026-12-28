@@ -228,6 +228,7 @@ def test_launch_from_another_thread_is_refused_and_python_goes_on(tmp_path: Path
 
 NO_DISPLAY_SCRIPT = """
 import os
+import sys
 
 from PySide6 import QtCore, QtWidgets
 
@@ -236,7 +237,7 @@ from pet_projection_data_visualization.app import launch
 try:
     launch(demo=True)
 except RuntimeError as error:
-    assert "no display" in str(error), error
+    assert sys.argv[1] in str(error), error
 else:
     raise AssertionError("launch returned")
 assert QtWidgets.QApplication.instance() is None, "the refused launch left a QApplication"
@@ -256,12 +257,24 @@ def _without_display() -> dict[str, str]:
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Windows and macOS always have a display")
-def test_launch_without_a_display_is_refused_and_python_goes_on(tmp_path: Path):
-    """Qt used to abort Python (#297), hence the process of its own."""
+@pytest.mark.parametrize(
+    ("variables", "message"),
+    [({}, "no display"), ({"DISPLAY": ":4321"}, "does not answer")],
+    ids=["unset", "dead"],
+)
+def test_launch_without_a_display_is_refused_and_python_goes_on(
+    tmp_path: Path, variables: dict[str, str], message: str
+):
+    """Qt used to abort Python (#297, #381), hence the process of its own."""
     script = tmp_path / "script.py"
     script.write_text(NO_DISPLAY_SCRIPT, encoding="utf-8")
     done = subprocess.run(
-        [sys.executable, str(script)], capture_output=True, text=True, timeout=120, check=False, env=_without_display()
+        [sys.executable, str(script), message],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+        env=_without_display() | variables,
     )
     assert done.returncode == 0 and "launched in the caller's application" in done.stdout, done.stderr
 
