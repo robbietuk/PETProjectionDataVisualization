@@ -447,6 +447,13 @@ def test_the_reference_line_does_not_flatten_the_profile(win: ViewerWindow, app:
         assert (view.viewRange()[1][1] >= sum(counts)) is fits and view.viewRange()[1][1] < 10
 
 
+def test_the_tof_plot_can_be_panned_below_zero_only_for_negative_counts(win: ViewerWindow):
+    for counts, floor in (([1.0, 2.0], 0.0), ([-1.0, 2.0], None), ([1.0, 2.0], 0.0)):
+        assert win.vm.load(_tof_source(counts))
+        _cursor_at(win, 0.5, 0.5)
+        assert win.pane.tof_view.state["limits"]["yLimits"][0] == floor
+
+
 @pytest.mark.parametrize("bad", [float("nan"), float("inf")])
 def test_a_profile_with_a_bad_bin_has_no_reference_line(win: ViewerWindow, app: QtWidgets.QApplication, bad):
     assert win.vm.load(_tof_source([1.0, bad, 2.0]))

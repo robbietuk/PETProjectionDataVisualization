@@ -13,6 +13,7 @@ import pytest
 from fakes import CountingSource, SinogramCountingSource, non_tof_source, small_demo
 from helpers import need
 from pet_projection_data_visualization.model import ProjDataset, SliceMode, TofMode
+from pet_projection_data_visualization.sources import ArraySource
 from pet_projection_data_visualization.viewmodel import (
     ImageType,
     LevelMode,
@@ -942,3 +943,21 @@ def test_a_frozen_lor_is_off_the_image_only_where_the_line_profile_cannot_follow
     assert pane.frozen_off_image
     pane.release_freeze()
     assert not pane.frozen_off_image
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf")])
+def test_a_collapsed_value_that_is_not_a_number_is_no_reference(bad):
+    data = np.tile(np.array([1.0, bad, 2.0], dtype=np.float32)[:, None, None, None], (1, 6, 4, 7))
+    pane, _ = _pane(ArraySource({0: data}))
+    pane.set_tof_mode(TofDisplay.SUM)
+    pane.hover_at(*_centre(pane)[0])
+    prof = need(pane.tof_profile)
+    assert prof.reference is None and prof.context == f"TOF bins at this LOR (the image shows their Sum: {bad:g})"
+
+
+@pytest.mark.parametrize(
+    ("counts", "floor"),
+    [((0.0, 2.0), 0.0), ((3.0, 2.0), 0.0), ((-1.0, 2.0), None), ((1.0, float("nan"), 2.0), None), ((), None)],
+)
+def test_the_floor_of_a_profile_is_0_when_no_count_is_negative_or_nan(counts, floor):
+    assert TofProfile(tuple(range(len(counts))), counts, "").floor == floor

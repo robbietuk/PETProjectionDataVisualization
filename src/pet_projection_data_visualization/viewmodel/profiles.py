@@ -45,7 +45,7 @@ class TofProfile:
     y: tuple[float, ...]
     title: str
     context: str = ""  # set while TOF is collapsed: what the plot shows next to the image
-    reference: float | None = None  # the collapsed value (Sum, Mean or Max) of this LOR
+    reference: float | None = None  # the collapsed value (Sum, Mean or Max) of this LOR, if a plot can show it
 
     @property
     def reference_fits(self) -> bool:
@@ -55,6 +55,11 @@ class TofProfile:
             return False
         peak = max((abs(v) for v in self.y if math.isfinite(v)), default=0.0)
         return abs(self.reference) <= REFERENCE_ROOM * peak
+
+    @property
+    def floor(self) -> float | None:
+        """What a plot of the bins need not show anything below: 0 when every count is >= 0, else None."""
+        return 0.0 if self.y and all(count >= 0 for count in self.y) else None
 
 
 @dataclass(frozen=True)
@@ -164,7 +169,7 @@ def collapsed_value(values: npt.NDArray[np.float64], mode: TofMode) -> float | N
 
 def tof_profile(dataset: ProjDataset, sel: Selection, lor: Lor) -> TofProfile:
     """The counts in every TOF bin of ``lor`` (raises if it cannot be read). While ``sel`` collapses TOF it
-    says so (``context``) and gives the collapsed value the image shows (``reference``)."""
+    says so (``context``) and gives the collapsed value the image shows (``reference``, unless that is not finite)."""
     values = dataset.tof_profile(lor["segment"], lor["view"], lor["axial"], lor["tangential"], sel.slice_mode)
     title = formatting.format_profile_title(
         lor["segment"], lor["view"], lor["axial"], lor["tangential"], float(values.sum())
@@ -178,6 +183,8 @@ def tof_profile(dataset: ProjDataset, sel: Selection, lor: Lor) -> TofProfile:
             context = f"TOF bins at this LOR (the image shows their {how}: {formatting.format_count(reference)})"
         else:  # frozen, and the image has moved on to another slice
             context = f"TOF bins at the frozen LOR, which is on another slice (their {how}: {formatting.format_count(reference)})"
+    if reference is not None and not math.isfinite(reference):
+        reference = None  # there is no place for NaN or infinity in a plot
     return TofProfile(tuple(dataset.info.tof_bins), tuple(float(v) for v in values), title, context, reference)
 
 
