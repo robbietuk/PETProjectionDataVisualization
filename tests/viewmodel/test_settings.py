@@ -3,6 +3,7 @@
 pane's display, profile and animation choices, and how a damaged or old settings file is handled."""
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -110,6 +111,75 @@ def test_settings_text_restores_what_it_was_made_from():
     fresh = ViewerViewModel(as_is)
     fresh.restore_settings_text(saved.settings_text())
     assert fresh.settings() == saved.settings()
+
+
+def _two_viewers_from(stored: str) -> tuple[ViewerViewModel, ViewerViewModel]:
+    viewers = ViewerViewModel(lambda _path: small_demo()), ViewerViewModel(lambda _path: small_demo())
+    for vm in viewers:
+        vm.restore_settings_text(stored)
+    return viewers
+
+
+def _restored(text: str) -> ViewerViewModel:
+    vm = ViewerViewModel(as_is)
+    vm.restore_settings_text(text)
+    return vm
+
+
+def _paths(*names: str) -> tuple[str, ...]:
+    return tuple(str(Path(name).absolute()) for name in names)
+
+
+def test_two_viewers_keep_each_others_files_and_choices():
+    """#325: the viewer closed last replaced everything that the other had saved."""
+    start = ViewerViewModel(lambda _path: small_demo())
+    start.load("/d/old.hs")
+    stored = start.settings_text()
+    first, last = _two_viewers_from(stored)
+    first.load("/d/a.hs")
+    first.pane.set_colormap("magma")
+    first.pane.set_fps(9)
+    last.load("/d/b.hs")
+    last.pane.set_log_display(True)
+    last.pane.set_fps(12)
+    stored = last.settings_text_to_save(first.settings_text_to_save(stored))
+    after = _restored(stored)
+    assert after.recent_files == _paths("/d/b.hs", "/d/a.hs", "/d/old.hs")
+    # the speed was set in both viewers: the one closed last decides
+    assert (after.pane.colormap, after.pane.log_display, after.pane.fps) == ("magma", True, 12)
+
+
+def test_a_choice_set_back_to_the_default_is_saved():
+    first, last = _two_viewers_from(_changed_viewer().settings_text())
+    last.pane.set_log_display(False)
+    assert not _restored(last.settings_text_to_save(first.settings_text_to_save(""))).pane.log_display
+
+
+def test_saving_twice_does_not_undo_what_another_viewer_saved_in_between():
+    first, other = _two_viewers_from("")
+    first.load("/d/a.hs")
+    first.pane.set_colormap("magma")
+    stored = first.settings_text_to_save("")
+    other.load("/d/b.hs")
+    other.pane.set_colormap("inferno")
+    after = _restored(first.settings_text_to_save(other.settings_text_to_save(stored)))
+    assert after.recent_files == _paths("/d/b.hs", "/d/a.hs") and after.pane.colormap == "inferno"
+
+
+def test_merged_recent_files_stay_within_the_limit():
+    first, last = _two_viewers_from("")
+    for i in range(6):
+        first.load(f"/d/first{i}.hs")
+        last.load(f"/d/last{i}.hs")
+    files = _restored(last.settings_text_to_save(first.settings_text_to_save(""))).recent_files
+    newest = [f"/d/last{i}.hs" for i in (5, 4, 3, 2, 1, 0)] + ["/d/first5.hs", "/d/first4.hs"]
+    assert files == _paths(*newest)
+
+
+@pytest.mark.parametrize("stored", ["", "{not json", "[1, 2]", '{"recent_files": 3, "pane": {"fps": "fast"}}'])
+def test_a_damaged_stored_text_is_replaced_by_the_viewers_own_settings(stored: str):
+    vm = _restored(_changed_viewer().settings_text())
+    assert _restored(vm.settings_text_to_save(stored)).settings() == vm.settings()
 
 
 @pytest.mark.parametrize("text", ["", "{not json", "[1, 2]", "null"])
