@@ -4,6 +4,7 @@
 import re
 import sys
 import warnings
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -243,6 +244,47 @@ def test_10_clean_path_strips_spaces_and_quotes():
     assert clean_path('  "C:\\\\data\\\\x.hs"  ') == "C:\\\\data\\\\x.hs"
     assert clean_path("'~/a b.hs'") == "~/a b.hs"
     assert clean_path("   ") == ""
+
+
+@pytest.mark.parametrize(
+    ("address", "path"),
+    [
+        ("file:///data/a%20b.hs", "/data/a b.hs"),
+        (" 'FILE://localhost/data/%C3%A9%25.hs' ", "/data/\u00e9%.hs"),
+        ("file:/data/a.hs", "/data/a.hs"),
+        ("file:///data/a#1?.hs", "/data/a#1?.hs"),  # not encoded, as a person types it
+        ("file://server/data/a.hs", "file://server/data/a.hs"),  # on another computer: no local path
+        ("file://a.hs", "file://a.hs"),
+        ("file:a.hs", "file:a.hs"),  # a file name, not an address
+        ("/data/a%20b.hs", "/data/a%20b.hs"),  # a path is not decoded
+    ],
+)
+def test_10_a_file_address_becomes_a_path(address: str, path: str):
+    assert clean_path(address, windows=False) == path
+
+
+@pytest.mark.parametrize(
+    ("address", "path"),
+    [
+        ("file:///C:/my%20data/a.hs", "C:\\my data\\a.hs"),
+        ("file://localhost/C:/a.hs", "C:\\a.hs"),
+        ("file://server/share/a.hs", "\\\\server\\share\\a.hs"),
+        ("file://wsl%24/Ubuntu/a.hs", "\\\\wsl$\\Ubuntu\\a.hs"),
+        ("file://///server/share/a.hs", "\\\\server\\share\\a.hs"),
+        ("C:\\data\\a.hs", "C:\\data\\a.hs"),
+    ],
+)
+def test_10_a_file_address_becomes_a_path_on_windows(address: str, path: str):
+    assert clean_path(address, windows=True) == path
+
+
+def test_10_a_pasted_file_address_is_opened(tmp_path: Path):
+    from pet_projection_data_visualization.sources.loader import make_source
+
+    f = tmp_path / "a b\u00e9.npy"
+    np.save(f, np.zeros((4, 3, 5), dtype=np.float32))
+    vm = ViewerViewModel(make_source, demo_factory=small_demo)
+    assert vm.load_path(f.as_uri()) and vm.source_path == str(f)
 
 
 def test_10_a_typed_path_is_opened_with_the_home_folder_it_is_given():

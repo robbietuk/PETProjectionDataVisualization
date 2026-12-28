@@ -27,6 +27,9 @@ def _is_stir_projdata(obj: object) -> bool:
 def make_source(obj: object, stir_path: str | None = None) -> ProjDataSource:
     """``obj`` may be a path (``.npy``/``.npz``, or a STIR file such as ``.hs``), an existing
     ``ProjDataSource``, or a ``stir.ProjData`` object."""
+    if isinstance(obj, (str, os.PathLike)) and Path(obj).is_dir():
+        # else numpy or STIR would refuse it, or a missing STIR installation would be reported
+        raise IsADirectoryError(f"{os.fspath(obj)} is a folder, not a projection data file")
     if isinstance(obj, (str, os.PathLike)) and Path(obj).suffix.lower() in ARRAY_FILE_TYPES:
         return ArraySource.from_file(obj)
     if not isinstance(obj, (str, os.PathLike)) and _is_source(obj):

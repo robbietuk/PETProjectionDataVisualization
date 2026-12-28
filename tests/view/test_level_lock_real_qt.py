@@ -412,6 +412,46 @@ def test_the_mouse_on_the_colour_bar_leaves_the_colour_map_alone(win: ViewerWind
     assert win.vm.pane.level_mode is LevelMode.ADAPTIVE
 
 
+def test_a_right_click_beside_the_colour_bar_opens_no_menu(win: ViewerWindow):
+    """*Y axis > Invert* of pyqtgraph's menu turned the numbers upside down, but not the colours (#311)."""
+    hist, port = win.pane.hist, win.pane.glw.viewport()
+    for part in (hist.vb, hist.axis):
+        area = win.pane.glw.mapFromScene(part.sceneBoundingRect()).boundingRect()
+        for y in (area.top() + 6, area.center().y(), area.bottom() - 6):
+            at = QtCore.QPoint(area.center().x(), y)
+            assert port.rect().contains(at)
+            QtTest.QTest.mouseMove(port, at)
+            QtTest.QTest.mouseClick(port, QtCore.Qt.MouseButton.RightButton, pos=at)
+            popup = QtWidgets.QApplication.activePopupWidget()
+            if popup is not None:
+                popup.close()  # or it would take the clicks of the next tests
+            assert popup is None
+
+
+@pytest.mark.parametrize("on_the_numbers", [False, True])
+@pytest.mark.parametrize("locked", [False, True])
+def test_a_double_click_on_the_histogram_takes_back_a_zoom(win: ViewerWindow, locked, on_the_numbers):
+    """The menu with *View All* is gone, and the wheel can zoom until the levels are a sliver."""
+    hist, port, pane = win.pane.hist, win.pane.glw.viewport(), win.vm.pane
+    if locked:
+        pane.set_manual_levels(0.5, 40.0)
+    else:
+        hist.autoHistogramRange()  # the window is shared: an earlier test may have left a zoom
+    QtWidgets.QApplication.processEvents()
+    hist.vb.updateAutoRange()
+    levels, fitted = pane.levels, hist.getHistogramRange()
+    hist.vb.setYRange(-500.0, 500.0)
+    part = hist.axis if on_the_numbers else hist.vb
+    at = win.pane.glw.mapFromScene(part.sceneBoundingRect().center())
+    for act in (QtTest.QTest.mouseClick, QtTest.QTest.mouseDClick, QtTest.QTest.mouseRelease):
+        act(port, QtCore.Qt.MouseButton.LeftButton, pos=at)  # QTest's double click leaves the button down
+    QtWidgets.QApplication.processEvents()
+    hist.vb.updateAutoRange()
+    assert hist.getHistogramRange() == pytest.approx(fitted)
+    assert pane.levels == levels and pane.level_mode is (LevelMode.LOCKED if locked else LevelMode.ADAPTIVE)
+    assert pane.frozen_at is None
+
+
 def test_dragging_a_level_handle_with_the_mouse_still_locks_the_levels(
     win: ViewerWindow, monkeypatch: pytest.MonkeyPatch
 ):

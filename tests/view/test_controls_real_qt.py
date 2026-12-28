@@ -382,6 +382,19 @@ def test_cancelling_the_global_range_with_a_level_still_being_typed_keeps_that_l
     assert need(pane.levels)[1] != 12
 
 
+def test_a_press_on_cancel_let_go_elsewhere_does_not_stop_the_next_start(win: ViewerWindow):
+    pane, button = win.vm.pane, win.global_button
+    pane.lock_global_range()
+    QTest.mousePress(button, LEFT)
+    QTest.mouseMove(button, QtCore.QPoint(-50, -50))
+    QTest.mouseRelease(button, LEFT, pos=QtCore.QPoint(-50, -50))
+    assert _wait_for(lambda: pane.global_range_progress is None)
+    button.setFocus()
+    QTest.keyClick(button, Key.Key_Space)
+    assert pane.global_range_progress is not None
+    pane.cancel_global_range()
+
+
 def test_the_display_flyout_changes_the_colours(win: ViewerWindow):
     pane = win.vm.pane
     _click(win.rail.buttons["display"])

@@ -12,6 +12,7 @@ import pytest
 
 from fakes import FakeGeProjData, FakeProjData, FakeSegment, make_fake_stir
 from pet_projection_data_visualization.stir_interface import StirNotFoundError
+from pet_projection_data_visualization.stir_interface.source import StirProjDataSource
 from pet_projection_data_visualization.stir_interface.swig_gateway import ENV_VAR, SwigStirGateway, import_stir
 
 
@@ -187,6 +188,12 @@ def test_metadata_is_collected_when_available(monkeypatch):
         "timing resolution (ps)": "250",
         "TOF mashing factor": "2",
     }
+    assert StirProjDataSource(gw.wrap(pd)).info.tof_mash_factor == 2
+
+
+def test_without_a_tof_mashing_factor_it_is_0():
+    gw, pd = gateway()
+    assert gw.wrap(pd).layout().tof_mash_factor == 0
 
 
 def test_zero_timing_resolution_is_not_reported(monkeypatch):
@@ -262,6 +269,13 @@ def test_a_viewgram_of_an_unexpected_shape_is_refused(monkeypatch):
     monkeypatch.setattr(pd, "get_viewgram", lambda *_args: pd.get_sinogram(0, 0))
     with pytest.raises(RuntimeError, match=r"unexpected viewgram shape \(4, 6\) for segment 1, view 2"):
         gw.wrap(pd).read_viewgram(1, 2, 0)
+
+
+def test_a_sinogram_of_an_unexpected_shape_is_refused(monkeypatch):
+    gw, pd = gateway()
+    monkeypatch.setattr(pd, "get_sinogram", lambda *_args: pd.get_viewgram(0, 1))
+    with pytest.raises(RuntimeError, match=r"unexpected sinogram shape \(3, 6\) for segment 1, axial 2"):
+        gw.wrap(pd).read_sinogram(1, 2, 0)
 
 
 def test_a_sinogram_stir_cannot_read_on_its_own_is_taken_from_the_segment():

@@ -36,6 +36,7 @@ class StirProjDataSource:
             axial_ranges=dict(lay.axial_ranges),
             min_tof=lay.min_tof,
             max_tof=lay.max_tof,
+            tof_mash_factor=lay.tof_mash_factor,
             extra=dict(handle.metadata()),
             geometry=geometry if isinstance(geometry, ScannerGeometry) else None,
             geometry_note=geometry if isinstance(geometry, GeometryNote) else GeometryNote.MISSING,

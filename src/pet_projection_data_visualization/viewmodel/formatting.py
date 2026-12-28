@@ -5,9 +5,11 @@
 from __future__ import annotations
 
 import math
+import os
 import re
 import textwrap
 from pathlib import Path
+from urllib.parse import unquote  # guardlint: ignore[python/no-io-in-viewmodel] only changes text, opens nothing
 
 from ..model import (
     ARRAY_FILE_TYPES,
@@ -34,6 +36,12 @@ _MAX_WARNINGS = 5  # more would push the slice information far down
 _WARNING_WIDTH = 33  # characters that fit in the Info flyout, which does not wrap its lines
 
 
+def _tof_bins(info: ProjDataInfo) -> str:
+    if info.is_tof:
+        return f"{info.num_tof_bins}  ({info.min_tof} .. {info.max_tof})"
+    return f"{info.num_tof_bins}  ({'TOF, all in one bin' if info.is_single_tof_bin else 'non-TOF'})"
+
+
 def describe_dataset(info: ProjDataInfo) -> str:
     lines = [f"Source:      {info.name}"]
     lines += [f"{k}: {v}" for k, v in info.extra.items()]
@@ -42,8 +50,7 @@ def describe_dataset(info: ProjDataInfo) -> str:
         f"Views:       {info.num_views}  ({info.min_view} .. {info.max_view})",
         f"Tangential:  {info.num_tangential}  ({info.min_tangential} .. {info.max_tangential})",
         "Axial:       " + ", ".join(f"seg {s}: {info.num_axial(s)}" for s in info.segments),
-        f"TOF bins:    {info.num_tof_bins}"
-        + (f"  ({info.min_tof} .. {info.max_tof})" if info.is_tof else "  (non-TOF)"),
+        f"TOF bins:    {_tof_bins(info)}",
         f"Total bins:  {info.total_bins:,}  (~{info.total_bins * 4 / 1e6:.1f} MB as float32)",
     ]
     if data_set := describe_data_set(info.header):
@@ -181,7 +188,7 @@ def dataset_summary(info: ProjDataInfo) -> str:
     """The Data set rail button's hover peek: scanner, dimensions and whether it has TOF."""
     axial = sorted({info.num_axial(s) for s in info.segments})
     axial_text = str(axial[0]) if len(axial) == 1 else f"{axial[0]}-{axial[-1]}"
-    tof = f"yes, {info.num_tof_bins} bins" if info.is_tof else "no"
+    tof = f"yes, {info.num_tof_bins} bins" if info.is_tof else "yes, 1 bin" if info.is_single_tof_bin else "no"
     return "\n".join(
         [
             f"Scanner: {info.extra.get('scanner') or 'not recorded'}",
@@ -355,9 +362,35 @@ def parse_number(text: str) -> float | None:
     return value if math.isfinite(value) else None
 
 
-def clean_path(text: str) -> str:
-    """Normalise a typed or pasted path: strip whitespace and one pair of surrounding quotes."""
+_FILE_ADDRESS = re.compile(r"file:(?://(?P<host>[^/]*)|(?!//))(?P<path>/.*)", re.IGNORECASE | re.DOTALL)
+
+
+def _path_of_address(text: str, windows: bool) -> str:
+    """The path of a ``file:`` address, such as a file manager or browser copies. Any other text, and an address
+    on another computer (which only Windows can open, as a network path), is returned as it is."""
+    address = _FILE_ADDRESS.fullmatch(text)
+    if address is None:
+        return text
+    host = unquote(address["host"] or "")
+    remote = host.lower() not in ("", "localhost")
+    if remote and not windows:
+        return text
+    path = unquote(address["path"], errors="surrogateescape")  # as Python writes file names that are not UTF-8
+    if not windows:
+        return path
+    if remote:
+        path = f"//{host}{path}"
+    elif re.match(r"/[A-Za-z]:", path):
+        path = path[1:]
+    else:
+        path = re.sub("^//+", "//", path)  # some programs write a network path with more slashes
+    return path.replace("/", "\\")
+
+
+def clean_path(text: str, windows: bool = os.name == "nt") -> str:
+    """Normalise a typed or pasted path: strip whitespace and one pair of surrounding quotes, and turn a local
+    ``file:`` address into its path."""
     text = (text or "").strip()
     if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
         text = text[1:-1].strip()
-    return text
+    return _path_of_address(text, windows)

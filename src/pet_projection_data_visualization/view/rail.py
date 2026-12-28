@@ -18,6 +18,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import components as ui
 from ._compat import override
+from .application_filter import install_application_filter
 from .elevation import FloatingShadow
 from .label_text import breakable
 from .theme import CARD, FLOATING
@@ -50,6 +51,24 @@ class _DismissWatcher(QtCore.QObject):
         if kind == QtCore.QEvent.Type.MouseButtonPress:
             self._rail.clickedAway.emit(watched)
         return kind == QtCore.QEvent.Type.KeyPress  # Esc is used up; the click still reaches what was clicked
+
+
+class _FlyoutScroll(QtWidgets.QScrollArea):
+    """Holds a flyout's page; a tall flyout in a short window scrolls. Tab stops here only then: some of a page, such
+    as the list of keyboard shortcuts, has no control that would bring it into view."""
+
+    def __init__(self, page: QtWidgets.QWidget) -> None:
+        super().__init__()
+        self.setObjectName("FlyoutScroll")
+        self.setWidgetResizable(True)
+        self.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
+        self.setAccessibleName(page.accessibleName())
+        self.setWidget(page)
+        self.verticalScrollBar().rangeChanged.connect(self._on_range)
+
+    def _on_range(self, _least: int, most: int) -> None:
+        self.setFocusPolicy(QtCore.Qt.FocusPolicy.TabFocus if most > 0 else QtCore.Qt.FocusPolicy.NoFocus)
 
 
 class IconRail(QtWidgets.QFrame):
@@ -112,11 +131,8 @@ class IconRail(QtWidgets.QFrame):
             self._peek_text[key] = peek
         page = ui.Card(title)
         page.setFixedWidth(FLYOUT_WIDTH)
-        scroll = QtWidgets.QScrollArea()  # a tall flyout in a short window scrolls
-        scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setWidget(page)
-        self.flyouts.addWidget(scroll)
+        page.setAccessibleName(title)
+        self.flyouts.addWidget(_FlyoutScroll(page))
         self.pages[key] = page
         return page
 
@@ -210,7 +226,7 @@ class IconRail(QtWidgets.QFrame):
         if app is None or on == self._watching_app:
             return
         if on:
-            app.installEventFilter(self._dismiss_watcher)
+            install_application_filter(app, self._dismiss_watcher)
         else:
             app.removeEventFilter(self._dismiss_watcher)
         self._watching_app = on
@@ -249,8 +265,10 @@ class IconRail(QtWidgets.QFrame):
             return
         page = self.pages[self._open] if self._open is not None else None
         wanted = 0
-        if page is not None:  # word-wrapped labels make a page taller than its size hint says
-            wanted = max(page.sizeHint().height(), page.heightForWidth(FLYOUT_WIDTH)) + 2
+        if page is not None:
+            # the size hint is wrong for wrapped text: too low for some labels, too high for others
+            for_width = page.heightForWidth(FLYOUT_WIDTH)  # -1: the height does not depend on the width
+            wanted = (for_width if for_width >= 0 else page.sizeHint().height()) + 2
         top = self.geometry().top()
         height = max(0, min(wanted, self._host.height() - top - FLYOUT_GAP))
         self.flyouts.setGeometry(self.geometry().right() + 1 + FLYOUT_GAP, top, FLYOUT_WIDTH + 2, height)

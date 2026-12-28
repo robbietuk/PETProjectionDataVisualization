@@ -17,9 +17,11 @@ from fakes import non_tof_source, small_demo
 from helpers import as_is, lock_global_range, need
 from pet_projection_data_visualization.app import write_file
 from pet_projection_data_visualization.model import GeometryNote
-from pet_projection_data_visualization.view.theme import LIGHT
+from pet_projection_data_visualization.view.pane import colormap
+from pet_projection_data_visualization.view.theme import DARK, LIGHT, Palette, contrast_ratio
 from pet_projection_data_visualization.view.window import ViewerWindow
 from pet_projection_data_visualization.viewmodel import (
+    COLORMAP_OPTIONS,
     Camera,
     ImageType,
     LevelMode,
@@ -871,3 +873,46 @@ def test_a_plot_column_that_is_put_away_leaves_the_keys_to_the_slice(win, app, w
     QtTest.QTest.keyClick(need(win.focusWidget()), QtCore.Qt.Key.Key_Right)
     win._run_waiting_steps()
     assert (vm.slice_mode, need(vm._selection).axial) == (mode, axial + 1)
+
+
+@pytest.mark.parametrize("theme", [DARK, LIGHT], ids=["dark", "light"])
+def test_the_lines_on_the_image_show_on_every_part_of_every_colour_map(app: QtWidgets.QApplication, theme: Palette):
+    """#321: each line has a halo of the opposite brightness; where one fades into the image, the other shows."""
+    for name in COLORMAP_OPTIONS.values:
+        table = colormap(name).getLookupTable(nPts=256)[:, :3]
+        for line in (theme.marker, theme.ring):
+            for red, green, blue in table:
+                under = f"#{red:02x}{green:02x}{blue:02x}"
+                assert max(contrast_ratio(line, under), contrast_ratio(theme.halo, under)) > 2
+
+
+@pytest.mark.parametrize("theme", [DARK, LIGHT], ids=["dark", "light"])
+@pytest.mark.parametrize("guide", ["row", "mark", "free", "hovered"])
+def test_the_lines_on_the_image_have_a_halo(win: ViewerWindow, theme: Palette, guide: str):
+    pane = win.pane
+    win.set_palette(theme)
+    pane.vm.click_at(2.0, 4.0)
+    pane.line_mode_control._buttons[2 if guide in ("free", "hovered") else 0].click()
+    items = {"row": pane.line_path, "mark": pane.freeze_marker, "free": pane.free_roi, "hovered": pane.free_roi}
+    for item in items.values():
+        item.setVisible(item is items[guide])
+    pane.free_roi.setMouseHover(guide == "hovered")
+    pane.img.setVisible(False)
+    background = "#808080"  # far from the colours of the lines and of their halos
+    pane.glw.setBackground(background)
+    QtWidgets.QApplication.processEvents()
+    picture = pane.glw.grab().toImage()
+    area = pane.plot.vb.sceneBoundingRect().toRect()
+    seen = {
+        picture.pixelColor(x, y).name()
+        for x in range(area.left(), area.right())
+        for y in range(area.top(), area.bottom())
+    }
+
+    def distance(a: str, b: str) -> int:
+        return sum(abs(x - y) for x, y in zip(bytes.fromhex(a[1:]), bytes.fromhex(b[1:]), strict=True))
+
+    # where a line lies between two rows of pixels, it may fill none of them completely
+    assert min(distance(theme.halo, colour) for colour in seen) < 0.3 * distance(theme.halo, background)
+    line = theme.ring if guide == "free" else theme.marker
+    assert min(distance(line, colour) for colour in seen) <= 0.3 * distance(line, theme.halo)

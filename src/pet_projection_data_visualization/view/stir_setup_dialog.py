@@ -14,7 +14,8 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..viewmodel import BindingRegistry, StirSetupViewModel
 from ._compat import override
-from .components import PrimaryButton, silently
+from .components import CopyableLabel, PrimaryButton, silently
+from .label_text import breakable
 
 
 class StirSetupDialog(QtWidgets.QDialog):
@@ -30,7 +31,7 @@ class StirSetupDialog(QtWidgets.QDialog):
         self.heading.setObjectName("EmptyTitle")
         layout.addWidget(self.heading)
 
-        self.explanation = QtWidgets.QLabel(setup.explanation)
+        self.explanation = QtWidgets.QLabel(breakable(setup.explanation))
         self.explanation.setTextFormat(QtCore.Qt.TextFormat.PlainText)  # it holds a file name
         self.explanation.setWordWrap(True)
         layout.addWidget(self.explanation)
@@ -38,6 +39,7 @@ class StirSetupDialog(QtWidgets.QDialog):
         row = QtWidgets.QHBoxLayout()
         self.path_edit = QtWidgets.QLineEdit()
         self.path_edit.setPlaceholderText("Folder where STIR is installed")
+        self.path_edit.setAccessibleName("Folder where STIR is installed")
         self.path_edit.textEdited.connect(setup.set_path)
         self.browse_button = QtWidgets.QPushButton("Browse...")
         self.browse_button.clicked.connect(self._browse)
@@ -54,24 +56,21 @@ class StirSetupDialog(QtWidgets.QDialog):
         self.how_to.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self.how_to)
 
-        self.result_label = QtWidgets.QLabel("")
+        self.result_label = CopyableLabel()  # it often holds a path
         self.result_label.setObjectName("StirSetupResult")
-        self.result_label.setTextFormat(QtCore.Qt.TextFormat.PlainText)
-        self.result_label.setWordWrap(True)
-        self.result_label.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self.result_label)
 
         buttons = QtWidgets.QDialogButtonBox()
         self.test_button = buttons.addButton("Test", QtWidgets.QDialogButtonBox.ButtonRole.ActionRole)
         self.save_button = PrimaryButton("Save and open")
         buttons.addButton(self.save_button, QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole)
-        self.save_button.setDefault(True)  # Enter saves, not Browse
         self.cancel_button = buttons.addButton(QtWidgets.QDialogButtonBox.StandardButton.Cancel)
         # clicked, not the box's accepted/rejected: Save closes the window only when it worked
         self.test_button.clicked.connect(setup.test)
         self.save_button.clicked.connect(self._save)
         self.cancel_button.clicked.connect(self.reject)
         layout.addWidget(buttons)
+        self.save_button.setDefault(True)  # Enter saves, not Browse; only a button already in the window can be it
 
         self.bindings = BindingRegistry(setup)
         self.bindings.bind("path", self._paint_path)
@@ -120,5 +119,5 @@ class StirSetupDialog(QtWidgets.QDialog):
             self.result_label.setText("")
             return
         mark = "\N{CHECK MARK}" if result.ok else "\N{BALLOT X}"
-        self.result_label.setText(f"{mark} {result.message}")
+        self.result_label.set_message(f"{mark} {result.message}")
         self._fit_height()

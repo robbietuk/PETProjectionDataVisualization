@@ -35,6 +35,7 @@ from .observable import ObservableObject, Observed
 from .options import COLORMAPS, ImageType, LevelMode, TofDisplay
 from .playback import PlayMode, next_play_value
 from .profiles import (
+    TOF_PROFILE_ERROR,
     FreeLine,
     LineMode,
     LineProfile,
@@ -203,7 +204,7 @@ class ProjectionPaneViewModel(ObservableObject):
         self._scanner_slice: tuple[Selection, ScannerScene] | None = None  # the slice's shapes, without an LOR
         self._free_line_extent: tuple[int, int, int, int] | None = None  # the image extent it was fitted to
         self._last_play_axis: str | None = None  # the axis whose play button was pressed last
-        self._play_axial: int | None = None  # the axial position to keep while the segments play
+        self._wanted_axial: int | None = None  # the axial position to go back to after a shorter segment
         self._play_direction = 1  # +1 or -1; turns round at the ends in BOUNCE mode
 
     # ---- read access ------------------------------------------------------------------
@@ -312,7 +313,7 @@ class ProjectionPaneViewModel(ObservableObject):
         self.level_mode = LevelMode.ADAPTIVE
         self._set_play_axis(None)
         self._last_play_axis = None
-        self._play_axial = None
+        self._wanted_axial = None
         self.data_number += 1
         self.title = dataset.info.name
         self.summary = formatting.dataset_summary(dataset.info)
@@ -336,8 +337,11 @@ class ProjectionPaneViewModel(ObservableObject):
     def set_value(self, dim: str, value: int) -> None:
         if (current := self._current()) is not None:
             dataset, sel = current
-            if self._show(sel.with_value(dataset.info, dim, value)) and dim == "axial":
-                self._play_axial = None  # the user's choice replaces the one kept while the segments play
+            if dim == "segment":
+                new, self._wanted_axial = sel.with_segment(dataset.info, value, self._wanted_axial)
+                self._show(new)
+            elif self._show(sel.with_value(dataset.info, dim, value)) and dim == "axial":
+                self._wanted_axial = None  # the user's choice replaces the one kept for longer segments
 
     @_command
     def step(self, dim: str, delta: int) -> None:
@@ -500,18 +504,14 @@ class ProjectionPaneViewModel(ObservableObject):
             return
         lo, hi = sel.range(info, dim)
         value, direction = next_play_value(sel.get(dim), lo, hi, self._play_direction, self.play_mode)
-        new = sel.with_value(info, dim, value)
         if dim == "segment":
-            # segments differ in length: a short one clamps the axial position, a longer one gives it back
-            wanted = self._play_axial
-            if wanted is None or sel.with_value(info, "axial", wanted).axial != sel.axial:
-                wanted = sel.axial  # the first time, or the user moved it meanwhile
-            self._play_axial = wanted
-            new = new.with_value(info, "axial", wanted)
+            new, self._wanted_axial = sel.with_segment(info, value, self._wanted_axial)
+        else:
+            new = sel.with_value(info, dim, value)
         if self._show(new):
             self._play_direction = direction
             if dim == "axial":
-                self._play_axial = None  # the segments start from here
+                self._wanted_axial = None  # the segments start from here
 
     @_command
     def set_colormap(self, name: str) -> None:
@@ -882,7 +882,7 @@ class ProjectionPaneViewModel(ObservableObject):
             except Exception as exc:  # noqa: BLE001 - the image stays, tell the user why
                 self.tof_profile = None  # not the previous LOR's counts
                 self._tof_profile_failed = True
-                self._profile_failed(f"TOF profile unavailable: {exc}", exc)
+                self._profile_failed(f"{TOF_PROFILE_ERROR}: {exc}", exc)
 
     def _load_scanner(self, info: ProjDataInfo) -> None:
         self._scanner_slice = None
