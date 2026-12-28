@@ -65,7 +65,7 @@ These came out of reviews, and each has tests:
 * **The profile follows the selection**, not only the mouse: it is worked out again for the pixel under a resting cursor.
 * **The axis order is checked.** `as_array()` of a segment is compared with STIR's own `get_sinogram`. A difference
   is an error, not a wrong picture.
-* **Keys go to the control with the focus** if it is a slider, number box or text field; elsewhere they are shortcuts.
+* **Keys go to the control with the focus** if it uses them; otherwise they are shortcuts.
 * **One memory budget** (`--cache-size`) covers all cached data. What is on screen is never dropped.
 * **The image has no zoom or pan**, on request.
 
@@ -82,10 +82,12 @@ these were sections 8 and 8a. What the design has to respect:
   change to the other panes in one transaction. The panes don't know about each other, so there are no loops.
 * Each data set keeps its own colour levels, with an option to share one range, so that a colour means the same value.
 * All data sets share one memory budget. With one budget each, N data sets would need N times the memory.
+* Linked panes can share the TOF reduction, and show their TOF profiles in one plot.
 * Difference and ratio of two linked data sets are calculated in the model.
 
 ## 6. Other ideas and open points
 
+* Check whether STIR has a cheaper way to the sum over the TOF bins than reading every bin.
 * Reduce over a *range* of TOF bins, and show the TOF axis in ps or mm.
 * Show the centre and the width of the TOF profile, perhaps with the kernel expected for the scanner.
 * Save the sweep through the TOF bins as an animation.

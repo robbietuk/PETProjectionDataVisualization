@@ -35,7 +35,8 @@ first release, everything under Unreleased below is the work since the viewer wa
   and a typed or pasted path box that strips quotes and expands `~`.
 - **Lockable colour levels.** An *Adaptive | Locked* switch beside the colour bar (key `L`). Locked
   keeps Min/Max and the colour bar exactly constant while changing view, axial or tangential
-  position, segment, TOF bin, TOF reduction, slice mode or log display, and during playback.
+  position, segment, TOF bin, TOF reduction or slice mode, and during playback. The log display shows the same limits
+  as `log(1 + x)`.
   Typing a level or dragging the histogram keeps the lock at the new values, *Global range*
   locks at the whole data set's range, and a "Levels locked lo – hi" chip shows the state. Locking from
   the screen (toggle, `L`, a drag in the histogram) keeps the colour bar's axis where it is; typed levels
@@ -81,8 +82,8 @@ first release, everything under Unreleased below is the work since the viewer wa
   short summary beside it: the file path and format, the scanner, dimensions and TOF yes/no, the
   display settings, or the profile and animation settings. A flyout opened with a click stays open
   until you click elsewhere in the window or press Esc. Enter or Space on a focused icon opens it
-  and moves the focus into it, and Esc gives the focus back. The *Data* flyout lists the files
-  opened this session and shows whether STIR was found and where. *Settings* can hide the TOF profile plot and
+  and moves the focus into it, and Esc gives the focus back. The *Data* flyout lists the
+  recent files and shows whether STIR was found and where. *Settings* can hide the TOF profile plot and
   lists the keyboard shortcuts.
 - **Slice toolbar with per-axis play (#36, phase 3).** The toolbar under the image has image type
   tabs (Sinogram | Viewgram | Tangential) and one compact row for each axis the image does not show:
@@ -181,8 +182,8 @@ These came out of two independent code reviews, before the split from STIR:
   has no console output to read STIR's warnings from, so there they are still not shown (#107).
 - A STIR header that lacks a `!matrix size` line, or has it after the ring differences, is refused with a message that
   names the line. STIR crashed on such a header, which ended the viewer and any Python session that used it (#106).
-- Hovering reads single sinograms instead of whole segments, and the segment cache is capped at
-  about 1 GiB.
+- Hovering reads single sinograms or viewgrams instead of whole segments, and the caches are limited to 1 GiB
+  unless `--cache-size` says otherwise.
 - Memory on large TOF data: the raw and the Sum/Mean/Max caches each had their own 1 GiB, and the
   hovered sinograms none. Sum/Mean/Max and *Global range* pushed every TOF bin they read through
   the cache, evicting the segment on screen; now they keep bins and results only while there is room.
