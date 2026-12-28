@@ -475,6 +475,11 @@ def experiment(installer: Path, out_dir: Path) -> None:
     press("Retry")
     step("13_uninstalled", 15)
     print("PROBE app gone:", not app.exists(), flush=True)
+    import base64
+    for name in ("2_update_asks", "4_cancelled", "9_uninstall_asks"):
+        data = base64.b64encode((out_dir / f"selftest_gui_{name}.png").read_bytes()).decode()
+        for i in range(0, len(data), 4000):
+            print(f"PNG {name} {data[i : i + 4000]}")
 
 
 def main() -> None:
