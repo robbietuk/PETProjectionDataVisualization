@@ -93,6 +93,7 @@ def colormap(name: str) -> pg.ColorMap:
             return pg.colormap.get(name)
         except Exception:  # noqa: BLE001 - fall through to grey
             pass
+    # guardlint: ignore[python/no-fixed-colour] a colour map for data, the same in both themes
     return pg.ColorMap([0.0, 1.0], [(0, 0, 0), (255, 255, 255)])
 
 

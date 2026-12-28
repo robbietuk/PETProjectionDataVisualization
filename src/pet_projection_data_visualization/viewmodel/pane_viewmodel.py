@@ -74,13 +74,6 @@ class _Rendered:
     stats: SliceStats
 
 
-def _read_only(data: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:
-    """``data`` for the view, which cannot write to it: it may be the data set's cached segment, not a copy."""
-    shown = data.view()
-    shown.flags.writeable = False
-    return shown
-
-
 def _command(
     fn: Callable[Concatenate[ProjectionPaneViewModel, _P], _R],
 ) -> Callable[Concatenate[ProjectionPaneViewModel, _P], _R]:
@@ -736,7 +729,7 @@ class ProjectionPaneViewModel(ObservableObject):
         old = self.image
         rows, cols = image.shape
         new = DisplayImage(
-            _read_only(rendered.display),
+            rendered.display,
             image.col_origin - 0.5,
             image.row_origin - 0.5,
             float(cols),

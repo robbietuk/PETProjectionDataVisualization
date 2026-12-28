@@ -15,6 +15,7 @@ import numpy as np
 import numpy.typing as npt
 
 from ..model import ScannerGeometry
+from .read_only import make_read_only
 
 MAX_BOXES = 400
 MIN_SECTORS = 8  # fewer do not look like a ring
@@ -36,6 +37,16 @@ class DetectorBoxes:
     first_angle: float  # where sector 0 starts: a ring angle atan2(y, x), in radians
     sector_edges: Floats  # (sectors + 1,): from there, in turns, 0 to 1
     cell_edges: Floats  # (cells + 1,): z in mm
+
+    def __post_init__(self) -> None:
+        make_read_only(
+            self,
+            inner=self.inner,
+            outer=self.outer,
+            normals=self.normals,
+            sector_edges=self.sector_edges,
+            cell_edges=self.cell_edges,
+        )
 
     @property
     def sectors(self) -> int:
