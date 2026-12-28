@@ -4,6 +4,7 @@ tests/stir_interface/test_real_stir_integration.py, which needs STIR."""
 
 import types
 
+import numpy as np
 import pytest
 
 from helpers import load_script
@@ -24,10 +25,10 @@ class FakeScanner:
 
 class FakeSegment:
     def __init__(self, segment, tof):
-        self.segment, self.tof, self.value = segment, tof, None
+        self.segment, self.tof, self.value = segment, tof, np.zeros(0, np.float32)
 
     def fill(self, value):
-        self.value = value
+        self.value = np.fromiter(value, np.float32)
 
 
 def make_fake_stir(scanners, version="6.5"):
@@ -48,7 +49,9 @@ def make_fake_stir(scanners, version="6.5"):
                 raise RuntimeError(f"TOF mashing factor ({mash}) should divide {scanner.tof_bins}")
             if version == "6.4" and n % 2 == 0:
                 raise RuntimeError("Number of TOF bins should be an odd number")
-            return types.SimpleNamespace(max_delta=max_delta, tof=(-(n // 2), -(n // 2) + n - 1))
+            return types.SimpleNamespace(
+                max_delta=max_delta, tof=(-(n // 2), -(n // 2) + n - 1), views=views, tangential=tang
+            )
 
     class ProjDataInMemory:
         def __init__(self, exam_info, info):
@@ -65,6 +68,15 @@ def make_fake_stir(scanners, version="6.5"):
 
         def get_max_tof_pos_num(self):
             return self.info.tof[1]
+
+        def get_num_views(self):
+            return self.info.views
+
+        def get_num_tangential_poss(self):
+            return self.info.tangential
+
+        def get_num_axial_poss(self, segment):
+            return 4 - abs(segment)
 
         def get_empty_segment_by_view(self, segment, make_odd, tof):
             return FakeSegment(segment, tof)
@@ -92,9 +104,20 @@ def make_fake_stir(scanners, version="6.5"):
     return stir, calls
 
 
-def test_fill_values_are_unique_per_segment_and_tof_bin():
-    values = {mk.fill_value(s, k) for s in range(-3, 4) for k in range(-5, 6)}
-    assert len(values) == 7 * 11 and min(values) > 0
+def test_every_bin_of_the_file_has_its_own_number(tmp_path):
+    stir, _ = make_fake_stir({"X": FakeScanner("X", 4)})
+    pd = mk.make_tof_projdata(stir, str(tmp_path / "tof.hs"), ("X",), tof_bins=4, num_tangential=7)
+    values = np.concatenate(list(pd.segments.values()))
+    assert values.size == 4 * (3 + 4 + 3) * 36 * 7  # TOF bins, sinograms, views, tangential positions
+    np.testing.assert_array_equal(np.sort(values), np.arange(1, values.size + 1))
+
+
+def test_the_fill_values_count_along_tangential_then_axial_then_view(tmp_path):
+    stir, _ = make_fake_stir({"X": FakeScanner("X", 4)})
+    pd = mk.make_tof_projdata(stir, str(tmp_path / "tof.hs"), ("X",), tof_bins=4, num_tangential=7)
+    values = mk.fill_values(pd, -1, -2)
+    assert values.shape == (36, 3, 7)
+    assert [values[0, 0, 0], values[0, 0, 1], values[0, 1, 0], values[1, 0, 0]] == [1, 2, 8, 22]
 
 
 @pytest.mark.parametrize("version", ["6.4", "6.5"])
@@ -144,7 +167,8 @@ def test_make_tof_projdata_fills_every_segment_and_tof_bin_and_writes(tmp_path):
     assert calls["written"] == out
     assert calls["info"] == ("Discovery 690", 1, 1, 576 // 2 // 8, 101, False, 11)
     assert set(pd.segments) == {(s, k) for s in (-1, 0, 1) for k in range(-2, 3)}
-    assert all(v == mk.fill_value(s, k) for (s, k), v in pd.segments.items())
+    for (s, k), values in pd.segments.items():
+        np.testing.assert_array_equal(values, mk.fill_values(pd, s, k).ravel())
 
 
 def test_command_line_checks_its_arguments(tmp_path):

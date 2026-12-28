@@ -46,6 +46,9 @@ class Dummy(metaclass=_Meta):
     def __iter__(self):
         return iter(())
 
+    def setText(self, *a):
+        """Defined, because ``super().setText`` does not look at ``__getattr__``."""
+
 
 def _stub_module(name):
     m = types.ModuleType(name)

@@ -42,6 +42,7 @@ from ..viewmodel import (
 from . import components as ui
 from ._compat import override
 from .elevation import ShadowedWidget
+from .label_text import as_plain_text, breakable
 from .load_message_dialog import LoadMessageDialog
 from .pane import ProjectionDataPane
 from .rail import IconRail
@@ -267,12 +268,16 @@ class ViewerWindow(QtWidgets.QMainWindow):
                 "Info",
                 "Data set",
                 "Data set: scanner, dimensions and all metadata",
-                peek=lambda: self.vm.pane.summary if self.vm.loaded else "No data loaded",
+                peek=lambda: self.vm.info_summary,
             )
         )
         self._build_display_flyout(
             self.rail.add_flyout(
-                "display", "Display", "Display", "Display: colour map and log display", peek=self._display_peek
+                "display",
+                "Display",
+                "Display",
+                "Display: colour map and log display",
+                peek=lambda: self.vm.display_summary,
             )
         )
         self._build_settings_flyout(
@@ -281,7 +286,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
                 "Settings",
                 "Profiles and settings",
                 "Profiles and settings: scanner view, profile plots, animation speed and keyboard shortcuts",
-                peek=self._settings_peek,
+                peek=lambda: self.vm.settings_summary,
             )
         )
         # STIR may have been installed meanwhile: check again whenever the Data flyout opens (cheap: no import)
@@ -290,22 +295,10 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.rail.focusFreed.connect(lambda: self.pages.setFocus())
         return self.rail
 
-    def _display_peek(self) -> str:
-        pane = self.vm.pane
-        return f"Colour map: {pane.colormap}\nLog display: {'on' if pane.log_display else 'off'}"
-
-    def _settings_peek(self) -> str:
-        pane = self.vm.pane
-        return (
-            f"Scanner view: {'shown' if pane.show_scanner_view else 'hidden'}\n"
-            f"TOF profile: {'shown' if pane.show_tof_profile else 'hidden'}\n"
-            f"Line profile: {'shown' if pane.show_line_profile else 'hidden'}\n"
-            f"Animation: {pane.fps} fps, {PLAY_MODE_OPTIONS.label_of(pane.play_mode).lower()}"
-        )
-
     def _build_data_flyout(self, card: ui.Card) -> None:
         self.loaded_label = QtWidgets.QLabel("")  # name of the loaded data set
         self.loaded_label.setObjectName("Muted")
+        self.loaded_label.setTextFormat(QtCore.Qt.TextFormat.PlainText)
         self.loaded_label.setWordWrap(True)
         card.body.addWidget(self.loaded_label)
         self.path_edit = QtWidgets.QLineEdit()
@@ -703,7 +696,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
     def _confirmed(self, question: str) -> bool:
         buttons = QtWidgets.QMessageBox.StandardButton
         answer = QtWidgets.QMessageBox.question(
-            self, "Save image", ui.breakable(question), buttons.Yes | buttons.No, buttons.No
+            self, "Save image", as_plain_text(breakable(question)), buttons.Yes | buttons.No, buttons.No
         )
         return answer == buttons.Yes
 
@@ -760,7 +753,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         b("window_title", lambda: self.setWindowTitle(self.vm.window_title))
         b("status", lambda: self.statusBar().showMessage(self.vm.status))
         b("source_path", lambda: self.path_edit.setText(self.vm.source_path))  # a real path or empty
-        b("source_label", lambda: self.loaded_label.setText(ui.breakable(self.vm.source_label)))
+        b("source_label", lambda: self.loaded_label.setText(breakable(self.vm.source_label)))
         b("loaded", self._show_page)
         b("loaded", lambda: self.act_save.setEnabled(self.vm.loaded))
         b("loaded", self._enable_controls)
@@ -861,7 +854,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
             button = ui.ElidedButton(Path(path).name or path)
             button.setProperty("variant", "ghost")
             button.setProperty("align", "left")
-            button.setToolTip(path)
+            button.setToolTip(as_plain_text(path))
             button.setAccessibleName(f"Open recent file {path}")
             self._focus_by_tab_only(button)
             button.clicked.connect(lambda _checked=False, p=path: self._run(self.vm.load, p))

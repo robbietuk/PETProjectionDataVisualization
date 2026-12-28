@@ -141,6 +141,10 @@ first release, everything under Unreleased below is the work since the viewer wa
   viewer shows 32-bit values; they used to be rounded without a word (#170).
 - GE raw data (RDF9) opens again with STIR 6.5, which reads it without TOF. STIR's development version after 6.5
   keeps the TOF bins but crashes when it reads them, so such data is refused there with a message (#292).
+- A long file name in an error message goes on to the next line, instead of making the window wider for good (#312).
+- The tooltip of a shortened title above the picture names the file on screen, not the one before it (#318).
+- A file name that contains a tag, such as `scan<b>1</b>.hs`, is shown as it is in messages, summaries and
+  tooltips, instead of as formatted text (#319).
 
 These came out of two independent code reviews, before the split from STIR:
 
@@ -153,6 +157,8 @@ These came out of two independent code reviews, before the split from STIR:
   are. The mask used to be dropped without a word, so the hidden values set the levels, statistics and Sum (#307).
 - numpy data that cannot be shown as it is gets refused with a message that says why: complex numbers (they lost
   their imaginary part), dates, text, Python objects, and values beyond ±3.4e38 (they became infinite) (#169).
+- A `.npy` or `.npz` file that is damaged, or something else under that name, is called that. The message said that it
+  holds "pickled data" and how to load it unsafely (#334).
 - Changing a numpy array after passing it to `ArraySource` no longer changes the picture, which then disagreed with its
   statistics and levels. The array is copied; `copy=False` saves that memory (#191).
 - The global level range covers every TOF bin, so levels locked to it do not change during playback.
@@ -161,6 +167,8 @@ These came out of two independent code reviews, before the split from STIR:
 - The saved STIR folder is read when an editor added a UTF-8 byte order mark to `config.json`; the file used
   to be ignored, and the next save lost its other settings. If `config.json` is a link, saving
   writes to the file it points to instead of replacing the link (#186).
+- A STIR header that names no data file, or a folder, is refused with a message that says so. On Linux it opened, and
+  every slice failed with "error reading data" (#308).
 - A STIR file whose folder and data file name are 1,000 bytes or longer together is refused with a message that says so.
   STIR cannot handle such a path, and it ended the viewer (#129).
 - When the STIR from `STIR_PYTHON_PATH` or the saved setting does not load and another one is used, a pop-up says so.
@@ -242,6 +250,8 @@ These came out of two independent code reviews, before the split from STIR:
   the close (#218). The same goes for the STIR setup window (#227).
 - Ctrl-C in the terminal ends a viewer started from the command line; it printed `KeyboardInterrupt` and went on.
   As when a program is killed, the window's settings are not saved; close the window to keep them.
+- Ctrl-C also stops `launch()` in a script: it closes the window, saves its settings and raises `KeyboardInterrupt`. It
+  did nothing. A program that handles Ctrl-C itself keeps its own handler (#330).
 - A slice with NaN or infinite values says how many it has, in a label above the image and in the slice information.
   The statistics leave them out, and used to do so without a word. *Non-zero* leaves them out too; it counted them
   as zeros (#122).
@@ -289,8 +299,15 @@ These came out of two independent code reviews, before the split from STIR:
 - Empty slices are drawn with the levels 0 to 1, and no longer fill the console with overflow warnings.
 - The Linux installer no longer asks for system libraries that are inside the app, such as `libxcb-cursor`, and
   its `apt-get` line names only the packages for libraries that are missing.
+- The menu entry of the Linux app also works when the app is installed in a folder with `%`, `$`, a backslash, a
+  backtick or a double quote in its name.
+- An interrupted update of the Linux app no longer leaves a broken app that can be neither updated nor uninstalled:
+  the installer deletes the old version only once the new one is in place, and an interrupted `--uninstall` can be
+  repeated.
 - The Linux installer leaves a `pet-projection-data-visualization` command from pipx or uv as it is, and says so,
   both when it installs and when it uninstalls the app; it used to replace or delete it (#194).
+- Installed as root on Linux, for example with `--prefix /usr/local`, the program belongs to root. It used to belong
+  to user number 1001, who could be anybody on that computer and could replace it. Install again to correct it (#145).
 - The path box shows the loaded file again when the file already open is opened after another path failed to load.
 - The STIR setup window gives the real reason when STIR does not load: a version mismatch of another library, such as
   HDF5, is no longer called a Python mismatch, the first error is kept when the second test, with STIR's library

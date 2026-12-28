@@ -8,6 +8,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from fakes import small_demo
+from helpers import fake_stir, need
 from pet_projection_data_visualization import _library_path
 from pet_projection_data_visualization.cli import build_parser
 
@@ -90,6 +92,7 @@ def test_main_passes_the_cache_size_in_bytes(monkeypatch):
     )
     assert main(["--demo", "--cache-size", "3"]) == 0
     assert calls[0][1]["cache_bytes"] == 3 << 20
+    assert calls[0][1]["demo"] is True
 
 
 def test_main_launches_with_restart_on_save(monkeypatch):
@@ -164,6 +167,38 @@ def test_build_takes_the_stir_path_as_a_path_object_too(monkeypatch, tmp_path: P
             vm._factory(str(file))
         vm.refresh_stir_status()
         assert "does not exist" in vm.stir_status
+    finally:
+        win.close()
+
+
+def test_a_stir_path_saved_in_the_setup_window_is_used_for_the_next_file(monkeypatch, tmp_path: Path):
+    pytest.importorskip("PySide6")
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    from PySide6 import QtWidgets
+
+    from pet_projection_data_visualization import app
+    from pet_projection_data_visualization.stir_interface import StirNotFoundError
+
+    good = str(fake_stir(tmp_path / "good"))
+    paths = []
+
+    def make_source(obj, stir_path=None):
+        paths.append(stir_path)
+        if stir_path != good:
+            raise StirNotFoundError("no stir")
+        return small_demo()
+
+    monkeypatch.setattr(app, "make_source", make_source)
+    _ = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    vm, win = app.build("/old/stir")
+    try:
+        assert not vm.load("a.hs") and paths == ["/old/stir"]
+        setup = need(vm.open_stir_setup())
+        setup.set_path(good)
+        assert setup.save(), setup.result
+        assert vm.finish_stir_setup() and vm.loaded  # opens the file again
+        assert vm.load("b.hs")
+        assert paths == ["/old/stir", good, good]
     finally:
         win.close()
 

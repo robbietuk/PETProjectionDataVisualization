@@ -35,6 +35,7 @@ from ..model.dataset import DEFAULT_CACHE_BYTES
 from . import formatting
 from .formatting import clean_path
 from .observable import ObservableObject, Observed
+from .options import PLAY_MODE_OPTIONS
 from .pane_viewmodel import ProjectionPaneViewModel
 from .stir_setup import StirSetupService, StirSetupViewModel
 
@@ -162,6 +163,29 @@ class ViewerViewModel(ObservableObject):
         self._stir_not_used: tuple[str, ...] = ()  # what the user has been told about another STIR being used
         self.pane = ProjectionPaneViewModel(on_status=self._set_status, on_error=self._report_error)
         self.refresh_stir_status()
+
+    # ---- read access ------------------------------------------------------------------
+    # the rail's summaries are not observable themselves: they change with the pane's state and ``loaded``
+    @property
+    def info_summary(self) -> str:
+        """The Data set rail button's hover peek."""
+        return self.pane.summary if self.loaded else formatting.data_summary(None)
+
+    @property
+    def display_summary(self) -> str:
+        """The Display rail button's hover peek: the colour map and the log display."""
+        return f"Colour map: {self.pane.colormap}\nLog display: {'on' if self.pane.log_display else 'off'}"
+
+    @property
+    def settings_summary(self) -> str:
+        """The Settings rail button's hover peek: which plots are shown, and the animation."""
+        pane = self.pane
+        return (
+            f"Scanner view: {'shown' if pane.show_scanner_view else 'hidden'}\n"
+            f"TOF profile: {'shown' if pane.show_tof_profile else 'hidden'}\n"
+            f"Line profile: {'shown' if pane.show_line_profile else 'hidden'}\n"
+            f"Animation: {pane.fps} fps, {PLAY_MODE_OPTIONS.label_of(pane.play_mode).lower()}"
+        )
 
     def settings(self) -> dict[str, object]:
         """What to remember for the next session, as plain JSON-able values: the recent files and the
