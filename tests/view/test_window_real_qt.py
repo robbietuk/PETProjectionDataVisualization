@@ -11,7 +11,7 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6 import QtCore, QtGui, QtWidgets
+from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
 from fakes import non_tof_source, small_demo
 from helpers import as_is, need
@@ -576,6 +576,39 @@ def test_saving_to_the_same_file_again_is_announced_again(win: ViewerWindow, tmp
     win.statusBar().clearMessage()  # as the menu does, when the mouse moves over it
     win._save_image()
     assert win.statusBar().currentMessage() == f"Saved {out}"
+
+
+def test_the_status_line_survives_the_menus(win: ViewerWindow, app: QtWidgets.QApplication):
+    """Qt shows the status tip of the menu entry under the mouse, and ours have none (#314)."""
+    win.show()
+    app.processEvents()
+    status = win.vm.status
+    assert status and win.statusBar().currentMessage() == status
+    bar = win.menu_bar
+    for action in bar.actions():
+        QtTest.QTest.mouseMove(bar, bar.actionGeometry(action).center())
+        app.processEvents()
+        assert win.statusBar().currentMessage() == status
+    file_menu = bar.actions()[0]
+    QtTest.QTest.mouseClick(bar, QtCore.Qt.MouseButton.LeftButton, pos=bar.actionGeometry(file_menu).center())
+    popup = QtWidgets.QApplication.activePopupWidget()
+    assert isinstance(popup, QtWidgets.QMenu)
+    try:
+        for action in popup.actions():
+            popup.setActiveAction(action)
+            assert win.statusBar().currentMessage() == status
+        win.vm.status = "news"  # what happens meanwhile is shown too
+    finally:
+        popup.close()
+    app.processEvents()
+    assert win.statusBar().currentMessage() == "news"
+
+
+def test_a_status_tip_is_shown_until_the_mouse_leaves_its_entry(win: ViewerWindow):
+    status = win.vm.status
+    for tip, shown in (("Save the slice as a picture", "Save the slice as a picture"), ("", status)):
+        QtWidgets.QApplication.sendEvent(win, QtGui.QStatusTipEvent(tip))
+        assert win.statusBar().currentMessage() == shown
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="needs a limit on the size of a file")

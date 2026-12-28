@@ -236,6 +236,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
             curve.setData(antialias=True)
         self.hist.setImageItem(self.img)
         disable_gradient_menu(self.hist)
+        self.hist.vb.setMenuEnabled(False)  # its Invert would turn the numbers upside down, but not the colours
         self.glw.addItem(self.hist, row=0, col=1)
         self.hist.sigLevelChangeFinished.connect(self._on_user_levels)
         self.hist.sigLevelsChanged.connect(self._on_levels_dragged)
@@ -552,11 +553,18 @@ class ProjectionDataPane(QtWidgets.QWidget):
                 item.setVisible(True)
 
     def _on_mouse_clicked(self, event: pg.MouseClickEvent) -> None:
-        """A left click on the image freezes the profiles there, or releases them."""
-        if event.button() != QtCore.Qt.MouseButton.LeftButton or event.double() or self._ignore_click:
+        """A left click on the image freezes the profiles there, or releases them; a double click on the histogram
+        or its numbers takes back a zoom there."""
+        if event.button() != QtCore.Qt.MouseButton.LeftButton:
+            return
+        scene_pos = event.scenePos()
+        if event.double():
+            if any(item.sceneBoundingRect().contains(scene_pos) for item in (self.hist.vb, self.hist.axis)):
+                self._fit_level_axis()
+            return
+        if self._ignore_click:
             return
         vb = self.plot.vb
-        scene_pos = event.scenePos()
         # asked of the shapes: the scene's own items() finds the line anywhere in its bounding box
         on_free_line = self.free_roi.isVisible() and any(
             item.shape().contains(item.mapFromScene(scene_pos)) for item in (self.free_roi, *self.free_roi.getHandles())
@@ -842,6 +850,14 @@ class ProjectionDataPane(QtWidgets.QWidget):
         finally:
             self._applying_levels = False
         self._painted_levels = levels
+
+    def _fit_level_axis(self) -> None:
+        """Fit the colour bar's axis: to the lock, or to the data of the slice."""
+        levels = self.vm.levels
+        if levels is not None and self.vm.level_mode is LevelMode.LOCKED:
+            self.hist.setHistogramRange(*levels)
+        else:
+            self.hist.autoHistogramRange()
 
     def _paint_tof_range(self) -> None:
         r = self.vm.tof_range

@@ -51,6 +51,7 @@ from .stir_setup_dialog import StirSetupDialog
 from .styling import apply_theme
 from .theme import DARK, GAP, GUTTER, LIGHT, PALETTES, SHEET, TOOLBAR, Palette
 from .theme_switch import ThemeSwitch
+from .wheel import wheel_needs_focus
 
 TOOLBAR_PAD = 8  # above and below the toolbar's content (a card has PAD)
 TOOLBAR_ROW_SPACING = 2  # between the toolbar's axis rows
@@ -366,6 +367,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         card.body.addWidget(self.line_profile_switch)
         card.body.addWidget(_section("Animation"))
         self.fps_spin = ui.SpinBox()
+        wheel_needs_focus(self.fps_spin)  # the flyout scrolls in a low window
         self.fps_spin.setRange(MIN_FPS, MAX_FPS)
         self.fps_spin.setSuffix(" fps")
         self.fps_spin.setAccessibleName("Animation speed")
@@ -746,6 +748,14 @@ class ViewerWindow(QtWidgets.QMainWindow):
     def _on_timer(self) -> None:
         self._run_waiting_steps()  # or the tick would put a slider that was just moved back
         self.vm.pane.tick()
+
+    @override
+    def event(self, event: QtCore.QEvent) -> bool:
+        if event.type() == QtCore.QEvent.Type.StatusTip:
+            # the menu entry under the mouse sends its tip, or an empty one, which would clear the status line
+            self.statusBar().showMessage(cast(QtGui.QStatusTipEvent, event).tip() or self.vm.status)
+            return True
+        return super().event(event)
 
     # ------------------------------------------------------------------ view-model -> widgets
     def _declare_bindings(self) -> None:
