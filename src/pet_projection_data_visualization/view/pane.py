@@ -13,7 +13,6 @@ image freezes both profiles at that LOR, marked on the image; another click (or 
 from __future__ import annotations
 
 import contextlib
-import math
 from collections.abc import Callable, Generator
 from dataclasses import replace
 from typing import ParamSpec
@@ -878,24 +877,23 @@ class ProjectionDataPane(QtWidgets.QWidget):
         if prof is None:
             self.tof_curve.setData([], [])
             self.tof_title.setText(NO_PROFILE)
-            self.tof_view.set_counts(())
+            self.tof_view.set_floor(None)
         else:
-            self.tof_view.set_counts(prof.y)
+            self.tof_view.set_floor(prof.floor)
             self.tof_curve.setData(list(prof.x), list(prof.y))
             self.tof_title.setText(prof.title)
         context = prof.context if prof is not None else ""
         self.tof_context.setText(context)
         self.tof_context.setVisible(bool(context))
         reference = prof.reference if prof is not None else None
-        shown = reference is not None and math.isfinite(reference)  # pyqtgraph cannot draw a line at NaN or inf
-        if prof is not None and reference is not None and shown:
+        if prof is not None and reference is not None:
             fits = prof.reference_fits
             if fits != self._reference_fits:
                 self._reference_fits = fits
                 self.tof_plot.removeItem(self.tof_reference_line)
                 self.tof_plot.addItem(self.tof_reference_line, ignoreBounds=not fits)
             self.tof_reference_line.setValue(reference)
-        self.tof_reference_line.setVisible(shown)
+        self.tof_reference_line.setVisible(reference is not None)
 
     def _paint_tof_marker(self) -> None:
         marker = self.vm.tof_marker
