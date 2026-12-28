@@ -19,6 +19,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import cast
 
+import PySide6
 import shiboken6
 from PySide6 import QtCore, QtWidgets
 
@@ -363,6 +364,25 @@ def require_display() -> Generator[None]:
     )
 
 
+def _check_widgets_are_freed() -> None:
+    """Raise ``RuntimeError`` if PySide6 was first imported in another thread, with a version that crashes then.
+
+    PySide6 takes that thread for the main one, and leaves widgets that Python deletes elsewhere half alive. From 6.12.1
+    on, a signal to such a widget ends Python (pyqtgraph sends one). ``QThread.isMainThread`` does not tell: it is right
+    again after the first ``QObject``. Needs a ``QApplication``."""
+    if PySide6.__version_info__[:3] < (6, 12, 1):
+        return  # works, though the widgets stay in memory
+    freed: list[bool] = []
+    widget = QtWidgets.QWidget()
+    widget.destroyed.connect(lambda: freed.append(True))
+    del widget
+    if not freed:
+        raise RuntimeError(
+            "launch() cannot show a window, because PySide6 was first imported in a thread other than the main one, "
+            "which would crash Python. Start Python again, and import PySide6 or launch in the main thread first."
+        )
+
+
 def launch(
     projdata: object = None,
     stir_path: str | os.PathLike[str] | None = None,
@@ -389,7 +409,8 @@ def launch(
     (as ``asyncio.run`` does). While the viewer or the caller's own code is busy, a second Ctrl-C interrupts that.
 
     Raises ``RuntimeError`` when called from a thread other than the main one, where Qt's windows can crash Python,
-    and on Linux when there is no display or it does not answer, where Qt would end Python.
+    or when PySide6 was first imported in another thread, and on Linux when there is no display or it does not answer,
+    where Qt would end Python.
     """
     if threading.current_thread() is not threading.main_thread():
         raise RuntimeError(
@@ -405,6 +426,7 @@ def launch(
         except NoDisplayError:
             finish_restart()  # not the fault of STIR's libraries
             raise
+    _check_widgets_are_freed()
     settings = open_settings()
     theme = theme or saved_theme(settings) or DEFAULT_PALETTE.name
     if theme not in PALETTES:

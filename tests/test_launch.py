@@ -227,6 +227,43 @@ def test_launch_from_another_thread_is_refused_and_python_goes_on(tmp_path: Path
     assert done.returncode == 0 and "launched from the main thread" in done.stdout, done.stderr
 
 
+IMPORT_SCRIPT = """
+import importlib, os, sys, threading
+
+thread = threading.Thread(target=importlib.import_module, args=("PySide6.QtCore",))
+thread.start()
+thread.join()
+
+import PySide6
+from PySide6 import QtCore, QtWidgets
+from pet_projection_data_visualization.app import launch
+
+app = QtWidgets.QApplication([]) if "own" in sys.argv else None
+QtCore.QTimer.singleShot(3000, QtWidgets.QApplication.closeAllWindows)
+try:
+    launch(demo=True)
+except RuntimeError as error:
+    assert "first imported in a thread" in str(error), error
+    refused = True
+else:
+    refused = False
+assert refused == (PySide6.__version_info__[:3] >= (6, 12, 1))
+print("Python goes on", flush=True)
+os._exit(0)  # see THREAD_SCRIPT
+"""
+
+
+@pytest.mark.parametrize("application", ["own", "none"])
+def test_launch_after_an_import_of_pyside_in_another_thread_does_not_end_python(tmp_path: Path, application: str):
+    """With PySide6 6.12.1 it was a segmentation fault (#272)."""
+    script = tmp_path / "script.py"
+    script.write_text(IMPORT_SCRIPT, encoding="utf-8")
+    done = subprocess.run(
+        [sys.executable, str(script), application], capture_output=True, text=True, timeout=120, check=False
+    )
+    assert done.returncode == 0 and "Python goes on" in done.stdout, done.stderr
+
+
 NO_DISPLAY_SCRIPT = """
 import os
 import sys
