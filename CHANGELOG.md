@@ -128,6 +128,9 @@ first release, everything under Unreleased below is the work since the viewer wa
 
 ### Fixed
 
+- A saved STIR whose libraries no longer fit the viewer does not stop the viewer at every start. After one start that ends without
+  a window, the next one opens without those libraries and says what is wrong. The viewer also no longer restarts for a
+  saved folder that STIR has left (#131).
 - With two viewers open, the one closed last no longer overwrites the other's recent files, theme and display
   choices: the files of both are remembered, and each choice changed in either (#325).
 - The number boxes for the segment, axial position, view, tangential position and TOF bin show their number
@@ -360,12 +363,19 @@ These came out of two independent code reviews, before the split from STIR:
 - TOF data with more than 2,147,483,647 values in a TOF bin, such as from a Quadra at full resolution, is refused with a
   message that says so. STIR 6.5 and older, and development versions of 6.6, read every TOF bin but the first from
   the wrong place in such a file (UCL/STIR issue 1838).
+- The installers contain the licence texts that were missing: those that STIR's licence refers to (Apache-2.0,
+  PARAPET, LGPL-2.1), GPL-3 for Qt and the GCC libraries, the GCC exception, SQLite's, PCRE2's, and the viewer's
+  own `LICENSE` and `NOTICE`. `NOTICE` no longer says that STIR is not redistributed, and building the app fails when
+  a package has no licence text.
 
 ### Changed
 
 - **Keyboard help.** The list of keys under *Profiles and settings*, and the hints that name one of them, are now made
   from the keys that are bound, so they cannot disagree. The keys of the scanner view are the last line of the list,
   and the first status line reads "Open a file or load the demo data" (#154).
+- **Global range.** The window no longer freezes while the whole data set is read. The *Global range* button shows
+  how far it is and cancels, which leaves the levels as they were, and other slices can be looked at meanwhile.
+  Choosing other levels, another TOF mode or data set, or closing the window ends it (#125).
 - **Layered look.** The viewer has depth: the image lies on one sheet, and the profile plots and the slice
   toolbar are raised above it with soft shadows, in new neutral gray (dark) and blue-gray (light) palettes
   with a teal accent. The image and the slice metrics lost their boxes, the check boxes are drawn as switches
@@ -418,5 +428,10 @@ These came out of two independent code reviews, before the split from STIR:
 - The project was renamed from `stir-projdata-viewer`. The distribution name is
   `PETProjectionDataVisualization`, the import package is `pet_projection_data_visualization` and
   the command is `pet-projection-data-visualization`.
+- `--cache-size` now limits the memory for `.npy` and `.npz` files too. Only the parts that are shown are read, so
+  opening is immediate and a file larger than the memory can be opened. A count that is rounded, or a value beyond ±3.4e38,
+  is reported when the slice with it is shown, not when the file is opened. The checksums in an `.npz` file are no longer
+  checked. A file that is written to while it is open has to be opened again. Archives made with `np.savez_compressed` and arrays in Fortran order are still
+  read whole. Segments of an `ArraySource` in memory no longer count towards the limit (#140).
 
 [Unreleased]: https://github.com/robbietuk/PETProjectionDataVisualization/commits/main

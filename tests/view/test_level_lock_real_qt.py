@@ -12,8 +12,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
-from fakes import one_value_at_axial_0, small_demo
+from fakes import CountingSource, one_value_at_axial_0, small_demo
 from helpers import as_is, need
+from pet_projection_data_visualization.view._compat import override
 from pet_projection_data_visualization.view.window import ViewerWindow
 from pet_projection_data_visualization.viewmodel import ImageType, LevelMode, TofDisplay, ViewerViewModel
 
@@ -50,6 +51,14 @@ def win(shown_window: ViewerWindow, app: QtWidgets.QApplication):
     app.processEvents()
     yield shown_window
     vm.pane.set_playing(False)
+
+
+def _finish_global_range(win: ViewerWindow):
+    """Leave the event loop, and so the pane's timer, to it."""
+    deadline = QtCore.QDeadlineTimer(20_000)
+    while win.vm.pane.global_range_progress is not None and not deadline.hasExpired():
+        QtWidgets.QApplication.processEvents()
+    assert win.vm.pane.global_range_progress is None
 
 
 def _button(win: ViewerWindow, mode):
@@ -177,9 +186,78 @@ def test_typing_a_level_while_locked_keeps_the_lock(win: ViewerWindow):
 
 def test_global_range_button_locks_at_the_data_set_range(win: ViewerWindow):
     win.global_button.click()
+    _finish_global_range(win)
     assert win.vm.pane.level_mode is LevelMode.LOCKED
     assert win.vm.pane.levels == need(win.vm.pane._dataset).global_range(need(win.vm.pane._selection))
     assert win.level_control.choice() is LevelMode.LOCKED
+    assert win.global_button.text() == "Global range"
+
+
+class SlowSource(CountingSource):
+    """Each read takes longer than the pane works at a time, so every one is a turn of the event loop."""
+
+    def get_segment(self, segment, tof_bin):
+        QtCore.QThread.msleep(60)
+        return super().get_segment(segment, tof_bin)
+
+
+def test_the_window_repaints_while_the_global_range_is_read_and_the_button_cancels(win: ViewerWindow):
+    """Issue #125: the window used to stand still until everything was read."""
+    src = SlowSource(small_demo())
+    assert win.vm.load(src)
+    levels, painted = win.vm.pane.levels, []
+
+    class PaintCounter(QtCore.QObject):
+        @override
+        def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
+            if event.type() == QtCore.QEvent.Type.Paint:
+                painted.append(win.global_button.text())
+            return False
+
+    counter = PaintCounter()
+    win.global_button.installEventFilter(counter)
+    try:
+        win.global_button.click()
+        assert "Cancel" in win.global_button.text() and "Cancel" in win.global_button.accessibleName()
+        deadline = QtCore.QDeadlineTimer(20_000)
+        while len(set(painted)) < 4 and not deadline.hasExpired():
+            QtWidgets.QApplication.processEvents()
+    finally:
+        win.global_button.removeEventFilter(counter)
+    assert len(set(painted)) >= 4  # the percentage went up on the screen
+    assert win.vm.pane.global_range_progress is not None
+    win.global_button.click()
+    reads = src.reads
+    QtTest.QTest.qWait(150)
+    assert src.reads == reads and win.vm.pane.levels == levels and win.vm.pane.level_mode is LevelMode.ADAPTIVE
+    assert win.global_button.text() == "Global range" and "Cancel" not in win.global_button.accessibleName()
+
+
+def test_the_button_keeps_its_size_while_the_global_range_is_read(win: ViewerWindow):
+    before = win.pane.level_panel.width(), win.global_button.size()
+    timer = win.pane._global_range_timer
+    timer.blockSignals(True)  # on Windows sendPostedEvents runs it too, and the small demo is done at once
+    try:
+        win.global_button.click()
+        win.vm.pane.advance_global_range()
+        QtWidgets.QApplication.sendPostedEvents()
+    finally:
+        timer.blockSignals(False)
+    assert win.vm.pane.global_range_progress is not None
+    assert (win.pane.level_panel.width(), win.global_button.size()) == before
+    win.global_button.click()
+
+
+def test_closing_the_window_ends_the_global_range(win: ViewerWindow):
+    w = ViewerWindow(ViewerViewModel(as_is))
+    w.vm.load(small_demo())
+    w.show()
+    w.global_button.click()
+    w.close()
+    assert w.vm.pane.global_range_progress is None and w.vm.pane.level_mode is LevelMode.ADAPTIVE
+    w.deleteLater()
+    QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+    win.activateWindow()  # the shortcuts of the shared window work in the active window only
 
 
 def test_unlocking_gives_the_colour_bar_back_to_the_data(win: ViewerWindow):

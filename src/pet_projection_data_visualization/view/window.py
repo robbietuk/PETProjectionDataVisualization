@@ -270,6 +270,8 @@ class ViewerWindow(QtWidgets.QMainWindow):
     @override
     def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
         if event.type() == QtCore.QEvent.Type.MouseButtonPress and isinstance(watched, QtWidgets.QAbstractButton):
+            if watched is self.pane.global_button:
+                self.pane.global_button_pressed()  # before the focus moves, which takes a level still being typed
             self.pages.setFocus()
         return False
 
@@ -709,6 +711,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
                 self._paint_rows()  # the box shows the slice on screen again, for a window that is shown again
             self.pages.setFocus()  # and Space plays there, instead of pressing a button
         self.vm.pane.stop_playing()  # a closed window is only hidden: its timer would go on reading slices
+        self.vm.pane.cancel_global_range()  # the same
         self._was_closed = True
         if self.load_message_dialog is not None:
             self.load_message_dialog.close()
@@ -943,6 +946,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
 
     def _status_text(self) -> str:
         how = f" (click again or press {key_name(BACK_KEY)} to release)" if self.vm.status_says_frozen else ""
+        # guardlint: ignore[python/no-data-maths-in-view] joins two texts; only the view knows the key
         return self.vm.status + how
 
     def _paint_stir_available(self) -> None:
@@ -976,11 +980,11 @@ class ViewerWindow(QtWidgets.QMainWindow):
     def _paint_fps(self) -> None:
         ui.silently(self.fps_spin, lambda: self.fps_spin.setValue(self.vm.pane.fps))
         if self._timer.isActive():
-            self._timer.start(int(1000 / self.vm.pane.fps))
+            self._timer.start(self.vm.pane.frame_ms)
 
     def _paint_playing(self) -> None:
         """The timer; the rows' play buttons are drawn from ``axis_rows``."""
         if self.vm.pane.playing:
-            self._timer.start(int(1000 / self.vm.pane.fps))
+            self._timer.start(self.vm.pane.frame_ms)
         else:
             self._timer.stop()

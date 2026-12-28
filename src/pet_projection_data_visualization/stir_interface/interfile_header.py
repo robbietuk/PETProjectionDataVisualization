@@ -22,6 +22,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..model.file_types import FILE_CHANGED
 from ..model.header import (
     CompressedDataError,
     HeaderGuess,
@@ -36,8 +37,6 @@ MAX_PATH_BYTES = 999  # STIR copies paths, with a zero at the end, into 1,000 by
 _MAX_HEADER_BYTES = 4 << 20  # real headers are a few kB
 _MAX_SHOWN_NAME = 60
 _MAX_VARIABLES = 1000  # in one line; more means a variable that contains itself
-
-FILE_CHANGED = "the file has changed since it was opened; open it again when it is completely written"
 
 _DATA_FILE = "name of data file"
 _NUMBER_FORMAT = "number format"

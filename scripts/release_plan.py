@@ -54,9 +54,9 @@ def decide(changelog: str, before: str, tags: Iterable[str], today: datetime.dat
             return "release", sections[0]
         print(
             f"::warning::{sections[0]} is in the CHANGELOG but has no tag yet. If its release run is still going, "
-            "wait for it, and then start this workflow by hand to get the next release pull request. If that run "
-            "failed, re-run its failed jobs. Starting this workflow by hand before there is a tag releases main as it "
-            "is now (CONTRIBUTING.md, Releasing).",
+            "wait: it opens the next release pull request when it is done. If that run failed, re-run its failed jobs. "
+            "Starting this workflow by hand before there is a tag releases main as it is now (CONTRIBUTING.md, "
+            "Releasing).",
             file=sys.stderr,
         )
         return "none", ""

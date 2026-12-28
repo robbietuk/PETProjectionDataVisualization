@@ -4,7 +4,7 @@
 import numpy as np
 
 from fakes import CountingSource, small_demo
-from helpers import as_is, need
+from helpers import as_is, lock_global_range, need
 from pet_projection_data_visualization.model import ProjDataset, Selection
 from pet_projection_data_visualization.sources import ArraySource
 from pet_projection_data_visualization.viewmodel import ImageType, LevelMode, ViewerViewModel
@@ -69,7 +69,7 @@ def test_nan_and_inf_do_not_poison_the_levels():
     vm = make_vm(ArraySource({0: arr}))
     lo, hi = need(vm.pane.levels)
     assert np.isfinite([lo, hi]).all() and hi > lo
-    vm.pane.lock_global_range()
+    lock_global_range(vm.pane)
     lo, hi = need(vm.pane.levels)
     assert np.isfinite([lo, hi]).all() and hi > lo
 

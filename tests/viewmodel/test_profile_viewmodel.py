@@ -11,8 +11,9 @@ import numpy as np
 import pytest
 
 from fakes import CountingSource, SinogramCountingSource, non_tof_source, small_demo
-from helpers import need
+from helpers import lock_global_range, need
 from pet_projection_data_visualization.model import ProjDataset, SliceMode, TofMode
+from pet_projection_data_visualization.sources import ArraySource
 from pet_projection_data_visualization.viewmodel import (
     ImageType,
     LevelMode,
@@ -21,6 +22,7 @@ from pet_projection_data_visualization.viewmodel import (
     TofDisplay,
 )
 from pet_projection_data_visualization.viewmodel.profiles import (
+    TofProfile,
     default_free_line,
     fit_free_line,
     keep_free_line_inside,
@@ -534,7 +536,7 @@ def test_the_overlay_follows_a_new_data_set_of_the_same_shape():
     pane.set_show_tof_overlay(True)
     before = need(pane.line_profile).overlay
     other = small_demo()
-    other._data = {segment: 2 * data for segment, data in other._data.items()}
+    other._data = {segment: 2 * data for segment, data in other._data.items() if isinstance(data, np.ndarray)}
     pane.show_dataset(ProjDataset(other))
     assert np.allclose(need(pane.line_profile).overlay, 2 * np.asarray(before), equal_nan=True)
 
@@ -742,7 +744,7 @@ def test_the_log_display_is_named_on_screen_with_and_without_locked_levels():
         lambda pane: pane.set_log_display(True),
         lambda pane: pane.toggle_level_lock(),
         lambda pane: pane.set_manual_levels(0.0, 1.0),
-        lambda pane: pane.lock_global_range(),
+        lambda pane: lock_global_range(pane),
     ],
 )
 def test_changing_only_the_display_keeps_the_profiles(change):
@@ -909,3 +911,38 @@ def test_a_replaced_dataset_is_freed_while_the_overlay_and_a_profile_are_shown()
         assert old() is None
     finally:
         gc.enable()
+
+
+@pytest.mark.parametrize(
+    ("counts", "reference", "fits"),
+    [
+        ((1.0, 2.0, 1.0), 6.0, True),  # three times the highest bin
+        ((1.0, 2.0, 1.0), 6.1, False),
+        ((-2.0, 1.0), -6.0, True),
+        ((float("nan"), float("inf"), 2.0), 6.0, True),  # a bad bin does not count as the highest
+        ((float("nan"),), 1.0, False),
+        ((), 0.0, True),
+        ((1.0,), None, False),
+        ((1.0,), float("inf"), False),
+    ],
+)
+def test_the_reference_fits_unless_it_would_flatten_the_profile(counts, reference, fits):
+    assert TofProfile(tuple(range(len(counts))), counts, "", reference=reference).reference_fits is fits
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf")])
+def test_a_collapsed_value_that_is_not_a_number_is_no_reference(bad):
+    data = np.tile(np.array([1.0, bad, 2.0], dtype=np.float32)[:, None, None, None], (1, 6, 4, 7))
+    pane, _ = _pane(ArraySource({0: data}))
+    pane.set_tof_mode(TofDisplay.SUM)
+    pane.hover_at(*_centre(pane)[0])
+    prof = need(pane.tof_profile)
+    assert prof.reference is None and prof.context == f"TOF bins at this LOR (the image shows their Sum: {bad:g})"
+
+
+@pytest.mark.parametrize(
+    ("counts", "floor"),
+    [((0.0, 2.0), 0.0), ((3.0, 2.0), 0.0), ((-1.0, 2.0), None), ((1.0, float("nan"), 2.0), None), ((), None)],
+)
+def test_the_floor_of_a_profile_is_0_when_no_count_is_negative_or_nan(counts, floor):
+    assert TofProfile(tuple(range(len(counts))), counts, "").floor == floor

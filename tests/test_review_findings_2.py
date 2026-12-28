@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from fakes import CountingSource, FakeProjData, SinogramCountingSource, make_fake_stir, small_demo
-from helpers import as_is, need
+from helpers import as_is, lock_global_range, need
 from pet_projection_data_visualization.model import ProjDataset, TofMode
 from pet_projection_data_visualization.model.cache import LRUCache
 from pet_projection_data_visualization.sources import ArraySource
@@ -88,7 +88,7 @@ def test_2_failed_global_level_mode_is_not_left_selected():
     src = FailOn(small_demo(), lambda s, t: fail["on"] and s != 0)
     vm = vm_with(src)
     fail["on"] = True
-    vm.pane.lock_global_range()  # needs every segment: fails
+    lock_global_range(vm.pane)  # needs every segment: fails
     assert vm.pane.level_mode is LevelMode.ADAPTIVE and vm.error
 
 
@@ -96,7 +96,7 @@ def test_2_failed_global_level_mode_is_not_left_selected():
 def test_4_global_levels_do_not_change_during_playback_and_cover_every_bin():
     demo = small_demo()
     vm = vm_with(demo)
-    vm.pane.lock_global_range()
+    lock_global_range(vm.pane)
     levels = {vm.pane.levels}
     vm.pane.set_playing(True)
     for _ in range(demo.info.num_tof_bins + 1):

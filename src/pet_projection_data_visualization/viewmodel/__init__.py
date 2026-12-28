@@ -4,6 +4,7 @@
 
 from .bindings import BindingRegistry, observed_names
 from .camera import ALONG_AXIS, SIDE, Camera, facing_view
+from .display_image import DisplayImage
 from .formatting import EMPTY_PAGE_HINT, FILE_DIALOG_FILTER, PATH_PLACEHOLDER, level_caption
 from .observable import ObservableObject, Observed
 from .options import (
@@ -24,7 +25,6 @@ from .pane_viewmodel import (
     MIN_FPS,
     TOOLBAR_DIMENSIONS,
     AxisRow,
-    DisplayImage,
     ProjectionPaneViewModel,
     play_blocker,
     toolbar_axes,

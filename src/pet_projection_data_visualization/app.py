@@ -34,6 +34,7 @@ from .stir_interface.stir_config import (
     StirSetupActions,
     config_dir,
     expand_home,
+    finish_restart,
     is_frozen,
 )
 from .view.file_open import install_file_open_handler
@@ -236,7 +237,12 @@ def _ctrl_c_closes(window: ViewerWindow) -> Generator[None, None, None]:
 
 
 def _show_viewer(
-    app: QtWidgets.QApplication, vm: ViewerViewModel, window: ViewerWindow, projdata: object, demo: bool
+    app: QtWidgets.QApplication,
+    vm: ViewerViewModel,
+    window: ViewerWindow,
+    projdata: object,
+    demo: bool,
+    start_problem: str | None = None,
 ) -> int:
     """Load, show the window until it is closed, then destroy it. Closing only hides a window, and its signal
     connections hold references that Python's garbage collector cannot see, so without this the window, the
@@ -246,14 +252,19 @@ def _show_viewer(
     try:
         with _ctrl_c_closes(window):  # also while loading, which runs Qt slots too
             until_closed = _UntilClosed(app, window)
+            if projdata is not None and not demo:
+                finish_restart()  # Qt works; a file that ends STIR says nothing about the libraries
             if demo:
                 vm.load_demo()
             elif isinstance(projdata, (str, os.PathLike)):
                 vm.load_path(os.fspath(projdata))  # as typed on a command line: maybe empty, quoted or with a ~
             elif projdata is not None:
                 vm.load(projdata)
+            if start_problem is not None:
+                vm.report_start_problem(start_problem)
             if not until_closed.closed:
                 window.show()
+            QtCore.QTimer.singleShot(0, finish_restart)  # once events are handled
             return until_closed.run()
     finally:
         if handler is not None:
@@ -359,6 +370,7 @@ def launch(
     theme: str | None = None,
     restart_on_save: bool = False,
     cache_bytes: int | None = DEFAULT_CACHE_BYTES,
+    start_problem: str | None = None,
 ) -> int:
     """Open the viewer. ``projdata`` may be a path (an empty one opens no data), a ``stir.ProjData`` or a
     ``ProjDataSource``. ``theme``
@@ -370,7 +382,8 @@ def launch(
     Closing it also ends event loops started meanwhile, such as an open dialog of the caller. If the caller's event
     loop was already running, it waits for those instead: of several viewers, the last one opened returns, and is
     freed, first.
-    ``restart_on_save`` is for the command line, see ``build``.
+    ``restart_on_save`` is for the command line, see ``build``, and so is ``start_problem``: what went wrong before
+    this start, to show in the window.
 
     Ctrl-C closes the window and raises ``KeyboardInterrupt``, unless the caller has replaced Python's handler for it
     (as ``asyncio.run`` does). While the viewer or the caller's own code is busy, a second Ctrl-C interrupts that.
@@ -386,8 +399,12 @@ def launch(
     protect_singletons()  # Python 3.11 + PySide6 6.12 would otherwise abort mid-session (see the module)
     app = cast("QtWidgets.QApplication | None", QtWidgets.QApplication.instance())
     if app is None:  # otherwise it is the GUI application of the caller (e.g. an IPython Qt event loop)
-        with require_display():
-            app = QtWidgets.QApplication(sys.argv[:1])
+        try:
+            with require_display():
+                app = QtWidgets.QApplication(sys.argv[:1])
+        except NoDisplayError:
+            finish_restart()  # not the fault of STIR's libraries
+            raise
     settings = open_settings()
     theme = theme or saved_theme(settings) or DEFAULT_PALETTE.name
     if theme not in PALETTES:
@@ -400,6 +417,7 @@ def launch(
             *build(stir_path, theme, settings, restart_on_save, cache_bytes, str(log_path or "")),
             projdata,
             demo,
+            start_problem,
         )
     finally:
         gc.collect()  # the view model and the window refer to each other; do not keep the cache until some later run

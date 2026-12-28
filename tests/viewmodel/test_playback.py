@@ -194,7 +194,9 @@ def test_playing_negative_tof_bins_shows_each_bin_in_turn(lo, hi, mode, expected
         assert ticks(vm, 1, "tof") == [tof]
         sel = need(pane._selection)
         # the demo keeps its segments by position: the first bin is number ``lo``
-        sinogram = source._data[sel.segment][tof - lo, :, sel.axial - source.info.axial_range(sel.segment)[0], :]
+        data = source._data[sel.segment]
+        assert isinstance(data, np.ndarray)
+        sinogram = data[tof - lo, :, sel.axial - source.info.axial_range(sel.segment)[0], :]
         np.testing.assert_array_equal(need(pane.image).data, sinogram)
 
 

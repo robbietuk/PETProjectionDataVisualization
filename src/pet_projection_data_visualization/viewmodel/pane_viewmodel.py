@@ -29,7 +29,9 @@ import numpy.typing as npt
 
 from ..model import ProjDataInfo, ProjDataset, Selection, SliceImage, SliceMode, SliceStats, TofMode, finite_range
 from . import formatting
+from .display_image import DisplayImage, same_place
 from .error_log import log_error
+from .levels import LARGEST_VALUE, GlobalRangeReader, LevelLock, has_range, min_span
 from .observable import ObservableObject, Observed
 from .options import COLORMAPS, ImageType, LevelMode, TofDisplay
 from .playback import PlayMode, next_play_value
@@ -107,21 +109,6 @@ def play_blocker(info: ProjDataInfo, sel: Selection, dim: str) -> str | None:
 
 
 @dataclass(frozen=True)
-class DisplayImage:
-    """A ready-to-draw image: values (log-transformed if requested) and its rectangle in axis
-    coordinates, where integer positions are pixel centres."""
-
-    data: npt.NDArray[np.float32]
-    x0: float
-    y0: float
-    width: float
-    height: float
-    row_label: str
-    col_label: str
-    title: str
-
-
-@dataclass(frozen=True)
 class _Rendered:
     image: SliceImage
     display: npt.NDArray[np.float32]
@@ -129,60 +116,11 @@ class _Rendered:
     stats: SliceStats
 
 
-# Of a level, in data units: the largest pixel value (about 3.4e38), and a little more because rounding and
-# ``_min_span`` can put the levels of such a pixel just above it
-_LARGEST_VALUE = float(np.finfo(np.float32).max) * (1 + 1e-4)
-
-
-@dataclass(frozen=True)
-class _LevelLock:
-    """Locked colour levels, kept in the display scale they were set in (``log`` = log(1 + x) display).
-
-    Shown in the same scale they are returned exactly, so toggling the log display back and forth never
-    drifts them; shown in the other scale they are mapped through the same transform as the pixel values
-    (``x -> log(1 + max(x, 0))``, or its inverse ``expm1``), so they mark the same data values."""
-
-    lo: float
-    hi: float
-    log: bool
-
-    def shown(self, log_display: bool) -> tuple[float, float]:
-        if log_display == self.log:
-            return self.lo, self.hi
-        if log_display:
-            return float(np.log1p(max(self.lo, 0.0))), float(np.log1p(max(self.hi, 0.0)))
-        return float(np.expm1(self.lo)), float(np.expm1(self.hi))
-
-
 def _read_only(data: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:
     """``data`` for the view, which cannot write to it: it may be the data set's cached segment, not a copy."""
     shown = data.view()
     shown.flags.writeable = False
     return shown
-
-
-def _min_span(value: float) -> float:
-    """Smallest usable width of a level range starting at ``value`` (for constant data)."""
-    if value == 0:
-        return 1.0  # an empty slice
-    return max(abs(value) * 1e-6, 1e-30)  # a narrower range overflows float32 when it is drawn
-
-
-def _has_range(data: npt.NDArray[np.float32]) -> bool:
-    """Do the finite values in ``data`` differ?"""
-    lo, hi = finite_range(data) or (0.0, 0.0)
-    return lo < hi
-
-
-def same_place(cursor: tuple[float, float], old: DisplayImage, new: DisplayImage) -> tuple[float, float]:
-    """The axis coordinates on ``new`` of the point of the screen that was ``cursor`` on ``old``: both images
-    fill the same plot, whatever their size."""
-    if (old.x0, old.y0, old.width, old.height) == (new.x0, new.y0, new.width, new.height):
-        return cursor
-    return (
-        new.x0 + (cursor[0] - old.x0) / old.width * new.width,
-        new.y0 + (cursor[1] - old.y0) / old.height * new.height,
-    )
 
 
 def _command(
@@ -215,6 +153,9 @@ class ProjectionPaneViewModel(ObservableObject):
     tof_marker: Observed[int | None] = Observed(None)  # TOF bin to mark in the profile plot, or None
     colormap: Observed[str] = Observed(COLORMAPS[0])
     level_mode: Observed[LevelMode] = Observed(LevelMode.ADAPTIVE)  # LOCKED: ``levels`` stay constant while navigating
+    # Part of the global range that is done (0 to 1), or None: while it is not None the view calls
+    # ``advance_global_range`` again and again, from its event loop
+    global_range_progress: Observed[float | None] = Observed(None)
     log_display: Observed[bool] = Observed(False)
     image: Observed[DisplayImage | None] = Observed(None)
     levels: Observed[tuple[float, float] | None] = Observed(None)  # (lo, hi)
@@ -248,7 +189,8 @@ class ProjectionPaneViewModel(ObservableObject):
         self._dataset: ProjDataset | None = None
         self._selection: Selection | None = None
         self._slice: SliceImage | None = None
-        self._lock: _LevelLock | None = None  # set exactly when level_mode is LOCKED
+        self._lock: LevelLock | None = None  # set exactly when level_mode is LOCKED
+        self._global_range: GlobalRangeReader | None = None  # while it is being read
         self._last_pixel: tuple[int, int] | None = None
         self._cursor: tuple[float, float] | None = None  # last hover position in axis coordinates
         self._frozen: Lor | None = None  # the LOR the profiles keep while frozen (a click)
@@ -274,12 +216,22 @@ class ProjectionPaneViewModel(ObservableObject):
         return self.image if shown else None
 
     @property
+    def global_range_percent(self) -> int | None:
+        """``global_range_progress`` in whole percent."""
+        return None if self.global_range_progress is None else int(100 * self.global_range_progress)
+
+    @property
     def view_angle(self) -> float | None:
         """The angle phi of the view on screen, in radians; None without one, or without a 3D view."""
         current = self._current()
         if current is None or self.scanner_boxes is None:
             return None
         return view_angle(current[0].info, current[1], self._frozen)
+
+    @property
+    def frame_ms(self) -> int:
+        """How long one step of the playback stays on screen (milliseconds)."""
+        return int(1000 / self.fps)
 
     def dimension(self, name: str) -> AxisRow:
         """The toolbar row of axis ``name``; KeyError if it has none (an axis of the image, or no TOF)."""
@@ -593,7 +545,7 @@ class ProjectionPaneViewModel(ObservableObject):
         if not self._ready() or mode is self.level_mode:
             return
         if mode is LevelMode.LOCKED:
-            if self.image is None or not _has_range(self.image.data):
+            if self.image is None or not has_range(self.image.data):
                 self._on_status(
                     "Colour levels not locked: every bin was shown with the same value. "
                     "Lock on a slice with counts, or use Global range"
@@ -601,7 +553,7 @@ class ProjectionPaneViewModel(ObservableObject):
                 self._mark_changed("level_mode")  # snap the switch back
                 return
             lo, hi = self._shown_levels()
-            self._lock_at(_LevelLock(lo, hi, self.log_display))
+            self._lock_at(LevelLock(lo, hi, self.log_display))
         else:
             self._apply_lock(None)
 
@@ -613,25 +565,59 @@ class ProjectionPaneViewModel(ObservableObject):
     @_command
     def lock_global_range(self) -> None:
         """Lock the levels at the range of the whole data set as displayed in the current TOF mode
-        (every segment and, for single bins, every TOF bin). Reads everything once; on failure nothing changes."""
+        (every segment and, for single bins, every TOF bin). Reads everything once; on failure nothing changes.
+
+        This only starts it: ``advance_global_range`` does the work, a little at a time, and locks at the end.
+        Other slices can be looked at meanwhile. Choosing other levels, another TOF mode or data set ends it."""
         current = self._current()
-        if current is None:
+        if current is None or self._global_range is not None:
             return
-        dataset, sel = current
+        self._global_range = GlobalRangeReader(*current)
+        self.global_range_progress = 0.0
+        self._on_status("Reading the whole data set for its global range")
+
+    @_command
+    def advance_global_range(self, go_on: Callable[[], bool] = lambda: False) -> None:
+        """Read on for the global range, for one step and more while ``go_on()``; the view, which has the clock, calls
+        this while ``global_range_progress`` is not None. Ignored otherwise, so a stale timer event does nothing."""
+        if self._global_range is None:
+            return
         try:
-            lo, hi = dataset.global_range(sel)
+            lock = self._global_range.advance(go_on)
         except Exception as exc:  # noqa: BLE001 - keep the current levels, tell the user why
+            self._end_global_range()
             self._report_error(f"Could not compute the global range: {exc}", exc)
             self._mark_changed("level_mode", "levels")  # snap the widgets back
             return
-        if hi <= lo:
-            hi = lo + _min_span(lo)
-        self._lock_at(_LevelLock(float(lo), float(hi), False))  # data units; mapped if log display is on
+        if lock is None:
+            self.global_range_progress = self._global_range.progress
+            return
+        self._end_global_range()
+        self._lock_at(lock)
+
+    @_command
+    def cancel_global_range(self) -> None:
+        """Stop reading for the global range; the levels stay as they are."""
+        if self._global_range is not None:
+            self._end_global_range()
+            self._on_status("Global range cancelled: the colour levels were not changed")
+
+    @_command
+    def toggle_global_range(self) -> None:
+        """The *Global range* button: start, or cancel while it is being read."""
+        if self._global_range is None:
+            self.lock_global_range()
+        else:
+            self.cancel_global_range()
+
+    def _end_global_range(self) -> None:
+        self._global_range = None
+        self.global_range_progress = None
 
     @_command
     def set_log_display(self, enabled: bool) -> None:
         """Adaptive levels are recomputed in the new scale; locked levels stay locked and are mapped
-        through the same transform as the pixels (see ``_LevelLock``)."""
+        through the same transform as the pixels (see ``LevelLock``)."""
         old = self.log_display
         self.log_display = bool(enabled)
         if (current := self._current()) is not None and not self._show(current[1]):
@@ -648,13 +634,13 @@ class ProjectionPaneViewModel(ObservableObject):
             self._mark_changed("levels")
             return
         # No pixel is beyond float32, and switching the log display off would make such a level infinite
-        largest = float(np.log1p(_LARGEST_VALUE)) if self.log_display else _LARGEST_VALUE
-        if hi > largest or lo < -_LARGEST_VALUE:
+        largest = float(np.log1p(LARGEST_VALUE)) if self.log_display else LARGEST_VALUE
+        if hi > largest or lo < -LARGEST_VALUE:
             self._on_status(formatting.level_too_large(lo, hi, largest, self.log_display))
             self._mark_changed("levels")
             return
         if self._ready():
-            self._lock_at(_LevelLock(float(lo), float(hi), self.log_display))
+            self._lock_at(LevelLock(float(lo), float(hi), self.log_display))
 
     @_command
     def set_level_bounds(self, low: float | None = None, high: float | None = None) -> None:
@@ -721,17 +707,18 @@ class ProjectionPaneViewModel(ObservableObject):
         log_error(_log, message, exc)
         self._on_error(message)
 
-    def _lock_at(self, lock: _LevelLock) -> None:
+    def _lock_at(self, lock: LevelLock) -> None:
         if self._apply_lock(lock):
             lo, hi = self._shown_levels()
             self._on_status(f"Colour levels locked at {formatting.format_number(lo)} .. {formatting.format_number(hi)}")
 
-    def _apply_lock(self, lock: _LevelLock | None) -> bool:
+    def _apply_lock(self, lock: LevelLock | None) -> bool:
         """Switch to ``lock`` (None: adaptive) and redraw the current slice. All or nothing, like ``_show``."""
         old = self._lock
         self._lock = lock
         self.level_mode = LevelMode.ADAPTIVE if lock is None else LevelMode.LOCKED
         if self._show(self._loaded()[1]):
+            self._end_global_range()  # it would replace the levels just chosen
             if lock is None:
                 self._on_status("Colour levels follow each slice")
             return True
@@ -761,6 +748,11 @@ class ProjectionPaneViewModel(ObservableObject):
             or replace(self._selection, tof=sel.tof, tof_mode=sel.tof_mode) != sel
         ):
             self._bin_images = None  # another slice; another TOF bin or reduction shows the same one
+        if self._global_range is not None and (
+            dataset is not self._dataset or self._selection is None or sel.tof_mode is not self._selection.tof_mode
+        ):
+            self._end_global_range()  # it is the range of what was shown before
+            self._on_status("Global range cancelled: the TOF mode or the data set changed")
         redrawn = dataset is self._dataset and sel == self._selection  # only the levels or the log display changed
         self._dataset, self._selection = dataset, sel
         info = dataset.info
@@ -860,14 +852,14 @@ class ProjectionPaneViewModel(ObservableObject):
             return np.log1p(np.clip(data, 0, None)).astype(np.float32)
         return np.ascontiguousarray(data, dtype=np.float32)
 
-    def _render(self, dataset: ProjDataset, sel: Selection, lock: _LevelLock | None) -> _Rendered:
+    def _render(self, dataset: ProjDataset, sel: Selection, lock: LevelLock | None) -> _Rendered:
         """Everything needed to show ``sel``, computed without touching any observable state (may raise).
         Locked levels depend only on ``lock`` and the display scale, never on the slice."""
         image = dataset.slice(sel)
         disp = self._display_values(image.data)
         lo, hi = lock.shown(self.log_display) if lock is not None else (finite_range(disp) or (0.0, 1.0))
         if hi <= lo:
-            hi = lo + _min_span(lo)
+            hi = lo + min_span(lo)
         return _Rendered(image, disp, (float(lo), float(hi)), dataset.stats(image))
 
     def _probe(self) -> Lor | None:

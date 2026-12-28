@@ -87,7 +87,7 @@ jobs:
     steps:
       - name: Resolve the pull request
         id: pr
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           INPUT_PR: ${{ inputs.pr }}
           INPUT_MODE: ${{ inputs.mode }}
@@ -213,7 +213,7 @@ jobs:
     steps:
       - name: Wait for the other workflows on this commit
         id: ci
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const sleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -275,7 +275,7 @@ jobs:
 
       - name: Check out the pull request
         if: env.SAME_REPO == 'true'
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.HEAD_SHA }}
           fetch-depth: 0
@@ -296,7 +296,7 @@ jobs:
       # and the fork's files go outside it, read-only, without their agent configuration
       - name: Check out the base branch (fork pull request)
         if: env.SAME_REPO != 'true'
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0         # for the comparison with the fork's commits below
           persist-credentials: false
@@ -337,7 +337,7 @@ jobs:
           done
 
       - name: Prepare the pull request for the agent
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const fs = require('fs');
@@ -360,7 +360,7 @@ jobs:
 
       - name: Review with Claude
         id: claude
-        uses: anthropics/claude-code-action@v1
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -414,7 +414,7 @@ jobs:
 
       - name: Publish the verdict
         id: publish
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           OUT: ${{ steps.claude.outputs.structured_output }}
           # the action ends successfully but without output when it skips (see below)
@@ -511,7 +511,7 @@ jobs:
 
       - name: Mark the review as errored
         if: failure() || cancelled()
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             await github.rest.repos.createCommitStatus({ ...context.repo, sha: process.env.HEAD_SHA, state: 'error',
@@ -553,7 +553,7 @@ jobs:
     steps:
       - name: Count the fix rounds
         id: round
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           MAX_ROUNDS: ${{ vars.AGENT_MAX_FIX_ROUNDS || '3' }}
         with:
@@ -568,7 +568,7 @@ jobs:
             core.setOutput('rounds', String(rounds));
             core.setOutput('go', String(process.env.MODE === 'fix' || rounds < max));
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.round.outputs.go == 'true'
         with:
           ref: ${{ env.HEAD_REF }}       # the branch, so that the agent can push to it
@@ -582,7 +582,7 @@ jobs:
 
       - name: Prepare the review for the agent
         if: steps.round.outputs.go == 'true'
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const fs = require('fs');
@@ -602,7 +602,7 @@ jobs:
             fs.mkdirSync('.agent-input', { recursive: true });
             fs.writeFileSync('.agent-input/review.md', md + '\n');
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         if: steps.round.outputs.go == 'true'
         with:
           python-version: "3.12"
@@ -631,7 +631,7 @@ jobs:
       - name: Fix with Claude
         id: claude
         if: steps.round.outputs.go == 'true'
-        uses: anthropics/claude-code-action@v1
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -684,7 +684,7 @@ jobs:
       pull-requests: write
     steps:
       - name: Record the round
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           PR: ${{ needs.context.outputs.pr }}
           HEAD_REF: ${{ needs.context.outputs.head_ref }}
