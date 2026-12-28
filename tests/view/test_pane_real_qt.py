@@ -896,7 +896,9 @@ def test_the_lines_on_the_image_have_a_halo(win: ViewerWindow, theme: Palette, g
     for item in items.values():
         item.setVisible(item is items[guide])
     pane.free_roi.setMouseHover(guide == "hovered")
-    pane.img.setVisible(False)  # only the sheet is left behind the line
+    pane.img.setVisible(False)
+    background = "#808080"  # far from the colours of the lines and of their halos
+    pane.glw.setBackground(background)
     QtWidgets.QApplication.processEvents()
     picture = pane.glw.grab().toImage()
     area = pane.plot.vb.sceneBoundingRect().toRect()
@@ -910,6 +912,6 @@ def test_the_lines_on_the_image_have_a_halo(win: ViewerWindow, theme: Palette, g
         return sum(abs(x - y) for x, y in zip(bytes.fromhex(a[1:]), bytes.fromhex(b[1:]), strict=True))
 
     # where a line lies between two rows of pixels, it may fill none of them completely
-    assert min(distance(theme.halo, colour) for colour in seen) < distance(theme.halo, theme.sheet) / 2
+    assert min(distance(theme.halo, colour) for colour in seen) < 0.3 * distance(theme.halo, background)
     line = theme.ring if guide == "free" else theme.marker
     assert min(distance(line, colour) for colour in seen) <= 0.3 * distance(line, theme.halo)
