@@ -40,6 +40,7 @@ class Palette:
     plot_grid: str
     curve: str
     marker: str
+    halo: str  # under the lines on the image, light under dark ones: they show on every part of a colour map
 
 
 DARK = Palette(
@@ -66,6 +67,7 @@ DARK = Palette(
     plot_grid="#444444",
     curve="#62c6d3",
     marker="#ffb454",
+    halo="#161616",
 )
 
 LIGHT = Palette(
@@ -92,6 +94,7 @@ LIGHT = Palette(
     plot_grid="#dbe4eb",
     curve="#0b5f6b",
     marker="#b45309",
+    halo="#ffffff",
 )
 
 PALETTES = {p.name: p for p in (DARK, LIGHT)}

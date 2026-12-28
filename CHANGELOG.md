@@ -132,6 +132,10 @@ first release, everything under Unreleased below is the work since the viewer wa
   choices: the files of both are remembered, and each choice changed in either (#325).
 - The number boxes for the segment, axial position, view, tangential position and TOF bin show their number
   again with PySide6 6.11.3 and 6.12.0, where they were empty (#214).
+- The profile line and the mark of the frozen profiles have an outline, so they show on every part of a colour map.
+  They faded on about a quarter to a third of each (#321).
+- The first window fits a small laptop screen. Its slice toolbar could be below the edge (#317).
+- The *Data* flyout has no empty space around its title any more when the text about STIR takes several lines (#369).
 - An array with an axis of length 0 is refused with a message that names the axis (#171).
 - `launch` with an object that it cannot show, such as a numpy array, says what it accepts, instead of naming a
   missing STIR method or asking for STIR (#172).
