@@ -41,7 +41,7 @@ class LoadMessageDialog(QtWidgets.QDialog):
         self.log_button.clicked.connect(lambda: QtGui.QDesktopServices.openUrl(url))
         self.ok_button = PrimaryButton("OK")
         buttons.addButton(self.ok_button, QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole)
-        self.ok_button.setDefault(True)
         self.ok_button.clicked.connect(self.accept)
         layout.addWidget(buttons)
+        self.ok_button.setDefault(True)  # not Open log; only a button already in the window can be it
         self.ok_button.setFocus()  # not the path, which would then be shown selected

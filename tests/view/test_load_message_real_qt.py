@@ -10,7 +10,7 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6 import QtGui, QtWidgets
+from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
 from fakes import small_demo
 from helpers import as_is, need
@@ -64,6 +64,20 @@ def test_a_good_file_opens_none_and_closes_the_one_about_the_previous_file(windo
     window.vm.load(small_demo())  # before the event loop ran
     QtWidgets.QApplication.processEvents()
     assert window.load_message_dialog is None
+
+
+def test_enter_in_the_path_box_closes_the_pop_up_and_does_not_open_the_log(
+    app: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch
+):
+    opened: list[object] = []
+    monkeypatch.setattr(QtGui.QDesktopServices, "openUrl", staticmethod(opened.append))
+    box = LoadMessageDialog(LoadMessage("Opened with warnings", "/scans/a.hs", "/logs/viewer.log", ""))
+    box.show()
+    box.activateWindow()
+    app.processEvents()
+    box.path_box.setFocus()
+    QtTest.QTest.keyClick(box.path_box, QtCore.Qt.Key.Key_Return)
+    assert opened == [] and box.result() == QtWidgets.QDialog.DialogCode.Accepted
 
 
 def test_no_pop_up_opens_once_the_window_is_closed(window: ViewerWindow):

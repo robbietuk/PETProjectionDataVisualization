@@ -38,6 +38,7 @@ class StirSetupDialog(QtWidgets.QDialog):
         row = QtWidgets.QHBoxLayout()
         self.path_edit = QtWidgets.QLineEdit()
         self.path_edit.setPlaceholderText("Folder where STIR is installed")
+        self.path_edit.setAccessibleName("Folder where STIR is installed")
         self.path_edit.textEdited.connect(setup.set_path)
         self.browse_button = QtWidgets.QPushButton("Browse...")
         self.browse_button.clicked.connect(self._browse)
@@ -65,13 +66,13 @@ class StirSetupDialog(QtWidgets.QDialog):
         self.test_button = buttons.addButton("Test", QtWidgets.QDialogButtonBox.ButtonRole.ActionRole)
         self.save_button = PrimaryButton("Save and open")
         buttons.addButton(self.save_button, QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole)
-        self.save_button.setDefault(True)  # Enter saves, not Browse
         self.cancel_button = buttons.addButton(QtWidgets.QDialogButtonBox.StandardButton.Cancel)
         # clicked, not the box's accepted/rejected: Save closes the window only when it worked
         self.test_button.clicked.connect(setup.test)
         self.save_button.clicked.connect(self._save)
         self.cancel_button.clicked.connect(self.reject)
         layout.addWidget(buttons)
+        self.save_button.setDefault(True)  # Enter saves, not Browse; only a button already in the window can be it
 
         self.bindings = BindingRegistry(setup)
         self.bindings.bind("path", self._paint_path)

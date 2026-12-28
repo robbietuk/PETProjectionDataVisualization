@@ -220,6 +220,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(8)
         self.glw = _ImageArea()
+        self.glw.setFocusPolicy(QtCore.Qt.FocusPolicy.ClickFocus)  # no keys of its own, so Tab skips it
         self.plot = self.glw.addPlot(row=0, col=0)
         self.plot.setAspectLocked(False)
         let_title_shrink(self.plot)
@@ -405,6 +406,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         # x (TOF bin) is fixed to the data set's bins; wheel, drag, double-click and "A" act on y (counts)
         self.tof_view = TofViewBox()
         self.tof_plot = pg.PlotWidget(viewBox=self.tof_view)
+        self.tof_plot.setFocusPolicy(QtCore.Qt.FocusPolicy.ClickFocus)  # like the image
         self.tof_plot.getPlotItem().setMenuEnabled(False)  # its x-axis entries would move the TOF bins out of view
         self.tof_plot.setLabel("bottom", "TOF bin")
         self.tof_plot.setLabel("left", "counts")
@@ -446,6 +448,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.line_title = self._caption(NO_LINE_PROFILE)
         self.line_dock.body.addWidget(self.line_title)
         self.line_plot = pg.PlotWidget()
+        self.line_plot.setFocusPolicy(QtCore.Qt.FocusPolicy.ClickFocus)  # like the image
         self.line_plot.getPlotItem().setMenuEnabled(False)
         self.line_plot.setLabel("left", "value")
         self.line_plot.setMinimumHeight(150)

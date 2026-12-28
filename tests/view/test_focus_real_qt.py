@@ -12,12 +12,16 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6 import QtCore, QtGui, QtWidgets
+from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
 from helpers import need
+from pet_projection_data_visualization.sources import make_demo_source
 from pet_projection_data_visualization.view import components as ui
+from pet_projection_data_visualization.view.folding import FoldTab
 from pet_projection_data_visualization.view.styling import apply_theme
 from pet_projection_data_visualization.view.theme import PALETTES, Palette, contrast_ratio
+from pet_projection_data_visualization.view.window import ViewerWindow
+from pet_projection_data_visualization.viewmodel import ViewerViewModel
 
 MIN_CONTRAST = 3.0  # WCAG 2.2, 2.4.13: between the same pixel with and without the focus
 MIN_PIXELS = 40  # about the outline of the smallest thing marked, a slider's handle
@@ -67,6 +71,18 @@ def _banner() -> QtWidgets.QWidget:
     return banner
 
 
+def _fold_tab(out: bool) -> QtWidgets.QWidget:
+    tab = FoldTab("Profiles")
+    tab.setChecked(out)
+    return tab
+
+
+def _text_box() -> QtWidgets.QWidget:
+    box = QtWidgets.QPlainTextEdit("scanner: Siemens mMR")
+    box.setReadOnly(True)
+    return box
+
+
 CONTROLS: dict[str, Callable[[], QtWidgets.QWidget]] = {
     "segment, chosen": lambda: _segment(checked=True),
     "segment, not chosen": lambda: _segment(checked=False),
@@ -83,6 +99,9 @@ CONTROLS: dict[str, Callable[[], QtWidgets.QWidget]] = {
     "ghost button": lambda: _button(variant="ghost"),
     "rail button": lambda: _button(rail="true"),
     "rail button, checked": lambda: _button(checked=True, rail="true"),
+    "Profiles tab, panel out": lambda: _fold_tab(out=True),
+    "Profiles tab, panel folded": lambda: _fold_tab(out=False),
+    "text box": _text_box,
 }
 
 
@@ -174,3 +193,83 @@ def test_a_control_shows_that_it_has_the_focus(app: QtWidgets.QApplication, card
     clear = sum(ratio >= MIN_CONTRAST for ratio in changed.values())
     assert clear >= MIN_PIXELS, f"{len(changed)} pixels change, {clear} of them clearly"
     assert target.sizeHint() == size, "the focus must not move the controls"
+
+
+@pytest.fixture
+def window(app: QtWidgets.QApplication) -> Iterator[ViewerWindow]:
+    window = ViewerWindow(ViewerViewModel(lambda _source: make_demo_source()))
+    window.vm.load("demo")
+    window.show()
+    window.activateWindow()
+    app.processEvents()
+    yield window
+    window.close()
+    window.deleteLater()
+    app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+
+
+def _tab_stops(window: ViewerWindow) -> list[QtWidgets.QWidget]:
+    """What Tab reaches, in its order."""
+    stops: list[QtWidgets.QWidget] = []
+    window.pages.setFocus()
+    while True:
+        QtTest.QTest.keyClick(need(window.focusWidget()), QtCore.Qt.Key.Key_Tab)
+        stop = need(window.focusWidget())
+        if stop in stops:
+            return stops
+        stops.append(stop)
+
+
+def test_tab_skips_the_plots_and_the_flyouts_that_do_not_scroll(app: QtWidgets.QApplication, window: ViewerWindow):
+    for key in (None, *window.rail.pages):
+        window.rail.open(key)
+        app.processEvents()
+        stops = _tab_stops(window)
+        assert window.theme_switch in stops  # it went all the way round
+        idle = [w for w in stops if isinstance(w, (QtWidgets.QGraphicsView, QtWidgets.QScrollArea))]
+        assert not idle, key
+        assert (window.info_view in stops) == (key == "info")
+
+
+def test_tab_and_shift_tab_bring_the_control_they_reach_into_view(app: QtWidgets.QApplication, window: ViewerWindow):
+    window.resize(1320, 700)  # the plot column scrolls
+    for key in (None, "settings"):
+        window.rail.open(key)
+        for direction in (QtCore.Qt.Key.Key_Tab, QtCore.Qt.Key.Key_Backtab):
+            window.pages.setFocus()
+            for _ in range(60):  # more than once round
+                QtTest.QTest.keyClick(need(window.focusWidget()), direction)
+                app.processEvents()
+                reached = need(window.focusWidget())
+                assert not reached.visibleRegion().isEmpty(), (key, direction, reached.accessibleName())
+
+
+def test_a_click_on_the_image_still_takes_the_focus(app: QtWidgets.QApplication, window: ViewerWindow):
+    """That takes over a level that was typed in its box."""
+    window.level_edits["high"].setFocus()
+    QtTest.QTest.mouseClick(window.pane.glw.viewport(), QtCore.Qt.MouseButton.LeftButton)
+    assert window.focusWidget() is window.pane.glw
+
+
+@pytest.mark.parametrize("palette", PALETTES.values(), ids=lambda p: p.name)
+def test_the_keyboard_scrolls_a_flyout_in_a_short_window(
+    app: QtWidgets.QApplication, window: ViewerWindow, palette: Palette
+):
+    window.set_palette(palette)
+    window.resize(1320, 600)
+    window.rail.open("settings")
+    app.processEvents()
+    flyout = window.rail.flyouts.currentWidget()
+    assert isinstance(flyout, QtWidgets.QScrollArea)
+    assert flyout in _tab_stops(window)  # the keyboard shortcuts at its end have no control of their own
+
+    window.pages.setFocus()
+    without = _colours(window)
+    flyout.setFocus(QtCore.Qt.FocusReason.TabFocusReason)
+    app.processEvents()
+    clear = [contrast_ratio(a, b) for a, b in zip(without, _colours(window), strict=True) if a != b]
+    assert sum(ratio >= MIN_CONTRAST for ratio in clear) >= 1000  # a line all round it
+
+    for _ in range(50):
+        QtTest.QTest.keyClick(flyout, QtCore.Qt.Key.Key_Down)
+    assert flyout.verticalScrollBar().value() == flyout.verticalScrollBar().maximum() > 0

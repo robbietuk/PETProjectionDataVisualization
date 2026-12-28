@@ -13,7 +13,7 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtTest, QtWidgets
 
 from pet_projection_data_visualization.model import StirCheck
 from pet_projection_data_visualization.sources.loader import make_source
@@ -138,6 +138,28 @@ def test_save_with_a_good_path_closes_the_window(dialog: DialogAndService):
     d.save_button.click()
     assert d.result() == QtWidgets.QDialog.DialogCode.Accepted and svc.saved == ["/good"]
     assert not d.save_button.isEnabled()
+
+
+def test_enter_in_the_path_box_saves(dialog: DialogAndService, monkeypatch: pytest.MonkeyPatch):
+    d, svc = dialog
+    browsed: list[bool] = []
+    monkeypatch.setattr(
+        stir_setup_dialog.QtWidgets.QFileDialog,
+        "getExistingDirectory",
+        staticmethod(lambda *_a, **_k: browsed.append(True) or ""),
+    )
+    d.show()
+    d.activateWindow()
+    QtWidgets.QApplication.processEvents()
+    d.browse_button.setFocus()
+    QtTest.QTest.keyClick(d.browse_button, QtCore.Qt.Key.Key_Return)
+    assert browsed == [True] and svc.saved == []  # Enter presses a button that has the focus
+
+    d.path_edit.setFocus()
+    d.path_edit.selectAll()
+    QtTest.QTest.keyClicks(d.path_edit, "/good")
+    QtTest.QTest.keyClick(d.path_edit, QtCore.Qt.Key.Key_Return)
+    assert browsed == [True] and svc.saved == ["/good"] and not d.isVisible()
 
 
 def test_browse_puts_the_chosen_folder_in_the_box(dialog: DialogAndService, monkeypatch):

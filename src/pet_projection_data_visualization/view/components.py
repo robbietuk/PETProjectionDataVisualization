@@ -22,8 +22,8 @@ from ..viewmodel.formatting import format_number, parse_number
 from ..viewmodel.options import ChoiceOptions
 from ._compat import override
 from .label_text import ZERO_WIDTH_SPACE, as_plain_text, breakable
-from .styling import theme_colours
-from .theme import CHIP_HEIGHT, GAP, PAD, RADIUS_SMALL
+from .styling import draw_focus_line, theme_colours
+from .theme import CHIP_HEIGHT, GAP, PAD
 
 T = TypeVar("T", bound=Hashable)
 
@@ -71,19 +71,6 @@ class ChoiceControl(QtWidgets.QWidget, Generic[T]):
 
     def choice(self) -> T | None:  # pragma: no cover - interface
         raise NotImplementedError
-
-
-def draw_focus_line(button: QtWidgets.QPushButton, inset: float = 2.5) -> None:
-    """Show the keyboard focus on a button filled with the accent colour: a line inside the fill, in the colour of
-    the label. The stylesheet's focus border alone has the colour of the fill in the light theme."""
-    painter = QtGui.QPainter(button)
-    try:
-        painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
-        painter.setPen(QtGui.QPen(theme_colours(button).color(QtGui.QPalette.ColorRole.HighlightedText), 1))
-        radius = RADIUS_SMALL - inset  # follows the corners of the fill
-        painter.drawRoundedRect(QtCore.QRectF(button.rect()).adjusted(inset, inset, -inset, -inset), radius, radius)
-    finally:
-        painter.end()
 
 
 class PrimaryButton(QtWidgets.QPushButton):
@@ -229,6 +216,7 @@ class ChoiceCombo(ChoiceControl[T]):
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self._combo)
+        self.setFocusProxy(self._combo)
         self._combo.activated.connect(self._on_activated)
 
     def _on_activated(self, i: int) -> None:
@@ -383,7 +371,8 @@ class SpinBox(QtWidgets.QSpinBox):
 
 
 class LabeledRow(QtWidgets.QWidget):
-    """Caption on the left, any control on the right (used for display options)."""
+    """Caption on the left, any control on the right (used for display options). Screen readers read the caption as
+    the control's name."""
 
     def __init__(self, caption: str, control: QtWidgets.QWidget, parent: QtWidgets.QWidget | None = None) -> None:
         super().__init__(parent)
@@ -391,6 +380,7 @@ class LabeledRow(QtWidgets.QWidget):
         row.setContentsMargins(0, 0, 0, 0)
         self.caption = QtWidgets.QLabel(caption)
         self.caption.setObjectName("Muted")
+        self.caption.setBuddy(control.focusProxy() or control)  # the part that gets the focus is the one that is read
         row.addWidget(self.caption)
         row.addStretch(1)
         row.addWidget(control)

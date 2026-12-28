@@ -10,7 +10,7 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ._compat import override
-from .theme import DEFAULT_PALETTE, FONT_SIZE, SHADOW_ALPHA, Palette, build_stylesheet
+from .theme import DEFAULT_PALETTE, FONT_SIZE, RADIUS_SMALL, SHADOW_ALPHA, Palette, build_stylesheet
 
 FUSION_NAME = "PetViewerFusion"
 COLOURS_PROPERTY = "petViewerColours"
@@ -74,6 +74,24 @@ def theme_colours(widget: QtWidgets.QWidget) -> QtGui.QPalette:
             return colours
         at = at.parentWidget()
     return widget.palette()
+
+
+def draw_focus_line(
+    button: QtWidgets.QAbstractButton,
+    inset: float = 2.5,
+    ink: QtGui.QPalette.ColorRole = QtGui.QPalette.ColorRole.HighlightedText,
+) -> None:
+    """Show the keyboard focus on a filled button: a line inside the fill, in the colour of the label (``ink``; by
+    default the one on the accent colour). The stylesheet's focus border alone has the colour of an accent fill in
+    the light theme."""
+    painter = QtGui.QPainter(button)
+    try:
+        painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        painter.setPen(QtGui.QPen(theme_colours(button).color(ink), 1))
+        radius = RADIUS_SMALL - inset  # follows the corners of the fill
+        painter.drawRoundedRect(QtCore.QRectF(button.rect()).adjusted(inset, inset, -inset, -inset), radius, radius)
+    finally:
+        painter.end()
 
 
 def style_plot(plot_item: pg.PlotItem, palette: Palette) -> None:
