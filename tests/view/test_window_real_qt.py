@@ -499,6 +499,31 @@ def test_save_image_writes_a_png(win: ViewerWindow, tmp_path, monkeypatch):
     assert win.vm.error is None and win.statusBar().currentMessage() == f"Saved {out}"
 
 
+def test_a_tag_in_a_file_name_is_shown_as_it_is_in_the_replace_question(win: ViewerWindow, tmp_path, monkeypatch):
+    out = tmp_path / "s<b>.png"
+    try:
+        out.write_bytes(b"old")
+    except OSError:
+        pytest.skip("this system does not allow such a file name")
+    _save_as(monkeypatch, tmp_path / "s<b>")  # the viewer adds the ending, so the save dialog did not ask
+    asked = _answer(monkeypatch, QtWidgets.QMessageBox.StandardButton.No)
+    win._save_image()
+    document = QtGui.QTextDocument()
+    document.setHtml(asked[0])
+    assert "s<b>.png" in document.toPlainText().replace("\u200b", "")
+
+
+def test_a_long_file_name_in_an_error_does_not_widen_the_window(win: ViewerWindow):
+    win.resize(900, 640)
+    win.show()
+    QtWidgets.QApplication.processEvents()
+    width = win.width()
+    win.vm.report_error("Could not read " + "patient_0123_" * 20 + ".hs")
+    QtWidgets.QApplication.processEvents()
+    assert win.banner.isVisible() and win.width() == width
+    win.vm.clear_error()
+
+
 @pytest.mark.parametrize(
     ("typed", "written"),
     [("slice", "slice.png"), ("tof_0.5", "tof_0.5.png"), ("SLICE.PNG", "SLICE.PNG"), ("slice.jpg", "slice.jpg")],
