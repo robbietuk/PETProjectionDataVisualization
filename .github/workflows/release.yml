@@ -8,7 +8,7 @@
 # - otherwise nothing.
 # The tag comes last, so a failed release leaves none: fix the cause and re-run the failed jobs. Until there is a tag,
 # other pushes to main plan nothing; the last job looks at them once the release is out.
-# Pushing a tag by hand (v2026.12.0rc1 for a pre-release) releases that commit in the same way.
+# When the owner pushes a tag by hand (v2026.12.0rc1 for a pre-release), that commit is released in the same way.
 #
 # Everything happens in one run because a tag or pull request made with GITHUB_TOKEN starts no other workflow;
 # this way no personal token or GitHub App is needed. For the same reason the checks of the release pull request
@@ -36,7 +36,10 @@ permissions:
 
 jobs:
   plan:
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    # a tag counts only when the owner pushed it
+    if: >-
+      github.ref == 'refs/heads/main' || (startsWith(github.ref, 'refs/tags/v') &&
+        github.actor == github.repository_owner && github.triggering_actor == github.repository_owner)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -173,6 +176,11 @@ jobs:
         number=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&head=$GITHUB_REPOSITORY_OWNER:release/next" \
           --jq 'map(select(.head.repo.full_name == .base.repo.full_name))[0].number // empty')
         if [ -n "$number" ]; then
+          # the label is about the commit before this push, and no other workflow starts by itself on a push from here
+          if ! answer=$(gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$number/labels/agent:ready-to-merge" 2>&1) &&
+              [[ $answer != *"HTTP 404"* ]]; then
+            echo "::error::The label agent:ready-to-merge could not be taken from #$number: $answer"; exit 1
+          fi
           gh pr edit "$number" --title "Release $VERSION" --body-file body.md
         elif ! gh pr create --head release/next --base main --title "Release $VERSION" --body-file body.md; then
           echo "::error::The branch release/next is ready, but GitHub Actions may not open pull requests. Turn on Settings > Actions > General > Allow GitHub Actions to create and approve pull requests, or open it yourself: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...release/next"

@@ -40,9 +40,9 @@ const github = {
     checks: { listForRef: 'checks' },
     repos: { listCommitStatusesForRef: 'statuses',
              createCommitStatus: async (s) => log.statuses.push([s.state, s.description, Boolean(s.target_url)]) },
-    pulls: { list: async () => ({ data: [...(scene.earlier ?? []), pr] }), get: async () => ({ data: pr }), listFiles: 'files', listReviewComments: 'inline',
+    pulls: { list: async () => ({ data: [...(scene.earlier ?? []), pr] }), get: async () => ({ data: { ...pr, head: { ...pr.head, sha: scene.heads?.shift() ?? pr.head.sha } } }), listFiles: 'files', listReviewComments: 'inline',
              createReviewComment: async () => { throw Object.assign(new Error('refused'), { status: scene.refusal }); } },
-    issues: { listComments: 'notes', get: async () => ({ data: scene.issue }), createComment: async (c) => { log.comments++; log.bodies.push(c.body); }, removeLabel: async (l) => { log.removed.push(l.name); },
+    issues: { listComments: 'notes', get: async () => ({ data: scene.issue }), createComment: async (c) => { log.comments++; log.bodies.push(c.body); }, removeLabel: async (l) => { log.removed.push(l.name); if (scene.no_label) throw Object.assign(new Error('label'), { status: scene.no_label }); },
               addLabels: async (l) => log.labels.push(...l.labels) },
   },
 };
@@ -381,15 +381,19 @@ def _publish(
     files=(),
     verdict="request_changes",
     out: str | None = None,
+    ci_ok="true",
+    **scene,
 ):
     finding = {"severity": "major", "file": "a.py", "line": 5, "title": "t", "detail": "d"}
     findings = [] if verdict == "approve" else [finding]
     if out is None:
         out = json.dumps({"verdict": verdict, "summary": "s", "findings": findings})
-    env = {"PR": "7", "HEAD_SHA": sha, "OUT": out, "CI_OK": "true", "CLAUDE_OUTCOME": "success"}
+    env = {"PR": "7", "HEAD_SHA": sha, "OUT": out, "CI_OK": ci_ok, "CLAUDE_OUTCOME": "success"}
     env |= {"CI_SUMMARY": summary, "OWN": own}
     changed = [{"filename": name} for name in files]
-    return _run("Publish the verdict", event="workflow_run", runs=[[]], env=env, refusal=refusal, files=changed)
+    return _run(
+        "Publish the verdict", event="workflow_run", runs=[[]], env=env, refusal=refusal, files=changed, **scene
+    )
 
 
 def test_a_review_that_a_push_overtook_is_not_published():
@@ -424,10 +428,84 @@ def test_a_fork_is_never_marked_as_ready_to_merge(own, verdict, state, labels):
 
 def test_a_fork_that_changes_workflows_does_not_pass_without_a_review():
     files = [".github/workflows/test.yml"]
-    assert _publish(out="", files=files)["statuses"][-1][0] == "success"  # the agent does not run on those here
     log = _publish(out="", files=files, own="false")
     assert log["statuses"] == [] and log["messages"] == ["The review agent returned no structured output"]
 
 
 def test_the_names_of_checks_mention_nobody():
     assert "@robbietuk" not in _publish(summary="- FAILED: @robbietuk (failure) u")["bodies"][0]
+
+
+@pytest.mark.parametrize(("ci_ok", "state"), [("true", "pending"), ("false", "failure")])
+def test_a_skipped_review_is_not_a_success(ci_ok, state):
+    log = _publish(out="", files=[".github/workflows/test.yml"], ci_ok=ci_ok, summary="CI: @robbietuk")
+    assert [s[0] for s in log["statuses"]] == [state] and log["outputs"]["verdict"] == "skipped"
+    assert log["labels"] == [] and "**Not reviewed:**" in log["bodies"][0]
+    assert "CI: @" in log["bodies"][0] and "@robbietuk" not in log["bodies"][0]
+
+
+READY = "agent:ready-to-merge"
+
+
+@pytest.mark.parametrize("action", ["opened", "synchronize", "reopened", "ready_for_review"])
+def test_a_push_takes_ready_to_merge_away(action):
+    assert _start("pull_request", [RUNNING], action=action)["removed"] == [READY]
+
+
+@pytest.mark.parametrize("event", ["workflow_run", "issue_comment", "workflow_dispatch"])
+def test_a_new_review_takes_ready_to_merge_away_until_it_approves(event):
+    """So the label does not outlive a review that fails, is cancelled or is skipped."""
+    assert _start(event, [DONE])["removed"] == [READY]
+
+
+def test_a_commit_that_keeps_its_review_keeps_ready_to_merge():
+    statuses = [_status("Approved by the review agent", LATER, "success"), _status("Reviewing", LATER)]
+    assert _start("workflow_run", [DONE], statuses=statuses)["removed"] == []
+
+
+def test_a_label_that_is_not_there_stops_nothing_but_another_failure_does():
+    assert _mode(_start("workflow_run", [DONE], no_label=404)) == "review"
+    with pytest.raises(AssertionError, match="label"):
+        _start("workflow_run", [DONE], no_label=500)
+
+
+def test_a_push_while_the_verdict_is_published_does_not_get_ready_to_merge():
+    log = _publish(verdict="approve", heads=["HEAD", "NEW"])
+    assert log["labels"] == [READY] and log["removed"][-1] == READY
+    assert READY not in _publish(verdict="approve", heads=["HEAD", "HEAD"])["removed"]
+
+
+def test_a_review_that_fails_leaves_no_ready_to_merge():
+    env = {"PR": "7", "HEAD_SHA": "HEAD"}
+    log = _run("Mark the review as errored", event="workflow_run", runs=[[]], env=env)
+    assert log["statuses"][0][0] == "error" and log["removed"] == [READY]
+
+
+@pytest.mark.parametrize("workflow", ["agent-pr.yml", "agent-triage.yml"])
+def test_both_kinds_of_github_token_are_hidden(workflow):
+    tokens = ["ghs_" + "a1" * 18, "ghs_" + "ab-c_d.e" * 8, "github_pat_" + "a1" * 20, "sk-ant-api03-a-b"]
+    text = " ".join(tokens)
+    if workflow == "agent-pr.yml":
+        body = _publish(out=json.dumps({"verdict": "approve", "summary": text, "findings": []}))["bodies"][0]
+    else:
+        plan = {"kind": "bug", "size": "small", "ready": True, "summary": text, "analysis": "a", "plan": []}
+        env = {"ISSUE": "7", "OUT": json.dumps({**plan, "duplicate_of": 0})}
+        step = "Post the triage and set labels"
+        body = _run(step, workflow=workflow, event="issues", runs=[[]], env=env)["bodies"][0]
+    assert body.count("[redacted]") == 4 and not any(token[:12] in body for token in tokens)
+
+
+def test_a_token_where_a_long_plan_is_cut_is_hidden():
+    plan = {"kind": "bug", "size": "small", "ready": True, "summary": "s", "analysis": "x " * 1990 + "ghs_" + "a1" * 18}
+    env = {"ISSUE": "7", "OUT": json.dumps({**plan, "plan": [], "duplicate_of": 0})}
+    step = "Post the triage and set labels"
+    assert "ghs_" not in _run(step, workflow="agent-triage.yml", event="issues", runs=[[]], env=env)["bodies"][0]
+
+
+@pytest.mark.parametrize(("ci_ok", "severity"), [("false", "nit"), ("true", "blocker"), ("true", "major")])
+def test_the_workflow_overrules_an_approval(ci_ok, severity):
+    finding = {"severity": severity, "file": "a.py", "line": 0, "title": "t", "detail": "d"}
+    out = json.dumps({"verdict": "approve", "summary": "s", "findings": [finding]})
+    log = _publish(out=out, ci_ok=ci_ok)
+    assert log["outputs"]["verdict"] == "request_changes" and log["statuses"][-1][0] == "failure"
+    assert "agent:ready-to-merge" not in log["labels"]
