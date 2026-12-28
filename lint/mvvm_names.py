@@ -3,7 +3,11 @@
 
 import ast
 import re
+from abc import ABC, abstractmethod
+from collections.abc import Iterator, Set
 from pathlib import Path
+
+from guardlint import File
 
 PKG = "pet_projection_data_visualization"
 VM = f"from {PKG}.viewmodel import ViewerViewModel\n"  # for the examples
@@ -100,3 +104,152 @@ def is_reached_from_view_model(node: ast.expr, names: set[str], attributes: set[
             node = node.value
         else:
             return False
+
+
+def _stored(target: ast.expr) -> list[str]:
+    return [n.id for n in ast.walk(target) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)]
+
+
+class LocalValues(ABC):
+    """Which expressions of a file hold a value that a rule looks for. ``has`` says it for an expression, and this
+    class follows the values through local variables, loops and comprehensions."""
+
+    COUNTS_IF_REUSED = False
+    """Whether a variable that is also given something else still counts, as in `x = vm.fps`, later `x = box.width()`."""
+
+    def __init__(self, file: File) -> None:
+        self._file = file
+        self._locals = dict[ast.AST, set[str]]()
+        self._scope = dict[ast.AST, ast.AST]()
+        functions = [n for n in ast.walk(file.tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        for scope in (file.tree, *functions):  # the inner ones later, so that a node ends up with its own
+            self._scope.update(dict.fromkeys(ast.walk(scope), scope))
+        self._outer = {f: next((p for p in file.parents(f) if p in functions), None) for f in functions}
+        self.follow()
+
+    def follow(self) -> None:
+        """Work out which variables hold such a value, again if ``has`` knows more than before."""
+        for scope in (self._file.tree, *self._outer):
+            self._follow(scope)
+
+    @abstractmethod
+    def has(self, node: ast.AST) -> bool:
+        """Whether ``node`` is such a value."""
+
+    def has_part(self, value: ast.expr, index: int, count: int) -> bool:
+        """Whether ``value`` gives such a value to the target ``index`` when it is unpacked into ``count``."""
+        return self.has(value)
+
+    def has_each(self, items: ast.expr) -> bool:
+        """Whether a loop over ``items`` gives such values."""
+        return self.has(items)
+
+    def has_part_of_each(self, items: ast.expr, index: int, count: int) -> bool:
+        """The same for one of the targets of ``for a, b in items``."""
+        return self.has_each(items)
+
+    def starts_with(self, argument: ast.arg) -> bool:
+        """Whether a function is given such a value for ``argument``."""
+        return False
+
+    def is_known(self, name: ast.Name) -> bool:
+        """Whether a variable holds such a value."""
+        return name.id in self._locals.get(self._scope[name], ()) and not self._is_of_a_lambda(name)
+
+    def scopes_of(self, node: ast.AST) -> Iterator[ast.AST]:
+        """The function of ``node``, those around it, and the module."""
+        scope: ast.AST | None = self._scope[node]
+        while scope is not None and scope is not self._file.tree:
+            yield scope
+            scope = self._outer.get(scope)
+        yield self._file.tree
+
+    def _follow(self, scope: ast.AST) -> None:
+        outer = self._outer.get(scope)
+        # a function also sees the variables of the one around it, unless it has a parameter of that name
+        known = set(self._locals[outer]) if outer is not None else set[str]()
+        if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for argument in (a for a in ast.walk(scope.args) if isinstance(a, ast.arg)):
+                known.discard(argument.arg)
+                if self.starts_with(argument):
+                    known.add(argument.arg)
+        self._locals[scope] = known
+        seen = set(known)
+        inside = [node for node in ast.walk(scope) if self._scope[node] is scope]
+        self._add_given(inside, known)
+        other = set[str]() if self.COUNTS_IF_REUSED else self._given_something_else(inside)
+        if other & known:
+            known.intersection_update(seen)
+            self._add_given(inside, known, never=other)
+
+    def _add_given(self, inside: list[ast.AST], known: set[str], never: Set[str] = frozenset()) -> None:
+        """Add to ``known`` every name that these statements give a value from a view model."""
+        before = -1
+        while len(known) > before:
+            before = len(known)
+            for node in inside:
+                if isinstance(node, ast.Assign):
+                    for target in node.targets:
+                        self._give(target, node.value, known)
+                elif isinstance(node, (ast.AnnAssign, ast.NamedExpr)) and node.value is not None:
+                    self._give(node.target, node.value, known)
+                elif isinstance(node, (ast.For, ast.comprehension)):
+                    self._give_each(node.target, node.iter, known)
+            known -= never
+
+    def _given_something_else(self, inside: list[ast.AST]) -> set[str]:
+        """The names that are given a value of another origin. A constant is only a first value, as in ``x = None``."""
+        names = set[str]()
+        for node in inside:
+            pairs: list[tuple[ast.expr, ast.expr]] = []
+            if isinstance(node, ast.Assign):
+                pairs = [(target, node.value) for target in node.targets]
+            elif isinstance(node, (ast.AnnAssign, ast.NamedExpr)) and node.value is not None:
+                pairs = [(node.target, node.value)]
+            elif isinstance(node, ast.For):
+                pairs = [(node.target, node.iter)]
+            names.update(
+                target.id
+                for target, value in pairs
+                if isinstance(target, ast.Name) and not isinstance(value, ast.Constant) and not self.has(value)
+            )
+        return names
+
+    def _give(self, target: ast.expr, value: ast.expr, known: set[str]) -> None:
+        """The names in ``target = value`` that then hold what ``value`` does."""
+        displays = (ast.Tuple, ast.List)
+        if (
+            isinstance(target, displays)
+            and isinstance(value, displays)
+            and len(target.elts) == len(value.elts)
+            and not any(isinstance(e, ast.Starred) for e in (*target.elts, *value.elts))
+        ):
+            for one, its_value in zip(target.elts, value.elts, strict=True):
+                self._give(one, its_value, known)
+        elif isinstance(target, displays):
+            for index, one in enumerate(target.elts):
+                if self.has_part(value, index, len(target.elts)):
+                    known.update(_stored(one))
+        elif self.has(value):
+            known.update(_stored(target))
+
+    def _give_each(self, target: ast.expr, items: ast.expr, known: set[str]) -> None:
+        """The same for ``for target in items``."""
+        if isinstance(items, ast.Call) and isinstance(items.func, ast.Name) and isinstance(target, ast.Tuple):
+            if items.func.id == "zip" and len(items.args) == len(target.elts):
+                for one, its_items in zip(target.elts, items.args, strict=True):
+                    self._give_each(one, its_items, known)
+                return
+            if items.func.id == "enumerate" and len(target.elts) == 2 and items.args:
+                self._give_each(target.elts[1], items.args[0], known)
+                return
+        if isinstance(target, (ast.Tuple, ast.List)):
+            for index, one in enumerate(target.elts):
+                if self.has_part_of_each(items, index, len(target.elts)):
+                    known.update(_stored(one))
+        elif self.has_each(items):
+            known.update(_stored(target))
+
+    def _is_of_a_lambda(self, name: ast.Name) -> bool:
+        around = [p for p in self._file.parents(name) if isinstance(p, ast.Lambda)]
+        return any(a.arg == name.id for one in around for a in ast.walk(one.args) if isinstance(a, ast.arg))

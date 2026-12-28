@@ -6,11 +6,11 @@ As for ``mvvm_rules.py``, ``guardlint.toml`` says which layer they are for.
 
 import ast
 import re
-from collections.abc import Iterator, Set
+from collections.abc import Iterator
 from itertools import pairwise
 
 from guardlint import File, Use, file_rule, rule
-from mvvm_names import PKG, VM, is_reached_from_view_model, public_names, view_models
+from mvvm_names import PKG, VM, LocalValues, is_reached_from_view_model, public_names, view_models
 
 # numpy calls with which a view only hands an array on to Qt
 _HAND_OVER = frozenset({"ascontiguousarray", "asarray"})
@@ -143,104 +143,16 @@ _MATHS = [f"math.{name}" for name in (*_DRAWING_MATHS, *_STATISTICS)]
 _ARITHMETIC = (ast.Add, ast.Sub, ast.Mult, ast.Div, ast.FloorDiv, ast.Mod, ast.Pow, ast.MatMult)
 
 
-class _ViewModelValues:
+class _ViewModelValues(LocalValues):
     """Which expressions of a file hold what a view model gave it, such as ``im.data[0]`` after ``im = self.vm.image``.
 
-    By type, so also in a function that is given a ``TofProfile``. It follows local variables, loops and
-    comprehensions, but not a value that goes through an attribute of a widget or a call of another function."""
+    By type, so also in a function that is given a ``TofProfile``. It does not follow a value that goes through an
+    attribute of a widget or a call of another function."""
 
     def __init__(self, file: File) -> None:
         self._members = {file.node(use) for use in file.uses if use.certain and use.name.startswith(f"{PKG}.")}
         self._view_models = view_models(file.tree)
-        self._file = file
-        self._locals = dict[ast.AST, set[str]]()
-        self._scope = dict[ast.AST, ast.AST]()
-        functions = [n for n in ast.walk(file.tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
-        for scope in (file.tree, *functions):  # the inner ones later, so that a node ends up with its own
-            self._scope.update(dict.fromkeys(ast.walk(scope), scope))
-        self._outer = {f: next((p for p in file.parents(f) if p in functions), None) for f in functions}
-        for scope in (file.tree, *functions):
-            self._follow(scope)
-
-    def _follow(self, scope: ast.AST) -> None:
-        outer = self._outer.get(scope)
-        # a function also sees the variables of the one around it, unless it has a parameter of that name
-        known = set(self._locals[outer]) if outer is not None else set[str]()
-        if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            known -= {a.arg for a in ast.walk(scope.args) if isinstance(a, ast.arg)}
-        self._locals[scope] = known
-        seen = set(known)
-        inside = [node for node in ast.walk(scope) if self._scope[node] is scope]
-        self._add_given(inside, known)
-        # a name that is also given something else may hold either, as in `x = vm.fps` and later `x = box.width()`
-        other = self._given_something_else(inside)
-        if other & known:
-            known.intersection_update(seen)
-            self._add_given(inside, known, never=other)
-
-    def _add_given(self, inside: list[ast.AST], known: set[str], never: Set[str] = frozenset()) -> None:
-        """Add to ``known`` every name that these statements give a value from a view model."""
-        before = -1
-        while len(known) > before:
-            before = len(known)
-            for node in inside:
-                if isinstance(node, ast.Assign):
-                    for target in node.targets:
-                        self._give(target, node.value, known)
-                elif isinstance(node, (ast.AnnAssign, ast.NamedExpr)) and node.value is not None:
-                    self._give(node.target, node.value, known)
-                elif isinstance(node, (ast.For, ast.comprehension)):
-                    self._give_each(node.target, node.iter, known)
-            known -= never
-
-    def _given_something_else(self, inside: list[ast.AST]) -> set[str]:
-        """The names that are given a value of another origin. A constant is only a first value, as in ``x = None``."""
-        names = set[str]()
-        for node in inside:
-            pairs: list[tuple[ast.expr, ast.expr]] = []
-            if isinstance(node, ast.Assign):
-                pairs = [(target, node.value) for target in node.targets]
-            elif isinstance(node, (ast.AnnAssign, ast.NamedExpr)) and node.value is not None:
-                pairs = [(node.target, node.value)]
-            elif isinstance(node, ast.For):
-                pairs = [(node.target, node.iter)]
-            names.update(
-                target.id
-                for target, value in pairs
-                if isinstance(target, ast.Name) and not isinstance(value, ast.Constant) and not self.has(value)
-            )
-        return names
-
-    def _give(self, target: ast.expr, value: ast.expr, known: set[str]) -> None:
-        """The names in ``target = value`` that then hold what ``value`` does."""
-        displays = (ast.Tuple, ast.List)
-        if (
-            isinstance(target, displays)
-            and isinstance(value, displays)
-            and len(target.elts) == len(value.elts)
-            and not any(isinstance(e, ast.Starred) for e in (*target.elts, *value.elts))
-        ):
-            for one, its_value in zip(target.elts, value.elts, strict=True):
-                self._give(one, its_value, known)
-            return
-        if self.has(value):
-            known.update(n.id for n in ast.walk(target) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store))
-
-    def _give_each(self, target: ast.expr, items: ast.expr, known: set[str]) -> None:
-        """The same for ``for target in items``."""
-        if isinstance(items, ast.Call) and isinstance(items.func, ast.Name) and isinstance(target, ast.Tuple):
-            if items.func.id == "zip" and len(items.args) == len(target.elts):
-                for one, its_items in zip(target.elts, items.args, strict=True):
-                    self._give_each(one, its_items, known)
-                return
-            if items.func.id == "enumerate" and len(target.elts) == 2 and items.args:
-                self._give_each(target.elts[1], items.args[0], known)
-                return
-        self._give(target, items, known)
-
-    def _is_of_a_lambda(self, name: ast.Name) -> bool:
-        around = [p for p in self._file.parents(name) if isinstance(p, ast.Lambda)]
-        return any(a.arg == name.id for one in around for a in ast.walk(one.args) if isinstance(a, ast.arg))
+        super().__init__(file)
 
     def has(self, node: ast.AST) -> bool:
         """Whether ``node`` is a value from a view model, or is worked out from one."""
@@ -249,7 +161,7 @@ class _ViewModelValues:
         ):
             return True
         if isinstance(node, ast.Name):
-            return node.id in self._locals[self._scope[node]] and not self._is_of_a_lambda(node)
+            return self.is_known(node)
         if isinstance(node, (ast.Attribute, ast.Subscript, ast.Starred)):
             return self.has(node.value)
         if isinstance(node, ast.BinOp):
