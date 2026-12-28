@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import gc
 import logging
 import os
@@ -251,19 +252,84 @@ class NoDisplayError(RuntimeError):
     """There is no display to open a window on."""
 
 
-def require_display() -> None:
-    """Raise ``NoDisplayError`` on Linux when nothing in the environment names a display or a Qt platform: Qt would
-    abort the whole Python process, which no ``except`` catches. An empty variable counts as unset, as for Qt. A display
-    that is named but does not answer is not noticed."""
+def _display_library(name: str) -> ctypes.CDLL | None:
+    """The system library ``name``, or None when it is missing. Qt then names what it misses itself."""
+    try:
+        return ctypes.CDLL(name)
+    except OSError:  # guardlint: ignore[exceptions/no-silent-fallback] only the check is skipped, and Qt reports it
+        return None
+
+
+@contextmanager
+def _x11_connection() -> Generator[bool]:
+    """Whether the X server that ``DISPLAY`` names lets the viewer in, asked with the library that Qt uses."""
+    xcb = _display_library("libxcb.so.1")
+    if xcb is None:
+        yield True  # cannot tell
+        return
+    xcb.xcb_connect.argtypes, xcb.xcb_connect.restype = [ctypes.c_char_p, ctypes.c_void_p], ctypes.c_void_p
+    xcb.xcb_connection_has_error.argtypes = xcb.xcb_disconnect.argtypes = [ctypes.c_void_p]
+    connection = xcb.xcb_connect(None, None)  # never null, also when it fails
+    try:
+        yield not xcb.xcb_connection_has_error(connection)
+    finally:
+        xcb.xcb_disconnect(connection)
+
+
+@contextmanager
+def _wayland_connection() -> Generator[bool]:
+    """Whether a Wayland compositor answers, asked with the library that Qt uses."""
+    if "WAYLAND_SOCKET" in os.environ:  # an open connection that works only once: leave it to Qt
+        yield True
+        return
+    wayland = _display_library("libwayland-client.so.0")
+    if wayland is None:
+        yield True  # cannot tell
+        return
+    wayland.wl_display_connect.argtypes, wayland.wl_display_connect.restype = [ctypes.c_char_p], ctypes.c_void_p
+    wayland.wl_display_disconnect.argtypes = [ctypes.c_void_p]
+    connection = wayland.wl_display_connect(None)
+    try:
+        yield connection is not None
+    finally:
+        if connection is not None:
+            wayland.wl_display_disconnect(connection)
+
+
+@contextmanager
+def require_display() -> Generator[None]:
+    """Raise ``NoDisplayError`` on Linux when no display is named, or none that Qt would try answers: Qt would abort
+    the whole Python process, which no ``except`` catches. An empty variable counts as unset, as for Qt.
+
+    Create the ``QApplication`` inside the ``with`` block. The connection made here stays open until its end, because
+    some X servers quit when their last program disconnects."""
     if sys.platform != "linux":
+        yield
         return
-    if any(os.environ.get(name) for name in ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM")):
+    named = [name for name in ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM") if os.environ.get(name)]
+    wayland_session = os.environ.get("XDG_SESSION_TYPE") == "wayland"  # Qt then tries the default Wayland socket
+    if not named and not wayland_session:
+        raise NoDisplayError(
+            "The viewer cannot open a window, because there is no display: DISPLAY and WAYLAND_DISPLAY are not set. "
+            "Start it on a computer with a desktop, or connect with 'ssh -X' to show the window on your own screen."
+        )
+    if requested := os.environ.get("QT_QPA_PLATFORM"):  # such as "wayland;xcb" or "offscreen:size=800x600"
+        platforms = [entry.partition(":")[0].lower() for entry in requested.split(";")]
+    else:
+        platforms = ["wayland", "xcb"] if "WAYLAND_DISPLAY" in named or wayland_session else ["xcb"]
+    if not all(platform == "xcb" or platform.startswith("wayland") for platform in platforms):
+        yield  # one that needs no display, or that is unknown here
         return
-    if os.environ.get("XDG_SESSION_TYPE") == "wayland":  # Qt then tries the default Wayland socket
-        return
+    for connect in [_x11_connection if platform == "xcb" else _wayland_connection for platform in platforms]:
+        with connect() as answers:
+            if answers:
+                yield
+                return
+    values = ", ".join(f"{name}={os.environ[name]}" for name in named or ["XDG_SESSION_TYPE"])
     raise NoDisplayError(
-        "The viewer cannot open a window, because there is no display: DISPLAY and WAYLAND_DISPLAY are not set. "
-        "Start it on a computer with a desktop, or connect with 'ssh -X' to show the window on your own screen."
+        f"The viewer cannot open a window, because the display does not answer or refuses the connection ({values}). "
+        "The setting may be left over from a connection that has closed, such as an SSH session in tmux. Connect "
+        "again, and set the variable to the value that a new terminal has."
     )
 
 
@@ -290,7 +356,7 @@ def launch(
     (as ``asyncio.run`` does). While the viewer or the caller's own code is busy, a second Ctrl-C interrupts that.
 
     Raises ``RuntimeError`` when called from a thread other than the main one, where Qt's windows can crash Python,
-    and on Linux when there is no display, where Qt would end Python.
+    and on Linux when there is no display or it does not answer, where Qt would end Python.
     """
     if threading.current_thread() is not threading.main_thread():
         raise RuntimeError(
@@ -298,10 +364,10 @@ def launch(
             "prompt while the viewer is open, start the viewer from a terminal instead."
         )
     protect_singletons()  # Python 3.11 + PySide6 6.12 would otherwise abort mid-session (see the module)
-    if QtWidgets.QApplication.instance() is None:
-        require_display()
-    # an existing instance is the GUI application of the caller (e.g. an IPython Qt event loop)
-    app = cast(QtWidgets.QApplication, QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv[:1]))
+    app = cast("QtWidgets.QApplication | None", QtWidgets.QApplication.instance())
+    if app is None:  # otherwise it is the GUI application of the caller (e.g. an IPython Qt event loop)
+        with require_display():
+            app = QtWidgets.QApplication(sys.argv[:1])
     settings = open_settings()
     theme = theme or saved_theme(settings) or DEFAULT_PALETTE.name
     if theme not in PALETTES:
