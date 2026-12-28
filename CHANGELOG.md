@@ -137,6 +137,8 @@ first release, everything under Unreleased below is the work since the viewer wa
   comma or letters such as "ä" in it, is refused with a message that says so.
 - A STIR header without an end in its first 4 MiB is refused, because it cannot be checked. On Windows, so is one with
   a zero byte in it.
+- On Windows, GE raw data (RDF9) that refers to other files is refused with a message, because those may be on a file
+  server that you did not choose. GE raw data is normally complete in one file, and that opens as before.
 
 ### Fixed
 
