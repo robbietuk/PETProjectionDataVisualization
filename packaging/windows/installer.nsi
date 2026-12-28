@@ -3,6 +3,7 @@
 ;   VERSION, NUMERIC_VERSION (four numbers), BUNDLE (the PyInstaller folder), OUT, NAME, TITLE, APP_ID
 ; Installs for the current user, so it needs no administrator. Silent: setup.exe /S, uninstall.exe /S.
 Unicode true
+!include LogicLib.nsh
 !include MUI2.nsh
 
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_ID}"
@@ -29,11 +30,23 @@ VIAddVersionKey "LegalCopyright" "Apache-2.0"
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 
+!define OPEN_MESSAGE "${TITLE} is open. Close it, and then choose Retry.$\r$\n$\r$\nNothing has been changed yet."
+
 ; Only what the installer wrote: never the whole folder, which might hold the user's files.
+; The program goes first: Windows refuses to delete it while it runs, and nothing has been changed by then. Once it is
+; gone, nobody can start it halfway through. A silent run stops with exit code 2.
 !macro RemoveApp
+  ${Do}
+    ClearErrors
+    Delete "$INSTDIR\${NAME}.exe"
+    ${IfNot} ${Errors}
+      ${ExitDo}
+    ${EndIf}
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "${OPEN_MESSAGE}" /SD IDCANCEL IDRETRY +2
+    Abort "${TITLE} is open. Nothing was changed."
+  ${Loop}
   RMDir /r "$INSTDIR\_internal"
   RMDir /r "$INSTDIR\etc"
-  Delete "$INSTDIR\${NAME}.exe"
 !macroend
 
 Section "Install"

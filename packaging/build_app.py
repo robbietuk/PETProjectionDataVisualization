@@ -31,6 +31,7 @@ import platform
 import shutil
 import subprocess
 import sys
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
@@ -231,6 +232,53 @@ def check_installed(app: Path, sample: str | None, out_dir: Path, *, x11: bool, 
             self_test(app, ["--demo"], "x11", out_dir, platform="xcb")
 
 
+def _files(folder: Path) -> dict[str, tuple[int, int]]:
+    """Size and time of every file in ``folder``."""
+    stats = {str(p.relative_to(folder)): p.stat() for p in folder.rglob("*") if p.is_file()}
+    return {name: (s.st_size, s.st_mtime_ns) for name, s in stats.items()}
+
+
+def _wait_until_in_use(library: Path, viewer: subprocess.Popen[bytes], seconds: float = 120) -> None:
+    """Wait until ``viewer`` has loaded ``library``, which Windows then does not let anyone write to."""
+    end = time.monotonic() + seconds
+    while viewer.poll() is None and time.monotonic() < end:
+        try:
+            library.open("ab").close()
+        except PermissionError:  # guardlint: ignore[exceptions/no-silent-fallback] the refusal is what this waits for
+            return
+        time.sleep(0.5)
+    raise SystemExit(f"the viewer did not load {library} (exit status {viewer.poll()})")
+
+
+def check_refused_while_open(app: Path, installer: Path) -> None:
+    """Windows: with the viewer open, neither an update nor an uninstall may change anything, and both must fail."""
+    env = without_build_environment(dict(os.environ))
+    env["QT_QPA_PLATFORM"] = "offscreen"
+    before = _files(app)
+    entry = rf"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\{make_installer.APP_ID}"
+    # _?= makes the uninstaller run in place, so that its exit status arrives here. It must be last and unquoted.
+    commands = {"update": f'"{installer}" /S', "uninstall": f'"{app / "uninstall.exe"}" /S _?={app}'}
+    viewer = subprocess.Popen([executable(app), "--demo"], env=env)
+    try:
+        _wait_until_in_use(app / "_internal" / "Qt6Core.dll", viewer)
+        for name, command in commands.items():
+            print(f"== {name} while the viewer is open\n+ {command}", flush=True)
+            status = subprocess.run(command, check=False, timeout=300).returncode
+            after = _files(app)
+            changed = sorted(f for f in before.keys() | after.keys() if before.get(f) != after.get(f))
+            if changed:
+                raise SystemExit(f"{name} while the viewer is open changed {len(changed)} files, such as {changed[0]}")
+            if status != 2:
+                raise SystemExit(f"{name} while the viewer is open ended with exit status {status}, not 2")
+            subprocess.run(["reg", "query", entry], check=True, stdout=subprocess.DEVNULL)  # still in Settings > Apps
+            if viewer.poll() is not None:
+                raise SystemExit(f"the viewer ended during the {name}, so this tested nothing")
+    finally:
+        viewer.kill()
+        viewer.wait()
+    print("== with the viewer open, the update and the uninstall changed nothing", flush=True)
+
+
 def archive(bundle: Path, dist: Path) -> Path:
     system = {"darwin": "macos", "win32": "windows"}.get(sys.platform, "linux")
     stem = dist / f"{NAME}-{system}-{platform.machine().lower()}"
@@ -293,26 +341,6 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def snapshot(folder: Path) -> dict[str, tuple[int, int]]:
-    return {str(f.relative_to(folder)): (f.stat().st_size, f.stat().st_mtime_ns) for f in folder.rglob("*") if f.is_file()}
-
-
-def compare(tag: str, before: dict[str, tuple[int, int]], app: Path) -> None:
-    after = snapshot(app) if app.exists() else {}
-    gone = sorted(set(before) - set(after))
-    changed = sorted(k for k in before.keys() & after.keys() if before[k] != after[k])
-    print(f"PROBE {tag}: before {len(before)}, after {len(after)}, gone {len(gone)}, changed {len(changed)}")
-    print("  gone:", gone[:8], "\n  left:", sorted(after)[:40], flush=True)
-
-
-def probe(tag: str, action) -> None:
-    try:
-        action()
-        print(f"PROBE {tag}: allowed", flush=True)
-    except OSError as e:
-        print(f"PROBE {tag}: {e!r}", flush=True)
-
-
 def screenshot(png: Path) -> None:
     code = ("Add-Type -AssemblyName System.Windows.Forms,System.Drawing;"
             "$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds;"
@@ -322,53 +350,131 @@ def screenshot(png: Path) -> None:
     subprocess.run(["powershell", "-NoProfile", "-Command", code], check=False)
 
 
-def experiment(installer: Path, out_dir: Path) -> None:
-    import time
+def titles() -> list[str]:
+    import ctypes
+    from ctypes import wintypes
+    found: list[str] = []
+    user32 = ctypes.WinDLL("user32")
 
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def each(hwnd, _):
+        if user32.IsWindowVisible(hwnd):
+            b = ctypes.create_unicode_buffer(300)
+            user32.GetWindowTextW(hwnd, b, 300)
+            c = ctypes.create_unicode_buffer(300)
+            user32.GetClassNameW(hwnd, c, 300)
+            if c.value == "#32770":
+                found.append(b.value)
+                kids: list[str] = []
+
+                @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+                def child(h, _):
+                    if user32.IsWindowVisible(h):
+                        t = ctypes.create_unicode_buffer(500)
+                        user32.GetWindowTextW(h, t, 500)
+                        if t.value:
+                            kids.append(t.value)
+                    return True
+
+                user32.EnumChildWindows(hwnd, child, 0)
+                found.append(" | ".join(kids))
+        return True
+
+    user32.EnumWindows(each, 0)
+    return found
+
+
+def press(button: str) -> None:
+    """Click the visible button with this text in any dialog."""
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.WinDLL("user32")
+    user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    hits: list[int] = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def child(h, _):
+        t = ctypes.create_unicode_buffer(300)
+        user32.GetWindowTextW(h, t, 300)
+        if user32.IsWindowVisible(h) and t.value.replace("&", "").strip(" >") == button:
+            hits.append(h)
+        return True
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def each(hwnd, _):
+        user32.EnumChildWindows(hwnd, child, 0)
+        return True
+
+    user32.EnumWindows(each, 0)
+    print(f"PROBE press {button}: {len(hits)} found", flush=True)
+    if hits:
+        user32.PostMessageW(hits[0], 0x00F5, 0, 0)
+
+
+def experiment(installer: Path, out_dir: Path) -> None:
     app = Path(os.environ["LOCALAPPDATA"]) / "Programs" / NAME
     env = without_build_environment(dict(os.environ))
     env.pop("QT_QPA_PLATFORM", None)
-    key = rf"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\{make_installer.APP_ID}"
+    subprocess.run([installer, "/S"], check=True)
 
-    def install(tag: str) -> None:
-        t = time.monotonic()
-        rc = subprocess.run([installer, "/S"], check=False).returncode
-        print(f"PROBE {tag}: exit {rc} after {time.monotonic() - t:.1f} s", flush=True)
+    def step(name: str, wait: float = 5) -> None:
+        time.sleep(wait)
+        screenshot(out_dir / f"selftest_gui_{name}.png")
+        print(f"PROBE {name}: files {len(_files(app)) if app.exists() else None}, dialogs {titles()}", flush=True)
 
     def viewer() -> subprocess.Popen[bytes]:
-        proc = subprocess.Popen([app / f"{NAME}.exe", "--demo"], env=env)
-        probe("exe for writing at once", lambda: (app / f"{NAME}.exe").open("ab").close())
-        time.sleep(25)
-        print("PROBE viewer still runs:", proc.poll() is None, flush=True)
+        proc = subprocess.Popen([executable(app), "--demo"], env=env)
+        time.sleep(20)
         return proc
 
-    def end(proc: subprocess.Popen[bytes]) -> None:
-        proc.kill()
-        proc.wait()
-        probe("exe for writing right after the end", lambda: (app / f"{NAME}.exe").open("ab").close())
-
-    install("clean install")
-    before = snapshot(app)
+    before = _files(app)
     proc = viewer()
-    screenshot(out_dir / "selftest_viewer_open.png")
-    exe, internal = app / f"{NAME}.exe", app / "_internal"
-    probe("exe for writing", lambda: exe.open("ab").close())
-    probe("rename exe", lambda: (exe.rename(app / "x.exe"), (app / "x.exe").rename(exe)))
-    probe("rename _internal", lambda: (internal.rename(app / "x"), (app / "x").rename(internal)))
-    probe("rename app folder", lambda: (app.rename(app.with_name("x")), app.with_name("x").rename(app)))
-    install("update while open")
-    compare("update while open", before, app)
-    end(proc)
-    p2 = subprocess.run([exe, "--version"], check=False, env=env, capture_output=True, timeout=60) if exe.exists() else None
-    print("PROBE start after the failed update:", p2, flush=True)
-    install("install over it")
-    before = snapshot(app)
+    setup = subprocess.Popen([installer])
+    step("1_welcome", 10)
+    press("Install")
+    step("2_update_asks")
+    press("Retry")
+    step("3_retry_still_open")
+    press("Cancel")
+    step("4_cancelled")
+    print("PROBE unchanged after cancel:", _files(app) == before, "viewer runs:", proc.poll() is None, flush=True)
+    press("Cancel")
+    press("Close")
+    time.sleep(3)
+    print("PROBE setup exit", setup.poll(), flush=True)
+    if setup.poll() is None:
+        setup.kill()
+    setup = subprocess.Popen([installer])
+    step("5_welcome", 10)
+    press("Install")
+    step("6_update_asks")
+    proc.kill()
+    proc.wait()
+    press("Retry")
+    step("7_retry_after_closing", 30)
+    print("PROBE same files after update:", _files(app).keys() == before.keys(), flush=True)
+    setup.kill()
+    before = _files(app)
     proc = viewer()
-    print("PROBE uninstall exit", subprocess.run([app / "uninstall.exe", "/S"], check=False).returncode)
-    time.sleep(20)
-    compare("uninstall while open", before, app)
-    print("PROBE entry in Settings:", subprocess.run(["reg", "query", key], check=False).returncode, flush=True)
-    end(proc)
+    subprocess.Popen([app / "uninstall.exe"])
+    step("8_uninstall_confirm")
+    press("Uninstall")
+    step("9_uninstall_asks")
+    press("Cancel")
+    step("10_uninstall_cancelled")
+    print("PROBE unchanged after cancelled uninstall:", _files(app) == before, flush=True)
+    press("Close")
+    press("Cancel")
+    time.sleep(3)
+    subprocess.Popen([app / "uninstall.exe"])
+    step("11_uninstall_confirm")
+    press("Uninstall")
+    step("12_uninstall_asks")
+    proc.kill()
+    proc.wait()
+    press("Retry")
+    step("13_uninstalled", 15)
+    print("PROBE app gone:", not app.exists(), flush=True)
 
 
 def main() -> None:
