@@ -169,7 +169,9 @@ jobs:
             done
           fi
         } > body.md
-        number=$(gh pr list --head release/next --base main --state open --json number --jq '.[0].number // empty')
+        # only a pull request from this repository's own branch
+        number=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&head=$GITHUB_REPOSITORY_OWNER:release/next" \
+          --jq 'map(select(.head.repo.full_name == .base.repo.full_name))[0].number // empty')
         if [ -n "$number" ]; then
           gh pr edit "$number" --title "Release $VERSION" --body-file body.md
         elif ! gh pr create --head release/next --base main --title "Release $VERSION" --body-file body.md; then

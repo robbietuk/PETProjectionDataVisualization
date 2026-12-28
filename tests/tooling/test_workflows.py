@@ -237,6 +237,80 @@ def test_the_release_pull_request_brings_new_readme_pictures():
     assert "permissions:" not in pictures and "persist-credentials: false" in pictures
 
 
+# A stand-in for `gh` that knows the open pull requests in $PULLS: `gh pr list --head` compares only the name of the
+# branch, as the real one does, and the REST API the owner too. It logs the calls that change something.
+FAKE_GH_PULLS = """#!/usr/bin/env bash
+case "$1 $2" in
+  "pr list") jq -r --arg b "$4" "map(select(.head.ref == \\$b)) | ${*: -1}" <<< "$PULLS" ;;
+  "api repos/me/repo/pulls?"*)
+    [ "$3" = --jq ] || exit 2
+    jq -r --arg query "${2#*\\?}" "
+      (\\$query | split(\\"&\\") | map(split(\\"=\\") | {(.[0]): .[1]}) | add) as \\$q
+      | map(select(.head.label == \\$q.head and (\\$q.state == \\"all\\" or .state == (\\$q.state // \\"open\\"))
+          and (\\$q.base == null or .base.ref == \\$q.base)))
+      | $4" <<< "$PULLS" ;;
+  *) echo "$*" >> "$GH_LOG" ;;
+esac
+"""
+
+
+def _pull(number: int, repository: str, branch: str, state: str = "open", into: str = "main") -> dict[str, object]:
+    repo = None if repository == "deleted/fork" else {"full_name": repository}
+    head = {"ref": branch, "label": f"{repository.split('/')[0]}:{branch}", "repo": repo}
+    url = f"https://github.com/me/repo/pull/{number}"
+    base = {"ref": into, "repo": {"full_name": "me/repo"}}
+    return {"number": number, "state": state, "url": url, "html_url": url, "head": head, "base": base}
+
+
+@needs_workflows
+@needs_bash
+@pytest.mark.skipif(shutil.which("jq") is None, reason="the stand-in for gh needs jq")
+@pytest.mark.parametrize("own", [True, False])
+@pytest.mark.parametrize(
+    ("name", "branch"),
+    [("release.yml", "release/next"), ("uv-lock.yml", "deps/uv-lock"), ("agent-readme.yml", "docs/readme-v2026.12.0")],
+)
+def test_a_workflow_takes_only_its_own_pull_request(tmp_path, name, branch, own):
+    others = ["stranger/repo", "deleted/fork", "me/second-copy"]
+    pulls = [_pull(900 + i, repository, branch) for i, repository in enumerate(others)]
+    pulls.append(_pull(70, "me/repo", branch, state="closed"))
+    if name != "agent-readme.yml":  # it only reports, so any open one from its branch will do
+        pulls.append(_pull(71, "me/repo", branch, into="other"))
+    if own:
+        pulls.append(_pull(85, "me/repo", branch))
+    text = _read(name)
+    assert "gh pr list" not in text
+    marker = "# only a pull request from this repository's own branch\n"
+    start = text.rindex("\n", 0, text.index(marker)) + 1
+    step = textwrap.dedent(text[start:].split("\n\n")[0])
+    gh, log, summary = tmp_path / "gh", tmp_path / "gh.log", tmp_path / "summary"
+    gh.write_text(FAKE_GH_PULLS, encoding="utf-8")
+    gh.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "PULLS": json.dumps(pulls),
+        "GH_LOG": str(log),
+        "GITHUB_REPOSITORY": "me/repo",
+        "GITHUB_REPOSITORY_OWNER": "me",
+        "GITHUB_STEP_SUMMARY": str(summary),
+        "RUNNER_TEMP": str(tmp_path),
+        "VERSION": "2026.12.0",
+        "TITLE": "title",
+        "BRANCH": branch,
+        "status": "pr_opened",
+    }
+    r = subprocess.run(["bash", "-e", "-c", step], env=env, check=False, capture_output=True, text=True)
+    if name == "agent-readme.yml":
+        assert r.returncode == (0 if own else 1), r.stderr
+        assert summary.exists() == own
+        assert not own or summary.read_text(encoding="utf-8").endswith("/pull/85\n")
+        return
+    assert r.returncode == 0, r.stderr
+    call = log.read_text(encoding="utf-8").splitlines()[0]
+    assert call.startswith("pr edit 85 " if own else f"pr create --head {branch} --base main ")
+
+
 @needs_workflows
 def test_the_readme_agent_runs_after_releases_only():
     text = _read("agent-readme.yml")

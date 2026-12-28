@@ -114,7 +114,10 @@ def test_a_long_name_from_an_environment_variable_is_found(tmp_path: Path, monke
         f"name of $${{UNSET}}{{UNSET}}data file := {LONG}",
         "name of data file := $${UNSET}{LONG_NAME}",
         "name of data file := ${OUTER}",
-        "name of data file := ${LONG_NAME\0}",
+        pytest.param(
+            "name of data file := ${LONG_NAME\0}",
+            marks=pytest.mark.skipif(sys.platform == "win32", reason="every zero byte is refused there"),
+        ),
     ],
     ids=["keyword", "made-by-another", "inside-another", "zero-byte"],
 )

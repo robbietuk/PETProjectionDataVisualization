@@ -43,7 +43,7 @@ def _tof_bins(info: ProjDataInfo) -> str:
 
 
 def describe_dataset(info: ProjDataInfo) -> str:
-    lines = [f"Source:      {info.name}"]
+    lines = [f"Source:      {info.path or info.name}"]
     lines += [f"{k}: {v}" for k, v in info.extra.items()]
     lines += [
         f"Segments:    {info.num_segments}  ({info.min_segment} .. {info.max_segment})",

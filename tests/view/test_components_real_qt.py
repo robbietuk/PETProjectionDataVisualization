@@ -416,3 +416,15 @@ def test_the_tooltip_of_an_elided_label_follows_its_text(app: QtWidgets.QApplica
     label.setText("<b>patient_C</b> " * 20)
     assert "&lt;b&gt;patient_C" in label.toolTip()
     label.close()
+
+
+def test_a_label_can_have_a_tooltip_that_its_text_does_not_say(app: QtWidgets.QApplication):
+    label = ui.ElidedLabel()
+    label.set_text_and_details("scan.hs", "/data/<b>1</b>/scan.hs")
+    label.resize(400, 30)
+    _settle(app, label)
+    assert label.text() == "scan.hs" and not label.is_elided()
+    assert "/data/&lt;b&gt;1&lt;/b&gt;/scan.hs" in label.toolTip()
+    label.setText("demo")  # the details were about the other text
+    assert label.toolTip() == ""
+    label.close()

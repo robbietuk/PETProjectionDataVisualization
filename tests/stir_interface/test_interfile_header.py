@@ -201,7 +201,15 @@ def test_a_data_file_that_cannot_be_read_is_named(tmp_path: Path, monkeypatch: p
     assert "scan.s" in str(why) and "Permission denied" in str(why)
 
 
-@pytest.mark.parametrize("name", ["a\0b.s", "n" * 300 + ".s"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        pytest.param(
+            "a\0b.s", marks=pytest.mark.skipif(sys.platform == "win32", reason="every zero byte is refused there")
+        ),
+        "n" * 300 + ".s",
+    ],
+)
 def test_a_name_that_no_file_can_have_is_missing(tmp_path: Path, name: str):
     why = need(header(write(tmp_path, name_of_data_file=name)).why_not_opened())
     assert "does not exist" in str(why)
