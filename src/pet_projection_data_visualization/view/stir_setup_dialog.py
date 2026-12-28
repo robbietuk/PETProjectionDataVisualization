@@ -17,6 +17,8 @@ from ._compat import override
 from .components import CopyableLabel, PrimaryButton, silently
 from .label_text import breakable
 
+_POLL_MS = 50  # how often a running test is asked for its result
+
 
 class StirSetupDialog(QtWidgets.QDialog):
     def __init__(self, setup: StirSetupViewModel, parent: QtWidgets.QWidget | None = None) -> None:
@@ -72,10 +74,14 @@ class StirSetupDialog(QtWidgets.QDialog):
         layout.addWidget(buttons)
         self.save_button.setDefault(True)  # Enter saves, not Browse; only a button already in the window can be it
 
+        self._focus_after_test: QtWidgets.QWidget | None = None
+        self._poll_timer = QtCore.QTimer(self)
+        self._poll_timer.setInterval(_POLL_MS)
+        self._poll_timer.timeout.connect(self._poll)
         self.bindings = BindingRegistry(setup)
         self.bindings.bind("path", self._paint_path)
         self.bindings.bind(("testing", "result"), self._paint_result)
-        self.bindings.bind("saved_path", lambda: self.save_button.setEnabled(setup.saved_path is None))
+        self.bindings.bind(("testing", "saved_path"), self._paint_buttons)
         self.bindings.start()
         self.finished.connect(self._on_finished)
 
@@ -94,7 +100,9 @@ class StirSetupDialog(QtWidgets.QDialog):
         self.setMinimumHeight(self._layout.totalHeightForWidth(self.width()))
 
     def _on_finished(self, _code: int) -> None:
+        self._poll_timer.stop()
         self.bindings.stop()
+        self.setup.cancel()
 
     def _browse(self) -> None:
         folder = QtWidgets.QFileDialog.getExistingDirectory(self, "Choose the STIR folder", self.setup.path)
@@ -102,8 +110,34 @@ class StirSetupDialog(QtWidgets.QDialog):
             self.setup.set_path(folder)
 
     def _save(self) -> None:
-        if self.setup.save():
+        self.setup.save()
+        self._close_if_saved()
+
+    def _poll(self) -> None:
+        self.setup.poll()
+        self._close_if_saved()
+
+    def _close_if_saved(self) -> None:
+        if self.setup.saved_path is not None:
             self.accept()
+
+    def _paint_buttons(self) -> None:
+        testing = self.setup.testing
+        if testing and self.focusWidget() in (self.test_button, self.save_button):
+            # Qt would give the focus of the button, once disabled, to Cancel, where a second press of Space or
+            # Enter would stop the test
+            self._focus_after_test = self.focusWidget()
+            self.result_label.setFocus()
+        self.test_button.setEnabled(not testing)
+        self.browse_button.setEnabled(not testing)  # its window would stay open over one that a Save closes
+        self.save_button.setEnabled(not testing and self.setup.saved_path is None)
+        if testing:
+            self._poll_timer.start()
+            return
+        self._poll_timer.stop()
+        button, self._focus_after_test = self._focus_after_test, None
+        if button is not None and self.focusWidget() is self.result_label:
+            button.setFocus()
 
     def _paint_path(self) -> None:
         if self.path_edit.text() != self.setup.path:
@@ -112,7 +146,6 @@ class StirSetupDialog(QtWidgets.QDialog):
     def _paint_result(self) -> None:
         if self.setup.testing:
             self.result_label.setText("Testing...")
-            self.result_label.repaint()  # now: the test blocks the event loop
             return
         result = self.setup.result
         if result is None:

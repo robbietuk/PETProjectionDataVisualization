@@ -182,7 +182,8 @@ the demo never need STIR, so they never open it. Enter, or **Browse...** to, one
 
 **Test** tries `import stir` in a separate Python process and reports the result. It also says when that
 STIR was built for a different Python version than the one running the viewer. **Save and open** tests the path
-again and stores it in `config.json` in your config folder:
+too, unless you have just done so, and stores it in `config.json` in your config folder. **Cancel** also stops a test
+that is running.
 
 | Platform | Config file |
 | --- | --- |
@@ -204,6 +205,11 @@ although the test passes, the viewer waits until you save the folder again or de
 folders are registered with `os.add_dll_directory`. `PET_PDV_CONFIG_DIR` overrides the
 config folder, which also holds the log (`viewer.log`) and the settings remembered between sessions (`viewer.ini`). Only
 on macOS, `viewer.ini` is in `~/.config/PETProjectionDataVisualization/` instead, unless `PET_PDV_CONFIG_DIR` is set.
+
+If a library of STIR closes the viewer while STIR is loading, the next STIR file you open tests that STIR in a separate
+process first. If the test fails, the viewer stays open and says why, or uses the next STIR in the order above. After two
+such closes in a row, the viewer waits until you save the folder again or delete the `stir-import-….json` file
+that it names. The packaged app has no such test: it waits after two closes.
 
 If `STIR_CONFIG_DIR` does not point at STIR's own tables, the viewer sets it to `share/STIR-<version>/config` of the
 STIR it uses. conda-forge's STIR needs this to read `.hs` files.

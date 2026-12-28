@@ -12,6 +12,7 @@ see ``import_stir``:
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import importlib
 import importlib.machinery
@@ -34,6 +35,7 @@ from ..model.file_types import FILE_CHANGED
 from ..model.geometry import GeometryNote, ScannerGeometry
 from ..model.stir_setup import StirInUse
 from .gateway import ProjDataLayout, StirNotFoundError
+from .import_mark import import_marked
 from .interfile_header import FileWatch, file_identity
 from .leaked_arrays import ArrayReader, check_memory
 from .stir_config import (
@@ -102,7 +104,20 @@ def _why_not_stir(module: ModuleType) -> str | None:
 _failed: dict[ResolvedStirPath, str] = {}
 
 
-def _import_from(location: StirLocation | None) -> ModuleType:
+def _plain_location() -> StirLocation | None:
+    """Where plain ``import stir`` would find it. None if nowhere: that import cannot end the process."""
+    try:
+        spec = importlib.util.find_spec("stir")
+    # guardlint: ignore[exceptions/no-silent-fallback] the import that follows says why
+    except (ImportError, ValueError):
+        return None
+    if spec is None or not spec.has_location or spec.origin is None:
+        return None
+    file = Path(os.path.abspath(spec.origin))  # noqa: PTH100 - see _module_dir
+    return locate_stir(str(file.parent.parent if spec.submodule_search_locations is not None else file.parent))
+
+
+def _import_from(location: StirLocation | None, config_file: Path | None = None) -> ModuleType:
     """``import stir``, looking in ``location`` first. ``sys.path`` and ``sys.modules`` are left as they were
     after a failure, so the next attempt starts clean."""
     before_path, before_modules = list(sys.path), set(sys.modules)
@@ -117,7 +132,9 @@ def _import_from(location: StirLocation | None) -> ModuleType:
         sys.path.insert(0, location.python_dir)
         unregister = _add_windows_dll_dirs(location)
     try:
-        module = importlib.import_module("stir")
+        found = _plain_location() if location is None else location
+        with contextlib.nullcontext() if found is None else import_marked(found, location is not None, config_file):
+            module = importlib.import_module("stir")
         problem = _why_not_stir(module)
         if problem is not None:
             raise ImportError(problem)
@@ -205,7 +222,7 @@ def _find_stir(
     failures: list[tuple[str, Exception]] = []
     for attempt in attempts:
         try:
-            module = _import_from(None if attempt is None else attempt.location)
+            module = _import_from(None if attempt is None else attempt.location, config_file)
         except Exception as exc:  # noqa: BLE001 - a build that does not fit can fail in any way
             failures.append((_origin(attempt), exc))
             continue

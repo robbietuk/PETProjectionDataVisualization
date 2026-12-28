@@ -8,8 +8,6 @@ The real work (testing an import, writing the config file, restarting) is inject
 
 from __future__ import annotations
 
-from collections.abc import Generator
-from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -31,8 +29,17 @@ class StirSetupService(Protocol):
         """The path to show first (the one tried, if any), or ""."""
         ...
 
-    def test(self, path: str) -> StirCheck:
-        """Try to import STIR from ``path`` without affecting this process."""
+    def start_test(self, path: str) -> None:
+        """Start to import STIR from ``path``, without affecting this process and without waiting for it. Ends a
+        test that still runs."""
+        ...
+
+    def finished_test(self) -> StirCheck | None:
+        """The result of the test that was started, once: None while it runs and if there is none."""
+        ...
+
+    def cancel_test(self) -> None:
+        """End the test that runs, if any. It has no result then."""
         ...
 
     def save(self, path: str) -> str:
@@ -81,9 +88,11 @@ class StirSetupResult:
 
 
 class StirSetupViewModel(ObservableObject):
+    """``test`` and ``save`` only start a test of the path: while ``testing``, the view calls ``poll`` regularly."""
+
     path: Observed[str] = Observed("")
     result: Observed[StirSetupResult | None] = Observed(None)  # the last Test (or failed Save) result
-    testing: Observed[bool] = Observed(False)  # Test or Save is at work; ``result`` is still the previous one
+    testing: Observed[bool] = Observed(False)  # a Test or Save runs; ``result`` is still the previous one
     saved_path: Observed[str | None] = Observed(None)  # set by a successful Save
 
     def __init__(self, service: StirSetupService, file: str, problem: str | None = None) -> None:
@@ -91,6 +100,9 @@ class StirSetupViewModel(ObservableObject):
         super().__init__()
         self._service = service
         self.file = file
+        self._tested = ""  # the path of the latest test
+        self._save_after_test = False
+        self._works = False  # ``_tested`` passed its test, and the path was not edited since
         self.explanation = EXPLANATION.format(name=Path(file).name or file)
         self.how_to = _how_to(service.python_version)
         self.path = service.initial_path()
@@ -98,44 +110,66 @@ class StirSetupViewModel(ObservableObject):
             self.result = StirSetupResult(False, f"STIR didn't load. Details: {problem}")
 
     def set_path(self, text: str) -> None:
-        """The user typed or browsed; an old Test result no longer applies."""
+        """The user typed or browsed; this drops an old Test result and ends a test that still runs."""
         with self.transaction():
+            self.cancel()
+            self._works = False
             self.path = text
             self.result = None
 
-    @contextmanager
-    def _test_running(self) -> Generator[None, None, None]:
-        """``testing`` is announced before the work starts, and its end together with the new result."""
+    def test(self) -> None:
+        self._start_test(save_after=False)
+
+    def save(self) -> None:
+        """Store the path if STIR imports from it; ``saved_path`` then says so (and the window closes)."""
+        if self._works and not self.testing:  # tested a moment ago
+            with self.transaction():
+                self._store()
+        else:
+            self._start_test(save_after=True)
+
+    def _start_test(self, save_after: bool) -> None:
+        if self.testing:
+            return
+        self._tested, self._save_after_test, self._works = clean_path(self.path), save_after, False
+        self._service.start_test(self._tested)
         self.testing = True
-        with self.transaction():
+
+    def poll(self) -> None:
+        """Take the result of the test that runs, if it has ended."""
+        if not self.testing:
+            return
+        with self.transaction():  # the end of ``testing`` is announced together with the new result
             try:
-                yield
-            finally:
+                check = self._service.finished_test()
+            except Exception:
                 self.testing = False
-
-    def test(self) -> StirSetupResult:
-        path = clean_path(self.path)
-        with self._test_running():
-            check = self._service.test(path)
-            result = self.result = StirSetupResult(check.ok, check.message)
-        return result
-
-    def save(self) -> bool:
-        """Test, then store the path if STIR imports from it. Returns True when saved (the window closes)."""
-        path = clean_path(self.path)
-        with self._test_running():
-            check = self._service.test(path)
-            if not check.ok:
+                raise
+            if check is None:
+                return
+            self.testing = False
+            self._works = check.ok
+            if not self._save_after_test:
+                self.result = StirSetupResult(check.ok, check.message)
+            elif check.ok:
+                self._store()
+            else:
                 self.result = StirSetupResult(False, f"Not saved. {check.message}")
-                return False
-            try:
-                where = self._service.save(path)
-            except OSError as exc:
-                self.result = StirSetupResult(False, f"STIR works, but your choice couldn't be saved: {exc}")
-                return False
-            self.result = StirSetupResult(True, f"Saved in {where}.")
-            self.saved_path = path
-        return True
+
+    def cancel(self) -> None:
+        """End the test that runs, if any. A Save then stores nothing."""
+        if self.testing:
+            self._service.cancel_test()
+            self.testing = False
+
+    def _store(self) -> None:
+        try:
+            where = self._service.save(self._tested)
+        except OSError as exc:
+            self.result = StirSetupResult(False, f"STIR works, but your choice couldn't be saved: {exc}")
+            return
+        self.result = StirSetupResult(True, f"Saved in {where}.")
+        self.saved_path = self._tested
 
     def apply(self) -> str | None:
         """After a successful Save: make the path take effect (may restart the viewer). Returns what the user

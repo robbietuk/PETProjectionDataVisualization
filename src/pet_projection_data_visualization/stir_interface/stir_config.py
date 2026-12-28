@@ -23,17 +23,21 @@ from __future__ import annotations
 
 import enum
 import errno
+import hashlib
 import json
 import logging
 import os
 import posixpath
 import re
+import signal
 import subprocess
 import sys
+import threading
 import time
 import uuid
 import warnings
 from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import Future
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, cast
@@ -49,6 +53,7 @@ from .._library_path import (
     without_restart_library_path,
 )
 from ..model.stir_setup import StirCheck
+from .child_runs import ChildRuns
 from .start_mark import MARK_FILE_NAME, StartMark, read_mark, remove_mark, write_mark
 
 _log = logging.getLogger(__name__)
@@ -183,6 +188,32 @@ def _mark_path(config_file: Path | None = None) -> Path | None:
     """The mark of a restart (see ``start_mark``) is next to the config file."""
     file = config_file_path() if config_file is None else config_file
     return None if file is None else file.with_name(MARK_FILE_NAME)
+
+
+def _short_hash(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()[:16]
+
+
+def _import_mark_start(python_dir: str) -> str:
+    return f"stir-import-{_short_hash(os.path.normcase(os.path.realpath(python_dir)))}-"
+
+
+def import_mark_path(python_dir: str, config_file: Path | None = None) -> Path | None:
+    """The mark of an import of the STIR in ``python_dir`` with the library path of this process (see
+    ``import_mark``) is there too."""
+    file = config_file_path() if config_file is None else config_file
+    if file is None:
+        return None
+    libraries = _short_hash(os.environ.get(library_path_var(), ""))
+    return file.with_name(f"{_import_mark_start(python_dir)}{libraries}.json")
+
+
+def _remove_import_marks(python_dir: str, config_file: Path | None) -> None:
+    """Those of every library path."""
+    file = config_file_path() if config_file is None else config_file
+    if file is not None:
+        for mark in file.parent.glob(f"{_import_mark_start(python_dir)}*.json"):
+            remove_mark(mark)
 
 
 def _read_config(file: Path | None) -> dict[str, object]:
@@ -441,10 +472,16 @@ print(getattr(stir, "__file__", "") or "")
 
 
 def _run_import(
-    python: str, location: StirLocation, dll_dirs: Sequence[str], env: Mapping[str, str], strict: bool, timeout: float
+    python: str,
+    location: StirLocation,
+    dll_dirs: Sequence[str],
+    env: Mapping[str, str],
+    strict: bool,
+    timeout: float,
+    runs: ChildRuns | None = None,
 ) -> subprocess.CompletedProcess[str]:
     # -P: never import from the current folder. UTF-8: a path may not fit the system's code page
-    return subprocess.run(
+    return (runs or ChildRuns()).run(
         [
             python,
             "-P",
@@ -456,12 +493,7 @@ def _run_import(
             *dll_dirs,
         ],
         env={**env, "PYTHONIOENCODING": "utf-8"},
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
         timeout=timeout,
-        check=False,
     )
 
 
@@ -471,12 +503,15 @@ def check_stir(
     platform: str | None = None,
     python: str = sys.executable,
     timeout: float = 60.0,
+    runs: ChildRuns | None = None,
 ) -> StirCheck:
     """Try ``import stir`` from ``path`` in a child Python, the way the viewer would do it.
 
     On Linux and macOS a failed import is tried again with STIR's library folder on the loader's path; if
     only that works, the result says so (``needs_library_path``). If the user has already set that path, a
-    second test finds out whether a later start without it, such as from an icon, needs it."""
+    second test finds out whether a later start without it, such as from an icon, needs it.
+
+    Another thread can end this with ``runs.stop()``: it then raises ``StoppedError``."""
     text = path.strip()
     if not text:
         return StirCheck(False, "Choose the folder where STIR is installed.")
@@ -501,12 +536,12 @@ def check_stir(
     needs_library_path = False
     retry_problem = ""
     try:
-        result = _run_import(python, location, windows_dll_dirs(location) if windows else [], env, False, timeout)
+        result = _run_import(python, location, windows_dll_dirs(location) if windows else [], env, False, timeout, runs)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return StirCheck(False, f"Couldn't test STIR. Details: {_test_problem(exc)}")
     if result.returncode != 0 and not windows and library_dirs(location):
         try:
-            retry = _run_import(python, location, [], build_library_env(location, env, plat), True, timeout)
+            retry = _run_import(python, location, [], build_library_env(location, env, plat), True, timeout, runs)
         except (OSError, subprocess.TimeoutExpired) as exc:
             retry_problem = f"\nA second test, with STIR's own library folder, didn't finish: {_test_problem(exc)}"
         else:
@@ -520,7 +555,11 @@ def check_stir(
                 )
     if result.returncode == 0:
         where = _last_line(result.stdout) or location.python_dir
-        is_set = not windows and not needs_library_path and _needs_the_path_it_has(python, location, env, plat, timeout)
+        is_set = (
+            not windows
+            and not needs_library_path
+            and _needs_the_path_it_has(python, location, env, plat, timeout, runs)
+        )
         return StirCheck(
             True,
             f"STIR works. Found in {Path(where).parent}",
@@ -538,7 +577,12 @@ def check_stir(
 
 
 def _needs_the_path_it_has(
-    python: str, location: StirLocation, env: Mapping[str, str], platform: str, timeout: float
+    python: str,
+    location: StirLocation,
+    env: Mapping[str, str],
+    platform: str,
+    timeout: float,
+    runs: ChildRuns | None,
 ) -> bool:
     """Whether STIR, which loads with ``env``, does not load without its own library folders in it, but does in a
     viewer that adds them itself."""
@@ -546,13 +590,31 @@ def _needs_the_path_it_has(
     if split_path(without.get(library_path_var(platform), "")) == split_path(env.get(library_path_var(platform), "")):
         return False
     try:
-        if _run_import(python, location, [], without, False, timeout).returncode == 0:
+        if _run_import(python, location, [], without, False, timeout, runs).returncode == 0:
             return False
         added = build_library_env(location, without, platform)
-        return _run_import(python, location, [], added, True, timeout).returncode == 0
+        return _run_import(python, location, [], added, True, timeout, runs).returncode == 0
     # guardlint: ignore[exceptions/no-silent-fallback] not known: a later start then does not restart for it
     except (OSError, subprocess.TimeoutExpired):
         return False
+
+
+def why_import_fails(location: StirLocation, chosen: bool) -> str | None:
+    """Why ``import stir`` from ``location`` fails in a child process with the environment and ``sys.path`` of this
+    one. None if it works, or if the test itself does not work or takes too long, which says nothing about STIR.
+    ``chosen``: see ``import_marked``. ``check_stir`` also tries what a restart could change; this says what an
+    import here would do."""
+    # a chosen folder is first on sys.path now, but was not when the viewer loaded its numpy and Qt, which a conda
+    # environment's folder has too; the script adds it after those. Python ignores entries that are not text
+    folders = [p for p in (sys.path[1:] if chosen else sys.path) if isinstance(p, str) and p]
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(folders)}
+    dll_dirs: list[str] = windows_dll_dirs(location) if chosen and sys.platform == "win32" else []
+    try:
+        result = _run_import(sys.executable, location, dll_dirs, env, False, _START_TEST_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        _log.info("cannot test STIR: %s", _test_problem(exc))
+        return None
+    return None if result.returncode == 0 else _reason(result)
 
 
 def _test_problem(exc: OSError | subprocess.TimeoutExpired) -> str:
@@ -561,7 +623,15 @@ def _test_problem(exc: OSError | subprocess.TimeoutExpired) -> str:
 
 
 def _reason(result: subprocess.CompletedProcess[str]) -> str:
-    return _final_message(result.stderr) or f"exit status {result.returncode}"
+    return _final_message(result.stderr) or _exit_status(result.returncode)
+
+
+def _exit_status(code: int) -> str:
+    try:
+        return f"ended by {signal.Signals(-code).name}"  # how subprocess reports a signal; never on Windows
+    # guardlint: ignore[exceptions/no-silent-fallback] this is the answer: the process was not ended by a signal
+    except ValueError:
+        return f"exit status {code}"
 
 
 def _final_message(stderr: str) -> str:
@@ -718,6 +788,33 @@ def finish_restart(
         remove_mark(file)
 
 
+class _BackgroundCheck:
+    """``check_stir`` in a thread of its own."""
+
+    def __init__(self, path: str) -> None:
+        self.path = path
+        self._runs = ChildRuns()
+        self._outcome: Future[StirCheck] = Future()
+        # daemon: it must not keep a viewer that ends
+        self._thread = threading.Thread(target=self._run, name="STIR test", daemon=True)
+        self._thread.start()
+
+    def _run(self) -> None:
+        try:
+            self._outcome.set_result(check_stir(self.path, runs=self._runs))
+        except BaseException as exc:  # noqa: BLE001 - result() raises it, in the thread that asks
+            self._outcome.set_exception(exc)
+
+    def done(self) -> bool:
+        return self._outcome.done()
+
+    def result(self) -> StirCheck:
+        return self._outcome.result()
+
+    def stop(self) -> None:
+        self._runs.stop()
+
+
 class StirSetupActions:
     """What the setup window does (the ``StirSetupService`` of the view model), plus the STIR path the
     loader should use now. ``restartable`` is False when the viewer was not started from the command line
@@ -740,6 +837,7 @@ class StirSetupActions:
         self._restart = restart
         self._restart_without = restart_without
         self._config_file = config_file
+        self._test: _BackgroundCheck | None = None  # the one that runs
         self._needs_library_path: str | None = None  # the last tested path that does
         self._library_path_is_set = False  # by the user, for that path
         self.python_version = current_python()
@@ -747,10 +845,22 @@ class StirSetupActions:
     def initial_path(self) -> str:
         return self.stir_path or os.environ.get(ENV_VAR) or load_saved_path(self._config_file) or ""
 
-    def test(self, path: str) -> StirCheck:
-        path = expand_home(path)
-        check = check_stir(path)
-        self._needs_library_path = path if check.needs_library_path else None
+    def start_test(self, path: str) -> None:
+        self.cancel_test()
+        self._test = _BackgroundCheck(expand_home(path))
+
+    def cancel_test(self) -> None:
+        test, self._test = self._test, None
+        if test is not None:
+            test.stop()
+
+    def finished_test(self) -> StirCheck | None:
+        test = self._test
+        if test is None or not test.done():
+            return None
+        self._test = None
+        check = test.result()
+        self._needs_library_path = test.path if check.needs_library_path else None
         self._library_path_is_set = check.library_path_is_set
         return check
 
@@ -758,6 +868,7 @@ class StirSetupActions:
         path = expand_home(path)
         file = save_path(path, self._config_file, needs_library_path=path == self._needs_library_path)
         remove_mark(_mark_path(self._config_file))  # the path has just been tested
+        _remove_import_marks(locate_stir(path).python_dir, self._config_file)
         return str(file)
 
     def apply(self, path: str, file: str) -> str | None:

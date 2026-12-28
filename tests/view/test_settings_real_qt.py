@@ -193,7 +193,7 @@ def test_settings_are_saved_before_the_stir_setup_may_restart_the_viewer(app: Qt
     assert seen == []  # nothing asked for the setup
     from pet_projection_data_visualization.view import window as window_module
 
-    monkeypatch.setattr(vm, "open_stir_setup", lambda: SimpleNamespace(saved_path="/stir"))
+    monkeypatch.setattr(vm, "open_stir_setup", lambda: SimpleNamespace(cancel=lambda: None, saved_path="/stir"))
     monkeypatch.setattr(window_module, "StirSetupDialog", lambda setup, parent: win)
     monkeypatch.setattr(win, "exec", lambda: 0, raising=False)
     try:
@@ -279,7 +279,7 @@ def test_cancelling_the_stir_setup_keeps_what_another_viewer_saved(app: QtWidget
 
     win = _window(ini)
     _as_other_viewer(ini, "s.setValue('window/theme', 'light')")
-    monkeypatch.setattr(win.vm, "open_stir_setup", lambda: SimpleNamespace(saved_path=None))
+    monkeypatch.setattr(win.vm, "open_stir_setup", lambda: SimpleNamespace(cancel=lambda: None, saved_path=None))
     monkeypatch.setattr(window_module, "StirSetupDialog", lambda _setup, _parent: SimpleNamespace(exec=lambda: 0))
     win._show_stir_setup()
     _dispose(win)

@@ -131,6 +131,9 @@ first release, everything under Unreleased below is the work since the viewer wa
 - A saved STIR whose libraries no longer fit the viewer does not stop the viewer at every start. After one start that ends without
   a window, the next one opens without those libraries and says what is wrong. The viewer also no longer restarts for a
   saved folder that STIR has left (#131).
+- A STIR that closes the viewer while it is loading no longer does so every time. The next STIR file you open tests that
+  STIR in a separate process first; if that fails, the viewer stays open and says why. After two closes in a row the
+  viewer no longer loads that STIR until you save its folder again (#389).
 - With two viewers open, the one closed last no longer overwrites the other's recent files, theme and display
   choices: the files of both are remembered, and each choice changed in either (#325).
 - The number boxes for the segment, axial position, view, tangential position and TOF bin show their number
@@ -360,6 +363,8 @@ These came out of two independent code reviews, before the split from STIR:
   `LD_LIBRARY_PATH` (`DYLD_LIBRARY_PATH` on macOS). The saved STIR then also loads when the command is started later from
   another terminal or an icon. If you saved yours before, save it again (#329).
 - The STIR setup window shows long file names and paths in full; they were cut off (#411).
+- *Test* and *Save and open* no longer freeze the STIR setup window: *Cancel* works while STIR is tested, and stops the
+  test. *Save and open* after a successful *Test* of the same path does not test it again (#130).
 - Data compressed by a Siemens scanner is refused with a message that says so, and no longer shows as noise. STIR
   cannot uncompress it. The log says what to do.
 - TOF data with more than 2,147,483,647 values in a TOF bin, such as from a Quadra at full resolution, is refused with a
