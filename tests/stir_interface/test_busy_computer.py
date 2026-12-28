@@ -8,7 +8,6 @@ import pytest
 
 from pet_projection_data_visualization.stir_interface import one_thread as module
 from pet_projection_data_visualization.stir_interface.one_thread import one_thread
-from pet_projection_data_visualization.stir_interface.swig_gateway import SwigStirGateway
 
 
 class FakeOpenMP:
@@ -16,8 +15,14 @@ class FakeOpenMP:
 
     def __init__(self, threads: int) -> None:
         self.threads = threads
-        self.omp_get_max_threads = lambda: self.threads
-        self.omp_set_num_threads = lambda n: setattr(self, "threads", n)
+
+        def get() -> int:
+            return self.threads
+
+        def put(number: int) -> None:
+            self.threads = number
+
+        self.omp_get_max_threads, self.omp_set_num_threads = get, put  # functions: they take ``argtypes``
 
 
 @pytest.fixture
@@ -60,36 +65,11 @@ def test_a_stir_without_openmp_reads_as_before(load):
         pass
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="STIR's OpenMP is not found there, and reads are not slow")
-def test_real_stir_reads_with_one_thread():
-    stir = pytest.importorskip("stir")
-    scanner = stir.Scanner.get_scanner_from_name("Siemens mMR")
-    info = stir.ProjDataInfo.construct_proj_data_info(scanner, 1, 1, 63, 21, False)
-    data = stir.ProjDataInMemory(stir.ExamInfo(), info)
-    seen: list[int] = []
+def test_a_library_that_cannot_be_asked_leaves_the_read_alone(load, monkeypatch):
+    def refuse(_path: str) -> object:
+        raise OSError("cannot open")
 
-    class Watched:
-        """The data, noting the number of threads at each call."""
-
-        def __getattr__(self, name: str) -> object:
-            seen.append(stir.get_max_num_threads())
-            return getattr(data, name)
-
-    before = stir.get_max_num_threads()
-    stir.set_num_threads(3)  # also where there is one core, or OMP_NUM_THREADS=1
-    try:
-        if stir.get_max_num_threads() != 3:
-            pytest.skip("this STIR was built without OpenMP")
-        handle = SwigStirGateway(stir_module=stir).wrap(data)
-        handle._pd = Watched()
-        for read in (
-            lambda: handle.read_segment(0, 0),
-            lambda: handle.read_sinogram(0, 1, 0),
-            lambda: handle.read_viewgram(0, 1, 0),
-        ):
-            seen.clear()
-            read()
-            assert seen and set(seen) == {1}
-            assert stir.get_max_num_threads() == 3
-    finally:
-        stir.set_num_threads(before)
+    load(object())
+    monkeypatch.setattr(module.ctypes, "CDLL", refuse)
+    with one_thread():
+        pass

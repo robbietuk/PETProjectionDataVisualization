@@ -643,7 +643,8 @@ class SwigProjData:
         try:
             ref = self._arrays.read(first_sinogram().as_array, shape=arr[:, 0, :].shape)
         except Exception as exc:  # noqa: BLE001 - the data may still be right, so it is shown, with a warning
-            warnings.warn(f"could not check the axis order of the STIR data: {exc}", RuntimeWarning, stacklevel=3)
+            why = f"could not check the axis order of the STIR data: {exc}"
+            warnings.warn(why, RuntimeWarning, stacklevel=4)  # the caller of read_segment, past its decorator
             self._layout_checked = True  # warn once
             return
         if ref.shape == arr[:, 0, :].shape and not np.array_equal(ref, arr[:, 0, :], equal_nan=True):
