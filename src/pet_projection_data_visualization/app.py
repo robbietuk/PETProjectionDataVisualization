@@ -179,11 +179,15 @@ class _UntilClosed:
 
     def run(self) -> int:
         """Handle events until the window is closed, whatever other windows the caller has open; the exit code."""
-        if self.closed:
-            return 0
         # called from the caller's running event loop (e.g. a button of their program), app.exec() would return at
         # once; without one it is needed, because app.quit() does nothing outside it
-        return self._loop.exec() if self._nested else self._app.exec()
+        if self._nested:
+            return 0 if self.closed else self._loop.exec()
+        code = 0 if self.closed else self._app.exec()
+        # Qt posts a Quit event when the last window closes. The loop has ended without it, and the caller's next
+        # processEvents() would handle it: after that, Qt ends the next QEventLoop, such as that of a dialog, at once.
+        QtCore.QCoreApplication.removePostedEvents(self._app, QtCore.QEvent.Type.Quit.value)
+        return code
 
 
 @contextmanager
