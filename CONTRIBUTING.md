@@ -242,9 +242,9 @@ leaves none: re-run the failed jobs of that run. If the fix needs a new commit, 
 hand on `main` (Actions › **release** › **Run workflow**). That releases `main` as it is then: if other changes were
 merged in the meantime, first move their entries from Unreleased to the version being released.
 
-Something merged while a release still runs gets no release pull request, because the tag is missing, and its run warns.
-Wait until the release is out, then start the workflow by hand on `main`, or merge something else. Do not start it
-before that: it would release the same version a second time.
+Something merged while a release still runs gets no release pull request at first, because the tag is missing, and its
+run warns. Wait: the release run looks at `main` again when it is done. Do not start the workflow by hand before that: it
+would release the same version a second time.
 
 The section of a released version stays as it was at its tag. A pull request from before a release adds its line under
 Unreleased, but when it is merged after the release, git puts that line under the released version without a conflict.

@@ -70,7 +70,7 @@ jobs:
           gh issue edit "$ISSUE" --remove-label agent:needs-info,agent:needs-human || true
           gh issue comment "$ISSUE" --body "The implement agent started on \`$BRANCH\`. [Run log]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0          # tags, for the version (hatch-vcs)
           persist-credentials: false
@@ -85,7 +85,7 @@ jobs:
           fi
 
       - name: Prepare the task for the agent
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           NOTES: ${{ github.event.comment.body || inputs.notes }}
         with:
@@ -115,7 +115,7 @@ jobs:
             fs.mkdirSync('.agent-input', { recursive: true });
             fs.writeFileSync('.agent-input/task.md', md);
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -130,7 +130,7 @@ jobs:
 
       - name: Implement with Claude
         id: claude
-        uses: anthropics/claude-code-action@v1
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -173,7 +173,7 @@ jobs:
 
       - name: Report the outcome on the issue
         if: always()
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           OUT: ${{ steps.claude.outputs.structured_output }}
         with:
