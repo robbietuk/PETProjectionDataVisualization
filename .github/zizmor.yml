@@ -1,0 +1,5 @@
+# Settings of zizmor, the security linter for the workflows (.pre-commit-config.yaml runs it). A finding that does not
+# apply gets `# zizmor: ignore[rule] <reason>` on its line.
+rules:
+  self-repository:
+    disable: true            # a style rule: `uses: ./.github/workflows/...` works

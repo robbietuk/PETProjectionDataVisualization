@@ -13,7 +13,7 @@ name: agent triage
 on:
   issues:
     types: [opened, reopened]
-  issue_comment:
+  issue_comment: # zizmor: ignore[dangerous-triggers] only the owner's comments start a job
     types: [created]
   workflow_dispatch:
     inputs:
@@ -117,8 +117,8 @@ jobs:
             // Other people's issues, comments and titles can talk the model into text that a comment hides (HTML
             // comments, link titles, invisible characters), and the implement agent would read it. So the
             // maintainer, who approves the plan, sees it as plain text.
-            const safe = (s) => String(s ?? '').replace(/[\p{Cf}\p{Variation_Selector}]/gu, '').slice(0, 4000)
-              .replace(/(sk-ant-[\w-]+|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,})/g, '[redacted]')
+            const safe = (s) => String(s ?? '').replace(/[\p{Cf}\p{Variation_Selector}]/gu, '')
+              .replace(/(sk-ant-[\w-]+|gh[pousr]_[\w.-]{20,}|github_pat_\w{20,})/g, '[redacted]').slice(0, 4000)
               .replace(/@(?=[A-Za-z0-9-])/g, '@\u200b');
             const block = (s) => {
               const fence = '`'.repeat(Math.max(2, ...(s.match(/`+/g) ?? []).map(x => x.length)) + 1);

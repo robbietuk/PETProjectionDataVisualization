@@ -39,6 +39,7 @@ from .gateway import ProjDataLayout, StirNotFoundError
 from .import_mark import import_marked
 from .interfile_header import FileWatch, file_identity
 from .leaked_arrays import ArrayReader, check_memory
+from .one_thread import one_thread
 from .own_folder import in_stirs_folder
 from .stir_config import (
     ENV_VAR,
@@ -586,6 +587,7 @@ class SwigProjData:
             self._has_single_sinograms = False
         return self._segment_by_view(segment, tof_bin).get_sinogram(axial)
 
+    @one_thread()
     def read_sinogram(self, segment: int, axial: int, tof_bin: int) -> npt.NDArray[np.float32]:
         """One sinogram (views, tangential), see ``_sinogram``."""
         self._check_exists(segment, tof_bin, axial)
@@ -600,6 +602,7 @@ class SwigProjData:
             )
         return arr
 
+    @one_thread()
     def read_viewgram(self, segment: int, view: int, tof_bin: int) -> npt.NDArray[np.float32]:
         """One viewgram (axial, tangential), via ``ProjData.get_viewgram(view, segment, False, timing_pos)``."""
         self._check_exists(segment, tof_bin, view=view)
@@ -615,6 +618,7 @@ class SwigProjData:
             )
         return arr
 
+    @one_thread()
     def read_segment(self, segment: int, tof_bin: int) -> npt.NDArray[np.float32]:
         self._check_exists(segment, tof_bin)
         seg = self._read(lambda: self._segment_by_view(segment, tof_bin), segment, tof_bin)
@@ -645,7 +649,8 @@ class SwigProjData:
         try:
             ref = self._arrays.read(first_sinogram().as_array, shape=arr[:, 0, :].shape)
         except Exception as exc:  # noqa: BLE001 - the data may still be right, so it is shown, with a warning
-            warnings.warn(f"could not check the axis order of the STIR data: {exc}", RuntimeWarning, stacklevel=3)
+            why = f"could not check the axis order of the STIR data: {exc}"
+            warnings.warn(why, RuntimeWarning, stacklevel=4)  # the caller of read_segment, past its decorator
             self._layout_checked = True  # warn once
             return
         if ref.shape == arr[:, 0, :].shape and not np.array_equal(ref, arr[:, 0, :], equal_nan=True):

@@ -14,4 +14,5 @@ ARRAY_FILE_TYPES: Final = (NUMPY_ARRAY, NUMPY_ARCHIVE)  # read without STIR
 FILE_TYPES: Final = (INTERFILE, *ARRAY_FILE_TYPES)
 
 # for a file that is read part by part: the parts would be of two scans
+# guardlint: ignore[python/no-display-text-in-model] the text of an `OSError`, which three modules raise
 FILE_CHANGED = "the file has changed since it was opened; open it again when it is completely written"
