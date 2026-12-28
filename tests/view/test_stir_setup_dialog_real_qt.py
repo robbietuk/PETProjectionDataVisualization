@@ -155,6 +155,7 @@ def test_enter_in_the_path_box_saves(dialog: DialogAndService, monkeypatch: pyte
     QtTest.QTest.keyClick(d.browse_button, QtCore.Qt.Key.Key_Return)
     assert browsed == [True] and svc.saved == []  # Enter presses a button that has the focus
 
+    assert d.path_edit.accessibleName()
     d.path_edit.setFocus()
     d.path_edit.selectAll()
     QtTest.QTest.keyClicks(d.path_edit, "/good")

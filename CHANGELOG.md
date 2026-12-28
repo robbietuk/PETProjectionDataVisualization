@@ -144,7 +144,7 @@ first release, everything under Unreleased below is the work since the viewer wa
   tooltips, instead of as formatted text (#319).
 - After a recent file is opened with the keyboard, Space plays the slices, instead of changing the theme. Space on
   the colour map list opens it, instead of starting to play (#315).
-- Screen readers get a name for the path box, the metadata, the colour map list and the STIR folder box (#322).
+- Screen readers get a name for the path boxes, the metadata, the colour map list and the STIR folder box (#322).
 - The *Profiles* tab, the metadata text and a flyout that scrolls show when they have the keyboard focus. Tab skips
   the image and the profile plots, where no key does anything (#363).
   Tab and Shift+Tab scroll to the control they reach.

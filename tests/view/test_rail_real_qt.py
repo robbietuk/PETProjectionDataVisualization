@@ -243,6 +243,14 @@ def test_space_plays_after_a_recent_file_is_opened_with_the_keyboard(win: Viewer
         _press(win.pages, Key.Key_Escape)
 
 
+def test_a_file_opened_another_way_takes_the_focus_off_the_recent_files(win: ViewerWindow):
+    win.vm.load("/scans/first.hs")
+    win.rail.open("data")
+    win.recent_buttons[0].setFocus(QtCore.Qt.FocusReason.TabFocusReason)
+    win.vm.load("/scans/second.npz")
+    assert win.focusWidget() is win.pages
+
+
 def test_the_focus_stays_on_a_recent_file_that_cannot_be_opened(win: ViewerWindow, monkeypatch: pytest.MonkeyPatch):
     win.vm.load("/scans/first.hs")
     win.rail.open("data")

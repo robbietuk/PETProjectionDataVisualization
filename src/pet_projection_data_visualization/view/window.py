@@ -87,6 +87,8 @@ def _uses_key(widget: QtWidgets.QWidget, key: QtCore.Qt.Key) -> bool:
         return False
     if key in (Key.Key_L, Key.Key_F):  # a letter: typed into text fields, type-ahead in combo boxes
         return isinstance(widget, (QtWidgets.QComboBox, *text_entry))
+    if key in (Key.Key_PageUp, Key.Key_PageDown) and isinstance(widget, QtWidgets.QScrollArea):
+        return True  # scrolls the flyout
     if key in (Key.Key_Left, Key.Key_Right) and isinstance(widget, ScannerView):
         return True  # turns the scanner
     if key in (Key.Key_Left, Key.Key_Right) and isinstance(widget, QtWidgets.QAbstractButton):
@@ -686,8 +688,9 @@ class ViewerWindow(QtWidgets.QMainWindow):
             self._run(self.vm.load, path)
 
     def _open_recent(self, path: str) -> None:
-        self._run(self.vm.load, path)
-        if self.vm.error is None:  # else stay, to try again or choose another
+        opened: list[bool] = []
+        self._run(lambda: opened.append(self.vm.load(path)))
+        if any(opened):  # else stay, to try again or choose another
             self.pages.setFocus()  # the next Space plays
 
     def _load_typed_path(self) -> None:

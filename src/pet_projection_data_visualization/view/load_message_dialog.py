@@ -31,6 +31,7 @@ class LoadMessageDialog(QtWidgets.QDialog):
         layout.addWidget(self.detail)
         self.path_box = QtWidgets.QLineEdit(message.path)
         self.path_box.setReadOnly(True)
+        self.path_box.setAccessibleName("Path of the file")
         self.path_box.setToolTip(as_plain_text(message.path))
         layout.addWidget(self.path_box)
         buttons = QtWidgets.QDialogButtonBox()

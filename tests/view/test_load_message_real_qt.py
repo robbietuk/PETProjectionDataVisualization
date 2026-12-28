@@ -75,6 +75,7 @@ def test_enter_in_the_path_box_closes_the_pop_up_and_does_not_open_the_log(
     box.show()
     box.activateWindow()
     app.processEvents()
+    assert box.path_box.accessibleName()
     box.path_box.setFocus()
     QtTest.QTest.keyClick(box.path_box, QtCore.Qt.Key.Key_Return)
     assert opened == [] and box.result() == QtWidgets.QDialog.DialogCode.Accepted

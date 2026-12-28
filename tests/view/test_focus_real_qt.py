@@ -273,3 +273,8 @@ def test_the_keyboard_scrolls_a_flyout_in_a_short_window(
     for _ in range(50):
         QtTest.QTest.keyClick(flyout, QtCore.Qt.Key.Key_Down)
     assert flyout.verticalScrollBar().value() == flyout.verticalScrollBar().maximum() > 0
+    segment = window.dim_controls["segment"]._spin.value()
+    QtTest.QTest.keyClick(flyout, QtCore.Qt.Key.Key_PageUp)
+    app.processEvents()
+    assert flyout.verticalScrollBar().value() == 0 and window.dim_controls["segment"]._spin.value() == segment
+    assert flyout.accessibleName() == "Profiles and settings"
