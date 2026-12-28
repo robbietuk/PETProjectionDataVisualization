@@ -199,6 +199,7 @@ def test_a_control_shows_that_it_has_the_focus(app: QtWidgets.QApplication, card
 def window(app: QtWidgets.QApplication) -> Iterator[ViewerWindow]:
     window = ViewerWindow(ViewerViewModel(lambda _source: make_demo_source()))
     window.vm.load("demo")
+    window.resize(1320, 840)  # tall enough for every flyout, whatever the screen
     window.show()
     window.activateWindow()
     app.processEvents()
