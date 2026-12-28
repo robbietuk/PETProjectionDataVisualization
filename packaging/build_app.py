@@ -14,9 +14,13 @@ Results, in dist/:
 self-test on the installed app and uninstalls it. ``--x11`` (Linux) also starts the installed app in a real window,
 through Qt's xcb plugin, which fails when the app lacks one of the libraries that plugin needs.
 
+On GitHub Actions, or with ``--hide-environment``, the build environment is moved away while the installed app is
+tested, so that a file the app wrongly opens there is missing, as it would be for a user.
+
 The self-test runs the frozen executable headless (QT_QPA_PLATFORM=offscreen) on the demo data, and on
 ``--sample`` (or $STIR_TEST_PROJDATA) when given. It fails unless STIR's extension module and every
-non-system shared library loaded by the process come from inside the bundle.
+non-system shared library loaded by the process come from inside the bundle, or when a library prints that a
+file is missing.
 """
 
 from __future__ import annotations
@@ -27,6 +31,8 @@ import platform
 import shutil
 import subprocess
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 import make_installer
@@ -36,6 +42,8 @@ ROOT = HERE.parent
 NAME = "PETProjectionDataVisualization"
 # Apple's tool, not the conda-forge sigtool `codesign` that an activated env puts first on PATH
 CODESIGN = "/usr/bin/codesign"
+# What fontconfig and ROOT print, and then carry on, when a file they need is not in the app or on the system
+MISSING_FILE_MESSAGES = ("Fontconfig error", "Error in <")
 
 
 def run(*cmd: str | os.PathLike[str], env: dict[str, str] | None = None) -> None:
@@ -135,20 +143,92 @@ def check_bundle_isolation(report: str, bundle: Path, tag: str) -> None:
     print(f"== {tag}: stir._stir and all {len(libs)} loaded libraries are bundled or system ones", flush=True)
 
 
+def without_build_environment(env: dict[str, str]) -> dict[str, str]:
+    """``env`` as it would be for a user: without the paths in the build environment that activating it has set
+    (PATH, ROOTSYS, XDG_DATA_DIRS, ...)."""
+    prefix = os.path.normcase(sys.prefix)
+
+    def inside(path: str) -> bool:
+        path = os.path.normcase(path)
+        return path == prefix or path.startswith(prefix + os.sep)
+
+    clean: dict[str, str] = {}
+    for name, value in env.items():
+        parts = value.split(os.pathsep)
+        kept = [p for p in parts if not inside(p)]
+        if kept == parts:
+            clean[name] = value
+        elif kept:
+            clean[name] = os.pathsep.join(kept)
+    return clean
+
+
+@contextmanager
+def environment_hidden() -> Iterator[None]:
+    """Move the build environment, which this Python runs from, away for a moment: an app that opens a file there by
+    mistake then fails as it would for a user. Not on Windows, which does not move the folder of a running program."""
+    if sys.platform == "win32":
+        print("== the build environment stays in place on Windows", flush=True)
+        yield
+        return
+    prefix = Path(sys.prefix).resolve()
+    if not (prefix / "conda-meta").is_dir():
+        raise SystemExit(f"{prefix} is not a conda environment, so it is not moved away for the test")
+    aside = prefix.with_name(f"{prefix.name}.hidden")
+    if aside.exists():
+        raise SystemExit(f"{aside} is left from a build that was killed: remove it, and then build again")
+    print(f"== {prefix} is moved to {aside} during the next tests", flush=True)
+    prefix.rename(aside)
+    written: list[Path] = []
+    try:
+        yield
+    finally:
+        if prefix.exists():  # made by the app since the move: conda's fontconfig keeps its cache there, for example
+            written = sorted(p for p in prefix.rglob("*") if not p.is_dir())
+            print("== written to the build environment:", *written[:10], sep="\n  ", flush=True)
+            shutil.rmtree(prefix)
+        aside.rename(prefix)
+    if written:
+        raise SystemExit(
+            f"the installed app wrote to the build environment: {len(written)} files, such as {written[0]}"
+        )
+
+
 def self_test(bundle: Path, args: list[str], tag: str, out_dir: Path, platform: str = "offscreen") -> None:
     log = out_dir / f"selftest_{tag}.txt"
     png = out_dir / f"selftest_{tag}.png"
-    env = dict(os.environ, QT_QPA_PLATFORM=platform, PETPDV_SELF_TEST="1", PETPDV_SELF_TEST_LOG=str(log))
+    env = without_build_environment(dict(os.environ))
+    env.update(QT_QPA_PLATFORM=platform, PETPDV_SELF_TEST="1", PETPDV_SELF_TEST_LOG=str(log))
     env.pop("STIR_CONFIG_DIR", None)  # test the bundle's own config, not the build machine's
     print(f"== self-test ({tag}, {platform})", flush=True)
-    proc = subprocess.run([str(executable(bundle)), *args, "--out", str(png)], check=False, env=env, timeout=300)
-    report = log.read_text(encoding="utf-8", errors="replace") if log.exists() else "(no report)"
-    print(report, flush=True)
+    printed = out_dir / f"selftest_{tag}_output.txt"  # by the libraries, past Python's streams and so not in the log
+    command = [str(executable(bundle)), *args, "--out", str(png)]
+    try:
+        with printed.open("wb") as f:
+            proc = subprocess.run(command, check=False, env=env, timeout=300, stdout=f, stderr=subprocess.STDOUT)
+    finally:  # also after a timeout
+        output = printed.read_text(encoding="utf-8", errors="replace")
+        report = log.read_text(encoding="utf-8", errors="replace") if log.exists() else "(no report)"
+        encoding = sys.stdout.encoding or "utf-8"  # on Windows it may lack some of these characters
+        print(f"{output}\n{report}".encode(encoding, "replace").decode(encoding), flush=True)
     if proc.returncode != 0:
         raise SystemExit(f"self-test {tag} failed with exit status {proc.returncode}")
+    complaints = [ln for ln in output.splitlines() if any(m in ln for m in MISSING_FILE_MESSAGES)]
+    if complaints:
+        raise SystemExit(f"self-test {tag}: the app misses a file:\n  " + "\n  ".join(complaints))
     check_bundle_isolation(report, bundle, tag)
     if not png.exists():
         raise SystemExit(f"self-test {tag}: no screenshot written")
+
+
+def check_installed(app: Path, sample: str | None, out_dir: Path, *, x11: bool, hide_environment: bool) -> None:
+    """Self-test the installed app on the demo and on ``sample``."""
+    with environment_hidden() if hide_environment else nullcontext():
+        self_test(app, ["--demo"], "installed", out_dir)
+        if sample:
+            self_test(app, [sample], "installed_stir", out_dir)
+        if x11:
+            self_test(app, ["--demo"], "x11", out_dir, platform="xcb")
 
 
 def archive(bundle: Path, dist: Path) -> Path:
@@ -160,6 +240,14 @@ def archive(bundle: Path, dist: Path) -> Path:
         return out
     fmt = "zip" if sys.platform == "win32" else "gztar"
     return Path(shutil.make_archive(str(stem), fmt, root_dir=bundle.parent, base_dir=bundle.name))
+
+
+def write_version() -> None:
+    """Install the package into this environment, only to have hatch-vcs write the version of this commit into it.
+
+    Without it the app and its installer have the version of the last install, or 0.0.0 if there was none."""
+    run(sys.executable, "-m", "pip", "install", "--no-deps", "-e", ROOT)
+    print(f"== version {app_version()}", flush=True)
 
 
 def app_version() -> str:
@@ -179,7 +267,7 @@ def size_of(path: Path) -> str:
     return f"{total / 1e6:.0f} MB"
 
 
-def main() -> None:
+def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument(
         "--sample",
@@ -193,8 +281,20 @@ def main() -> None:
         action="store_true",
         help="with --installer: also start the installed app in a real X11 window (Linux; needs a display, e.g. xvfb-run)",
     )
+    p.add_argument(
+        "--hide-environment",
+        action=argparse.BooleanOptionalAction,
+        default=os.environ.get("GITHUB_ACTIONS") == "true",
+        help="with --installer: move the build environment away while the installed app is tested, as the user does not "
+        "have it (macOS, Linux; the default on GitHub Actions)",
+    )
     p.add_argument("--dist", type=Path, default=ROOT / "dist")
     p.add_argument("--work", type=Path, default=ROOT / "build" / "pyinstaller")
+    return p
+
+
+def main() -> None:
+    p = build_parser()
     args = p.parse_args()
     if args.x11 and not sys.platform.startswith("linux"):
         p.error("--x11 is for Linux")
@@ -207,6 +307,7 @@ def main() -> None:
         f"== {platform.system()} {platform.machine()}, python {sys.version.split()[0]}, stir from {stir.__file__}",
         flush=True,
     )
+    write_version()
     bundle = freeze(args.dist, args.work)
     out_dir = args.work.parent
     self_test(bundle, ["--demo"], "demo", out_dir)
@@ -219,9 +320,7 @@ def main() -> None:
     if args.installer:
         out = make_installer.build(bundle, app_version(), args.dist)
         with make_installer.installed(out) as app:
-            self_test(app, ["--demo"], "installed", out_dir)
-            if args.x11:
-                self_test(app, ["--demo"], "x11", out_dir, platform="xcb")
+            check_installed(app, args.sample, out_dir, x11=args.x11, hide_environment=args.hide_environment)
         print(f"== installer {out} ({out.stat().st_size / 1e6:.0f} MB)", flush=True)
 
 

@@ -10,7 +10,7 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6 import QtGui, QtWidgets
+from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
 from fakes import small_demo
 from helpers import as_is, need
@@ -66,6 +66,21 @@ def test_a_good_file_opens_none_and_closes_the_one_about_the_previous_file(windo
     assert window.load_message_dialog is None
 
 
+def test_enter_in_the_path_box_closes_the_pop_up_and_does_not_open_the_log(
+    app: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch
+):
+    opened: list[object] = []
+    monkeypatch.setattr(QtGui.QDesktopServices, "openUrl", staticmethod(opened.append))
+    box = LoadMessageDialog(LoadMessage("Opened with warnings", "/scans/a.hs", "/logs/viewer.log", ""))
+    box.show()
+    box.activateWindow()
+    app.processEvents()
+    assert box.path_box.accessibleName()
+    box.path_box.setFocus()
+    QtTest.QTest.keyClick(box.path_box, QtCore.Qt.Key.Key_Return)
+    assert opened == [] and box.result() == QtWidgets.QDialog.DialogCode.Accepted
+
+
 def test_no_pop_up_opens_once_the_window_is_closed(window: ViewerWindow):
     window.show()
     window.vm.load(incomplete())
@@ -111,3 +126,9 @@ def test_the_pop_up_shows_the_path_and_opens_the_log(app: QtWidgets.QApplication
     assert without.log_button.isHidden() and without.detail.isHidden()
     dialog.close()
     without.close()
+
+
+def test_the_tooltips_show_a_tag_in_a_path_as_it_is(app: QtWidgets.QApplication):
+    box = LoadMessageDialog(LoadMessage("Error loading data", "/scans/s<b>1</b>.hs", "/logs/<i>v</i>.log"))
+    assert "s&lt;b&gt;1" in box.path_box.toolTip() and "&lt;i&gt;v" in box.log_button.toolTip()
+    box.close()

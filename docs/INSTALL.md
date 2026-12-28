@@ -340,8 +340,10 @@ needs no STIR, so it checks Python, Qt and the viewer.
 To check whether STIR was found, ask Python directly:
 
 ```bash
-python -c "import stir; print('STIR found:', stir.__file__)"
+python -P -c "import stir; print('STIR found:', stir.__file__)"
 ```
+
+`-P` keeps Python from taking a `stir.py` in the current folder for STIR.
 
 On the conda route this prints a path inside the `petpdv` environment. On the pip route it normally fails
 with `ModuleNotFoundError: No module named 'stir'`; that is expected. In the viewer, opening a `.hs` file

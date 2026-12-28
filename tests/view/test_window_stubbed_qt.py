@@ -46,6 +46,9 @@ class Dummy(metaclass=_Meta):
     def __iter__(self):
         return iter(())
 
+    def setText(self, *a):
+        """Defined, because ``super().setText`` does not look at ``__getattr__``."""
+
 
 def _stub_module(name):
     m = types.ModuleType(name)
@@ -100,6 +103,8 @@ def window_module(monkeypatch):
     monkeypatch.setattr(pane_module, "colour_image", lambda *args: None)
     # folds the plot column by width; test_narrow_window_real_qt covers it
     monkeypatch.setattr(pane_module.ProjectionDataPane, "_fit_body", lambda pane: None)
+    # arithmetic with the size of a real screen; test_layout_real_qt covers it
+    monkeypatch.setattr(module.ViewerWindow, "_first_size", lambda window: None)
     yield module
     for name in _view_modules():
         sys.modules.pop(name, None)  # never leave stub-bound modules behind for later tests

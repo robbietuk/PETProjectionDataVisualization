@@ -7,8 +7,8 @@ STIR's recon_test_pack has no TOF file, so the real-STIR tests make one:
 
 The scanner comes from STIR's own list (the first TOF-capable one of ``DEFAULT_SCANNERS`` unless
 ``--scanner`` is given). Views and tangential positions are reduced so the file stays around a megabyte.
-Every (segment, TOF bin) is filled with its own constant, ``fill_value``, so a test can tell whether
-a reader mixed up TOF bins or segments.
+Every bin holds its own number (up to 2**24 bins), ``fill_values``, so a test can tell whether a reader mixed up
+TOF bins, segments, views, axial or tangential positions.
 """
 
 from __future__ import annotations
@@ -19,15 +19,29 @@ import sys
 from pathlib import Path
 from types import ModuleType
 
+import numpy as np
+import numpy.typing as npt
+
 from pet_projection_data_visualization.stir_interface.swig_gateway import StirObject
 
 # Scanners in STIR's built-in list that carry TOF information (STIR >= 6.0). Tried in this order.
 DEFAULT_SCANNERS: tuple[str, ...] = ("Discovery 690", "Discovery MI4", "Discovery MI3", "Discovery 710")
 
 
-def fill_value(segment: int, tof_bin: int) -> float:
-    """The constant in segment ``segment``, TOF bin ``tof_bin``: unique for |segment| < 50."""
-    return float(1000 + 100 * tof_bin + segment)
+def fill_values(pd: StirObject, segment: int, tof_bin: int) -> npt.NDArray[np.float32]:
+    """The numbers in segment ``segment``, TOF bin ``tof_bin`` of ``pd``, shape (views, axial, tangential).
+
+    They count through the file from 1, so no two bins hold the same one. That is exact up to 2**24 bins.
+    """
+    segments = range(int(pd.get_min_segment_num()), int(pd.get_max_segment_num()) + 1)
+    axial = {s: int(pd.get_num_axial_poss(s)) for s in segments}
+    views, tangential = int(pd.get_num_views()), int(pd.get_num_tangential_poss())
+    min_tof = int(pd.get_min_tof_pos_num())
+    num_tof = int(pd.get_max_tof_pos_num()) - min_tof + 1
+    sinograms_before = num_tof * sum(axial[s] for s in segments if s < segment) + (tof_bin - min_tof) * axial[segment]
+    shape = (views, axial[segment], tangential)
+    first = 1 + sinograms_before * views * tangential
+    return np.arange(first, first + np.prod(shape)).reshape(shape).astype(np.float32)
 
 
 def max_timing_poss(scanner: StirObject) -> int:
@@ -115,7 +129,7 @@ def make_tof_projdata(
     for segment in range(int(pd.get_min_segment_num()), int(pd.get_max_segment_num()) + 1):
         for tof_bin in range(int(pd.get_min_tof_pos_num()), int(pd.get_max_tof_pos_num()) + 1):
             seg = _empty_segment(stir, pd, segment, tof_bin)
-            seg.fill(fill_value(segment, tof_bin))
+            seg.fill(fill_values(pd, segment, tof_bin).flat)
             pd.set_segment(seg)
     pd.write_to_file(path)
     return pd

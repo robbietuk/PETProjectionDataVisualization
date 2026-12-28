@@ -11,4 +11,4 @@ dependencies:
   - pyqtgraph
   - pyinstaller
   - pytest
-  - pip             # app.yml installs the package to write its version
+  - pip             # build_app.py installs the package to write its version
