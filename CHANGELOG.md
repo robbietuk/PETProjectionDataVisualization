@@ -128,6 +128,8 @@ first release, everything under Unreleased below is the work since the viewer wa
 
 ### Fixed
 
+- Reading STIR data no longer takes seconds per segment, with a frozen window, while other programs keep the processor
+  busy. This was seen on Linux with STIR 6.5: each read now uses one of STIR's threads instead of all (#437).
 - A saved STIR whose libraries no longer fit the viewer does not stop the viewer at every start. After one start that ends without
   a window, the next one opens without those libraries and says what is wrong. The viewer also no longer restarts for a
   saved folder that STIR has left (#131).

@@ -38,6 +38,7 @@ from .gateway import ProjDataLayout, StirNotFoundError
 from .import_mark import import_marked
 from .interfile_header import FileWatch, file_identity
 from .leaked_arrays import ArrayReader, check_memory
+from .one_thread import one_thread
 from .stir_config import (
     ENV_VAR,
     ResolvedStirPath,
@@ -117,15 +118,6 @@ def _plain_location() -> StirLocation | None:
     return locate_stir(str(file.parent.parent if spec.submodule_search_locations is not None else file.parent))
 
 
-def _limit_spinning() -> None:
-    """STIR 6.2 to 6.5 starts a team of OpenMP threads for every view that it reads. In GNU's OpenMP they spin for
-    long while they wait for each other: if other programs use the cores, one segment took seconds. A short spin is
-    as fast on an idle computer, and ``OMP_WAIT_POLICY=PASSIVE`` (no spin) is not. The library reads this once, while
-    STIR is loaded; other OpenMP libraries ignore it. Can go when STIR 6.6 is the oldest supported version."""
-    if "OMP_WAIT_POLICY" not in os.environ:  # the user's own choice, which GOMP_SPINCOUNT would replace
-        os.environ.setdefault("GOMP_SPINCOUNT", "1000")
-
-
 def _import_from(location: StirLocation | None, config_file: Path | None = None) -> ModuleType:
     """``import stir``, looking in ``location`` first. ``sys.path`` and ``sys.modules`` are left as they were
     after a failure, so the next attempt starts clean."""
@@ -140,7 +132,6 @@ def _import_from(location: StirLocation | None, config_file: Path | None = None)
             raise ImportError(mismatch)
         sys.path.insert(0, location.python_dir)
         unregister = _add_windows_dll_dirs(location)
-    _limit_spinning()
     try:
         found = _plain_location() if location is None else location
         with contextlib.nullcontext() if found is None else import_marked(found, location is not None, config_file):
@@ -590,6 +581,7 @@ class SwigProjData:
             self._has_single_sinograms = False
         return self._segment_by_view(segment, tof_bin).get_sinogram(axial)
 
+    @one_thread()
     def read_sinogram(self, segment: int, axial: int, tof_bin: int) -> npt.NDArray[np.float32]:
         """One sinogram (views, tangential), see ``_sinogram``."""
         self._check_exists(segment, tof_bin, axial)
@@ -604,6 +596,7 @@ class SwigProjData:
             )
         return arr
 
+    @one_thread()
     def read_viewgram(self, segment: int, view: int, tof_bin: int) -> npt.NDArray[np.float32]:
         """One viewgram (axial, tangential), via ``ProjData.get_viewgram(view, segment, False, timing_pos)``."""
         self._check_exists(segment, tof_bin, view=view)
@@ -619,6 +612,7 @@ class SwigProjData:
             )
         return arr
 
+    @one_thread()
     def read_segment(self, segment: int, tof_bin: int) -> npt.NDArray[np.float32]:
         self._check_exists(segment, tof_bin)
         seg = self._read(lambda: self._segment_by_view(segment, tof_bin), segment, tof_bin)
