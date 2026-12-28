@@ -161,6 +161,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self._levels_from_histogram = False  # set while a histogram drag is handed to the view model
         self._painted_levels: tuple[float, float] | None = None
         self._painting_free_line = False  # set while the view model's free line is drawn (no echo)
+        self._tof_data = vm.data_number  # the data set the TOF plot's y axis was last fitted to
         self._line_extent: tuple[object, ...] | None = None  # what the line plot's x axis was last fitted to
         self._ignore_press = False  # the press about to reach the image closed a flyout
         self._ignore_click = False  # ... so the click it starts is not a freeze or a release
@@ -866,6 +867,9 @@ class ProjectionDataPane(QtWidgets.QWidget):
 
     def _paint_tof_profile(self) -> None:
         prof = self.vm.tof_profile
+        if self._tof_data != self.vm.data_number:  # a zoom made for the old counts would hide the new curve
+            self._tof_data = self.vm.data_number
+            self.tof_view.enableAutoRange()
         if prof is None:
             self.tof_curve.setData([], [])
             self.tof_title.setText(NO_PROFILE)
