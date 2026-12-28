@@ -152,7 +152,22 @@ def test_letters_of_other_languages_hide_nothing(
     if line.startswith(b"x"):  # for STIR all of it is the value of x
         assert need(InterfileHeader.read(path)).values["name of data file"] == "scan.s"
     else:
-        assert_refused(path)
+        assert_refused(path, "may be on another computer|other letters than a to z")
+
+
+@pytest.mark.usefixtures("windows")
+def test_a_variable_that_python_and_stir_may_find_differently_is_refused(tmp_path: Path):
+    for name in ("PROCE\u00dfOR_ARCHITECTURE", "W\u0131ND\u0131R"):
+        assert_refused(
+            write(tmp_path, f"name of data file := ${{{name}}}scan.s"), r"environment variable .* other letters"
+        )
+
+
+@pytest.mark.usefixtures("windows")
+@pytest.mark.parametrize("start", [";", "%", "old "])
+def test_a_line_that_stir_ignores_is_ignored(tmp_path: Path, start: str):
+    path = write(tmp_path, f"{start}name of data file := {FAR}", "name of data file := scan.s")
+    assert InterfileHeader.read(path) is not None
 
 
 @pytest.mark.usefixtures("windows")

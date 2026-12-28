@@ -83,6 +83,8 @@ def _text(data: bytes) -> str:
 
 def _variable(name: bytes) -> bytes:
     """An environment variable as C finds it: a zero byte ends its name. Empty when it is not set."""
+    if _WINDOWS and not name.isascii():  # Python and C compare such names differently there
+        raise HeaderMismatchError("a header line has an environment variable (${...}) with other letters than a to z")
     value = os.environ.get(_text(name.partition(b"\0")[0]), "")
     return value.encode(_encoding(), "replace" if sys.platform == "win32" else "surrogateescape")
 
@@ -196,9 +198,9 @@ def _refuse_unchecked(data: bytes, is_whole: bool, filename: str) -> None:
 
 def _may_be(keyword: str, line: str) -> bool:
     """Could STIR take the keyword of ``line`` for this one? It asks Windows what is a blank and what is a capital, and
-    in some languages other bytes are blanks, or a capital i. So only the plain letters count, and no i."""
-    letters = re.compile(r"[^a-hj-z]")
-    return letters.sub("", re.split(r":=|\[", line, maxsplit=1)[0].lower()) == letters.sub("", keyword)
+    in some languages other bytes are blanks, or a capital i. So blanks, those bytes and every i are left out."""
+    unsure = re.compile(r"[^!-~]|[!_i]")
+    return unsure.sub("", re.split(r":=|\[", line, maxsplit=1)[0].lower()) == unsure.sub("", keyword)
 
 
 def _refuse_other_computer(lines: list[bytes], filename: str) -> None:
