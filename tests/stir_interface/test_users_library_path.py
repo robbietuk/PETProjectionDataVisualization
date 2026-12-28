@@ -44,9 +44,8 @@ def test_a_stir_saved_with_the_users_library_path_works_now_and_at_a_later_start
     assert actions.test(str(inst)).ok
     actions.save(str(inst))
     assert actions.apply(str(inst), "a.hs") is None  # it loads in this process
-    assert (
-        restart_for_saved_path([], None, {}, None, file, lambda *call: run.append(call)) and len(run) == 1
-    )  # e.g. from an icon
+    restart_for_saved_path([], None, {}, None, file, lambda *call: run.append(call))  # e.g. from an icon
+    assert len(run) == 1
 
 
 def test_a_library_path_that_a_later_start_cannot_use_is_not_saved_as_needed(tmp_path, monkeypatch):

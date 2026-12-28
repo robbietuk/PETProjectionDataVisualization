@@ -102,7 +102,7 @@ def test_main_passes_every_option_to_launch(monkeypatch, argv, expected):
     monkeypatch.setitem(sys.modules, "pet_projection_data_visualization.app", fake_app)
     assert cli.main(argv) == 0
     # only a viewer started from the command line may restart itself after the STIR setup
-    assert seen == {**expected, "restart_on_save": True}
+    assert seen == {**expected, "restart_on_save": True, "start_problem": None}
 
 
 def test_the_filename_option_wins_over_the_positional_path(monkeypatch):
