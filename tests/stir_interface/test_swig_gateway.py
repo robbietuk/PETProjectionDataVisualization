@@ -12,6 +12,7 @@ import pytest
 
 from fakes import FakeGeProjData, FakeProjData, FakeSegment, make_fake_stir
 from pet_projection_data_visualization.stir_interface import StirNotFoundError
+from pet_projection_data_visualization.stir_interface.source import StirProjDataSource
 from pet_projection_data_visualization.stir_interface.swig_gateway import ENV_VAR, SwigStirGateway, import_stir
 
 
@@ -187,6 +188,12 @@ def test_metadata_is_collected_when_available(monkeypatch):
         "timing resolution (ps)": "250",
         "TOF mashing factor": "2",
     }
+    assert StirProjDataSource(gw.wrap(pd)).info.tof_mash_factor == 2
+
+
+def test_without_a_tof_mashing_factor_it_is_0():
+    gw, pd = gateway()
+    assert gw.wrap(pd).layout().tof_mash_factor == 0
 
 
 def test_zero_timing_resolution_is_not_reported(monkeypatch):

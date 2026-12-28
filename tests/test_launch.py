@@ -355,6 +355,52 @@ def test_launch_returns_when_its_window_closes_though_the_caller_has_another_ope
         other.deleteLater()
 
 
+@pytest.mark.parametrize("nested", [False, True])
+@pytest.mark.parametrize("when", ["loading", "showing"])
+@pytest.mark.parametrize("how", ["closed", "deleted"])
+def test_launch_returns_when_its_window_goes_before_its_event_loop_starts(
+    app: QtWidgets.QApplication, monkeypatch, gave_up, nested, when, how
+):
+    """For example by a timer of the caller that runs while the window is loading or being shown (#221)."""
+    show, load, shown = ViewerWindow.show, ViewerViewModel.load, []
+
+    def end(window: ViewerWindow) -> None:
+        window.close() if how == "closed" else app_module._destroy(window)
+
+    def show_and_end(self):
+        shown.append(True)
+        show(self)
+        if when == "showing":
+            end(self)
+
+    def load_and_end(self, obj):
+        loaded = load(self, obj)
+        if when == "loading":
+            end(next(w for w in app.topLevelWidgets() if isinstance(w, ViewerWindow) and w.vm is self))
+        return loaded
+
+    monkeypatch.setattr(ViewerWindow, "show", show_and_end)
+    monkeypatch.setattr(ViewerViewModel, "load", load_and_end)
+    outer, results = QtCore.QEventLoop(), []
+
+    def slot():
+        try:
+            results.append(app_module.launch(small_demo()))
+        finally:
+            outer.quit()
+
+    if nested:
+        QtCore.QTimer.singleShot(0, slot)
+        outer.exec()
+    else:
+        slot()
+    assert results == [0] and not gave_up
+    assert shown == ([True] if when == "showing" else [])  # a window that has gone is not shown again
+
+    QtCore.QTimer.singleShot(50, lambda: app.exit(7))
+    assert app.exec() == 7  # the caller's next event loop does not end at once
+
+
 def test_launch_returns_where_closing_the_last_window_does_not_quit(app: QtWidgets.QApplication, opened, gave_up):
     """Programs and Python shells with their own Qt loop often switch that off."""
     app.setQuitOnLastWindowClosed(False)
@@ -559,3 +605,55 @@ def test_a_ctrl_c_handler_set_while_the_window_is_open_stays(opened, monkeypatch
         assert signal.getsignal(signal.SIGINT) is _own_handler
     finally:
         signal.signal(signal.SIGINT, before)
+
+
+# ---- the path given to launch, or on the command line (#41) ----------------------------------------------------
+@pytest.fixture
+def opened_paths(monkeypatch, tmp_path: Path):
+    """What each launch showed: (path, error)."""
+    seen: list[tuple[str, str | None]] = []
+    monkeypatch.setitem(sys.modules, "stir", None)
+    monkeypatch.setenv("HOME", str(tmp_path))  # POSIX
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))  # Windows
+    np.save(tmp_path / "a b.npy", np.zeros((4, 3, 5), dtype=np.float32))
+
+    def show_and_close(self):
+        seen.append((self.vm.source_path, self.vm.error))
+        self.close()
+
+    monkeypatch.setattr(ViewerWindow, "show", show_and_close)
+    return seen
+
+
+@pytest.mark.parametrize("given", ["{}", '"{}"', "'{}'", " {} "])
+@pytest.mark.parametrize("folder", ["whole", "~"])
+def test_launch_opens_a_path_as_people_paste_it(opened_paths, tmp_path: Path, given: str, folder: str):
+    path = str(tmp_path / "a b.npy")
+    app_module.launch(given.format(path if folder == "whole" else "~/a b.npy"))
+    ((shown, error),) = opened_paths
+    assert error is None and Path(shown) == Path(path)
+
+
+def test_launch_opens_a_path_object(opened_paths, tmp_path: Path):
+    app_module.launch(Path("~/a b.npy"))
+    ((shown, error),) = opened_paths
+    assert error is None and Path(shown) == tmp_path / "a b.npy"
+
+
+@pytest.mark.parametrize("given", ["", "  ", '""'])
+def test_an_empty_path_opens_the_viewer_without_data(opened_paths, given: str):
+    app_module.launch(given)
+    assert opened_paths == [("", None)]
+
+
+def test_the_command_line_opens_an_empty_path_without_data(opened_paths):
+    from pet_projection_data_visualization.cli import main
+
+    assert main([""]) == 0
+    assert opened_paths == [("", None)]
+
+
+def test_launch_with_a_folder_says_that_it_is_one(opened_paths, tmp_path: Path):
+    app_module.launch(str(tmp_path))
+    ((shown, error),) = opened_paths
+    assert shown == "" and error is not None and "is a folder" in error and "STIR" not in error

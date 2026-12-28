@@ -33,6 +33,7 @@ from .observable import ObservableObject, Observed
 from .options import COLORMAPS, ImageType, LevelMode, TofDisplay
 from .playback import PlayMode, next_play_value
 from .profiles import (
+    TOF_PROFILE_ERROR,
     FreeLine,
     LineMode,
     LineProfile,
@@ -899,7 +900,7 @@ class ProjectionPaneViewModel(ObservableObject):
             except Exception as exc:  # noqa: BLE001 - the image stays, tell the user why
                 self.tof_profile = None  # not the previous LOR's counts
                 self._tof_profile_failed = True
-                self._profile_failed(f"TOF profile unavailable: {exc}", exc)
+                self._profile_failed(f"{TOF_PROFILE_ERROR}: {exc}", exc)
 
     def _load_scanner(self, info: ProjDataInfo) -> None:
         self._scanner_slice = None

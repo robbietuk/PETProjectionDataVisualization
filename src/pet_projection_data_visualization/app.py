@@ -157,25 +157,32 @@ def _destroy(obj: QtCore.QObject) -> None:
     other.destroyed.connect(lambda: None)
 
 
-def _run_until_closed(app: QtWidgets.QApplication, window: ViewerWindow) -> int:
-    """Handle events until ``window`` is closed (or deleted), whatever other windows the caller has open; the
-    exit code."""
-    thread = QtCore.QThread.currentThread()
-    nested = thread.loopLevel() > 0
-    loop = QtCore.QEventLoop()
+class _UntilClosed:
+    """Notices, from now on, when ``window`` is closed or deleted, also before ``run`` waits for it."""
 
-    def leave() -> None:
-        if nested:
-            loop.quit()
-        elif thread.loopLevel() > 0:  # an exit() after the loop has ended would end the caller's next one
-            app.exit(0)
+    def __init__(self, app: QtWidgets.QApplication, window: ViewerWindow) -> None:
+        self.closed = False
+        self._app = app
+        self._thread = QtCore.QThread.currentThread()
+        self._nested = self._thread.loopLevel() > 0
+        self._loop = QtCore.QEventLoop()
+        window.closed.connect(self._leave)
+        window.destroyed.connect(self._leave)
 
-    window.closed.connect(leave)
-    window.destroyed.connect(leave)
-    del window  # Python may keep this frame, with the last unhandled error of the session
-    # called from the caller's running event loop (e.g. a button of their program), app.exec() would return at
-    # once; without one it is needed, because app.quit() does nothing outside it
-    return loop.exec() if nested else app.exec()
+    def _leave(self) -> None:
+        self.closed = True
+        if self._nested:
+            self._loop.quit()
+        elif self._thread.loopLevel() > 0:  # an exit() after the loop has ended would end the caller's next one
+            self._app.exit(0)
+
+    def run(self) -> int:
+        """Handle events until the window is closed, whatever other windows the caller has open; the exit code."""
+        if self.closed:
+            return 0
+        # called from the caller's running event loop (e.g. a button of their program), app.exec() would return at
+        # once; without one it is needed, because app.quit() does nothing outside it
+        return self._loop.exec() if self._nested else self._app.exec()
 
 
 @contextmanager
@@ -233,12 +240,16 @@ def _show_viewer(
     handler = install_file_open_handler(app, vm, window) if sys.platform == "darwin" else None
     try:
         with _ctrl_c_closes(window):  # also while loading, which runs Qt slots too
+            until_closed = _UntilClosed(app, window)
             if demo:
                 vm.load_demo()
+            elif isinstance(projdata, (str, os.PathLike)):
+                vm.load_path(os.fspath(projdata))  # as typed on a command line: maybe empty, quoted or with a ~
             elif projdata is not None:
                 vm.load(projdata)
-            window.show()
-            return _run_until_closed(app, window)
+            if not until_closed.closed:
+                window.show()
+            return until_closed.run()
     finally:
         if handler is not None:
             app.removeEventFilter(handler)
@@ -275,7 +286,8 @@ def launch(
     restart_on_save: bool = False,
     cache_bytes: int | None = DEFAULT_CACHE_BYTES,
 ) -> int:
-    """Open the viewer. ``projdata`` may be a path, a ``stir.ProjData`` or a ``ProjDataSource``. ``theme``
+    """Open the viewer. ``projdata`` may be a path (an empty one opens no data), a ``stir.ProjData`` or a
+    ``ProjDataSource``. ``theme``
     None uses the theme of the last session (dark the first time). ``cache_bytes`` bounds the memory used
     to cache segments (None: unlimited).
 

@@ -144,6 +144,12 @@ first release, everything under Unreleased below is the work since the viewer wa
 - GE raw data (RDF9) opens again with STIR 6.5, which reads it without TOF. STIR's development version after 6.5
   keeps the TOF bins but crashes when it reads them, so such data is refused there with a message (#292).
 - A long file name in an error message goes on to the next line, instead of making the window wider for good (#312).
+- TOF data whose TOF bins were all added into one is no longer called non-TOF in the *Data set* panel. STIR writes such
+  data to a file as non-TOF data, so this is for `stir.ProjData` objects and files of other programs (#21).
+- `launch` and the command line open a path in quotes and one that starts with `~`, and an empty path opens the viewer
+  without data. A folder is refused as a folder, instead of asking for STIR (#41).
+- `launch` returns when its window is closed while it is still loading or being shown, instead of never (#221).
+- The error message about a TOF profile goes away once a profile can be read again (#226).
 - The tooltip of a shortened title above the picture names the file on screen, not the one before it (#318).
 - A file name that contains a tag, such as `scan<b>1</b>.hs`, is shown as it is in messages, summaries and
   tooltips, instead of as formatted text (#319).
