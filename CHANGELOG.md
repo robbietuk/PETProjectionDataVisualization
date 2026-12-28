@@ -163,6 +163,8 @@ first release, everything under Unreleased below is the work since the viewer wa
 - The *Profiles* tab, the metadata text and a flyout that scrolls show when they have the keyboard focus. Tab skips
   the image and the profile plots, where no key does anything (#363).
   Tab and Shift+Tab scroll to the control they reach.
+- Tab and Shift+Tab skip the controls hidden under an open flyout or under the profile plots popped out in a narrow
+  window, where Space could press a button out of sight (#416).
 - Enter in the path box of the STIR setup window saves the folder, instead of opening *Browse...* (#365). Enter in
   the path box of the message about a file closes the message, instead of opening the log.
 
