@@ -17,6 +17,7 @@ from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
 from fakes import non_tof_source, small_demo
 from helpers import need
+from pet_projection_data_visualization.view.label_text import breakable
 from pet_projection_data_visualization.view.rail import IconRail
 from pet_projection_data_visualization.view.theme import DARK, LIGHT
 from pet_projection_data_visualization.view.window import ViewerWindow
@@ -482,3 +483,29 @@ def test_the_theme_can_be_changed_before_any_data_is_loaded(app: QtWidgets.QAppl
     assert window.theme_switch.isEnabled()
     assert not window.cmap_control.isEnabled() and not window.log_switch.isEnabled()
     window.close()
+
+
+STIR_PATHS = {
+    "linux": "/home/maria.gonzalez/data/miniforge3/envs/stir-6.5/lib/python3.12/site-packages",
+    "windows": "C:\\Users\\maria.gonzalez\\AppData\\Local\\miniforge3\\envs\\stir-6.5\\Lib\\site-packages",
+}
+
+
+@pytest.mark.parametrize("path", STIR_PATHS.values(), ids=STIR_PATHS)
+def test_a_long_stir_text_leaves_no_empty_space_in_its_flyout(win: ViewerWindow, path: str):
+    """#369: the size hint of wrapped text assumes a narrower label, which made the flyout too tall."""
+    win.rail.open("data")
+    win.stir_label.setText(breakable(f"STIR 6.5.0 from {path}"))
+    QtWidgets.QApplication.processEvents()
+    page = win.rail.pages["data"]
+    assert win.rail.flyouts.height() == page.heightForWidth(page.width()) + 2 < page.sizeHint().height()
+    title = page.title_label
+    assert title.height() <= title.heightForWidth(title.width()) + 2
+    assert win.stir_label.height() >= win.stir_label.heightForWidth(win.stir_label.width())  # nothing cut off
+
+
+def test_a_flyout_whose_height_does_not_depend_on_its_width_gets_its_size_hint(win: ViewerWindow, monkeypatch):
+    page = win.rail.pages["display"]
+    monkeypatch.setattr(page, "heightForWidth", lambda _width: -1)
+    win.rail.open("display")
+    assert win.rail.flyouts.height() == page.sizeHint().height() + 2

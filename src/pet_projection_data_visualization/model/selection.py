@@ -92,6 +92,14 @@ class Selection:
             new = replace(new, axial=min(max(new.axial, a_lo), a_hi))
         return new
 
+    def with_segment(self, info: ProjDataInfo, segment: int, wanted_axial: int | None) -> tuple[Selection, int]:
+        """This selection in another segment, and the axial position to pass as ``wanted_axial`` next time.
+        Segments differ in length: a short one clamps the axial position, a longer one gives it back. Pass None the
+        first time, and after the user chose an axial position."""
+        if wanted_axial is None or self.with_value(info, "axial", wanted_axial).axial != self.axial:
+            wanted_axial = self.axial  # the first time, or the user chose another
+        return self.with_value(info, "segment", segment).with_value(info, "axial", wanted_axial), wanted_axial
+
     def with_slice_mode(self, mode: SliceMode) -> Selection:
         return replace(self, slice_mode=mode)
 

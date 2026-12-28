@@ -250,8 +250,10 @@ class IconRail(QtWidgets.QFrame):
             return
         page = self.pages[self._open] if self._open is not None else None
         wanted = 0
-        if page is not None:  # word-wrapped labels make a page taller than its size hint says
-            wanted = max(page.sizeHint().height(), page.heightForWidth(FLYOUT_WIDTH)) + 2
+        if page is not None:
+            # the size hint is wrong for wrapped text: too low for some labels, too high for others
+            for_width = page.heightForWidth(FLYOUT_WIDTH)  # -1: the height does not depend on the width
+            wanted = (for_width if for_width >= 0 else page.sizeHint().height()) + 2
         top = self.geometry().top()
         height = max(0, min(wanted, self._host.height() - top - FLYOUT_GAP))
         self.flyouts.setGeometry(self.geometry().right() + 1 + FLYOUT_GAP, top, FLYOUT_WIDTH + 2, height)
