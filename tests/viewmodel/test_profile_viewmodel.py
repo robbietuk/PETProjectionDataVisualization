@@ -261,6 +261,18 @@ def test_a_click_freezes_both_profiles_while_the_cursor_moves():
     assert pane.readout and dict(pane.readout)["Tangential"] == str(int(x + 3))  # the readout still follows
 
 
+def test_the_frozen_lor_is_named_until_it_is_released():
+    pane, status = _pane()
+    assert pane.frozen_text == ""
+    pane.toggle_freeze()
+    assert pane.frozen_text == status[-1] and pane.frozen_text.startswith("Profiles frozen at segment 0, view ")
+    pane.release_freeze()
+    assert pane.frozen_text == "" and status[-1] == "Profiles follow the cursor"
+    pane.toggle_freeze()
+    pane.show_dataset(ProjDataset(small_demo()))
+    assert pane.frozen_text == ""
+
+
 def test_frozen_profiles_keep_their_lor_while_the_slice_changes():
     pane, _ = _pane()
     (x, y), (row, col) = _centre(pane)

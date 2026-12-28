@@ -121,7 +121,7 @@ def test_row_play_buttons_play_one_axis_at_a_time(win: ViewerWindow):
     assert win._timer.isActive() and seg.isChecked() and not axial.isChecked()
     axial.click()
     assert win.vm.pane.play_axis == "axial" and axial.isChecked() and not seg.isChecked()
-    assert "pauses the axial" in win.space_hint.text()
+    assert win.play_hint.text() == "Space pauses the axial position"
     axial.click()
     assert not win._timer.isActive() and not axial.isChecked()
 
