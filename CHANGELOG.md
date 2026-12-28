@@ -128,8 +128,8 @@ first release, everything under Unreleased below is the work since the viewer wa
 
 ### Fixed
 
-- The value under the mouse, the profiles and the profile line always belong to the bin under the mouse. They could stay
-  on a bin beside it after a step or a resize that moved the picture (#438), or when the mouse came to rest (#439).
+- The value under the mouse, the profiles and the profile line no longer stay on a bin beside the one under the mouse after a
+  step or a resize that moved the picture (#438), or when the mouse comes to rest (#439).
 - A saved STIR whose libraries no longer fit the viewer does not stop the viewer at every start. After one start that ends without
   a window, the next one opens without those libraries and says what is wrong. The viewer also no longer restarts for a
   saved folder that STIR has left (#131).
