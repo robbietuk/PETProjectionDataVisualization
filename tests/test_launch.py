@@ -228,7 +228,7 @@ def test_launch_from_another_thread_is_refused_and_python_goes_on(tmp_path: Path
 
 
 IMPORT_SCRIPT = """
-import importlib, os, sys, threading
+import importlib, os, sys, threading, time
 
 thread = threading.Thread(target=importlib.import_module, args=("PySide6.QtCore",))
 thread.start()
@@ -239,7 +239,16 @@ from PySide6 import QtCore, QtWidgets
 from pet_projection_data_visualization.app import launch
 
 app = QtWidgets.QApplication([]) if "own" in sys.argv else None
-QtCore.QTimer.singleShot(3000, QtWidgets.QApplication.closeAllWindows)
+
+
+def close():  # from a thread, as a timer needs an application, which launch may have to make
+    while (app := QtWidgets.QApplication.instance()) is None:
+        time.sleep(0.1)
+    time.sleep(3)
+    QtCore.QMetaObject.invokeMethod(app, "closeAllWindows", QtCore.Qt.ConnectionType.QueuedConnection)
+
+
+threading.Thread(target=close, daemon=True).start()
 try:
     launch(demo=True)
 except RuntimeError as error:
@@ -247,7 +256,7 @@ except RuntimeError as error:
     refused = True
 else:
     refused = False
-assert refused == (PySide6.__version_info__[:3] >= (6, 12, 1))
+assert refused == (PySide6.__version_info__[:3] >= (6, 12, 0))
 print("Python goes on", flush=True)
 os._exit(0)  # see THREAD_SCRIPT
 """
@@ -255,7 +264,7 @@ os._exit(0)  # see THREAD_SCRIPT
 
 @pytest.mark.parametrize("application", ["own", "none"])
 def test_launch_after_an_import_of_pyside_in_another_thread_does_not_end_python(tmp_path: Path, application: str):
-    """With PySide6 6.12.1 it was a segmentation fault (#272)."""
+    """With PySide6 6.12 it was a segmentation fault (#272)."""
     script = tmp_path / "script.py"
     script.write_text(IMPORT_SCRIPT, encoding="utf-8")
     done = subprocess.run(

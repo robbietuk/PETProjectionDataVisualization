@@ -112,7 +112,8 @@ def _lines(text: str) -> list[str]:
 
 def _never_ends(text: str, lines: list[str]) -> bool:
     """Does STIR's ``read_line`` go on for ever? It does if the file ends in a backslash, without a newline after it:
-    it then adds the last line again and again. STIR does not read beyond the end of the header."""
+    it then adds the last line again and again. STIR does not read beyond the end of the header.
+    (Built with Microsoft's compiler it stops, but such a header is probably cut off there too.)"""
     if not text.rpartition("\n")[2].removesuffix("\r").endswith("\\"):
         return False
     return all(_keyword(line) != "end of interfile" for line in lines[1:-1])  # the last one is the endless line

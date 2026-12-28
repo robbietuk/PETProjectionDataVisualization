@@ -153,7 +153,7 @@ first release, everything under Unreleased below is the work since the viewer wa
   viewer shows 32-bit values; they used to be rounded without a word (#170).
 - GE raw data (RDF9) opens again with STIR 6.5, which reads it without TOF. STIR's development version after 6.5
   keeps the TOF bins but crashes when it reads them, so such data is refused there with a message (#292).
-- `launch` raises an error when PySide6 was first imported in another thread. With PySide6 6.12.1, it crashed Python (#272).
+- `launch` raises an error when PySide6 was first imported in another thread. With PySide6 6.12, it crashed Python (#272).
 - A STIR header that ends in a backslash is refused with a message. STIR never finished reading it, and used up all
   memory (#279).
 - Long labels above the image are shortened in a narrow window, with the whole text in a tooltip. They made the window
