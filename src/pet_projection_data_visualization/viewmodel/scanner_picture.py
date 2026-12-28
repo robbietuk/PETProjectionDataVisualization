@@ -8,6 +8,7 @@ the near wall last. ``colour_image`` and ``panel_pixels`` give the picture for a
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -121,6 +122,26 @@ def draw_scanner(
         near_wall=wall(outer, near_boxes),
         near_end=_end(boxes, inner, outer, near_boxes, eye),
     )
+
+
+@dataclass(frozen=True)
+class FlatAxis:
+    """One of the small x, y and z axes that show how the scanner is turned."""
+
+    name: str
+    tip: tuple[float, float]
+    letter: tuple[float, float]  # the centre of its name, just beyond the tip
+
+
+def draw_axes(camera: Camera, origin: tuple[float, float], length: float) -> list[FlatAxis]:
+    """The axes from ``origin`` (pixels, y down), ``length`` pixels long where they lie across the screen."""
+    ox, oy = origin
+    axes: list[FlatAxis] = []
+    for name, right, up in zip("xyz", *camera.screen_axes(), strict=True):
+        dx, dy = length * float(right), -length * float(up)
+        away = 1 + 7 / max(math.hypot(dx, dy), 7.0)
+        axes.append(FlatAxis(name, (ox + dx, oy + dy), (ox + away * dx, oy + away * dy)))
+    return axes
 
 
 def colour_image(data: npt.NDArray[np.float32], levels: tuple[float, float], table: npt.NDArray[np.uint8]) -> Rgba:

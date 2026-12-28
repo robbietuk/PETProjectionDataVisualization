@@ -4,17 +4,13 @@ which ranges of values can be colour levels."""
 
 from __future__ import annotations
 
-import time
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
 import numpy.typing as npt
 
 from ..model import ProjDataset, Selection, finite_range
-
-# How long the global range is read before the view gets a turn: short enough for a window that answers, long
-# enough that repainting costs little next to it
-GLOBAL_RANGE_TURN = 0.05  # seconds
 
 # Of a level, in data units: the largest pixel value (about 3.4e38), and a little more because rounding and
 # ``min_span`` can put the levels of such a pixel just above it
@@ -62,12 +58,11 @@ class GlobalRangeReader:
         self._steps = dataset.global_range_steps(sel)
         self.progress = 0.0  # 0 to 1
 
-    def advance(self, seconds: float) -> LevelLock | None:
-        """Read on for about ``seconds``, and at least one step. Returns the lock at the range once it is known."""
-        end = time.monotonic() + seconds
+    def advance(self, go_on: Callable[[], bool]) -> LevelLock | None:
+        """Read on for one step, and more while ``go_on()``. Returns the lock at the range once it is known."""
         for progress in self._steps:
             self.progress = progress
-            if time.monotonic() >= end:
+            if not go_on():
                 return None
         lo, hi = self._dataset.global_range(self._sel)  # known by now
         if hi <= lo:

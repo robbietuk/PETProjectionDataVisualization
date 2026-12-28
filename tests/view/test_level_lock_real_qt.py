@@ -239,7 +239,7 @@ def test_the_button_keeps_its_size_while_the_global_range_is_read(win: ViewerWin
     timer.blockSignals(True)  # on Windows sendPostedEvents runs it too, and the small demo is done at once
     try:
         win.global_button.click()
-        win.vm.pane.advance_global_range(0)
+        win.vm.pane.advance_global_range()
         QtWidgets.QApplication.sendPostedEvents()
     finally:
         timer.blockSignals(False)

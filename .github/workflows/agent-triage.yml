@@ -52,7 +52,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -65,7 +65,7 @@ jobs:
 
       - name: Triage with Claude
         id: claude
-        uses: anthropics/claude-code-action@v1
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -100,7 +100,7 @@ jobs:
             --json-schema '{"type":"object","additionalProperties":false,"required":["kind","summary","analysis","plan","acceptance_criteria","questions","size","ready","duplicate_of"],"properties":{"kind":{"type":"string","enum":["bug","feature","docs","question","other"]},"summary":{"type":"string","description":"2 to 4 sentences: what is asked and why"},"analysis":{"type":"string","description":"What the code does today and where the change belongs, with file paths"},"plan":{"type":"array","items":{"type":"string"}},"acceptance_criteria":{"type":"array","items":{"type":"string"}},"questions":{"type":"array","items":{"type":"string"}},"size":{"type":"string","enum":["small","medium","large"]},"ready":{"type":"boolean"},"duplicate_of":{"type":"integer"}}}'
 
       - name: Post the triage and set labels
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           OUT: ${{ steps.claude.outputs.structured_output }}
         with:

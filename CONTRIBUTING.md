@@ -164,7 +164,9 @@ fixture returns, so it checks nothing that is done with a parameter that has no 
 
 [guardlint](https://github.com/robbietuk/guardlint) checks what Ruff and Pyrefly can't, such as an `except` that
 hides an error, or a suppression with no reason. It runs as a pre-commit hook with its default rules and this project's
-own, which are in `lint/`: `rules.py`, and `mvvm_rules.py` for the boundary between model, view model and view. The settings are in `guardlint.toml`.
+own, which are in `lint/`: `rules.py`; `mvvm_rules.py` for the boundary between model, view model and view;
+`viewmodel_rules.py`, which keeps objects of the model from the view; and `view_data_rules.py`, which keeps calculations
+and number formats out of the view. The settings are in `guardlint.toml`.
 
 ```sh
 pre-commit run guardlint --all-files                # the check, and each rule on its own examples
@@ -181,6 +183,11 @@ guardlint baseline                                  # take fixed findings out of
 - `guardlint.toml` says which folder each MVVM rule is for. guardlint stops with an error if one of those folders is
   renamed, so update the settings with it. The rules read the names of the model and view-model members from the code.
   Run guardlint in the environment where the viewer is installed: without PySide6 and pyqtgraph it does not know what `self.vm` is.
+- `_MAY_IMPORT` in `lint/mvvm_rules.py` lists the modules that the model, the view model and the view may import. A new
+  folder in the package needs an entry in `ALLOWED_INTERNAL` in `tests/test_architecture.py`, and its rules in
+  `guardlint.toml`.
+- `no-data-maths-in-view` follows a view model's values through types, local variables and loops, not through an
+  attribute of a widget or a call of another function. A calculation that it misses still belongs in the view model.
 - A review comment that keeps coming back can become a rule in `lint/rules.py`, with a bad and a good example.
 
 ## Pull requests
@@ -242,9 +249,9 @@ leaves none: re-run the failed jobs of that run. If the fix needs a new commit, 
 hand on `main` (Actions › **release** › **Run workflow**). That releases `main` as it is then: if other changes were
 merged in the meantime, first move their entries from Unreleased to the version being released.
 
-Something merged while a release still runs gets no release pull request, because the tag is missing, and its run warns.
-Wait until the release is out, then start the workflow by hand on `main`, or merge something else. Do not start it
-before that: it would release the same version a second time.
+Something merged while a release still runs gets no release pull request at first, because the tag is missing, and its
+run warns. Wait: the release run looks at `main` again when it is done. Do not start the workflow by hand before that: it
+would release the same version a second time.
 
 The section of a released version stays as it was at its tag. A pull request from before a release adds its line under
 Unreleased, but when it is merged after the release, git puts that line under the released version without a conflict.

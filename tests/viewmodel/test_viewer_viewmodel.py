@@ -508,10 +508,10 @@ def test_every_command_notifies_at_most_once():
         lambda: vm.pane.hover_at(0, 0),
         lambda: vm.pane.set_manual_levels(0, 1),
         lambda: vm.pane.lock_global_range(),
-        lambda: vm.pane.advance_global_range(0),
+        lambda: vm.pane.advance_global_range(),
         lambda: vm.pane.cancel_global_range(),
         lambda: vm.pane.lock_global_range(),
-        lambda: vm.pane.advance_global_range(60),
+        lambda: vm.pane.advance_global_range(lambda: True),
     ]
     for cmd in commands:
         notes.clear()

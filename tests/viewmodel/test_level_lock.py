@@ -201,10 +201,10 @@ def test_global_range_while_locked_replaces_the_lock():
 
 # ---- the global range, one step at a time (#125) -------------------------------------------------------
 def start_global_range(vm: ViewerViewModel, steps: int = 3):
-    """Press *Global range* and let a few steps run (0 seconds: one step per call)."""
+    """Press *Global range* and let a few steps run (one per call)."""
     vm.pane.lock_global_range()
     for _ in range(steps):
-        vm.pane.advance_global_range(0)
+        vm.pane.advance_global_range()
     assert 0 < need(vm.pane.global_range_progress) < 1
 
 
@@ -219,17 +219,17 @@ def test_global_range_reads_nothing_until_it_is_advanced_and_then_a_step_at_a_ti
         seen.append(progress)
         assert vm.pane.levels == before and vm.pane.level_mode is LevelMode.ADAPTIVE
         reads = src.reads
-        vm.pane.advance_global_range(0)
+        vm.pane.advance_global_range()
         assert src.reads - reads <= 1
     assert len(seen) > 10 and seen == sorted(seen)
     assert vm.pane.level_mode is LevelMode.LOCKED
     assert vm.pane.levels == need(vm.pane._dataset).global_range(need(vm.pane._selection))
 
 
-def test_one_advance_does_as_many_steps_as_fit_in_its_time():
+def test_one_advance_goes_on_as_long_as_it_is_told_to():
     vm = make_vm()
     vm.pane.lock_global_range()
-    vm.pane.advance_global_range(60)
+    vm.pane.advance_global_range(lambda: True)
     assert vm.pane.global_range_progress is None and vm.pane.level_mode is LevelMode.LOCKED
 
 
@@ -242,7 +242,7 @@ def test_cancelling_the_global_range_keeps_the_levels(locked):
     start_global_range(vm)
     vm.pane.cancel_global_range()
     assert vm.pane.global_range_progress is None and "cancelled" in vm.status
-    vm.pane.advance_global_range(60)  # a timer event that was already waiting
+    vm.pane.advance_global_range(lambda: True)  # a timer event that was already waiting
     assert (vm.pane.level_mode, vm.pane.levels) == before and vm.error is None
     lock_global_range(vm.pane)  # and again, to the end
     assert vm.pane.levels == need(vm.pane._dataset).global_range(need(vm.pane._selection))
@@ -301,7 +301,7 @@ def test_a_choice_that_makes_the_global_range_out_of_date_ends_it(change):
     change(vm.pane)
     assert vm.pane.global_range_progress is None
     after = vm.pane.level_mode, vm.pane.levels
-    vm.pane.advance_global_range(60)
+    vm.pane.advance_global_range(lambda: True)
     assert (vm.pane.level_mode, vm.pane.levels) == after
 
 
@@ -325,7 +325,7 @@ def test_another_data_set_ends_the_global_range_but_a_failed_load_does_not():
     assert vm.pane.global_range_progress is not None
     assert vm.load(non_tof_source())
     assert vm.pane.global_range_progress is None
-    vm.pane.advance_global_range(60)
+    vm.pane.advance_global_range(lambda: True)
     assert vm.pane.level_mode is LevelMode.ADAPTIVE
 
 
@@ -336,7 +336,7 @@ def test_a_read_that_fails_half_way_ends_the_global_range_and_keeps_the_lock():
     start_global_range(vm)
     src.fail = True
     while vm.pane.global_range_progress is not None:
-        vm.pane.advance_global_range(0)
+        vm.pane.advance_global_range()
     assert "global range" in need(vm.error)
     assert vm.pane.level_mode is LevelMode.LOCKED and vm.pane.levels == (1.0, 2.0)
 

@@ -28,10 +28,9 @@ def _read(name: str) -> str:
 
 
 @needs_workflows
-@pytest.mark.parametrize("name", [*CI, "release.yml", "stir-master.yml", "uv-lock.yml"])
-def test_actions_are_pinned_to_a_commit(name):
+def test_actions_are_pinned_to_a_commit():
     """A tag can be moved to other code; a commit can't. Dependabot updates both the commit and the comment."""
-    for used in re.findall(r"uses: (.+)", _read(name)):
+    for used in re.findall(r"\buses: (.+)", "".join(_read(path.name) for path in WORKFLOWS.glob("*.y*ml"))):
         assert used.startswith("./") or re.fullmatch(r"[\w./-]+@[0-9a-f]{40} # v[\d.]+", used), used
 
 
@@ -61,6 +60,64 @@ def test_a_release_waits_for_every_check():
     assert "  github-release:\n    needs: [plan, build, tests, real-stir, app]\n" in text
     for name in CI:
         assert "contents: write" not in _read(name), name
+
+
+@needs_workflows
+@needs_bash
+@pytest.mark.parametrize(("main", "refused"), [("released", False), ("later", False), ("later", True)])
+def test_a_release_plans_again_when_something_was_merged_while_it_ran(tmp_path, main, refused):
+    job = _read("release.yml").split("\n  plan-again:\n")[1]
+    assert "    needs: github-release\n    if: github.ref == 'refs/heads/main'\n" in job
+    assert "\n      actions: write" in job  # without it GitHub refuses to start a workflow
+    gh, log = tmp_path / "gh", tmp_path / "gh.log"
+    gh.write_text(
+        f'#!/bin/sh\n[ "$1" = api ] && echo {main} && exit\necho "$@" >> "$GH_LOG"\nexit {int(refused)}\n',
+        encoding="utf-8",
+    )
+    gh.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "GH_LOG": str(log),
+        "GH_REPO": "me/repo",
+        "GITHUB_SHA": "released",
+    }
+    step = textwrap.dedent(job.split("      run: |\n")[1])
+    r = subprocess.run(["bash", "-e", "-c", step], env=env, check=True, capture_output=True, text=True)
+    started = log.read_text(encoding="utf-8") if log.exists() else ""
+    assert started == ("" if main == "released" else "workflow run release.yml --ref main -f only-plan=true\n")
+    assert ("::warning::" in r.stdout) == refused
+
+
+@needs_workflows
+@needs_bash
+@pytest.mark.parametrize(("only_plan", "released"), [("false", True), ("true", False)])
+def test_a_run_that_only_plans_does_not_release(tmp_path, only_plan, released):
+    """The CHANGELOG has a version without a tag: started by hand that is released, but not by the end of a release."""
+    assert "\n      only-plan:\n" in _read("release.yml")
+    assert "\n        ONLY_PLAN: ${{ inputs.only-plan }}\n" in _read("release.yml")
+    step = _read("release.yml").split("    - name: Decide what to do\n")[1]
+    step = textwrap.dedent(step.split("      run: |\n")[1].split("\n\n")[0])
+    (tmp_path / "CHANGELOG.md").write_text("## [Unreleased]\n\n## [2099.3.0] - 2099-03-04\n", encoding="utf-8")
+    shutil.copytree(ROOT / "scripts", tmp_path / "scripts")
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    author = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
+    subprocess.run(
+        ["git", *author, "commit", "-q", "--no-gpg-sign", "--allow-empty", "-m", "start"], cwd=tmp_path, check=True
+    )
+    env = {
+        **os.environ,
+        "PATH": f"{pathlib.Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}",
+        "EVENT": "workflow_dispatch",
+        "BEFORE": "",
+        "ONLY_PLAN": only_plan,
+        "GITHUB_REF_TYPE": "branch",
+        "RUNNER_TEMP": str(tmp_path),
+        "GITHUB_OUTPUT": str(tmp_path / "output"),
+    }
+    subprocess.run(["bash", "-e", "-c", step], cwd=tmp_path, env=env, check=True)
+    action = (tmp_path / "output").read_text(encoding="utf-8").splitlines()[0]
+    assert action == ("action=release" if released else "action=none")
 
 
 # operating systems and Pythons of each matrix: (a pull request or a push to main, a release or a manual run)
@@ -197,6 +254,43 @@ def test_the_readme_agent_runs_after_releases_only():
     assert "Bash(git:*)" in _tool_rules(text, "disallowedTools")
     assert "\n          allowed_bots: claude\n" in text  # keeps the token out of that file
     _assert_reads_only_the_checkout(text)
+
+
+@needs_workflows
+@needs_bash
+@pytest.mark.parametrize(
+    ("event", "tags", "situation", "compared"),
+    [
+        # tags: (on the commit before, on the newest commit)
+        ("workflow_run", ("v2026.11.0", "v2026.12.0"), "v2026.12.0 of the app was just released.", True),
+        ("workflow_run", ("", "v2026.12.0"), "v2026.12.0 of the app was just released.", False),
+        ("workflow_dispatch", ("v2026.11.0", "v2026.12.0"), "v2026.12.0 of the app was just released.", True),
+        ("workflow_dispatch", ("v2026.11.0", ""), "The latest release is v2026.11.0.", True),
+        ("workflow_dispatch", ("", "v2026.12.0rc1"), "There is no release yet", False),
+    ],
+)
+def test_the_readme_agent_is_told_whether_there_was_a_release(tmp_path, event, tags, situation, compared):
+    step = _read("agent-readme.yml").split("- name: Write the changes since the release before to files\n")[1]
+    step = textwrap.dedent(step.split("        run: |\n")[1].split("\n\n")[0])
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"]
+    subprocess.run([*git, "init", "-q"], cwd=tmp_path, check=True)
+    for tag in tags:
+        subprocess.run(
+            [*git, "commit", "-q", "--no-gpg-sign", "--allow-empty", "-m", "change"], cwd=tmp_path, check=True
+        )
+        if tag:
+            subprocess.run([*git, "tag", "--no-sign", tag], cwd=tmp_path, check=True)
+    output = tmp_path / "output"
+    tag = tags[1] if event == "workflow_run" else "main-1"
+    env = {**os.environ, "EVENT": event, "TAG": tag, "GITHUB_OUTPUT": str(output)}
+    subprocess.run(["bash", "-e", "-c", step], cwd=tmp_path, env=env, check=True)
+    text = output.read_text(encoding="utf-8")
+    assert text.startswith("situation=") and text.count("\n") == 1 and situation in text
+    assert ("just released" in text) != ("started this check of `main` by hand" in text)
+    diff = (tmp_path / ".agent-input" / "diff.patch").read_text(encoding="utf-8")
+    assert ("no earlier release" not in diff) == compared
+    prompt = _read("agent-readme.yml").split("          prompt: |\n")[1]
+    assert "${{ steps.changes.outputs.situation }}" in prompt and "just released" not in prompt
 
 
 @needs_workflows

@@ -69,6 +69,16 @@ def fake_install(root: Path, body: str = "MARK = 'fake'\n") -> Path:
     return root
 
 
+class Exec:
+    """Stands in for os.execve."""
+
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, exe, argv, env):
+        self.calls.append((exe, argv, env))
+
+
 @contextmanager
 def without_garbage_collection() -> Iterator[None]:
     """Put this around ``app.setStyle``, ``setPalette``, ``setStyleSheet`` and ``setFont``.

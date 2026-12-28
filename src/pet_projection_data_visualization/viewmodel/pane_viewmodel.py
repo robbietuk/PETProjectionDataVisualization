@@ -30,7 +30,7 @@ from ..model import ProjDataInfo, ProjDataset, Selection, SliceImage, SliceMode,
 from . import formatting
 from .display_image import DisplayImage, same_place
 from .error_log import log_error
-from .levels import GLOBAL_RANGE_TURN, LARGEST_VALUE, GlobalRangeReader, LevelLock, has_range, min_span
+from .levels import LARGEST_VALUE, GlobalRangeReader, LevelLock, has_range, min_span
 from .observable import ObservableObject, Observed
 from .options import COLORMAPS, ImageType, LevelMode, TofDisplay
 from .playback import PlayMode, next_play_value
@@ -215,12 +215,22 @@ class ProjectionPaneViewModel(ObservableObject):
         return self.image if shown else None
 
     @property
+    def global_range_percent(self) -> int | None:
+        """``global_range_progress`` in whole percent."""
+        return None if self.global_range_progress is None else int(100 * self.global_range_progress)
+
+    @property
     def view_angle(self) -> float | None:
         """The angle phi of the view on screen, in radians; None without one, or without a 3D view."""
         current = self._current()
         if current is None or self.scanner_boxes is None:
             return None
         return view_angle(current[0].info, current[1], self._frozen)
+
+    @property
+    def frame_ms(self) -> int:
+        """How long one step of the playback stays on screen (milliseconds)."""
+        return int(1000 / self.fps)
 
     def dimension(self, name: str) -> AxisRow:
         """The toolbar row of axis ``name``; KeyError if it has none (an axis of the image, or no TOF)."""
@@ -561,13 +571,13 @@ class ProjectionPaneViewModel(ObservableObject):
         self._on_status("Reading the whole data set for its global range")
 
     @_command
-    def advance_global_range(self, seconds: float = GLOBAL_RANGE_TURN) -> None:
-        """Read on for the global range, for about ``seconds`` and at least one step; the view calls this while
-        ``global_range_progress`` is not None. Ignored otherwise, so a stale timer event does nothing."""
+    def advance_global_range(self, go_on: Callable[[], bool] = lambda: False) -> None:
+        """Read on for the global range, for one step and more while ``go_on()``; the view, which has the clock, calls
+        this while ``global_range_progress`` is not None. Ignored otherwise, so a stale timer event does nothing."""
         if self._global_range is None:
             return
         try:
-            lock = self._global_range.advance(seconds)
+            lock = self._global_range.advance(go_on)
         except Exception as exc:  # noqa: BLE001 - keep the current levels, tell the user why
             self._end_global_range()
             self._report_error(f"Could not compute the global range: {exc}", exc)

@@ -6,12 +6,14 @@
 # - that pull request was just merged: test and build this commit on every platform, then create the tag and
 #   the GitHub Release with an installer for each platform;
 # - otherwise nothing.
-# The tag comes last, so a failed release leaves none: fix the cause and re-run the failed jobs.
+# The tag comes last, so a failed release leaves none: fix the cause and re-run the failed jobs. Until there is a tag,
+# other pushes to main plan nothing; the last job looks at them once the release is out.
 # Pushing a tag by hand (v2026.12.0rc1 for a pre-release) releases that commit in the same way.
 #
 # Everything happens in one run because a tag or pull request made with GITHUB_TOKEN starts no other workflow;
-# this way no personal token or GitHub App is needed. For the same reason the release pull request itself has
-# no checks: the release run tests the merged commit before anything is published.
+# this way no personal token or GitHub App is needed. For the same reason the checks of the release pull request
+# itself wait until someone approves them. It needs none: the release run tests the merged commit before anything is
+# published.
 name: release
 
 on:
@@ -23,6 +25,11 @@ on:
   schedule:
     - cron: "17 0 1 * *"        # a new month changes the next version
   workflow_dispatch:            # on main: refresh the release pull request, or retry an unfinished release
+    inputs:
+      only-plan:
+        description: Only open or refresh the release pull request, and never release (the last job sets this)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -49,6 +56,7 @@ jobs:
       env:
         EVENT: ${{ github.event_name }}
         BEFORE: ${{ github.event.before }}
+        ONLY_PLAN: ${{ inputs.only-plan }}
       run: |
         tag=
         if [ "$GITHUB_REF_TYPE" = tag ]; then
@@ -58,7 +66,7 @@ jobs:
           fi
         fi
         before="$RUNNER_TEMP/before.md"
-        if [ "$EVENT" = workflow_dispatch ]; then
+        if [ "$EVENT" = workflow_dispatch ] && [ "$ONLY_PLAN" != true ]; then
           : > "$before"                       # by hand: an unfinished release counts as new
         elif ! { [ "$EVENT" = push ] && git show "$BEFORE:CHANGELOG.md" > "$before" 2>/dev/null; }; then
           cp CHANGELOG.md "$before"           # nothing to compare with: never release by accident
@@ -146,7 +154,7 @@ jobs:
           printf '%s\n' "Merging this releases **$VERSION**: the merged commit is tested on every platform, tagged, and gets a" \
             "GitHub Release with the installers for Windows, macOS and Linux." "" \
             "It is updated after every merge to \`main\`. To change the notes, edit \`## [Unreleased]\` on \`main\`:" \
-            "commits on this branch are overwritten. It has no checks of its own; the release run tests everything first." "" "---" ""
+            "commits on this branch are overwritten. Its own checks wait for an approval; the release run tests everything first." "" "---" ""
           head -c 60000 notes.md
           printf '\n%s\n\n' "## Pictures in the README"
           changed=$(git diff --name-only HEAD~1 -- docs/screenshots)
@@ -215,3 +223,27 @@ jobs:
         gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --prerelease="$PRERELEASE" \
           --notes-file assets/release-notes/dist-notes.md \
           assets/dist/* assets/PETProjectionDataVisualization-*/*
+
+  # What was merged while the release ran has no release pull request yet: without the tag there was nothing to plan.
+  # A job of its own, because a failure here must not make anyone run the job above again.
+  plan-again:
+    needs: github-release
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write            # start this workflow
+    steps:
+    - name: Start this workflow again if main has moved on
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+      run: |
+        # only then: a second run on the released commit would also start the README agent a second time
+        main=$(gh api "repos/$GH_REPO/commits/main" --jq .sha || true)
+        if [ "$main" = "$GITHUB_SHA" ]; then
+          echo "Nothing was merged during the release"
+        elif ! gh workflow run release.yml --ref main -f only-plan=true; then
+          echo "::warning::Start the release workflow by hand on main: something merged during this release may have no release pull request."
+        fi

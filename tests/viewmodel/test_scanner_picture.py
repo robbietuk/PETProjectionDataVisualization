@@ -20,6 +20,7 @@ from pet_projection_data_visualization.viewmodel.scanner_picture import (
     SHADES,
     ScannerPicture,
     colour_image,
+    draw_axes,
     draw_scanner,
     panel_pixels,
 )
@@ -107,3 +108,17 @@ def test_the_image_is_for_a_viewgram_while_the_view_is_shown(vm):
     assert vm.scanner_image is vm.image is not None
     vm.set_show_scanner_view(False)
     assert vm.scanner_image is None
+
+
+@pytest.mark.parametrize("camera", [ALONG_AXIS, SIDE, Camera()])
+def test_the_small_axes_follow_the_camera_and_have_their_letters_beyond_the_tips(camera):
+    right, up = camera.screen_axes()
+    axes = draw_axes(camera, (30.0, 200.0), 18)
+    assert [axis.name for axis in axes] == ["x", "y", "z"]
+    for i, axis in enumerate(axes):
+        along = np.array([18 * right[i], -18 * up[i]])  # y goes down on the screen
+        assert np.array(axis.tip) - (30.0, 200.0) == pytest.approx(along, abs=1e-9)
+        letter = np.array(axis.letter) - (30.0, 200.0)
+        length = np.hypot(*along)
+        # 7 px beyond the tip, and at the origin itself for an axis that points at the eye
+        assert np.hypot(*letter) == pytest.approx(length + min(length, 7.0), abs=1e-9)

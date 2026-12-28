@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""VIEWMODEL layer: the image as the view draws it, and its place on the plot."""
+"""VIEWMODEL layer: the image a pane shows, ready to draw (Qt-free, no state)."""
 
 from __future__ import annotations
 
@@ -22,6 +22,18 @@ class DisplayImage:
     row_label: str
     col_label: str
     title: str
+
+    @property
+    def x1(self) -> float:
+        return self.x0 + self.width
+
+    @property
+    def y1(self) -> float:
+        return self.y0 + self.height
+
+    def part_at(self, x: float, y: float) -> tuple[float, float]:
+        """Where the axis coordinates ``(x, y)`` lie on the image, as fractions of its width and height."""
+        return (x - self.x0) / self.width, (y - self.y0) / self.height
 
 
 def same_place(cursor: tuple[float, float], old: DisplayImage, new: DisplayImage) -> tuple[float, float]:

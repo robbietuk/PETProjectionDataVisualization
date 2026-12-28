@@ -45,7 +45,7 @@ def named_random_command(vm: ViewerViewModel, rng: random.Random):
             ("toggle_level_lock", lambda: vm.pane.toggle_level_lock()),
             ("lock_global_range", lambda: lock_global_range(vm.pane)),
             ("start_global_range", lambda: vm.pane.lock_global_range()),
-            ("advance_global_range", lambda: vm.pane.advance_global_range(0)),
+            ("advance_global_range", lambda: vm.pane.advance_global_range()),
             ("cancel_global_range", lambda: vm.pane.cancel_global_range()),
             ("hover_at", lambda: vm.pane.hover_at(rng.uniform(-20, 20), rng.uniform(-5, 20))),
             ("hover_leave", lambda: vm.pane.hover_leave()),

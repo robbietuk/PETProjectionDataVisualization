@@ -73,7 +73,9 @@ class ProjDataset:
         self.info: ProjDataInfo = source.info
         self.budget = ByteBudget(cache_bytes)
         # (segment, tof_bin) -> array and (segment, Sum or Max) -> array; only the bytes are bounded
-        self._raw: LRUCache[npt.NDArray[np.float32]] = LRUCache(budget=self.budget)
+        # guardlint: ignore[attributes/no-dynamic-access] optional for a source, see ProjDataSource.get_segment
+        in_memory = bool(getattr(source, "in_memory", False))
+        self._raw: LRUCache[npt.NDArray[np.float32]] = LRUCache(budget=self.budget, counted=not in_memory)
         self._reduced: LRUCache[npt.NDArray[np.float32]] = LRUCache(budget=self.budget)
         # The sinograms (tof, views, tangential) or viewgrams (tof, axial, tangential) of all bins, for cheap per-LOR
         # TOF profiles. One entry, because a profile needs all of them: single ones would evict each other in a

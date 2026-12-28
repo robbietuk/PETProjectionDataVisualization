@@ -121,7 +121,7 @@ The viewer accepts three kinds of input:
 | Input | Needs `stir`? | Notes |
 |---|---|---|
 | STIR projection data: an Interfile header (`.hs`) or any other file `stir.ProjData.read_from_file` can open | yes | Read lazily, one segment (and TOF bin) at a time. Exception: STIR loads a GE raw data file (RDF9) into memory completely when it opens, and `--cache-size` does not limit that. |
-| A numpy file (`.npy` / `.npz`) | no | See [numpy layout](#numpy-layout) below. |
+| A numpy file (`.npy` / `.npz`) | no | Read lazily too, unless it is compressed or in Fortran order. See [numpy layout](#numpy-layout) below. |
 | The built-in demo (`--demo`) | no | A synthetic TOF phantom, handy to check the install. |
 
 ### 1. From the command line
@@ -198,7 +198,9 @@ the file. The packaged app has its own STIR: it ignores the saved path and has n
 After saving, the file opens. Some source builds also need `<prefix>/lib` on the library path
 (`LD_LIBRARY_PATH` on Linux, `DYLD_LIBRARY_PATH` on macOS), which is read only when a process starts. **Test** finds
 out whether yours does. If so, a viewer started from the command line restarts itself with that path, after saving and at
-every later start. A viewer opened with `launch()` tells you what to set instead. On Windows, STIR's `bin` and `lib`
+every later start. If the viewer doesn't start with that path, the next start tests it, leaves it out if it still doesn't
+work and says why; once the test passes, the path is used again. After two such starts in a row
+although the test passes, the viewer waits until you save the folder again or delete `stir-start.json`. A viewer opened with `launch()` tells you what to set instead. On Windows, STIR's `bin` and `lib`
 folders are registered with `os.add_dll_directory`. `PET_PDV_CONFIG_DIR` overrides the
 config folder, which also holds the log (`viewer.log`) and the settings remembered between sessions (`viewer.ini`). Only
 on macOS, `viewer.ini` is in `~/.config/PETProjectionDataVisualization/` instead, unless `PET_PDV_CONFIG_DIR` is set.
@@ -233,6 +235,9 @@ does. While a file is being read, the window closes after that; press Ctrl-C aga
 
 On Linux without a display, such as over SSH or in a notebook on a server, `launch` raises a `RuntimeError` too. It
 also raises one when the display does not answer, such as one left over from a closed SSH connection.
+
+An in-memory `stir.ProjData` is not shown from its own memory: the viewer copies the segments and slices that it shows
+into its cache, up to the `cache_bytes` limit.
 
 In a program with Qt windows of its own, `launch` changes neither their look nor pyqtgraph's settings.
 
@@ -274,6 +279,13 @@ Two `.npz` layouts are accepted, plus `.npy`:
 Values are shown as 32-bit floats, like STIR's own data. When that rounds a count above 16,777,216 (2^24), the
 *Data set* panel says so. Data that holds complex numbers, dates, text,
 Python objects or values beyond ±3.4e38 is refused.
+
+Only the parts of a file that are shown are read, so `--cache-size` limits the memory for numpy files as it does for
+STIR's. A rounded count or a value beyond ±3.4e38 is therefore reported once the slice with it is shown, not when the
+file is opened. The checksums in an `.npz` file are not checked either, so a damaged one can open without an error. Keep the file
+in place while it is open; if it is written to, the viewer asks you to open it again. Two kinds of file are
+read whole when they are opened, whatever the `--cache-size`: archives made with `np.savez_compressed`, and arrays in
+Fortran order.
 
 ```python
 import numpy as np
