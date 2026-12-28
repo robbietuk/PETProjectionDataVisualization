@@ -363,6 +363,10 @@ These came out of two independent code reviews, before the split from STIR:
 - TOF data with more than 2,147,483,647 values in a TOF bin, such as from a Quadra at full resolution, is refused with a
   message that says so. STIR 6.5 and older, and development versions of 6.6, read every TOF bin but the first from
   the wrong place in such a file (UCL/STIR issue 1838).
+- The installers contain the licence texts that were missing: those that STIR's licence refers to (Apache-2.0,
+  PARAPET, LGPL-2.1), GPL-3 for Qt and the GCC libraries, the GCC exception, SQLite's, PCRE2's, and the viewer's
+  own `LICENSE` and `NOTICE`. `NOTICE` no longer says that STIR is not redistributed, and building the app fails when
+  a package has no licence text.
 
 ### Changed
 
