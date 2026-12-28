@@ -380,7 +380,9 @@ def extension_python_versions(python_dir: str) -> set[str]:
                 found.update(f"3.{m.group(1)}" for m in _PYTHON_TAG.finditer(f.name))
     # conda's extension has no tag. The real folder: conda also makes a link to it called python3.1
     parent = Path(python_dir).parent
-    folder = _PYTHON_FOLDER.fullmatch(Path(os.path.realpath(parent)).name) or _PYTHON_FOLDER.fullmatch(parent.name)
+    folder = _PYTHON_FOLDER.fullmatch(parent.name)
+    if folder is not None:
+        folder = _PYTHON_FOLDER.fullmatch(Path(os.path.realpath(parent)).name) or folder
     if not found and folder is not None:
         found.add(folder.group(1))
     return found

@@ -634,6 +634,12 @@ def test_condas_short_link_to_its_python_folder_is_not_taken_for_a_version(tmp_p
         assert r.version_mismatch and f"This STIR is for Python {other}," in r.message
 
 
+def test_a_link_to_an_install_prefix_named_after_a_python_says_nothing_about_the_version(tmp_path):
+    fake_install(tmp_path / "python3.9")
+    symlink(tmp_path / "stir", tmp_path / "python3.9")
+    assert check_stir(str(tmp_path / "stir")).ok
+
+
 def test_check_works_for_a_folder_outside_the_code_page(tmp_path):
     inst = fake_install(tmp_path / "\u0141ukasz")
     r = check_stir(str(inst), {**os.environ, "PYTHONIOENCODING": "cp1252"})

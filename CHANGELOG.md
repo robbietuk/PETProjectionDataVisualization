@@ -315,8 +315,9 @@ These came out of two independent code reviews, before the split from STIR:
   *Save and open* used to do nothing (#251).
 - The STIR setup window names the right Python version for a STIR in a conda environment with another Python. It said
   "Python 3.1", the name of a link that conda makes (#328).
-- A STIR that was saved while its library folder was on `LD_LIBRARY_PATH` (`DYLD_LIBRARY_PATH` on macOS) also works
-  when the viewer is started later without that, for example from an icon (#329).
+- The STIR setup window notices that a STIR needs its library folder also when that folder is already on
+  `LD_LIBRARY_PATH` (`DYLD_LIBRARY_PATH` on macOS). The saved STIR then also loads when the command is started later from
+  another terminal or an icon. If you saved yours before, save it again (#329).
 - The STIR setup window shows long file names and paths in full; they were cut off (#411).
 - Data compressed by a Siemens scanner is refused with a message that says so, and no longer shows as noise. STIR
   cannot uncompress it. The log says what to do.
