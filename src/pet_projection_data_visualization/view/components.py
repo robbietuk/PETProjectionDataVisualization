@@ -392,7 +392,10 @@ class LabeledRow(QtWidgets.QWidget):
 class ElidedLabel(QtWidgets.QLabel):
     """One-line label that shows ``…`` instead of being cut off, and can shrink to a few characters.
 
-    ``text()`` keeps the full text; the tooltip shows it when the label is elided."""
+    ``text()`` keeps the full text; the tooltip shows it when the label is elided. A text with details always has
+    them as its tooltip."""
+
+    _details = ""
 
     def __init__(self, text: str = "", parent: QtWidgets.QWidget | None = None) -> None:
         super().__init__(text, parent)
@@ -401,7 +404,12 @@ class ElidedLabel(QtWidgets.QLabel):
 
     @override
     def setText(self, text: str, /) -> None:
+        self.set_text_and_details(text, "")
+
+    def set_text_and_details(self, text: str, details: str) -> None:
+        """Show ``text``, with ``details`` as the tooltip (such as the path of a file whose name is shown)."""
         super().setText(text)
+        self._details = details
         self._update_tooltip()
 
     def is_elided(self) -> bool:
@@ -433,7 +441,7 @@ class ElidedLabel(QtWidgets.QLabel):
         self._update_tooltip()
 
     def _update_tooltip(self) -> None:
-        self.setToolTip(as_plain_text(self.text()) if self.is_elided() else "")
+        self.setToolTip(as_plain_text(self._details or (self.text() if self.is_elided() else "")))
 
 
 class YieldingLabel(ElidedLabel):

@@ -128,6 +128,9 @@ first release, everything under Unreleased below is the work since the viewer wa
 
 ### Fixed
 
+- The heading and the window title of a STIR file show the file name. They showed the whole path, and a long one lost
+  the file name at its end, so files in one folder looked the same. The path is in the heading's tooltip and in the
+  *Data set* panel (#440).
 - A saved STIR whose libraries no longer fit the viewer does not stop the viewer at every start. After one start that ends without
   a window, the next one opens without those libraries and says what is wrong. The viewer also no longer restarts for a
   saved folder that STIR has left (#131).

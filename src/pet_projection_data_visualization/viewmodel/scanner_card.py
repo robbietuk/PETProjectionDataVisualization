@@ -30,12 +30,12 @@ def scanner_card(info: ProjDataInfo) -> ScannerCard:
     if (geometry := info.geometry) is None:
         return ScannerCard(None, SCANNER_TITLE, describe_geometry_note(info.geometry_note))
     if not info.geometry_fits():
-        _log.warning("%s: the scanner geometry is not that of the data's bins", info.name)
+        _log.warning("%s: the scanner geometry is not that of the data's bins", info.path or info.name)
         return NO_CARD
     try:
         boxes = build_boxes(geometry)
     except Exception:  # noqa: BLE001 - whatever goes wrong, see above
-        _log.warning("%s: no 3D view", info.name, exc_info=True)
+        _log.warning("%s: no 3D view", info.path or info.name, exc_info=True)
         return NO_CARD
     return ScannerCard(boxes, f"{SCANNER_TITLE} (invented scanner)" if geometry.invented else SCANNER_TITLE, "")
 
