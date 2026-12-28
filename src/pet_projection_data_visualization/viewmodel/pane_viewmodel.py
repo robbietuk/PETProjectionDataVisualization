@@ -254,7 +254,8 @@ class ProjectionPaneViewModel(ObservableObject):
 
     @property
     def frozen_off_image(self) -> bool:
-        """Whether there is no line profile although the profiles are frozen: their LOR is not on this image."""
+        """Whether the line plot is empty because the frozen LOR is not on this image. Only for the plot's caption:
+        also True while there is no line profile for another reason (its plot is hidden, or it could not be read)."""
         return self.frozen_at is not None and self.line_profile is None
 
     @property
