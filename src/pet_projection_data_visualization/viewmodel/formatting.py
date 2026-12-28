@@ -33,7 +33,7 @@ EMPTY_PAGE_HINT = (
     f"Open an Interfile header ({INTERFILE}), a {'/'.join(ARRAY_FILE_TYPES)} array, or try the synthetic TOF demo."
 )
 _MAX_WARNINGS = 5  # more would push the slice information far down
-_WARNING_WIDTH = 33  # characters that fit in the Info flyout, which does not wrap its lines
+_WARNING_WIDTH = 33  # characters that fit where the view shows ``info_text``, which does not wrap its lines
 
 
 def _tof_bins(info: ProjDataInfo) -> str:
@@ -346,6 +346,11 @@ def format_number(value: float) -> str:
 
 # 1,000 or -1,234,567.8. A group of thousands never starts with 0, so 0,125 is not one.
 _WITH_THOUSANDS_SEPARATORS = re.compile(r"[+-]?[1-9]\d{0,2}(,\d{3})+(\.\d*)?")
+
+
+def frozen_at_text(lor: dict[str, int]) -> str:
+    """The status line for profiles frozen at ``lor``."""
+    return "Profiles frozen at segment {segment}, view {view}, axial {axial}, tangential {tangential}".format(**lor)
 
 
 def parse_number(text: str) -> float | None:

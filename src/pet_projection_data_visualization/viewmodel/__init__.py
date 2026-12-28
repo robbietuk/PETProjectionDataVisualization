@@ -10,7 +10,6 @@ from .observable import ObservableObject, Observed
 from .options import (
     COLORMAP_OPTIONS,
     COLORMAPS,
-    KEYBOARD_SHORTCUTS,
     LEVEL_MODE_OPTIONS,
     LINE_MODE_OPTIONS,
     PLAY_MODE_OPTIONS,
@@ -41,7 +40,6 @@ __all__ = [
     "COLORMAP_OPTIONS",
     "EMPTY_PAGE_HINT",
     "FILE_DIALOG_FILTER",
-    "KEYBOARD_SHORTCUTS",
     "LEVEL_MODE_OPTIONS",
     "LINE_MODE_OPTIONS",
     "MAX_FPS",

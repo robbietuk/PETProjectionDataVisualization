@@ -339,3 +339,15 @@ def test_the_viewmodel_package_offers_no_function_that_needs_a_model_object():
         if any(f"{PKG}.model." in repr(hint) for hint in get_type_hints(function).values())
     ]
     assert needs_model == []
+
+
+@pytest.mark.parametrize("path", sorted((ROOT / "viewmodel").glob("*.py")), ids=lambda p: p.name)
+def test_the_view_model_names_no_key_menu_or_flyout(path):
+    """They are the view's, which can change them (#154). In comments too: nothing would keep those right."""
+    names = (
+        r"\b(Space|Esc|Escape|Enter|Ctrl|Tab|Home|L|F|Page ?(Up|Down)|Pg(Up|Dn|Down)|Left / Right|[Aa]rrows?"
+        r"|[Ss]hortcuts?|[Ff]lyouts?|[Mm]enus?|(under|in) Info)\b"
+    )
+    text = path.read_text(encoding="utf-8")
+    found = [line for line in text.splitlines() if re.search(names + r"|\b(File|View) > ", line)]
+    assert not found

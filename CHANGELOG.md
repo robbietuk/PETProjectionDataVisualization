@@ -370,6 +370,9 @@ These came out of two independent code reviews, before the split from STIR:
 
 ### Changed
 
+- **Keyboard help.** The list of keys under *Profiles and settings*, and the hints that name one of them, are now made
+  from the keys that are bound, so they cannot disagree. The keys of the scanner view are the last line of the list,
+  and the first status line reads "Open a file or load the demo data" (#154).
 - **Global range.** The window no longer freezes while the whole data set is read. The *Global range* button shows
   how far it is and cancels, which leaves the levels as they were, and other slices can be looked at meanwhile.
   Choosing other levels, another TOF mode or data set, or closing the window ends it (#125).
