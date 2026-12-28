@@ -20,6 +20,7 @@ from . import components as ui
 from ._compat import override
 from .application_filter import install_application_filter
 from .elevation import FloatingShadow
+from .keys import BACK_KEY
 from .label_text import breakable
 from .theme import CARD, FLOATING
 
@@ -237,7 +238,7 @@ class IconRail(QtWidgets.QFrame):
             return False  # combo-box popups, dialogs, other windows: theirs
         kind = event.type()
         if kind == QtCore.QEvent.Type.KeyPress:
-            return cast(QtGui.QKeyEvent, event).key() == QtCore.Qt.Key.Key_Escape
+            return cast(QtGui.QKeyEvent, event).key() == BACK_KEY
         if kind == QtCore.QEvent.Type.MouseButtonPress:
             # where the press is, not who receives it: a press a child ignores propagates to its parents
             at = cast(QtGui.QMouseEvent, event).globalPosition().toPoint()

@@ -14,7 +14,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
 from fakes import non_tof_source, small_demo
-from helpers import as_is, need
+from helpers import as_is, lock_global_range, need
 from pet_projection_data_visualization.app import write_file
 from pet_projection_data_visualization.model import GeometryNote
 from pet_projection_data_visualization.view.pane import colormap
@@ -80,6 +80,7 @@ def test_the_level_controls_drive_the_pane(win: ViewerWindow, app: QtWidgets.QAp
     pane.level_edits["high"].editingFinished.emit()
     assert need(win.vm.pane.levels)[1] == 42.0
     pane.global_button.click()
+    lock_global_range(win.vm.pane)  # the rest of it, without the timer
     assert win.vm.pane.level_mode is LevelMode.LOCKED
     pane.level_control._buttons[0].click()
     assert win.vm.pane.level_mode is LevelMode.ADAPTIVE
@@ -445,6 +446,13 @@ def test_the_reference_line_does_not_flatten_the_profile(win: ViewerWindow, app:
         app.processEvents()
         assert need(win.vm.pane.tof_profile).reference == sum(counts) == pane.tof_reference_line.value()
         assert (view.viewRange()[1][1] >= sum(counts)) is fits and view.viewRange()[1][1] < 10
+
+
+def test_the_tof_plot_can_be_panned_below_zero_only_for_negative_counts(win: ViewerWindow):
+    for counts, floor in (([1.0, 2.0], 0.0), ([-1.0, 2.0], None), ([1.0, 2.0], 0.0)):
+        assert win.vm.load(_tof_source(counts))
+        _cursor_at(win, 0.5, 0.5)
+        assert win.pane.tof_view.state["limits"]["yLimits"][0] == floor
 
 
 @pytest.mark.parametrize("bad", [float("nan"), float("inf")])

@@ -175,7 +175,7 @@ def test_warnings_from_stir_are_shown_without_a_pop_up(caplog: pytest.LogCapture
     source.info = dataclasses.replace(source.info, warnings=warnings)
     vm = vm_opening(source)
     assert vm.load("scan.hs") and vm.error is None and vm.load_message is None
-    assert f"(STIR gave {said}, listed under Info)" in vm.status
+    assert f"(STIR gave {said}, listed in the data set information)" in vm.status
     assert "STIR's warnings:\n- unrecognized keyword: k0\n" in vm.pane.info_text
     assert ("and 2 more, in the log" in vm.pane.info_text) == (count == 7) and "k5" not in vm.pane.info_text
     assert all(warning in caplog.text for warning in warnings)

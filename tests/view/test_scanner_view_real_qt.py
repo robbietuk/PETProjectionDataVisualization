@@ -176,6 +176,14 @@ def test_drag_wheel_keys_and_double_click_move_the_camera(vm):
         ), key
 
 
+def test_a_key_the_view_does_not_use_is_left_to_others(vm):
+    view = view_of(vm)
+    for key in (QtCore.Qt.Key.Key_A, 0x0416):  # the second is Cyrillic: Qt has no name for it
+        event = QtGui.QKeyEvent(QtCore.QEvent.Type.KeyPress, key, QtCore.Qt.KeyboardModifier.NoModifier)
+        QtWidgets.QApplication.sendEvent(view, event)
+        assert not event.isAccepted() and view.camera == Camera()
+
+
 def test_dragging_right_moves_the_near_side_right(vm):
     """As if the scanner were turned by hand."""
     near = 100 * Camera().eye_direction()[None]

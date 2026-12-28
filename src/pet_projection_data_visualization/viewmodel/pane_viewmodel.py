@@ -10,9 +10,10 @@ a click freezes them at one LOR, ``release_freeze`` lets them follow the cursor 
 
 The slice toolbar has one row (``axis_rows``) per axis not shown in the image: the segment, the fixed
 axis of the image type and, for TOF data, the TOF bin. Each row can play its axis; only one plays at a
-time (``play_axis``), and Space (``toggle_play``) plays or pauses the axis played last. It knows nothing about files or the window; the window-level view model
-hands it a ``ProjDataset`` with ``show_dataset`` and receives its status and error messages through
-the ``on_status``/``on_error`` callbacks. Several panes can later share one window (#20).
+time (``play_axis``), and ``toggle_play`` plays or pauses the axis played last. It knows nothing about
+files or the window; the window-level view model hands it a ``ProjDataset`` with ``show_dataset`` and
+receives its status and error messages through the ``on_status``/``on_error`` callbacks. Several panes
+can later share one window (#20).
 """
 
 from __future__ import annotations
@@ -21,14 +22,16 @@ import functools
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from typing import Concatenate, Final, ParamSpec, TypeVar
+from typing import Concatenate, ParamSpec, TypeVar
 
 import numpy as np
 import numpy.typing as npt
 
 from ..model import ProjDataInfo, ProjDataset, Selection, SliceImage, SliceMode, SliceStats, TofMode, finite_range
 from . import formatting
+from .display_image import DisplayImage, same_place
 from .error_log import log_error
+from .levels import LARGEST_VALUE, GlobalRangeReader, LevelLock, has_range, min_span
 from .observable import ObservableObject, Observed
 from .options import COLORMAPS, ImageType, LevelMode, TofDisplay
 from .playback import PlayMode, next_play_value
@@ -51,73 +54,16 @@ from .profiles import (
 from .scanner_boxes import DetectorBoxes
 from .scanner_card import NO_CARD, SCANNER_TITLE, scanner_card, view_angle
 from .scanner_scene import ScannerScene, build_slice, with_lor
+from .toolbar_axes import DIM_LABELS, DIM_NOUNS, AxisRow, play_blocker, toolbar_axes
 
 _log = logging.getLogger(__name__)
 
-DIM_LABELS = {
-    "segment": "Segment",
-    "axial": "Axial position",
-    "view": "View",
-    "tangential": "Tangential position",
-    "tof": "TOF bin",
-}
-TOOLBAR_DIMENSIONS: Final = tuple(DIM_LABELS)  # every axis that can have a toolbar row, from top to bottom
-DIM_NOUNS = {dim: label if label.startswith("TOF") else label.lower() for dim, label in DIM_LABELS.items()}
 MIN_FPS, MAX_FPS = 1, 30
 
 MessageSink = Callable[[str], None]
 
 _P = ParamSpec("_P")
 _R = TypeVar("_R")
-
-
-@dataclass(frozen=True)
-class AxisRow:
-    """One row of the slice toolbar: an axis that is not shown in the image (the segment, the fixed axis
-    of the image type and, for TOF data, the TOF bin)."""
-
-    name: str
-    label: str
-    lo: int
-    hi: int
-    value: int
-    enabled: bool  # the value can be changed: more than one value and, for TOF, a single bin shown
-    can_play: bool
-    play_tip: str  # what the play button plays, or why it cannot
-    playing: bool  # this axis is the one playing
-
-
-def toolbar_axes(info: ProjDataInfo, sel: Selection) -> tuple[str, ...]:
-    """The axes with a toolbar row, in order: segment, the fixed axis of the image type, then TOF."""
-    return ("segment", sel.slice_mode.fixed_dimension) + (("tof",) if info.is_tof else ())
-
-
-def play_blocker(info: ProjDataInfo, sel: Selection, dim: str) -> str | None:
-    """Why ``dim`` cannot be played in ``sel``, or None if it can."""
-    if dim not in toolbar_axes(info, sel):
-        return f"{DIM_LABELS.get(dim, dim)} is an axis of the image"
-    lo, hi = sel.range(info, dim)
-    if hi <= lo:
-        return f"Only one {DIM_NOUNS[dim]}: nothing to play"
-    if dim == "tof" and sel.tof_mode is not TofMode.BIN:
-        how = sel.tof_mode.name.capitalize()
-        return f"The image shows the {how} over all TOF bins: choose Bin to play through the TOF bins"
-    return None
-
-
-@dataclass(frozen=True)
-class DisplayImage:
-    """A ready-to-draw image: values (log-transformed if requested) and its rectangle in axis
-    coordinates, where integer positions are pixel centres."""
-
-    data: npt.NDArray[np.float32]
-    x0: float
-    y0: float
-    width: float
-    height: float
-    row_label: str
-    col_label: str
-    title: str
 
 
 @dataclass(frozen=True)
@@ -128,60 +74,11 @@ class _Rendered:
     stats: SliceStats
 
 
-# Of a level, in data units: the largest pixel value (about 3.4e38), and a little more because rounding and
-# ``_min_span`` can put the levels of such a pixel just above it
-_LARGEST_VALUE = float(np.finfo(np.float32).max) * (1 + 1e-4)
-
-
-@dataclass(frozen=True)
-class _LevelLock:
-    """Locked colour levels, kept in the display scale they were set in (``log`` = log(1 + x) display).
-
-    Shown in the same scale they are returned exactly, so toggling the log display back and forth never
-    drifts them; shown in the other scale they are mapped through the same transform as the pixel values
-    (``x -> log(1 + max(x, 0))``, or its inverse ``expm1``), so they mark the same data values."""
-
-    lo: float
-    hi: float
-    log: bool
-
-    def shown(self, log_display: bool) -> tuple[float, float]:
-        if log_display == self.log:
-            return self.lo, self.hi
-        if log_display:
-            return float(np.log1p(max(self.lo, 0.0))), float(np.log1p(max(self.hi, 0.0)))
-        return float(np.expm1(self.lo)), float(np.expm1(self.hi))
-
-
 def _read_only(data: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:
     """``data`` for the view, which cannot write to it: it may be the data set's cached segment, not a copy."""
     shown = data.view()
     shown.flags.writeable = False
     return shown
-
-
-def _min_span(value: float) -> float:
-    """Smallest usable width of a level range starting at ``value`` (for constant data)."""
-    if value == 0:
-        return 1.0  # an empty slice
-    return max(abs(value) * 1e-6, 1e-30)  # a narrower range overflows float32 when it is drawn
-
-
-def _has_range(data: npt.NDArray[np.float32]) -> bool:
-    """Do the finite values in ``data`` differ?"""
-    lo, hi = finite_range(data) or (0.0, 0.0)
-    return lo < hi
-
-
-def same_place(cursor: tuple[float, float], old: DisplayImage, new: DisplayImage) -> tuple[float, float]:
-    """The axis coordinates on ``new`` of the point of the screen that was ``cursor`` on ``old``: both images
-    fill the same plot, whatever their size."""
-    if (old.x0, old.y0, old.width, old.height) == (new.x0, new.y0, new.width, new.height):
-        return cursor
-    return (
-        new.x0 + (cursor[0] - old.x0) / old.width * new.width,
-        new.y0 + (cursor[1] - old.y0) / old.height * new.height,
-    )
 
 
 def _command(
@@ -205,15 +102,18 @@ class ProjectionPaneViewModel(ObservableObject):
     tof_mode: Observed[TofDisplay] = Observed(TofDisplay.BIN)
     tof_available: Observed[bool] = Observed(False)
     tof_range: Observed[tuple[int, int] | None] = Observed(None)  # (first, last) TOF bin; None for non-TOF data
-    can_play: Observed[bool] = Observed(False)  # Space (``toggle_play``) can play the axis played last
+    can_play: Observed[bool] = Observed(False)  # ``toggle_play`` can play the axis played last
     playing: Observed[bool] = Observed(False)
     play_axis: Observed[str | None] = Observed(None)  # the axis playing; only one plays at a time
     play_mode: Observed[PlayMode] = Observed(PlayMode.LOOP)
-    space_hint: Observed[str] = Observed("")  # what Space does now, e.g. "Space plays TOF bin"
+    play_noun: Observed[str] = Observed("")  # the axis ``toggle_play`` pauses or plays now, e.g. "TOF bin"
     fps: Observed[int] = Observed(4)
     tof_marker: Observed[int | None] = Observed(None)  # TOF bin to mark in the profile plot, or None
     colormap: Observed[str] = Observed(COLORMAPS[0])
     level_mode: Observed[LevelMode] = Observed(LevelMode.ADAPTIVE)  # LOCKED: ``levels`` stay constant while navigating
+    # Part of the global range that is done (0 to 1), or None: while it is not None the view calls
+    # ``advance_global_range`` again and again, from its event loop
+    global_range_progress: Observed[float | None] = Observed(None)
     log_display: Observed[bool] = Observed(False)
     image: Observed[DisplayImage | None] = Observed(None)
     levels: Observed[tuple[float, float] | None] = Observed(None)  # (lo, hi)
@@ -247,7 +147,8 @@ class ProjectionPaneViewModel(ObservableObject):
         self._dataset: ProjDataset | None = None
         self._selection: Selection | None = None
         self._slice: SliceImage | None = None
-        self._lock: _LevelLock | None = None  # set exactly when level_mode is LOCKED
+        self._lock: LevelLock | None = None  # set exactly when level_mode is LOCKED
+        self._global_range: GlobalRangeReader | None = None  # while it is being read
         self._last_pixel: tuple[int, int] | None = None
         self._cursor: tuple[float, float] | None = None  # last hover position in axis coordinates
         self._frozen: Lor | None = None  # the LOR the profiles keep while frozen (a click)
@@ -273,12 +174,33 @@ class ProjectionPaneViewModel(ObservableObject):
         return self.image if shown else None
 
     @property
+    def tof_plot_shown(self) -> bool:
+        """Whether the TOF profile has a place on screen: only for TOF data, while the user has it switched on."""
+        return self.tof_available and self.show_tof_profile
+
+    @property
+    def frozen_off_image(self) -> bool:
+        """Whether the line plot is empty because the frozen LOR is not on this image. Only for the plot's caption:
+        also True while there is no line profile for another reason (its plot is hidden, or it could not be read)."""
+        return self.frozen_at is not None and self.line_profile is None
+
+    @property
+    def global_range_percent(self) -> int | None:
+        """``global_range_progress`` in whole percent."""
+        return None if self.global_range_progress is None else int(100 * self.global_range_progress)
+
+    @property
     def view_angle(self) -> float | None:
         """The angle phi of the view on screen, in radians; None without one, or without a 3D view."""
         current = self._current()
         if current is None or self.scanner_boxes is None:
             return None
         return view_angle(current[0].info, current[1], self._frozen)
+
+    @property
+    def frame_ms(self) -> int:
+        """How long one step of the playback stays on screen (milliseconds)."""
+        return int(1000 / self.fps)
 
     def dimension(self, name: str) -> AxisRow:
         """The toolbar row of axis ``name``; KeyError if it has none (an axis of the image, or no TOF)."""
@@ -289,7 +211,7 @@ class ProjectionPaneViewModel(ObservableObject):
 
     @property
     def play_target(self) -> str | None:
-        """The axis Space plays: the one played last while it still has a toolbar row; otherwise TOF for
+        """The axis ``toggle_play`` plays: the one played last while it still has a toolbar row; otherwise TOF for
         TOF data, else the fixed axis of the image type. None before data is loaded."""
         current = self._current()
         if current is None:
@@ -299,6 +221,11 @@ class ProjectionPaneViewModel(ObservableObject):
         if self._last_play_axis in axes:
             return self._last_play_axis
         return "tof" if "tof" in axes else sel.active_dimension
+
+    @property
+    def frozen_text(self) -> str:
+        """The bins of the LOR the profiles are frozen at, as the status line gives them; "" if they are not frozen."""
+        return formatting.frozen_at_text(self._frozen) if self._frozen is not None else ""
 
     def settings(self) -> dict[str, object]:
         """The user's display, profile and animation choices, as plain JSON-able values, to restore in a
@@ -427,7 +354,7 @@ class ProjectionPaneViewModel(ObservableObject):
 
     @_command
     def set_playing(self, playing: bool) -> None:
-        """Play the axis Space plays (``play_target``), or pause whatever plays."""
+        """Play ``play_target``, or pause whatever plays."""
         if not playing:
             self._pause()
         elif (target := self.play_target) is not None:
@@ -435,7 +362,7 @@ class ProjectionPaneViewModel(ObservableObject):
 
     @_command
     def toggle_play(self) -> None:
-        """Space: pause, or play the axis played last."""
+        """Pause, or play the axis played last."""
         self.set_playing(not self.playing)
 
     @_command
@@ -524,7 +451,7 @@ class ProjectionPaneViewModel(ObservableObject):
 
     @_command
     def toggle_freeze(self) -> None:
-        """The keyboard's click: release, or freeze at the cursor (the centre of the image without one)."""
+        """As a click, without a mouse: release, or freeze at the cursor (the centre of the image without one)."""
         if self._frozen is not None:
             self.release_freeze()
         elif (im := self.image) is not None:
@@ -533,7 +460,7 @@ class ProjectionPaneViewModel(ObservableObject):
 
     @_command
     def release_freeze(self) -> None:
-        """Esc: the profiles follow the cursor again."""
+        """The profiles follow the cursor again."""
         if self._frozen is None:
             return
         self._frozen = None
@@ -587,7 +514,7 @@ class ProjectionPaneViewModel(ObservableObject):
         if not self._ready() or mode is self.level_mode:
             return
         if mode is LevelMode.LOCKED:
-            if self.image is None or not _has_range(self.image.data):
+            if self.image is None or not has_range(self.image.data):
                 self._on_status(
                     "Colour levels not locked: every bin was shown with the same value. "
                     "Lock on a slice with counts, or use Global range"
@@ -595,37 +522,71 @@ class ProjectionPaneViewModel(ObservableObject):
                 self._mark_changed("level_mode")  # snap the switch back
                 return
             lo, hi = self._shown_levels()
-            self._lock_at(_LevelLock(lo, hi, self.log_display))
+            self._lock_at(LevelLock(lo, hi, self.log_display))
         else:
             self._apply_lock(None)
 
     @_command
     def toggle_level_lock(self) -> None:
-        """Adaptive <-> Locked (the view's keyboard shortcut)."""
+        """Adaptive <-> Locked."""
         self.set_level_mode(LevelMode.ADAPTIVE if self.level_mode is LevelMode.LOCKED else LevelMode.LOCKED)
 
     @_command
     def lock_global_range(self) -> None:
         """Lock the levels at the range of the whole data set as displayed in the current TOF mode
-        (every segment and, for single bins, every TOF bin). Reads everything once; on failure nothing changes."""
+        (every segment and, for single bins, every TOF bin). Reads everything once; on failure nothing changes.
+
+        This only starts it: ``advance_global_range`` does the work, a little at a time, and locks at the end.
+        Other slices can be looked at meanwhile. Choosing other levels, another TOF mode or data set ends it."""
         current = self._current()
-        if current is None:
+        if current is None or self._global_range is not None:
             return
-        dataset, sel = current
+        self._global_range = GlobalRangeReader(*current)
+        self.global_range_progress = 0.0
+        self._on_status("Reading the whole data set for its global range")
+
+    @_command
+    def advance_global_range(self, go_on: Callable[[], bool] = lambda: False) -> None:
+        """Read on for the global range, for one step and more while ``go_on()``; the view, which has the clock, calls
+        this while ``global_range_progress`` is not None. Ignored otherwise, so a stale timer event does nothing."""
+        if self._global_range is None:
+            return
         try:
-            lo, hi = dataset.global_range(sel)
+            lock = self._global_range.advance(go_on)
         except Exception as exc:  # noqa: BLE001 - keep the current levels, tell the user why
+            self._end_global_range()
             self._report_error(f"Could not compute the global range: {exc}", exc)
             self._mark_changed("level_mode", "levels")  # snap the widgets back
             return
-        if hi <= lo:
-            hi = lo + _min_span(lo)
-        self._lock_at(_LevelLock(float(lo), float(hi), False))  # data units; mapped if log display is on
+        if lock is None:
+            self.global_range_progress = self._global_range.progress
+            return
+        self._end_global_range()
+        self._lock_at(lock)
+
+    @_command
+    def cancel_global_range(self) -> None:
+        """Stop reading for the global range; the levels stay as they are."""
+        if self._global_range is not None:
+            self._end_global_range()
+            self._on_status("Global range cancelled: the colour levels were not changed")
+
+    @_command
+    def toggle_global_range(self) -> None:
+        """The *Global range* button: start, or cancel while it is being read."""
+        if self._global_range is None:
+            self.lock_global_range()
+        else:
+            self.cancel_global_range()
+
+    def _end_global_range(self) -> None:
+        self._global_range = None
+        self.global_range_progress = None
 
     @_command
     def set_log_display(self, enabled: bool) -> None:
         """Adaptive levels are recomputed in the new scale; locked levels stay locked and are mapped
-        through the same transform as the pixels (see ``_LevelLock``)."""
+        through the same transform as the pixels (see ``LevelLock``)."""
         old = self.log_display
         self.log_display = bool(enabled)
         if (current := self._current()) is not None and not self._show(current[1]):
@@ -642,13 +603,13 @@ class ProjectionPaneViewModel(ObservableObject):
             self._mark_changed("levels")
             return
         # No pixel is beyond float32, and switching the log display off would make such a level infinite
-        largest = float(np.log1p(_LARGEST_VALUE)) if self.log_display else _LARGEST_VALUE
-        if hi > largest or lo < -_LARGEST_VALUE:
+        largest = float(np.log1p(LARGEST_VALUE)) if self.log_display else LARGEST_VALUE
+        if hi > largest or lo < -LARGEST_VALUE:
             self._on_status(formatting.level_too_large(lo, hi, largest, self.log_display))
             self._mark_changed("levels")
             return
         if self._ready():
-            self._lock_at(_LevelLock(float(lo), float(hi), self.log_display))
+            self._lock_at(LevelLock(float(lo), float(hi), self.log_display))
 
     @_command
     def set_level_bounds(self, low: float | None = None, high: float | None = None) -> None:
@@ -715,17 +676,18 @@ class ProjectionPaneViewModel(ObservableObject):
         log_error(_log, message, exc)
         self._on_error(message)
 
-    def _lock_at(self, lock: _LevelLock) -> None:
+    def _lock_at(self, lock: LevelLock) -> None:
         if self._apply_lock(lock):
             lo, hi = self._shown_levels()
             self._on_status(f"Colour levels locked at {formatting.format_number(lo)} .. {formatting.format_number(hi)}")
 
-    def _apply_lock(self, lock: _LevelLock | None) -> bool:
+    def _apply_lock(self, lock: LevelLock | None) -> bool:
         """Switch to ``lock`` (None: adaptive) and redraw the current slice. All or nothing, like ``_show``."""
         old = self._lock
         self._lock = lock
         self.level_mode = LevelMode.ADAPTIVE if lock is None else LevelMode.LOCKED
         if self._show(self._loaded()[1]):
+            self._end_global_range()  # it would replace the levels just chosen
             if lock is None:
                 self._on_status("Colour levels follow each slice")
             return True
@@ -755,6 +717,11 @@ class ProjectionPaneViewModel(ObservableObject):
             or replace(self._selection, tof=sel.tof, tof_mode=sel.tof_mode) != sel
         ):
             self._bin_images = None  # another slice; another TOF bin or reduction shows the same one
+        if self._global_range is not None and (
+            dataset is not self._dataset or self._selection is None or sel.tof_mode is not self._selection.tof_mode
+        ):
+            self._end_global_range()  # it is the range of what was shown before
+            self._on_status("Global range cancelled: the TOF mode or the data set changed")
         redrawn = dataset is self._dataset and sel == self._selection  # only the levels or the log display changed
         self._dataset, self._selection = dataset, sel
         info = dataset.info
@@ -821,7 +788,7 @@ class ProjectionPaneViewModel(ObservableObject):
             self._update_line_profile()  # with the curves per TOF bin that playback left out
 
     def _start_playing(self, dim: str) -> None:
-        """Play ``dim`` (instead of any other axis) if it can be played; remember it for Space."""
+        """Play ``dim`` (instead of any other axis) if it can be played; remember it for ``toggle_play``."""
         current = self._current()
         if current is None or play_blocker(current[0].info, current[1], dim) is not None:
             return
@@ -846,24 +813,22 @@ class ProjectionPaneViewModel(ObservableObject):
         self.axis_rows = tuple(rows)
         target = self.play_target
         self.can_play = target is not None and play_blocker(info, sel, target) is None
-        if self.play_axis is not None:
-            self.space_hint = f"Space pauses the {DIM_NOUNS[self.play_axis]}"
-        elif target is not None:
-            self.space_hint = f"Space plays the {DIM_NOUNS[target]}"
+        if (dim := self.play_axis or target) is not None:
+            self.play_noun = DIM_NOUNS[dim]
 
     def _display_values(self, data: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:
         if self.log_display:
             return np.log1p(np.clip(data, 0, None)).astype(np.float32)
         return np.ascontiguousarray(data, dtype=np.float32)
 
-    def _render(self, dataset: ProjDataset, sel: Selection, lock: _LevelLock | None) -> _Rendered:
+    def _render(self, dataset: ProjDataset, sel: Selection, lock: LevelLock | None) -> _Rendered:
         """Everything needed to show ``sel``, computed without touching any observable state (may raise).
         Locked levels depend only on ``lock`` and the display scale, never on the slice."""
         image = dataset.slice(sel)
         disp = self._display_values(image.data)
         lo, hi = lock.shown(self.log_display) if lock is not None else (finite_range(disp) or (0.0, 1.0))
         if hi <= lo:
-            hi = lo + _min_span(lo)
+            hi = lo + min_span(lo)
         return _Rendered(image, disp, (float(lo), float(hi)), dataset.stats(image))
 
     def _probe(self) -> Lor | None:
@@ -990,8 +955,5 @@ class ProjectionPaneViewModel(ObservableObject):
         assert image is not None, "a slice is shown whenever data is loaded"
         self._frozen = lor
         self.frozen_at = image_position(image, lor)
-        self._on_status(
-            "Profiles frozen at segment {segment}, view {view}, axial {axial}, tangential {tangential}"
-            " (click again or press Esc to release)".format(**lor)
-        )
+        self._on_status(self.frozen_text)
         self._update_profiles()

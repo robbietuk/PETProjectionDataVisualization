@@ -11,8 +11,9 @@ import numpy as np
 import pytest
 
 from fakes import CountingSource, SinogramCountingSource, non_tof_source, small_demo
-from helpers import need
+from helpers import lock_global_range, need
 from pet_projection_data_visualization.model import ProjDataset, SliceMode, TofMode
+from pet_projection_data_visualization.sources import ArraySource
 from pet_projection_data_visualization.viewmodel import (
     ImageType,
     LevelMode,
@@ -21,6 +22,7 @@ from pet_projection_data_visualization.viewmodel import (
     TofDisplay,
 )
 from pet_projection_data_visualization.viewmodel.profiles import (
+    TofProfile,
     default_free_line,
     fit_free_line,
     keep_free_line_inside,
@@ -257,6 +259,18 @@ def test_a_click_freezes_both_profiles_while_the_cursor_moves():
     pane.hover_at(x + 3, y + 2)
     assert pane.tof_profile == tof and pane.line_profile == line
     assert pane.readout and dict(pane.readout)["Tangential"] == str(int(x + 3))  # the readout still follows
+
+
+def test_the_frozen_lor_is_named_until_it_is_released():
+    pane, status = _pane()
+    assert pane.frozen_text == ""
+    pane.toggle_freeze()
+    assert pane.frozen_text == status[-1] and pane.frozen_text.startswith("Profiles frozen at segment 0, view ")
+    pane.release_freeze()
+    assert pane.frozen_text == "" and status[-1] == "Profiles follow the cursor"
+    pane.toggle_freeze()
+    pane.show_dataset(ProjDataset(small_demo()))
+    assert pane.frozen_text == ""
 
 
 def test_frozen_profiles_keep_their_lor_while_the_slice_changes():
@@ -730,7 +744,7 @@ def test_the_log_display_is_named_on_screen_with_and_without_locked_levels():
         lambda pane: pane.set_log_display(True),
         lambda pane: pane.toggle_level_lock(),
         lambda pane: pane.set_manual_levels(0.0, 1.0),
-        lambda pane: pane.lock_global_range(),
+        lambda pane: lock_global_range(pane),
     ],
 )
 def test_changing_only_the_display_keeps_the_profiles(change):
@@ -897,3 +911,65 @@ def test_a_replaced_dataset_is_freed_while_the_overlay_and_a_profile_are_shown()
         assert old() is None
     finally:
         gc.enable()
+
+
+@pytest.mark.parametrize(
+    ("counts", "reference", "fits"),
+    [
+        ((1.0, 2.0, 1.0), 6.0, True),  # three times the highest bin
+        ((1.0, 2.0, 1.0), 6.1, False),
+        ((-2.0, 1.0), -6.0, True),
+        ((float("nan"), float("inf"), 2.0), 6.0, True),  # a bad bin does not count as the highest
+        ((float("nan"),), 1.0, False),
+        ((), 0.0, True),
+        ((1.0,), None, False),
+        ((1.0,), float("inf"), False),
+    ],
+)
+def test_the_reference_fits_unless_it_would_flatten_the_profile(counts, reference, fits):
+    assert TofProfile(tuple(range(len(counts))), counts, "", reference=reference).reference_fits is fits
+
+
+def test_the_tof_plot_is_shown_for_tof_data_unless_it_is_switched_off():
+    pane, _ = _pane()
+    assert pane.tof_plot_shown
+    pane.set_show_tof_profile(False)
+    assert not pane.tof_plot_shown
+    pane.set_show_tof_profile(True)
+    pane.show_dataset(ProjDataset(non_tof_source()))
+    assert pane.show_tof_profile and not pane.tof_plot_shown
+
+
+def test_a_frozen_lor_is_off_the_image_only_where_the_line_profile_cannot_follow_it():
+    pane, _ = _pane()
+    pane.set_slice_mode(ImageType.VIEWGRAM)
+    assert not pane.frozen_off_image  # nothing is frozen
+    im = need(pane.image)
+    pane.click_at(im.x0 + 0.5, im.y1 - 0.5)  # the last axial position
+    assert pane.frozen_at is not None and not pane.frozen_off_image
+    pane.set_value("segment", 1)  # fewer axial positions
+    assert pane.frozen_off_image
+    pane.set_line_mode(LineMode.FREE)  # reads the line on the image, wherever the LOR is
+    assert not pane.frozen_off_image
+    pane.set_line_mode(LineMode.ROW)
+    assert pane.frozen_off_image
+    pane.release_freeze()
+    assert not pane.frozen_off_image
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf")])
+def test_a_collapsed_value_that_is_not_a_number_is_no_reference(bad):
+    data = np.tile(np.array([1.0, bad, 2.0], dtype=np.float32)[:, None, None, None], (1, 6, 4, 7))
+    pane, _ = _pane(ArraySource({0: data}))
+    pane.set_tof_mode(TofDisplay.SUM)
+    pane.hover_at(*_centre(pane)[0])
+    prof = need(pane.tof_profile)
+    assert prof.reference is None and prof.context == f"TOF bins at this LOR (the image shows their Sum: {bad:g})"
+
+
+@pytest.mark.parametrize(
+    ("counts", "floor"),
+    [((0.0, 2.0), 0.0), ((3.0, 2.0), 0.0), ((-1.0, 2.0), None), ((1.0, float("nan"), 2.0), None), ((), None)],
+)
+def test_the_floor_of_a_profile_is_0_when_no_count_is_negative_or_nan(counts, floor):
+    assert TofProfile(tuple(range(len(counts))), counts, "").floor == floor

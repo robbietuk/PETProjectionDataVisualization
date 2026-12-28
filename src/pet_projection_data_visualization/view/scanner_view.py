@@ -8,7 +8,8 @@ missing on some remote desktops and in the tests.
 
 from __future__ import annotations
 
-import math
+from collections.abc import Callable, Mapping
+from typing import Final
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -20,23 +21,48 @@ from ..viewmodel.scanner_picture import (
     Polygon,
     Rgba,
     ScannerPicture,
+    draw_axes,
     draw_scanner,
     panel_pixels,
 )
 from ._compat import override
+from .keys import keys_text
 from .theme import FONT_SIZE_SMALL, Palette
 
 ACCESSIBLE_NAME = "3D view of the scanner and the current slice"
-TIP = (
-    "Which lines of response this image is made of. Detectors are simplified; merged bins are drawn as "
-    "their average line.\nDrag or arrow keys: rotate. Wheel or + and -: zoom. Double-click or Home: reset."
-)
 MIN_HEIGHT = 200
 DEGREES_PER_PIXEL = 0.5
 KEY_STEP = 5.0  # degrees
 KEY_ZOOM = 1.2
 WHEEL_ZOOM = 1.0015  # per 1/8 degree of the wheel
 AXES_LENGTH = 18  # px: the x, y, z axes in the corner
+
+# what each key makes of the camera; the help is made from these
+_Key = QtCore.Qt.Key
+_CameraKeys = Mapping[QtCore.Qt.Key, Callable[[Camera], Camera]]
+TURN_KEYS: Final[_CameraKeys] = {
+    _Key.Key_Left: lambda camera: camera.rotated(KEY_STEP, 0.0),
+    _Key.Key_Right: lambda camera: camera.rotated(-KEY_STEP, 0.0),  # like dragging that way
+    _Key.Key_Up: lambda camera: camera.rotated(0.0, -KEY_STEP),
+    _Key.Key_Down: lambda camera: camera.rotated(0.0, KEY_STEP),
+}
+ZOOM_KEYS: Final[_CameraKeys] = {
+    _Key.Key_Plus: lambda camera: camera.zoomed(KEY_ZOOM),
+    _Key.Key_Equal: lambda camera: camera.zoomed(KEY_ZOOM),  # = is + without Shift on many keyboards
+    _Key.Key_Minus: lambda camera: camera.zoomed(1 / KEY_ZOOM),
+}
+RESET_KEYS: Final[_CameraKeys] = {_Key.Key_Home: lambda _: Camera()}
+KEYS: Final[_CameraKeys] = {**TURN_KEYS, **ZOOM_KEYS, **RESET_KEYS}
+KEY_HELP = (
+    keys_text(TURN_KEYS, ZOOM_KEYS, RESET_KEYS),
+    "Rotate, zoom or reset the scanner view, once it is clicked",
+)
+
+TIP = (
+    "Which lines of response this image is made of. Detectors are simplified; merged bins are drawn as "
+    f"their average line.\nDrag or {keys_text(TURN_KEYS).lower()}: rotate. Wheel or {keys_text(ZOOM_KEYS)}: zoom. "
+    f"Double-click or {keys_text(RESET_KEYS)}: reset."
+)
 
 
 def _polygon(points: Polygon) -> QtGui.QPolygonF:
@@ -154,22 +180,10 @@ class ScannerView(QtWidgets.QWidget):
 
     @override
     def keyPressEvent(self, event: QtGui.QKeyEvent) -> None:
-        Key = QtCore.Qt.Key
-        turns = {
-            Key.Key_Left: (KEY_STEP, 0.0),
-            Key.Key_Right: (-KEY_STEP, 0.0),  # like dragging that way
-            Key.Key_Up: (0.0, -KEY_STEP),
-            Key.Key_Down: (0.0, KEY_STEP),
-        }
-        key = event.key()
-        if key in turns:
-            self.set_camera(self.camera.rotated(*turns[Key(key)]))
-        elif key in (Key.Key_Plus, Key.Key_Equal):  # = is + without Shift on many keyboards
-            self.set_camera(self.camera.zoomed(KEY_ZOOM))
-        elif key == Key.Key_Minus:
-            self.set_camera(self.camera.zoomed(1 / KEY_ZOOM))
-        elif key == Key.Key_Home:
-            self.set_camera(Camera())
+        # compared as numbers: Qt has no name for the keys of some alphabets
+        change = next((change for key, change in KEYS.items() if key == event.key()), None)
+        if change is not None:
+            self.set_camera(change(self.camera))
         else:
             super().keyPressEvent(event)
 
@@ -289,17 +303,14 @@ class ScannerView(QtWidgets.QWidget):
     def _draw_axes(self, painter: QtGui.QPainter) -> None:
         """Small x, y and z axes in the bottom left corner, turned like the scanner."""
         p = self._palette
-        right, up = self.camera.screen_axes()
         ox, oy = 1.6 * AXES_LENGTH, self.height() - 1.6 * AXES_LENGTH
         font = painter.font()
         font.setPixelSize(FONT_SIZE_SMALL)
         painter.setFont(font)
-        for i, name in enumerate("xyz"):
-            dx, dy = AXES_LENGTH * float(right[i]), -AXES_LENGTH * float(up[i])
+        for axis in draw_axes(self.camera, (ox, oy), AXES_LENGTH):
             painter.setPen(QtGui.QPen(QtGui.QColor(p.text_muted), 1.5))
-            painter.drawLine(QtCore.QPointF(ox, oy), QtCore.QPointF(ox + dx, oy + dy))
-            away = 1 + 7 / max(math.hypot(dx, dy), 7.0)  # the letter just beyond the tip
+            painter.drawLine(QtCore.QPointF(ox, oy), QtCore.QPointF(*axis.tip))
             painter.setPen(QtGui.QColor(p.text))
-            painter.drawText(
-                QtCore.QRectF(ox + away * dx - 8, oy + away * dy - 8, 16, 16), QtCore.Qt.AlignmentFlag.AlignCenter, name
-            )
+            box = QtCore.QRectF(0, 0, 16, 16)
+            box.moveCenter(QtCore.QPointF(*axis.letter))
+            painter.drawText(box, QtCore.Qt.AlignmentFlag.AlignCenter, axis.name)

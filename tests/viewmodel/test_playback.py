@@ -14,9 +14,8 @@ from pet_projection_data_visualization.viewmodel import (
     TofDisplay,
     ViewerViewModel,
     next_play_value,
-    play_blocker,
-    toolbar_axes,
 )
+from pet_projection_data_visualization.viewmodel.toolbar_axes import play_blocker, toolbar_axes
 
 
 def make_vm(source=None):
@@ -121,7 +120,7 @@ def test_space_plays_and_pauses_the_axis_played_last():
     assert not vm.pane.playing
     vm.pane.toggle_play()  # ... and plays the segment again, not TOF
     assert vm.pane.play_axis == "segment"
-    assert vm.pane.space_hint == "Space pauses the segment"
+    assert vm.pane.playing and vm.pane.play_noun == "segment"
 
 
 def test_space_falls_back_when_the_last_axis_became_an_image_axis():
@@ -133,7 +132,7 @@ def test_space_falls_back_when_the_last_axis_became_an_image_axis():
     vm.pane.toggle_play_axis("axial")
     vm.pane.set_slice_mode(ImageType.TANGENTIAL)
     assert not vm.pane.playing and vm.pane.play_target == "tangential"
-    assert vm.pane.space_hint == "Space plays the tangential position"
+    assert vm.pane.play_noun == "tangential position"
 
 
 def test_changing_the_image_type_keeps_tof_and_segment_playing():

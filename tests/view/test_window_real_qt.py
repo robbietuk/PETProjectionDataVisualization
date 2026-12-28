@@ -14,7 +14,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
 from fakes import non_tof_source, small_demo
-from helpers import as_is, need
+from helpers import as_is, lock_global_range, need
 from pet_projection_data_visualization.app import write_file
 from pet_projection_data_visualization.view import window
 from pet_projection_data_visualization.view.window import ViewerWindow
@@ -55,6 +55,7 @@ def test_user_edits_flow_into_the_view_model(win: ViewerWindow):
     win.level_control._buttons[list(LevelMode).index(LevelMode.LOCKED)].click()
     assert win.vm.pane.level_mode is LevelMode.LOCKED
     win.global_button.click()
+    lock_global_range(win.vm.pane)  # the rest of it, without the timer
     lo, hi = need(win.vm.pane._dataset).global_range(need(win.vm.pane._selection))
     assert win.vm.pane.level_mode is LevelMode.LOCKED and win.vm.pane.levels == pytest.approx(
         (np.log1p(lo), np.log1p(hi))
@@ -120,7 +121,7 @@ def test_row_play_buttons_play_one_axis_at_a_time(win: ViewerWindow):
     assert win._timer.isActive() and seg.isChecked() and not axial.isChecked()
     axial.click()
     assert win.vm.pane.play_axis == "axial" and axial.isChecked() and not seg.isChecked()
-    assert "pauses the axial" in win.space_hint.text()
+    assert win.play_hint.text() == "Space pauses the axial position"
     axial.click()
     assert not win._timer.isActive() and not axial.isChecked()
 
@@ -901,7 +902,7 @@ def test_tof_plot_y_cannot_be_panned_below_zero_for_non_negative_counts(
     vb.translateBy(y=-1e6)
     app.processEvents()
     assert vb.viewRange()[1][0] >= 0.0
-    vb.set_counts((-1.0, 2.0))
+    vb.set_floor(None)
     assert vb.state["limits"]["yLimits"][0] is None
 
 

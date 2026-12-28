@@ -41,7 +41,7 @@ from .pane_viewmodel import ProjectionPaneViewModel
 from .profiles import TOF_PROFILE_ERROR
 from .stir_setup import StirSetupService, StirSetupViewModel
 
-DEFAULT_STATUS = "Open a file, or use File > Demo data"
+DEFAULT_STATUS = "Open a file or load the demo data"
 DEFAULT_TITLE = "STIR projection data viewer"
 NO_STIR_PROBE = "STIR status not checked in this configuration"
 MAX_RECENT_FILES = 8
@@ -327,7 +327,7 @@ class ViewerViewModel(ObservableObject):
             self.status += "  (values are wrong)"
         if warned := dataset.info.warnings:
             count = "a warning" if len(warned) == 1 else f"{len(warned)} warnings"
-            self.status += f"  (STIR gave {count}, listed under Info)"
+            self.status += f"  (STIR gave {count}, listed in the data set information)"
             _log.warning(
                 "STIR's warnings about %s:\n%s", path or dataset.info.name, "\n".join(f"- {w}" for w in warned)
             )
@@ -342,6 +342,11 @@ class ViewerViewModel(ObservableObject):
             shown = path or dataset.info.name
             self._show_load_message("Data opened with warnings", shown, " ".join(d for d in details if d))
         return True
+
+    @property
+    def status_says_frozen(self) -> bool:
+        """The status line names the LOR the profiles are frozen at; the view adds how to release them."""
+        return bool(self.pane.frozen_text) and self.status == self.pane.frozen_text
 
     @_command
     def refresh_stir_status(self) -> None:

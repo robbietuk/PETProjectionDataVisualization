@@ -6,14 +6,17 @@ Dynamic check: import the Qt-free layers in a clean interpreter and look at ``sy
 """
 
 import ast
+import inspect
 import pathlib
 import re
 import subprocess
 import sys
+from typing import get_type_hints
 
 import pytest
 
 from helpers import need
+from pet_projection_data_visualization import viewmodel
 
 PKG = "pet_projection_data_visualization"
 SRC = pathlib.Path(__file__).resolve().parents[1] / "src"
@@ -65,9 +68,13 @@ def test_there_are_files_to_check():
     assert len(FILES) > 15 and {layer_of(f) for f in FILES} >= set(ALLOWED_INTERNAL)
 
 
-@pytest.mark.parametrize(
-    "path", [f for f in FILES if layer_of(f) in ALLOWED_INTERNAL], ids=lambda p: str(p.relative_to(ROOT))
-)
+def test_every_folder_is_a_known_layer():
+    """The other tests and the guardlint rules go by folder, so a new one would be free to import everything."""
+    unknown = {layer_of(f) for f in FILES} - set(ALLOWED_INTERNAL) - {None}
+    assert not unknown, f"say in ALLOWED_INTERNAL and in guardlint.toml what {sorted(map(str, unknown))} may import"
+
+
+@pytest.mark.parametrize("path", [f for f in FILES if layer_of(f) is not None], ids=lambda p: str(p.relative_to(ROOT)))
 def test_internal_imports_respect_layers(path):
     layer = need(layer_of(path))
     for name, line in imports_of(path):
@@ -75,8 +82,8 @@ def test_internal_imports_respect_layers(path):
             continue
         parts = name.split(".")
         target = parts[1] if len(parts) > 1 else None
-        if target in ALLOWED_INTERNAL:
-            assert target in ALLOWED_INTERNAL[layer], (
+        if target in ALLOWED_INTERNAL or target in {"app", "cli", "__main__"}:
+            assert target in ALLOWED_INTERNAL.get(layer, set()), (
                 f"{path.relative_to(ROOT)}:{line} imports {name}: layer '{layer}' may not depend on '{target}'"
             )
 
@@ -320,3 +327,27 @@ def test_the_pane_does_not_depend_on_the_window(rel):
     tree = ast.parse((ROOT / rel).read_text(encoding="utf-8"))
     imported = {a.name for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) for a in node.names}
     assert not imported & WINDOW_NAMES, f"{rel} imports {sorted(imported & WINDOW_NAMES)}"
+
+
+def test_the_viewmodel_package_offers_no_function_that_needs_a_model_object():
+    """The view may import only from ``viewmodel``, so it could not call one."""
+    functions = [function for _, function in inspect.getmembers(viewmodel, inspect.isfunction)]
+    assert functions
+    needs_model = [
+        function.__name__
+        for function in functions
+        if any(f"{PKG}.model." in repr(hint) for hint in get_type_hints(function).values())
+    ]
+    assert needs_model == []
+
+
+@pytest.mark.parametrize("path", sorted((ROOT / "viewmodel").glob("*.py")), ids=lambda p: p.name)
+def test_the_view_model_names_no_key_menu_or_flyout(path):
+    """They are the view's, which can change them (#154). In comments too: nothing would keep those right."""
+    names = (
+        r"\b(Space|Esc|Escape|Enter|Ctrl|Tab|Home|L|F|Page ?(Up|Down)|Pg(Up|Dn|Down)|Left / Right|[Aa]rrows?"
+        r"|[Ss]hortcuts?|[Ff]lyouts?|[Mm]enus?|(under|in) Info)\b"
+    )
+    text = path.read_text(encoding="utf-8")
+    found = [line for line in text.splitlines() if re.search(names + r"|\b(File|View) > ", line)]
+    assert not found

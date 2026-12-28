@@ -13,7 +13,6 @@ image freezes both profiles at that LOR, marked on the image; another click (or 
 from __future__ import annotations
 
 import contextlib
-import math
 from collections.abc import Callable, Generator
 from dataclasses import replace
 from typing import ParamSpec
@@ -41,6 +40,7 @@ from . import components as ui
 from ._compat import override
 from .elevation import ShadowedSplitter
 from .folding import FoldingPanel
+from .keys import BACK_KEY, LOCK_KEY, key_name
 from .readout import DEFAULT_CORNER, near_for, readout_corner
 from .scanner_view import ScannerView
 from .styling import (
@@ -64,12 +64,15 @@ PLOT_COLUMN_WIDTH = (
 FOLD_BELOW = 1000  # a pane narrower than this folds the plot column away, so that the image keeps its room
 NO_PROFILE = "hover over the image"
 NO_LINE_PROFILE = "hover over the image, or choose Free and drag the line"
-FROZEN_ELSEWHERE = "the frozen LOR is not on this image (Esc releases it)"
-REFERENCE_ROOM = 3.0  # the TOF plot shows its reference line up to this many times the highest bin
+FROZEN_ELSEWHERE = f"the frozen LOR is not on this image ({key_name(BACK_KEY)} releases it)"
+FROZEN_TITLE = f"TOF profile of the frozen LOR (click or {key_name(BACK_KEY)} releases)"
 OVERLAY_ALPHA = 70  # 0-255: the per-TOF-bin curves are faint, behind the profile of the image
+# How long the global range is read before other events get a turn: short enough for a window that answers, long
+# enough that repainting costs little next to it
+GLOBAL_RANGE_TURN = 50  # ms
 READOUT_MARGIN = 8  # between the readout and the edges of the image
 LEVEL_LOCK_TIP = (
-    "Colour levels (L): Adaptive recomputes Min/Max for every slice; Locked keeps Min/Max and the "
+    f"Colour levels ({key_name(LOCK_KEY)}): Adaptive recomputes Min/Max for every slice; Locked keeps Min/Max and the "
     "colour bar constant while you change view, axial position, segment, TOF bin, slice mode or "
     "log display. Typing a level or dragging the histogram locks at the new values."
 )
@@ -302,12 +305,13 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.level_control.setAccessibleName("Colour levels: adaptive or locked")
         self.level_control.setToolTip(LEVEL_LOCK_TIP)
         self.level_control.choiceChanged.connect(self._on_level_mode)
-        self.global_button = QtWidgets.QPushButton("Global range")
-        self.global_button.setAccessibleName("Lock colour levels to the global range of the data set")
-        self.global_button.setToolTip(
-            "Lock Min/Max at the range of the whole data set in the current TOF mode (reads every segment once)."
-        )
-        self.global_button.clicked.connect(lambda _=False: self._run(self.vm.lock_global_range))
+        self.global_button = QtWidgets.QPushButton()  # its text: _paint_global_button
+        self.global_button.clicked.connect(lambda _=False: self._on_global_button())
+        self._press_cancels = False  # see global_button_pressed
+        # let go: the press counts for its own click only, which comes first
+        self.global_button.released.connect(lambda: ui.soon(self, self._forget_press))
+        self._global_range_timer = QtCore.QTimer(self)  # at 0 ms: whenever no other event is waiting
+        self._global_range_timer.timeout.connect(self._advance_global_range)
         self.level_captions = {"high": QtWidgets.QLabel("Max"), "low": QtWidgets.QLabel("Min")}
         for caption in self.level_captions.values():
             caption.setObjectName("Section")
@@ -496,6 +500,25 @@ class ProjectionDataPane(QtWidgets.QWidget):
         with ui.wait_cursor():
             command(*args, **kwargs)
 
+    def _advance_global_range(self) -> None:
+        turn = QtCore.QDeadlineTimer(GLOBAL_RANGE_TURN)
+        self.vm.advance_global_range(lambda: not turn.hasExpired())
+
+    def global_button_pressed(self) -> None:
+        """The mouse press about to reach the *Global range* button. If the button says Cancel now, its click must
+        not start another read, also if this one ends before: at its end, or by a typed level that the press takes."""
+        self._press_cancels = self.vm.global_range_progress is not None
+
+    def _forget_press(self) -> None:
+        self._press_cancels = False
+
+    def _on_global_button(self) -> None:
+        cancels, self._press_cancels = self._press_cancels, False
+        if cancels:
+            self.vm.cancel_global_range()
+        else:
+            self.vm.toggle_global_range()
+
     def _on_level_mode(self, mode: LevelMode) -> None:
         self._run(self.vm.set_level_mode, mode)
 
@@ -604,6 +627,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         b(("levels", "level_mode"), self._paint_levels)  # after the image, as before
         b("level_mode", lambda: self.level_control.set_choice(self.vm.level_mode))
         b(("levels", "level_mode"), self._paint_level_edits)  # a failed read announces the mode: drop the typed value
+        b("global_range_progress", self._paint_global_button)
         b("log_display", self._paint_level_captions)
         b("readout", self._paint_readout)
         b(
@@ -635,6 +659,23 @@ class ProjectionDataPane(QtWidgets.QWidget):
         for key, value in zip(("low", "high"), levels, strict=True):
             self.level_edits[key].set_value(value)
 
+    def _paint_global_button(self) -> None:
+        """While the global range is read, a piece at a time by the timer, the button shows how far it is and cancels."""
+        percent = self.vm.global_range_percent
+        if percent is None:
+            self._global_range_timer.stop()
+            self.global_button.setText("Global range")
+            self.global_button.setAccessibleName("Lock colour levels to the global range of the data set")
+            self.global_button.setToolTip(
+                "Lock Min/Max at the range of the whole data set in the current TOF mode (reads every segment once)."
+            )
+            return
+        self.global_button.setText(f"Cancel ({percent}%)")
+        if not self._global_range_timer.isActive():
+            self.global_button.setAccessibleName("Cancel reading the global range")
+            self.global_button.setToolTip("Reading the whole data set. Click to stop and keep the colour levels.")
+            self._global_range_timer.start(0)
+
     def _paint_level_captions(self) -> None:
         for key, name in (("high", "Max"), ("low", "Min")):
             caption = level_caption(name, self.vm.log_display)
@@ -659,8 +700,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self._readout_data = self.vm.data_number
         self._readout_corner = readout_corner(
             self._readout_corner if same_data else DEFAULT_CORNER,
-            (x - image.x0) / image.width,
-            (y - image.y0) / image.height,
+            *image.part_at(x, y),
             near_for(self._readout_share()),  # the smaller the image, the earlier the readout moves
         )
         self._place_readout()
@@ -754,13 +794,12 @@ class ProjectionDataPane(QtWidgets.QWidget):
             set_elided_title(self.plot, im.title)
 
     def _paint_tof_available(self) -> None:
-        self.tof_dock.setVisible(self.vm.tof_available and self.vm.show_tof_profile)
+        self.tof_dock.setVisible(self.vm.tof_plot_shown)
 
     def _paint_line_available(self) -> None:
         self.line_dock.setVisible(self.vm.show_line_profile)
         self.overlay_switch.setVisible(self.vm.tof_available)
-        tof_shown = self.vm.tof_available and self.vm.show_tof_profile
-        shown = tof_shown or self.vm.show_line_profile or self.vm.show_scanner_view
+        shown = self.vm.tof_plot_shown or self.vm.show_line_profile or self.vm.show_scanner_view
         self.plot_panel.set_in_use(shown)  # no plots: the image takes the room
         self._fit_body()
 
@@ -791,7 +830,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         if prof is None:
             self.line_curve.setData([], [])
             self._set_overlay(())
-            self.line_title.setText(NO_LINE_PROFILE if self.vm.frozen_at is None else FROZEN_ELSEWHERE)
+            self.line_title.setText(FROZEN_ELSEWHERE if self.vm.frozen_off_image else NO_LINE_PROFILE)
             return
         extent = (self.vm.data_number, prof.x_label, prof.x[0], prof.x[-1])
         if extent != self._line_extent:  # other data, axis or length: a zoom made for the old one would hide the curve
@@ -826,11 +865,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
     def _paint_frozen(self) -> None:
         at = self.vm.frozen_at
         self.freeze_marker.setData([] if at is None else [at[0]], [] if at is None else [at[1]])
-        self.tof_dock.set_title(
-            "TOF profile of the frozen LOR (click or Esc releases)"
-            if at is not None
-            else "TOF profile of the LOR under the cursor"
-        )
+        self.tof_dock.set_title(FROZEN_TITLE if at is not None else "TOF profile of the LOR under the cursor")
 
     def _paint_levels(self) -> None:
         """Levels into the colour bar. While locked its axis is pinned too, so it stays exactly the same
@@ -849,6 +884,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
                 if self._levels_from_histogram or levels == self._painted_levels:
                     self.hist.vb.updateAutoRange()  # settle a pending adaptive range before reading it
                     lo, hi = self.hist.getHistogramRange()
+                    # guardlint: ignore[python/no-data-maths-in-view] the room on this widget's own axis
                     self.hist.setHistogramRange(min(lo, levels[0]), max(hi, levels[1]), padding=0)
                 else:
                     self.hist.setHistogramRange(*levels)
@@ -879,26 +915,23 @@ class ProjectionDataPane(QtWidgets.QWidget):
         if prof is None:
             self.tof_curve.setData([], [])
             self.tof_title.setText(NO_PROFILE)
-            self.tof_view.set_counts(())
+            self.tof_view.set_floor(None)
         else:
-            self.tof_view.set_counts(prof.y)
+            self.tof_view.set_floor(prof.floor)
             self.tof_curve.setData(list(prof.x), list(prof.y))
             self.tof_title.setText(prof.title)
         context = prof.context if prof is not None else ""
         self.tof_context.setText(context)
         self.tof_context.setVisible(bool(context))
         reference = prof.reference if prof is not None else None
-        shown = reference is not None and math.isfinite(reference)  # pyqtgraph cannot draw a line at NaN or inf
-        if prof is not None and reference is not None and shown:
-            # the Sum of many bins is far above each of them: do not flatten the profile to show its line
-            peak = max((abs(v) for v in prof.y if math.isfinite(v)), default=0.0)
-            fits = abs(reference) <= REFERENCE_ROOM * peak
+        if prof is not None and reference is not None:
+            fits = prof.reference_fits
             if fits != self._reference_fits:
                 self._reference_fits = fits
                 self.tof_plot.removeItem(self.tof_reference_line)
                 self.tof_plot.addItem(self.tof_reference_line, ignoreBounds=not fits)
             self.tof_reference_line.setValue(reference)
-        self.tof_reference_line.setVisible(shown)
+        self.tof_reference_line.setVisible(reference is not None)
 
     def _paint_tof_marker(self) -> None:
         marker = self.vm.tof_marker
@@ -919,4 +952,4 @@ class ProjectionDataPane(QtWidgets.QWidget):
         key = (im.data.shape, im.row_label, im.col_label, im.x0, im.y0, im.width, im.height)
         if key != self._geometry_key:
             self._geometry_key = key
-            self.plot.setRange(xRange=(im.x0, im.x0 + im.width), yRange=(im.y0, im.y0 + im.height), padding=0)
+            self.plot.setRange(xRange=(im.x0, im.x1), yRange=(im.y0, im.y1), padding=0)

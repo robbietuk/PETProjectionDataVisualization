@@ -360,9 +360,39 @@ def test_the_level_controls_change_the_levels(win: ViewerWindow):
     _click_button(win.level_control, "Locked")
     assert pane.level_mode is LevelMode.LOCKED
     _click(win.global_button)
+    assert _wait_for(lambda: pane.global_range_progress is None)
     source = small_demo()
     bins = [source.get_segment(s, k) for s in source.info.segments for k in source.info.tof_bins]
     assert need(pane.levels) == pytest.approx((min(b.min() for b in bins), max(b.max() for b in bins)))
+
+
+def test_cancelling_the_global_range_with_a_level_still_being_typed_keeps_that_level(win: ViewerWindow):
+    """The press takes the typed level, which ends the global range. The click must not start another."""
+    pane = win.vm.pane
+    _click(win.level_edits["high"])
+    QTest.keyClick(win.level_edits["high"], Key.Key_A, QtCore.Qt.KeyboardModifier.ControlModifier)
+    QTest.keyClicks(win.level_edits["high"], "12")
+    pane.lock_global_range()
+    win.pane._global_range_timer.stop()  # it could finish the small demo before the click
+    QTest.mouseClick(win.global_button, LEFT)
+    assert pane.global_range_progress is None
+    assert pane.level_mode is LevelMode.LOCKED and need(pane.levels)[1] == 12
+    _click(win.global_button)  # the next click starts it again
+    assert _wait_for(lambda: pane.global_range_progress is None)
+    assert need(pane.levels)[1] != 12
+
+
+def test_a_press_on_cancel_let_go_elsewhere_does_not_stop_the_next_start(win: ViewerWindow):
+    pane, button = win.vm.pane, win.global_button
+    pane.lock_global_range()
+    QTest.mousePress(button, LEFT)
+    QTest.mouseMove(button, QtCore.QPoint(-50, -50))
+    QTest.mouseRelease(button, LEFT, pos=QtCore.QPoint(-50, -50))
+    assert _wait_for(lambda: pane.global_range_progress is None)
+    button.setFocus()
+    QTest.keyClick(button, Key.Key_Space)
+    assert pane.global_range_progress is not None
+    pane.cancel_global_range()
 
 
 def test_the_display_flyout_changes_the_colours(win: ViewerWindow):
