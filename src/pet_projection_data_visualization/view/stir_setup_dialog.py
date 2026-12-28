@@ -14,7 +14,8 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..viewmodel import BindingRegistry, StirSetupViewModel
 from ._compat import override
-from .components import PrimaryButton, silently
+from .components import CopyableLabel, PrimaryButton, silently
+from .label_text import breakable
 
 
 class StirSetupDialog(QtWidgets.QDialog):
@@ -30,7 +31,7 @@ class StirSetupDialog(QtWidgets.QDialog):
         self.heading.setObjectName("EmptyTitle")
         layout.addWidget(self.heading)
 
-        self.explanation = QtWidgets.QLabel(setup.explanation)
+        self.explanation = QtWidgets.QLabel(breakable(setup.explanation))
         self.explanation.setTextFormat(QtCore.Qt.TextFormat.PlainText)  # it holds a file name
         self.explanation.setWordWrap(True)
         layout.addWidget(self.explanation)
@@ -55,11 +56,8 @@ class StirSetupDialog(QtWidgets.QDialog):
         self.how_to.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self.how_to)
 
-        self.result_label = QtWidgets.QLabel("")
+        self.result_label = CopyableLabel()  # it often holds a path
         self.result_label.setObjectName("StirSetupResult")
-        self.result_label.setTextFormat(QtCore.Qt.TextFormat.PlainText)
-        self.result_label.setWordWrap(True)
-        self.result_label.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self.result_label)
 
         buttons = QtWidgets.QDialogButtonBox()
@@ -121,5 +119,5 @@ class StirSetupDialog(QtWidgets.QDialog):
             self.result_label.setText("")
             return
         mark = "\N{CHECK MARK}" if result.ok else "\N{BALLOT X}"
-        self.result_label.setText(f"{mark} {result.message}")
+        self.result_label.set_message(f"{mark} {result.message}")
         self._fit_height()

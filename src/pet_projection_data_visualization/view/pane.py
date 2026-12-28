@@ -161,6 +161,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self._levels_from_histogram = False  # set while a histogram drag is handed to the view model
         self._painted_levels: tuple[float, float] | None = None
         self._painting_free_line = False  # set while the view model's free line is drawn (no echo)
+        self._tof_data = vm.data_number  # the data set the TOF plot's y axis was last fitted to
         self._line_extent: tuple[object, ...] | None = None  # what the line plot's x axis was last fitted to
         self._ignore_press = False  # the press about to reach the image closed a flyout
         self._ignore_click = False  # ... so the click it starts is not a freeze or a release
@@ -237,6 +238,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
             curve.setData(antialias=True)
         self.hist.setImageItem(self.img)
         disable_gradient_menu(self.hist)
+        self.hist.vb.setMenuEnabled(False)  # its Invert would turn the numbers upside down, but not the colours
         self.glw.addItem(self.hist, row=0, col=1)
         self.hist.sigLevelChangeFinished.connect(self._on_user_levels)
         self.hist.sigLevelsChanged.connect(self._on_levels_dragged)
@@ -555,11 +557,18 @@ class ProjectionDataPane(QtWidgets.QWidget):
                 item.setVisible(True)
 
     def _on_mouse_clicked(self, event: pg.MouseClickEvent) -> None:
-        """A left click on the image freezes the profiles there, or releases them."""
-        if event.button() != QtCore.Qt.MouseButton.LeftButton or event.double() or self._ignore_click:
+        """A left click on the image freezes the profiles there, or releases them; a double click on the histogram
+        or its numbers takes back a zoom there."""
+        if event.button() != QtCore.Qt.MouseButton.LeftButton:
+            return
+        scene_pos = event.scenePos()
+        if event.double():
+            if any(item.sceneBoundingRect().contains(scene_pos) for item in (self.hist.vb, self.hist.axis)):
+                self._fit_level_axis()
+            return
+        if self._ignore_click:
             return
         vb = self.plot.vb
-        scene_pos = event.scenePos()
         # asked of the shapes: the scene's own items() finds the line anywhere in its bounding box
         on_free_line = self.free_roi.isVisible() and any(
             item.shape().contains(item.mapFromScene(scene_pos)) for item in (self.free_roi, *self.free_roi.getHandles())
@@ -846,6 +855,14 @@ class ProjectionDataPane(QtWidgets.QWidget):
             self._applying_levels = False
         self._painted_levels = levels
 
+    def _fit_level_axis(self) -> None:
+        """Fit the colour bar's axis: to the lock, or to the data of the slice."""
+        levels = self.vm.levels
+        if levels is not None and self.vm.level_mode is LevelMode.LOCKED:
+            self.hist.setHistogramRange(*levels)
+        else:
+            self.hist.autoHistogramRange()
+
     def _paint_tof_range(self) -> None:
         r = self.vm.tof_range
         if r is not None:  # non-TOF data hides the plot
@@ -853,6 +870,9 @@ class ProjectionDataPane(QtWidgets.QWidget):
 
     def _paint_tof_profile(self) -> None:
         prof = self.vm.tof_profile
+        if self._tof_data != self.vm.data_number:  # a zoom made for the old counts would hide the new curve
+            self._tof_data = self.vm.data_number
+            self.tof_view.enableAutoRange()
         if prof is None:
             self.tof_curve.setData([], [])
             self.tof_title.setText(NO_PROFILE)

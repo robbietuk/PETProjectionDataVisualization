@@ -217,6 +217,12 @@ These came out of two independent code reviews, before the split from STIR:
 - *File > Save image* during playback saves the slice that was on screen when it was chosen, not a later one (#310).
 - A right-click on the colour bar no longer opens a second menu of colour maps. It changed the picture but not the
   *Colour map* list, and the name in the list was the one saved for the next session (#124).
+- A right-click between the numbers and the colours of the colour bar no longer opens pyqtgraph's menu. Its *Invert*
+  turned the numbers upside down but not the colours, and opening another file did not undo it. A double click there
+  takes back a zoom with the wheel, as the menu's *View All* did (#311).
+- The text in the status line stays when the mouse moves over the menus (#314).
+- The wheel scrolls the *Settings* and *Display* flyouts in a low window also with the pointer over *Speed* or
+  *Colour map*. It changed them instead. After a click on one of them, or with Tab, the wheel still changes it (#320).
 - The control reached with Tab shows that it has the keyboard focus also when it is a switch, a slider, an option such as
   *Row | Column | Free*, the close button of an error message or, in the light theme, a filled button (#298).
 - The *Data* flyout shows the whole path of the STIR in use on Windows. A path without spaces was cut off at the
@@ -315,12 +321,22 @@ These came out of two independent code reviews, before the split from STIR:
   both when it installs and when it uninstalls the app; it used to replace or delete it (#194).
 - Installed as root on Linux, for example with `--prefix /usr/local`, the program belongs to root. It used to belong
   to user number 1001, who could be anybody on that computer and could replace it. Install again to correct it (#145).
+- Opening another file fits the counts axis of the TOF profile again. A zoom made for the previous file could leave
+  the plot empty (#313).
+- The path box understands a pasted `file:///...` address, as file managers and browsers copy it (#316).
+- Going to a shorter segment and back by hand returns to the same axial position, as playback already did (#326).
 - The path box shows the loaded file again when the file already open is opened after another path failed to load.
 - The STIR setup window gives the real reason when STIR does not load: a version mismatch of another library, such as
   HDF5, is no longer called a Python mismatch, the first error is kept when the second test, with STIR's library
   folder, cannot run, and an error of several lines is shown from its start, not only its last line (#133).
 - The STIR setup window shows a message for a path that is too long or a folder that may not be read; *Test* and
   *Save and open* used to do nothing (#251).
+- The STIR setup window names the right Python version for a STIR in a conda environment with another Python. It said
+  "Python 3.1", the name of a link that conda makes (#328).
+- The STIR setup window notices that a STIR needs its library folder also when that folder is already on
+  `LD_LIBRARY_PATH` (`DYLD_LIBRARY_PATH` on macOS). The saved STIR then also loads when the command is started later from
+  another terminal or an icon. If you saved yours before, save it again (#329).
+- The STIR setup window shows long file names and paths in full; they were cut off (#411).
 - Data compressed by a Siemens scanner is refused with a message that says so, and no longer shows as noise. STIR
   cannot uncompress it. The log says what to do.
 - TOF data with more than 2,147,483,647 values in a TOF bin, such as from a Quadra at full resolution, is refused with a

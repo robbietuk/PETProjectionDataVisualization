@@ -309,7 +309,7 @@ class ViewerViewModel(ObservableObject):
     @_command
     def load_path(self, text: str) -> bool:
         """Load a path typed or pasted by the user: surrounding whitespace and quotes (e.g. from Windows
-        "Copy as path") are removed and ``~`` is expanded. Blank input does nothing."""
+        "Copy as path") are removed, a ``file:`` address becomes a path and ``~`` is expanded. Blank input does nothing."""
         path = clean_path(text)
         if not path:
             return False

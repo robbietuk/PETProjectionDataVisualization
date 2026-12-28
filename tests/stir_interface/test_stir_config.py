@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from helpers import fake_install, fake_stir, need
+from helpers import NEEDS_LIB, fake_install, fake_stir, need
 from pet_projection_data_visualization._library_path import (
     RESTART_MARKER,
     restart_command,
@@ -624,6 +624,22 @@ def test_check_reports_a_conda_environment_of_another_python(tmp_path):
     assert not r.ok and r.version_mismatch and "Python 3.9" in r.message
 
 
+def test_condas_short_link_to_its_python_folder_is_not_taken_for_a_version(tmp_path):
+    other = "3.12" if current_python() != "3.12" else "3.13"
+    fake_stir(tmp_path / "env" / "lib" / f"python{other}" / "site-packages")
+    link = tmp_path / "env" / "lib" / "python3.1"
+    symlink(link, Path(f"python{other}"))
+    for chosen in (tmp_path / "env", link / "site-packages"):
+        r = check_stir(str(chosen))
+        assert r.version_mismatch and f"This STIR is for Python {other}," in r.message
+
+
+def test_a_link_to_an_install_prefix_named_after_a_python_says_nothing_about_the_version(tmp_path):
+    fake_install(tmp_path / "python3.9")
+    symlink(tmp_path / "stir", tmp_path / "python3.9")
+    assert check_stir(str(tmp_path / "stir")).ok
+
+
 def test_check_works_for_a_folder_outside_the_code_page(tmp_path):
     inst = fake_install(tmp_path / "\u0141ukasz")
     r = check_stir(str(inst), {**os.environ, "PYTHONIOENCODING": "cp1252"})
@@ -634,14 +650,6 @@ def test_check_does_not_import_from_the_current_folder(tmp_path, monkeypatch):
     (tmp_path / "numpy.py").write_text("raise SystemExit('ran numpy.py from the current folder')\n", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     assert check_stir(str(fake_install(tmp_path / "inst"))).ok
-
-
-NEEDS_LIB = """import os, sys
-var = "DYLD_LIBRARY_PATH" if sys.platform == "darwin" else "LD_LIBRARY_PATH"
-lib = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "lib")
-if lib not in os.environ.get(var, "").split(os.pathsep):
-    raise ImportError("libstir.so: cannot open shared object file")
-"""
 
 
 @pytest.mark.skipif(sys.platform.startswith("win"), reason="Windows does not use a library path")
