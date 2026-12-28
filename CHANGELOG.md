@@ -295,6 +295,8 @@ These came out of two independent code reviews, before the split from STIR:
   stay empty until the mouse moved to another pixel (#173).
 - The Windows app shows the text of `--help`, `--version` and a wrong option, in the terminal that started it or
   else in a message box. It used to show nothing (#195).
+- Updating or uninstalling the Windows app while it is open no longer leaves a broken installation. The installer and
+  the uninstaller ask to close it first, and change nothing until then. A silent update stops with an error (#147).
 - Two tests assumed POSIX paths and failed on Windows.
 - A PySide6 crash during interpreter shutdown no longer fails the Linux/Python 3.11 test run.
 - Python 3.11 with PySide6 6.12.0 on Linux aborted after a few seconds of playback ("deallocating None",
