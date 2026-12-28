@@ -14,8 +14,9 @@ def install_application_filter(app: QtCore.QCoreApplication, event_filter: QtCor
     Python 3.15 (#361). Needs a ``QApplication``.
 
     For the filter, PySide makes a Python object of every receiver and event, and first creates all of its classes that
-    could fit and that nothing has used yet. Python may collect garbage meanwhile, most easily 3.15. If that deletes a window, Qt
-    sends events, the filter runs again inside the first run, and both create the same class: a segmentation fault.
+    could fit and that nothing has used yet. Python may collect garbage meanwhile, most easily 3.15. If that deletes a
+    window, Qt sends events, the filter runs again inside the first run, and both create the same class: a segmentation
+    fault.
     Hence all these classes are created here, without garbage collection. This takes up to 20 ms, which the first event
     would otherwise take, and next to nothing from the second time on."""
     was_on = gc.isenabled()
