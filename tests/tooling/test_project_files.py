@@ -91,3 +91,27 @@ class TestVSCodeLauncher:
 
     def test_the_python_extensions_are_recommended(self):
         assert self._read("extensions.json")["recommendations"] == ["ms-python.python", "ms-python.debugpy"]
+
+
+@pytest.mark.skipif(not (ROOT / "recipe").is_dir(), reason="the sdist does not ship recipe/")
+def test_conda_recipe_asks_for_the_same_versions_as_pyproject():
+    """The recipe has one list for all Python versions, so it needs every limit that pyproject.toml sets on a
+    dependency for any of them (the Python version itself is not compared). Otherwise conda installs a version
+    that the recipe's own ``pip check`` refuses."""
+    import tomllib
+
+    from packaging.requirements import Requirement
+    from packaging.specifiers import SpecifierSet
+
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    wanted: dict[str, SpecifierSet] = {}
+    for requirement in map(Requirement, pyproject["project"]["dependencies"]):
+        name = requirement.name.lower()
+        wanted[name] = wanted.get(name, SpecifierSet()) & requirement.specifier
+
+    recipe = (ROOT / "recipe" / "recipe.yaml").read_text(encoding="utf-8")
+    run = recipe.split("\n  run:\n", 1)[1].split("\ntests:", 1)[0]
+    lines = [line.strip().removeprefix("- ") for line in run.splitlines() if line.strip().startswith("- ")]
+    listed = {name: limits for name, _, limits in (line.partition(" ") for line in lines)}
+    assert set(listed) == {*wanted, "python", "stir"}
+    assert {name: SpecifierSet(listed[name]) for name in wanted} == wanted

@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 import dataclasses
+import io
+import re
 from typing import Any
 
 import numpy as np
@@ -171,6 +173,42 @@ def test_npy_and_npz_roundtrip(tmp_path):
     assert (s.info.min_segment, s.info.max_segment) == (-1, 1) and s.info.num_axial(1) == 4
 
 
+def _saved(save, *args, **arrays) -> bytes:
+    file = io.BytesIO()
+    save(file, *args, **arrays)
+    return file.getvalue()
+
+
+_NPY = _saved(np.save, np.ones((2, 3, 4), np.float32))
+_NPZ = _saved(np.savez, segment_0=np.ones((2, 3, 4), np.float32))
+
+
+@pytest.mark.parametrize(
+    ("name", "content"),
+    [
+        ("page.npy", b"<!DOCTYPE html><html></html>"),
+        ("page.npz", b"<!DOCTYPE html><html></html>"),
+        ("empty.npy", b""),
+        ("empty.npz", b""),
+        ("cut.npy", _NPY[:4]),
+        ("cut.npz", _NPZ[:-30]),
+        ("archive.npy", _NPZ),
+        ("array.npz", _NPY),
+    ],
+)
+def test_a_file_that_is_not_what_its_name_says_is_called_that(tmp_path, name, content):
+    """numpy says "pickled data" for some of these, and how to load it unsafely."""
+    (tmp_path / name).write_bytes(content)
+    with pytest.raises(ValueError, match=rf"^{name} is not a numpy {name[-4:]} file, or it is damaged$"):
+        ArraySource.from_file(tmp_path / name)
+
+
+def test_an_incomplete_array_keeps_numpys_reason(tmp_path):
+    (tmp_path / "a.npy").write_bytes(_NPY[:-20])
+    with pytest.raises(ValueError, match="could only read"):
+        ArraySource.from_file(tmp_path / "a.npy")
+
+
 def test_npz_with_bad_key_and_unknown_suffix(tmp_path):
     np.savez(tmp_path / "c.npz", foo=np.zeros((4, 3, 5)))
     with pytest.raises(ValueError, match="segment_<n>"):
@@ -211,6 +249,50 @@ def test_as_array_npz_with_a_repeated_segment_number_is_refused(tmp_path, segmen
     )
     with pytest.raises(ValueError, match=message):
         ArraySource.from_file(tmp_path / "export.npz")
+
+
+@pytest.mark.parametrize("numbers", [[0, 1, 2], [0, 1, -1, 2], [1, 0, -1]])
+def test_the_segment_numbers_of_an_as_array_npz_say_which_segment_is_which(tmp_path, numbers):
+    counts = [4, 3, 2, 1][: len(numbers)]
+    exported = np.arange(sum(counts) * 6 * 5).reshape(1, sum(counts), 6, 5)  # (tof, sinograms, views, tangential)
+    np.savez(tmp_path / "export.npz", as_array=exported, axial_counts=counts, segment_numbers=numbers)
+    src = ArraySource.from_file(tmp_path / "export.npz")
+    assert list(src.info.segments) == sorted(numbers)
+    start = 0
+    for segment, count in zip(numbers, counts, strict=True):
+        part = exported[0, start : start + count].transpose(1, 0, 2)
+        np.testing.assert_array_equal(src.get_segment(segment, 0), part)
+        start += count
+
+
+def test_an_as_array_npz_without_the_tof_axis_is_one_tof_bin(tmp_path):
+    """As old STIR versions return it."""
+    exported = np.arange(7 * 4 * 5).reshape(7, 4, 5)
+    np.savez(tmp_path / "export.npz", as_array=exported, axial_counts=[3, 2, 2])
+    src = ArraySource.from_file(tmp_path / "export.npz")
+    assert list(src.info.segments) == [-1, 0, 1] and list(src.info.tof_bins) == [0]
+    for segment, part in ((0, exported[:3]), (1, exported[3:5]), (-1, exported[5:])):
+        np.testing.assert_array_equal(src.get_segment(segment, 0), part.transpose(1, 0, 2))
+
+
+def test_an_as_array_npz_with_an_unexpected_key_is_refused(tmp_path):
+    entries: dict[str, Any] = {"as_array": np.zeros((1, 3, 4, 5)), "axial_counts": [3], "segment_number": [0]}
+    np.savez(tmp_path / "export.npz", **entries)
+    with pytest.raises(ValueError, match=r"^unexpected keys \['segment_number'\] in export\.npz$"):
+        ArraySource.from_file(tmp_path / "export.npz")
+
+
+@pytest.mark.parametrize("counts", [[3, 0], [4, -1], [0]])
+def test_an_axial_count_below_1_is_refused(tmp_path, counts):
+    np.savez(tmp_path / "export.npz", as_array=np.zeros((1, 3, 4, 5)), axial_counts=counts)
+    with pytest.raises(ValueError, match="axial counts must be positive, got " + re.escape(str(counts))):
+        ArraySource.from_file(tmp_path / "export.npz")
+
+
+@pytest.mark.parametrize(("count", "first", "last"), [(1, 0, 0), (4, -2, 1), (5, -2, 2)])
+def test_tangential_positions_are_numbered_as_in_stir(count, first, last):
+    info = ArraySource({0: np.zeros((4, 3, count))}).info
+    assert (info.min_tangential, info.max_tangential) == (first, last)
 
 
 # ---- scanner geometry (#54) ---------------------------------------------------------------------------

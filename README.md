@@ -107,7 +107,7 @@ pip install -e .                      # run from this directory
 #    ABI compatible with) the one STIR was built against, or `import stir` will fail.
 python -m venv .venv && . .venv/bin/activate
 pip install -e .                      # numpy, PySide6, pyqtgraph
-export LD_LIBRARY_PATH=<STIR install>/lib:$LD_LIBRARY_PATH   # DYLD_LIBRARY_PATH on macOS; on Windows --stir-path also registers <prefix>/bin and <prefix>/lib
+export LD_LIBRARY_PATH=<STIR install>/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}   # DYLD_LIBRARY_PATH on macOS; on Windows --stir-path also registers <prefix>/bin and <prefix>/lib
 pet-projection-data-visualization file.hs --stir-path <STIR install>/python
 
 # C) no STIR at all: numpy files and the synthetic demo still work
@@ -120,7 +120,7 @@ The viewer accepts three kinds of input:
 
 | Input | Needs `stir`? | Notes |
 |---|---|---|
-| STIR projection data: an Interfile header (`.hs`) or any other file `stir.ProjData.read_from_file` can open | yes | Read lazily, one segment (and TOF bin) at a time. |
+| STIR projection data: an Interfile header (`.hs`) or any other file `stir.ProjData.read_from_file` can open | yes | Read lazily, one segment (and TOF bin) at a time. Exception: STIR loads a GE raw data file (RDF9) into memory completely when it opens, and `--cache-size` does not limit that. |
 | A numpy file (`.npy` / `.npz`) | no | Read lazily too, unless it is compressed or in Fortran order. See [numpy layout](#numpy-layout) below. |
 | The built-in demo (`--demo`) | no | A synthetic TOF phantom, handy to check the install. |
 
@@ -131,7 +131,7 @@ Run these from an environment where the viewer is installed (see [Install](#inst
 ```sh
 pet-projection-data-visualization my_sinogram.hs                    # STIR projection data
 pet-projection-data-visualization -f my_sinogram.hs                 # same, old-tool spelling (or --filename)
-python -m pet_projection_data_visualization my_sinogram.hs          # same, without the console script
+python -P -m pet_projection_data_visualization my_sinogram.hs       # same, without the console script (-P: run no Python files from the current folder)
 pet-projection-data-visualization data.npz                          # numpy arrays
 pet-projection-data-visualization --demo                            # synthetic TOF demo
 pet-projection-data-visualization                                   # empty window: load from the GUI
@@ -150,7 +150,7 @@ If `stir` is a source build that is not on the Python path, tell the viewer wher
 pet-projection-data-visualization my_sinogram.hs --stir-path <STIR install prefix>/python
 # or, once per shell:
 export STIR_PYTHON_PATH=<STIR install prefix>/python
-export DYLD_LIBRARY_PATH=<STIR install prefix>/lib:$DYLD_LIBRARY_PATH   # macOS (LD_LIBRARY_PATH on Linux)
+export DYLD_LIBRARY_PATH=<STIR install prefix>/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}   # macOS (LD_LIBRARY_PATH on Linux)
 ```
 
 The `.hs` header must sit next to its data file (`.s`) as STIR expects; relative paths in the header are
@@ -200,7 +200,8 @@ After saving, the file opens. Some source builds also need `<prefix>/lib` on the
 out whether yours does. If so, a viewer started from the command line restarts itself with that path, after saving and at
 every later start. A viewer opened with `launch()` tells you what to set instead. On Windows, STIR's `bin` and `lib`
 folders are registered with `os.add_dll_directory`. `PET_PDV_CONFIG_DIR` overrides the
-config folder, which also holds the settings remembered between sessions (`viewer.ini`) and the log (`viewer.log`).
+config folder, which also holds the log (`viewer.log`) and the settings remembered between sessions (`viewer.ini`). Only
+on macOS, `viewer.ini` is in `~/.config/PETProjectionDataVisualization/` instead, unless `PET_PDV_CONFIG_DIR` is set.
 
 If `STIR_CONFIG_DIR` does not point at STIR's own tables, the viewer sets it to `share/STIR-<version>/config` of the
 STIR it uses. conda-forge's STIR needs this to read `.hs` files.
@@ -226,6 +227,9 @@ launch("my_sinogram.hs", stir_path="/opt/stir/python", theme="light")
 Import and call `launch` in the main thread. Called from another one, such as a `threading.Thread` started to keep the
 prompt, it raises a `RuntimeError`, because Qt's windows only work in the main thread. To keep the prompt, start the
 viewer from a terminal.
+
+Ctrl-C closes the window and raises a `KeyboardInterrupt`, unless your program handles Ctrl-C itself, as `asyncio.run`
+does. While a file is being read, the window closes after that; press Ctrl-C again to stop sooner.
 
 On Linux without a display, such as over SSH or in a notebook on a server, `launch` raises a `RuntimeError` too.
 
@@ -426,7 +430,7 @@ uv run pytest                         # or: pip install -e ".[test]" && pytest
 | `tests/viewmodel` | every command, notification batching, levels, hover/profile, failure paths, seeded random-command invariants | numpy |
 | `tests/view` | window binding with stubbed Qt (always runs) and with real PySide6 offscreen (if installed), with clicks, drags and keys simulated inside Qt | Qt optional |
 | `tests/tooling` | the project itself: release checks and tag rules, changelog format, licence and SPDX headers, the CI helper scripts (`scripts/`) | numpy (Qt for the smoke test) |
-| `tests/stir_interface/test_real_stir_integration.py` | real bindings on a non-TOF and a TOF file: contract, axis order vs STIR's own accessors, TOF bins and Sum, full stack | `stir`; a non-TOF `.hs` (`STIR_TEST_PROJDATA`); a TOF `.hs` (`STIR_TEST_PROJDATA_TOF`, else written by `scripts/make_tof_projdata.py`) |
+| `tests/stir_interface/test_real_stir_integration.py` | real bindings on a non-TOF and two TOF files: contract, axis order vs STIR's own accessors, TOF bins and Sum, full stack | `stir`; a non-TOF `.hs` (`STIR_TEST_PROJDATA`); a TOF `.hs` (`STIR_TEST_PROJDATA_TOF`, else written by `scripts/make_tof_projdata.py`) |
 
 ## Differences from the old PyQt5/matplotlib tool
 
@@ -455,9 +459,10 @@ accepted). The old tool is still part of STIR as `stir.projdata_visualisation` a
   sinograms or viewgrams under the cursor (one per TOF bin) are always kept, even if they are larger. Sum/Mean/Max and *Global
   range* keep what they read only while there is room. Mean is worked out from Sum, so the two share one result. Peak memory is roughly the cache plus four to six segments'
   worth of working arrays while whole segments are read (measured with STIR 6.5.0 on Linux, on a file with 27 TOF
-  bins; `python scripts/measure_memory.py` measures synthetic data). A single sinogram or viewgram usually needs less than
+  bins; `python scripts/measure_memory.py my_sinogram.hs` measures your file). A single sinogram or viewgram usually needs less than
   one segment, in every reduction. Hovering reads single sinograms or viewgrams, not whole segments.
-* Tested in CI with PySide6 >= 6.6 and pyqtgraph >= 0.13.7 on Linux, macOS and Windows (Python 3.11 to 3.15), and against real STIR from conda-forge (Python 3.11 to 3.14).
+* Needs PySide6 >= 6.6 and pyqtgraph >= 0.13.7. CI does not test those oldest versions: it uses the ones in `uv.lock` on
+  Linux, macOS and Windows (Python 3.11 to 3.15), and those from conda-forge with real STIR (Python 3.11 to 3.14).
 * PySide6 6.12.0 on Linux gives back references to `None`, `True` and `False` that it never took (about 64 per
   repaint of the colour bar, measured on Python 3.11; 6.8.3 to 6.11.3, and 6.12.0 on macOS and Windows, are fine).
   From Python 3.12 those objects are immortal and nothing happens, but on Python 3.11 the viewer aborted after a few

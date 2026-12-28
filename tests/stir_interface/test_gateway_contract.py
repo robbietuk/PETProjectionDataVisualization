@@ -23,7 +23,8 @@ from pet_projection_data_visualization.stir_interface import ProjDataLayout, Sti
 from pet_projection_data_visualization.stir_interface.swig_gateway import SwigStirGateway
 
 
-def check_handle_contract(h: StirProjDataHandle) -> None:
+def check_handle_contract(h: StirProjDataHandle, nans: int = 0) -> None:
+    """``nans``: how many of them every segment and TOF bin holds."""
     assert isinstance(h, StirProjDataHandle)
     assert isinstance(h.name, str) and h.name
     lay = h.layout()
@@ -54,7 +55,7 @@ def check_handle_contract(h: StirProjDataHandle) -> None:
             a = h.read_segment(seg, tof)
             assert a.dtype == np.float32
             assert a.shape == (n_view, hi - lo + 1, n_tang)
-            assert np.isfinite(a).all()
+            assert np.isnan(a).sum() == nans and not np.isinf(a).any()
             np.testing.assert_array_equal(a, h.read_segment(seg, tof))  # repeatable
     with pytest.raises(Exception):  # noqa: B017, PT011 - any failure is fine
         h.read_segment(lay.max_segment + 5, lay.min_tof)
@@ -101,14 +102,14 @@ def _swig_over_shifted_fake_stir():
 
 
 @pytest.mark.parametrize(
-    "make",
+    ("make", "nans"),
     [
-        _fake_handle,
-        _shifted_fake_handle,
-        _swig_over_fake_stir,
-        _swig_over_shifted_fake_stir,
-        _swig_over_fake_stir_with_geometry,
-        _swig_over_fake_stir_indices_only,
+        (_fake_handle, 0),
+        (_shifted_fake_handle, 0),
+        (_swig_over_fake_stir, 1),
+        (_swig_over_shifted_fake_stir, 0),
+        (_swig_over_fake_stir_with_geometry, 1),
+        (_swig_over_fake_stir_indices_only, 1),
     ],
     ids=[
         "fake-handle",
@@ -119,5 +120,5 @@ def _swig_over_shifted_fake_stir():
         "swig-gateway-segment-indices-only",
     ],
 )
-def test_handle_contract(make):
-    check_handle_contract(make())
+def test_handle_contract(make, nans):
+    check_handle_contract(make(), nans)
