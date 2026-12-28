@@ -44,6 +44,9 @@ Linux. It started as a rewrite of STIR's `examples/python/projdata_visualisation
   that does not match its data file. The viewer says when a slice has NaN or infinite values, when large counts are
   rounded, when a file has several data sets, and when a file changed while it was open. STIR's own warnings are in the
   *Info* panel, and details are in a log file, `viewer.log`.
+- **Files from others.** STIR is loaded only from the folder where it is installed. On Windows, the viewer connects only
+  to file servers that you chose: a STIR header that names a file on another computer is refused, unless the header is on
+  that computer too, and so is GE raw data that refers to other files.
 
 **Installing and starting**
 

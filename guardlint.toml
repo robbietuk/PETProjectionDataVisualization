@@ -1,9 +1,9 @@
 # guardlint: its default rules, and this project's own in lint/. Run by pre-commit (see CONTRIBUTING.md, "guardlint").
 # guardlint-baseline.json records the findings from before guardlint was added, so only new ones fail.
 [python-plugins]
-paths = ["lint/rules.py", "lint/mvvm_rules.py", "lint/view_data_rules.py", "lint/viewmodel_rules.py"]
+paths = ["lint/rules.py", "lint/mvvm_rules.py", "lint/view_rules.py", "lint/view_data_rules.py", "lint/viewmodel_rules.py", "lint/colour_rules.py"]
 
-# The MVVM boundary: which layer each rule of the other three files in lint/ is for. guardlint stops with an error if one
+# The MVVM boundary: which layer each rule of the other files in lint/ is for. guardlint stops with an error if one
 # of these folders is renamed, so a rule cannot silently stop checking.
 
 # ---- who may import whom
@@ -54,6 +54,8 @@ only-in = ["src/**"]
 # ---- what each layer does
 [rules."python/no-io-in-view"]
 only-in = ["src/pet_projection_data_visualization/view/**"]
+[rules."python/no-picture-files-in-view"]
+only-in = ["src/pet_projection_data_visualization/view/**"]
 [rules."python/no-numpy-maths-in-view"]
 only-in = ["src/pet_projection_data_visualization/view/**"]
 [rules."python/no-data-maths-in-view"]
@@ -66,9 +68,14 @@ only-in = ["src/pet_projection_data_visualization/view/**"]
 only-in = ["src/pet_projection_data_visualization/model/**"]
 [rules."python/no-io-in-viewmodel"]
 only-in = ["src/pet_projection_data_visualization/viewmodel/**"]
-[rules."python/no-look-in-viewmodel"]
-only-in = ["src/pet_projection_data_visualization/viewmodel/**"]
+[rules."python/no-look-below-view"]
+only-in = ["src/pet_projection_data_visualization/viewmodel/**", "src/pet_projection_data_visualization/model/**"]
+[rules."python/no-fixed-colour"]
+only-in = ["src/**"]
+allow-in = ["src/pet_projection_data_visualization/view/theme.py"]
 [rules."python/no-model-through-viewmodel"]
+only-in = ["src/pet_projection_data_visualization/viewmodel/**"]
+[rules."python/shown-arrays-are-read-only"]
 only-in = ["src/pet_projection_data_visualization/viewmodel/**"]
 [rules."python/no-display-text-in-model"]
 only-in = ["src/pet_projection_data_visualization/model/**"]

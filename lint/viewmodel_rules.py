@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Self
 
 from guardlint import File, file_rule
-from mvvm_names import PKG, LocalValues, is_private
+from mvvm_names import KEEPS_MEMORY, PART_OF_MEMORY, PKG, LocalValues, is_private
 
 _LAYERS = Path(__file__).resolve().parents[1] / "src" / PKG
 _Function = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -280,6 +280,21 @@ def _of_package(classes: frozenset[str]) -> tuple[dict[str, _Type], dict[str, _T
 _CLASSES = _model_classes()
 _VALUES, _FUNCTIONS = _of_package(_CLASSES)
 
+
+def _names_an_array(kind: _Type) -> bool:
+    return any(
+        isinstance(part, (ast.Name, ast.Attribute)) and _last(part) in {"NDArray", "ndarray"}
+        for part in _parts(kind.types.plain(kind.annotation))
+    )
+
+
+# the arrays that an object of the model holds or gives: often its cached data, and not a copy
+_ARRAYS = {
+    name
+    for name, kind in (*_VALUES.items(), *_FUNCTIONS.items())
+    if name.startswith(f"{PKG}.model.") and len(name.split(".")) == 5 and _names_an_array(kind)  # of a class
+}
+
 # what these are called with, they hold: Observed(Mode.A), ChoiceOptions.from_enum(Mode), tuple(x), field(default=Mode.A)
 _KEEPS = re.compile(
     r"([\w.]*\.)?(Observed|ChoiceOptions(\.\w+)?|field|partial|replace|copy|deepcopy|cast"
@@ -476,11 +491,120 @@ class _ModelObjects(LocalValues):
         return keeps and any(map(self.has, (*call.args, *(k.value for k in call.keywords))))
 
 
+class _ModelArrays(LocalValues):
+    """Which expressions of a file are an array of a model object, or share its memory: ``image.data[0]``."""
+
+    def __init__(self, file: File) -> None:
+        self._found = {file.node(use) for use in file.uses if use.certain and use.name in _ARRAYS}
+        self._class_of = dict[ast.AST, ast.ClassDef]()
+        for owner in (node for node in ast.walk(file.tree) if isinstance(node, ast.ClassDef)):
+            self._class_of.update(dict.fromkeys(ast.walk(owner), owner))
+        self._attributes = set[tuple[ast.AST | None, str]]()  # (class, attribute): self._values = image.data
+        super().__init__(file)
+        before = -1
+        while len(self._attributes) > before:
+            before = len(self._attributes)
+            for node in self._class_of:
+                if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
+                    for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
+                        for one in self.given(target, node.value):
+                            if isinstance(one, ast.Attribute) and ast.unparse(one.value) == "self":
+                                self._attributes.add((self._class_of[node], one.attr))
+            self.follow()
+
+    def given(self, target: ast.expr, value: ast.expr) -> list[ast.expr]:
+        """The targets in ``target = value`` that get such an array."""
+        displays = (ast.Tuple, ast.List)
+        if isinstance(target, displays) and isinstance(value, displays) and len(target.elts) == len(value.elts):
+            pairs = zip(target.elts, value.elts, strict=True)
+            return [found for one, its_value in pairs for found in self.given(one, its_value)]
+        if not self.has(value):
+            return []
+        return target.elts if isinstance(target, (ast.Tuple, ast.List)) else [target]
+
+    def has(self, node: ast.AST) -> bool:
+        if node in self._found:
+            return True
+        match node:
+            case ast.Name():
+                return self.is_known(node)
+            case ast.Attribute(value=ast.Name(id="self"), attr=name):
+                return (self._class_of.get(node), name) in self._attributes
+            case ast.Attribute(value=inner, attr="T"):
+                return self.has(inner)
+            case ast.Subscript(value=inner, slice=index):
+                # data[row, column] is a number, and data[data > 0] a copy
+                is_copy = isinstance(index, (ast.Compare, ast.List)) or (
+                    isinstance(index, ast.Tuple) and not any(_is_a_range(part) for part in index.elts)
+                )
+                return not is_copy and self.has(inner)
+            case ast.Starred(value=inner) | ast.NamedExpr(value=inner):
+                return self.has(inner)
+            case ast.IfExp(body=one, orelse=other):
+                return self.has(one) or self.has(other)
+            case ast.BoolOp(op=ast.And(), values=several):
+                return self.has(several[-1])
+            case ast.BoolOp(values=several) | ast.Tuple(elts=several) | ast.List(elts=several):
+                return any(map(self.has, several))
+            case ast.Dict(values=several):
+                return any(map(self.has, several))
+            case ast.GeneratorExp(elt=one) | ast.ListComp(elt=one) | ast.DictComp(value=one):
+                return self.has(one)
+            case ast.Call(func=called, args=given):
+                name = _last(called) if isinstance(called, (ast.Name, ast.Attribute)) else ""
+                if isinstance(called, ast.Attribute) and name == "astype" and self.has(called.value):
+                    return any(k.arg == "copy" and ast.unparse(k.value) == "False" for k in node.keywords)
+                if isinstance(called, ast.Attribute) and name in PART_OF_MEMORY and self.has(called.value):
+                    return True
+                return (name in KEEPS_MEMORY or _KEEPS.fullmatch(ast.unparse(called)) is not None) and any(
+                    map(self.has, given)
+                )
+            case _:
+                return False
+
+
+def _is_a_range(part: ast.expr) -> bool:
+    """``1:3``, or ``...``."""
+    return isinstance(part, ast.Slice) or (isinstance(part, ast.Constant) and part.value is ...)
+
+
+def _says_little(annotation: ast.expr | None, types: _Types) -> bool:
+    """Whether a type leaves open that this is an object of the model: none, ``object``, or a ``tuple`` of anything."""
+    if annotation is None:
+        return True
+    plain = types.plain(annotation)
+    if isinstance(plain, (ast.Name, ast.Attribute)) and _last(plain) in _CONTAINERS:
+        return True
+    return any(isinstance(p, (ast.Name, ast.Attribute)) and _last(p) in {"object", "Any"} for p in _parts(plain))
+
+
+_CONTAINERS = _TABLES | {
+    "Generator",
+    "Iterable",
+    "Iterator",
+    "Sequence",
+    "frozenset",
+    "list",
+    "set",
+    "tuple",
+}
+
+
+def _given_back(function: ast.AST) -> Iterator[ast.expr]:
+    """What a function returns or yields, without the functions inside it."""
+    for node in ast.iter_child_nodes(function):
+        if isinstance(node, (*_Function, ast.ClassDef, ast.Lambda)):
+            continue
+        if isinstance(node, (ast.Return, ast.Yield, ast.YieldFrom)) and node.value is not None:
+            yield node.value
+        yield from _given_back(node)
+
+
 @file_rule(
     uses=sorted(_VALUES.keys() | _FUNCTIONS.keys()),
     unknown=False,
     help="Return a display dataclass, a plain value or text (as `DisplayImage` and `AxisRow`), and make this "
-    "one private. A test can look at those too.",
+    "one private. A test can look at those too. An array needs a copy, or `read_only` (viewmodel/read_only.py).",
     bad=[
         f"from {PKG}.model import Selection\nclass V:\n    @property\n    def selection(self) -> Selection: ...",
         f"from {PKG}.model import SliceImage\nclass V:\n    image: Observed[SliceImage | None] = Observed(None)",
@@ -578,6 +702,44 @@ class _ModelObjects(LocalValues):
         f"from {PKG}.model import Selection\ncurrent: Selection | None = None",
         f"from {PKG}.model import Selection\nselection: Observed[Selection | None] = Observed(None)",
         f"from {PKG}.model import Selection\nCURRENT = cast('Selection', load())",
+        *(
+            f"from {PKG}.model import Selection\nfrom typing import Any\nclass V:\n    _sel: Selection\n    def current(self){end}"
+            for end in (
+                " -> object:\n        return self._sel",
+                ":\n        return self._sel",
+                " -> Any:\n        sel = self._sel\n        return sel",
+                " -> tuple[object, ...]:\n        return (self._sel,)",
+                " -> tuple:\n        return 'a', self._sel",
+                " -> object | None:\n        if self._sel is None:\n            return None\n        return self._sel",
+                " -> Iterator[object]:\n        yield self._sel",
+                ":\n        yield from [self._sel]",
+            )
+        ),
+        f"from {PKG}.model import Selection\ndef first(all: list[Selection]) -> object:\n    return all[0]",
+        (
+            f"from {PKG}.model import Selection\nclass V:\n    _sel: Selection\n    @property\n"
+            "    def current(self) -> 'object':\n        return self._sel"
+        ),
+        *(
+            f"import numpy as np\nfrom {PKG}.model import ProjDataset, Selection\nclass V:\n"
+            f"    def show(self, data: ProjDataset, sel: Selection):\n        {line}"
+            for line in (
+                "self.values = data.slice(sel).data",
+                "image = data.slice(sel)\n        self.values = image.data[1:, 0]",
+                "self.values = np.asarray(data.slice(sel).data).T",
+                "self.name, self.values = 'a', data.slice(sel).data.reshape(-1)",
+                "self._values = data.slice(sel).data\n    def later(self):\n        self.values = self._values",
+                "self.values = (data.slice(sel).data, 1)",
+                "return data.slice(sel).data[0]",
+                "self.values = data.slice(sel).data.astype(np.float32, copy=False)",
+                "self.values = np.flipud(data.slice(sel).data)",
+                "self.tables['a'] = data.slice(sel).data",
+            )
+        ),
+        (
+            f"import numpy as np\nfrom {PKG}.model import SliceImage\n"
+            "def values(image: SliceImage) -> np.ndarray:\n    return image.data"
+        ),
     ],
     good=[
         (
@@ -651,12 +813,32 @@ class _ModelObjects(LocalValues):
             "class V:\n    def show(self, limit: int):\n        counts = {'a': 1}\n"
             "        counts = {max(counts): limit}\n        self.counts = list(counts)"
         ),
+        (
+            f"from {PKG}.model import Selection\nclass V:\n    _sel: Selection\n    def _current(self):\n        return self._sel\n"
+            "    def view(self) -> object:\n        return self._sel.view\n    def title(self):\n        return describe(self._sel)\n"
+            "    def later(self) -> object:\n        def inner():\n            return self._sel\n        return str(inner())"
+        ),
+        *(
+            f"import numpy as np\nfrom {PKG}.model import ProjDataset, Selection\nclass V:\n"
+            f"    def show(self, data: ProjDataset, sel: Selection):\n        {line}"
+            for line in (
+                "self._values = data.slice(sel).data",
+                "self.values = data.slice(sel).data.copy()",
+                "values = data.slice(sel).data\n        values = values.copy()\n        self.values = values",
+                "self.values = read_only(data.slice(sel).data)",
+                "self.image = DisplayImage(data.slice(sel).data, 'title')",
+                "self.highest = float(data.slice(sel).data.max())",
+                "self.first, self.shape = data.slice(sel).data[0, 0], data.slice(sel).data.shape",
+                "self.values = data.slice(sel).data * 2",
+            )
+        ),
     ],
 )
 def no_model_through_viewmodel(file: File) -> Iterator[tuple[ast.stmt, str]]:
     """Bans a view model that gives the view an object of the model, or a function that takes one."""
     types = _Types(file.tree, _CLASSES)
     objects = _ModelObjects(file, types)
+    arrays = _ModelArrays(file)
     found = dict[tuple[int, str], tuple[ast.stmt, str]]()  # one finding for each name, with the first message
 
     def add(where: ast.stmt, name: str, what: str, how: str = "gives the view") -> None:
@@ -669,6 +851,12 @@ def no_model_through_viewmodel(file: File) -> Iterator[tuple[ast.stmt, str]]:
         for argument in (a for a in ast.walk(function.args) if isinstance(a, ast.arg)):
             for kind in types.given_to_callback(argument.annotation):
                 add(function, name.removesuffix(".__init__"), f"a `{kind}`", f"calls `{argument.arg}` with")
+        values = list(_given_back(function))
+        if _says_little(function.returns, types) and any(map(objects.has, values)):
+            add(function, name, "an object")
+        is_number = function.returns is not None and ast.unparse(function.returns) in {"bool", "float", "int", "str"}
+        if not is_number and any(map(arrays.has, values)):
+            add(function, name, "an array")
 
     def add_values(body: list[ast.stmt], owner: str) -> None:
         """OPTIONS = ChoiceOptions.from_enum(Mode), or mode = Observed(Mode.A)."""
@@ -682,9 +870,10 @@ def no_model_through_viewmodel(file: File) -> Iterator[tuple[ast.stmt, str]]:
                 given = objects.given(target, node.value)
                 if is_call and isinstance(node, ast.Assign) and types.in_type(node.value):
                     given = [target]  # there is no annotation, so take it that the call keeps what it is given
-                for one in given:
-                    if isinstance(one, ast.Name):
-                        add(node, f"{owner}{one.id}", "an object")
+                for what, its_targets in (("an object", given), ("an array", arrays.given(target, node.value))):
+                    for one in its_targets:
+                        if isinstance(one, ast.Name):
+                            add(node, f"{owner}{one.id}", what)
 
     for node in file.tree.body:
         if isinstance(node, _Function):
@@ -711,7 +900,82 @@ def no_model_through_viewmodel(file: File) -> Iterator[tuple[ast.stmt, str]]:
             for node in ast.walk(method):
                 if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
                     for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
-                        for one in objects.given(target, node.value):
-                            if isinstance(one, ast.Attribute):
-                                add(node, f"{owner.name}.{ast.unparse(one).removeprefix('self.')}", "an object")
+                        for what, holds in (("an object", objects), ("an array", arrays)):
+                            for one in holds.given(target, node.value):
+                                kept = one.value if isinstance(one, ast.Subscript) else one  # self.rows[name] = ...
+                                if isinstance(kept, ast.Attribute):
+                                    add(node, f"{owner.name}.{ast.unparse(kept).removeprefix('self.')}", what)
     yield from found.values()
+
+
+def _array_aliases() -> frozenset[str]:
+    """The names that the package gives to types of arrays, such as ``Points``. Another file can import them."""
+    names = {"NDArray", "ndarray"}
+    for tree in (*_trees("model").values(), *_trees("viewmodel").values()):
+        for node in tree.body:
+            if isinstance(node, ast.Assign) and re.match(r"([\w.]*\.)?(NDArray|ndarray)\b", ast.unparse(node.value)):
+                names.update(target.id for target in node.targets if isinstance(target, ast.Name))
+    return frozenset(names)
+
+
+_ARRAY_NAMES = _array_aliases()
+
+
+def _array_fields(owner: ast.ClassDef, types: _Types) -> Iterator[ast.AnnAssign]:
+    """The public fields of a class that are arrays, or a tuple or a list of them."""
+    for field in owner.body:
+        if isinstance(field, ast.AnnAssign) and not ast.unparse(field.target).startswith("_"):
+            parts = {types.plain(part) for part in _parts(field.annotation) if isinstance(part, ast.expr)}
+            names = {_last(n) for p in parts for n in _parts(p) if isinstance(n, (ast.Name, ast.Attribute))}
+            if names & _ARRAY_NAMES and not names & {"Callable", "ClassVar"}:
+                yield field
+
+
+@file_rule(
+    help="Make it a frozen dataclass (a named tuple can't do this) and give it a `__post_init__` with `make_read_only(self, data=self.data)` (viewmodel/read_only.py). The array may be "
+    "the data set's own, and the view could change it.",
+    bad=[
+        "@dataclass(frozen=True)\nclass Shown:\n    data: np.ndarray",
+        "Points = npt.NDArray[np.float64]\n@dataclass\nclass Shown:\n    points: tuple[Points, ...] = ()",
+        "class Shown(NamedTuple):\n    data: npt.NDArray[np.float32] | None",
+        "class Shown(NamedTuple):\n    data: np.ndarray\n    def __post_init__(self):\n        make_read_only(self, data=self.data)",
+        "from .scanner_scene import Points\n@dataclass(frozen=True)\nclass Shown:\n    p: Points",
+        (
+            "@dataclass(frozen=True)\nclass Shown:\n    data: np.ndarray\n    def __post_init__(self):\n"
+            "        object.__setattr__(self, 'data', self.data)"
+        ),
+        (
+            "@dataclasses.dataclass(frozen=True)\nclass Shown:\n    data: 'np.ndarray'\n    lit: np.ndarray\n"
+            "    def __post_init__(self):\n        make_read_only(self, lit=self.lit)"
+        ),
+    ],
+    good=[
+        (
+            "@dataclass(frozen=True)\nclass Shown:\n    data: np.ndarray\n    fills: tuple[np.ndarray, ...]\n    name: str\n"
+            "    def __post_init__(self):\n        make_read_only(self, data=self.data)\n"
+            "        object.__setattr__(self, 'fills', tuple(map(read_only, self.fills)))"
+        ),
+        "@dataclass\nclass Shown:\n    make: Callable[[np.ndarray], float]\n    TABLE: ClassVar[np.ndarray] = X",
+        "@dataclass\nclass _Rendered:\n    data: np.ndarray",
+        "@dataclass\nclass Shown:\n    x: tuple[float, ...]\n    _data: np.ndarray",
+        "class Shown:\n    def of(self, data: np.ndarray) -> np.ndarray: ...",
+    ],
+)
+def shown_arrays_are_read_only(file: File) -> Iterator[tuple[ast.stmt, str]]:
+    """Bans a public dataclass or named tuple of a view model with an array that the view could write to."""
+    types = _Types(file.tree, _CLASSES)
+    for owner in (node for node in ast.walk(file.tree) if isinstance(node, ast.ClassDef)):
+        is_data = any(re.match(r"([\w.]*\.)?dataclass\b", ast.unparse(d)) for d in owner.decorator_list)
+        is_tuple = "NamedTuple" in _bases(owner)  # which never runs a `__post_init__`
+        if owner.name.startswith("_") or not (is_data or is_tuple):
+            continue
+        made = [n for m in owner.body if isinstance(m, _Function) and m.name == "__post_init__" for n in ast.walk(m)]
+        protected = set[object]()
+        for call in (node for node in made if isinstance(node, ast.Call) and not is_tuple):
+            if _last(call.func) == "make_read_only":
+                protected |= {k.arg for k in call.keywords}
+            elif _last(call.func) == "__setattr__" and any("read_only" in ast.unparse(a) for a in call.args):
+                protected |= {a.value for a in call.args if isinstance(a, ast.Constant)}
+        for field in _array_fields(owner, types):
+            if (name := ast.unparse(field.target)) not in protected:
+                yield field, f"the view could change the array `{owner.name}.{name}`"

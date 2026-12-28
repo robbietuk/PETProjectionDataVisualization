@@ -78,7 +78,8 @@ Only these two files in `.vscode/` are tracked; others, such as `settings.json`,
 ## Linting
 
 [pre-commit](https://pre-commit.com) runs every check on the code, on `git commit` and in CI: whitespace, YAML
-and TOML, [Ruff](https://docs.astral.sh/ruff/) (lint and format), Pyrefly (types) and guardlint (this project's own rules). The last two
+and TOML, [Ruff](https://docs.astral.sh/ruff/) (lint and format), Pyrefly (types), [zizmor](https://docs.zizmor.sh)
+(security of the workflows, settings in `.github/zizmor.yml`) and guardlint (this project's own rules). Pyrefly and guardlint
 have their own sections below.
 
 ```sh
@@ -165,8 +166,9 @@ fixture returns, so it checks nothing that is done with a parameter that has no 
 [guardlint](https://github.com/robbietuk/guardlint) checks what Ruff and Pyrefly can't, such as an `except` that
 hides an error, or a suppression with no reason. It runs as a pre-commit hook with its default rules and this project's
 own, which are in `lint/`: `rules.py`; `mvvm_rules.py` for the boundary between model, view model and view;
-`viewmodel_rules.py`, which keeps objects of the model from the view; and `view_data_rules.py`, which keeps calculations
-and number formats out of the view. The settings are in `guardlint.toml`.
+`viewmodel_rules.py`, which keeps objects and arrays of the model from the view; `view_rules.py`, which keeps picture files
+and changes to the view model's objects out of the view; `view_data_rules.py`, which keeps calculations and number formats
+out of it; and `colour_rules.py`, which finds colours outside `view/theme.py`. The settings are in `guardlint.toml`.
 
 ```sh
 pre-commit run guardlint --all-files                # the check, and each rule on its own examples
@@ -188,6 +190,11 @@ guardlint baseline                                  # take fixed findings out of
   `guardlint.toml`.
 - `no-data-maths-in-view` follows a view model's values through types, local variables and loops, not through an
   attribute of a widget or a call of another function. A calculation that it misses still belongs in the view model.
+- A rule that lists what is forbidden says nothing about what nobody thought of. List what is allowed where you can, and
+  otherwise try many ways to write each violation, as `_WAYS_TO_HOLD` in `lint/view_rules.py` does, not only the reported one.
+- `view-calls-commands` does not follow an array through an attribute of a widget or a call of another function, unless its
+  type is known. So the arrays of what the view gets are read-only: `shown-arrays-are-read-only` asks for
+  `make_read_only` (`viewmodel/read_only.py`) in each public dataclass that has one.
 - A review comment that keeps coming back can become a rule in `lint/rules.py`, with a bad and a good example.
 
 ## Pull requests
@@ -208,8 +215,9 @@ All changes go to `main` through pull requests. Nothing is pushed to `main` dire
 
 ## Agents
 
-Claude agents triage issues, implement what the maintainer approves with `/approve`, review every pull
-request and fix the findings. They never merge. How it works, the commands and the one-time setup are in
+Claude agents triage issues, implement what the maintainer approves with `/approve`, review the
+maintainer's pull requests and fix the findings. Only the maintainer starts one on other people's issues and pull
+requests. They never merge. How it works, the commands and the one-time setup are in
 [docs/AGENT_WORKFLOW.md](docs/AGENT_WORKFLOW.md); the rules agents follow are in [CLAUDE.md](CLAUDE.md).
 
 ## Versioning
@@ -259,7 +267,7 @@ The tests then fail, on the pull request if they ran after the release and other
 warns. On a pull request, first merge `main` into the branch. Then move the line to `## [Unreleased]`; it goes into the
 next release. A pre-release with a section of its own keeps it too.
 
-For a pre-release, tag a commit on `main` by hand: `v2026.12.0rc1`, `b1` or `a1`, with no dash or dot before the
+For a pre-release, the repository owner tags a commit on `main` by hand: `v2026.12.0rc1`, `b1` or `a1`, with no dash or dot before the
 suffix (the same rule is in `pyproject.toml` and `scripts/release_notes.py`). It goes through the same steps, is
 marked as a pre-release on GitHub, and takes its notes from `## [2026.12.0rc1]` if present, otherwise from `## [Unreleased]`.
 

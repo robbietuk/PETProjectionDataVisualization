@@ -1,6 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """The projection data pane's view model on its own: no window view model, no Qt (#36, phase 1)."""
 
+import dataclasses
+import inspect
+from collections.abc import Iterator, Mapping
+
 import numpy as np
 import pytest
 
@@ -135,6 +139,40 @@ def test_the_view_cannot_write_into_the_data_set(image_type: ImageType, log_disp
     data = need(pane.image).data
     with pytest.raises(ValueError, match="read-only"):
         data[0, 0] = 0
+
+
+def _arrays(value: object, where: str) -> Iterator[tuple[str, np.ndarray]]:
+    """Every array that can be reached from ``value``, with the way to it."""
+    if isinstance(value, np.ndarray):
+        yield where, value
+    elif dataclasses.is_dataclass(value) and not isinstance(value, type):
+        fields = {field.name for field in dataclasses.fields(value)}
+        for name, one in inspect.getmembers(value):
+            if name in fields:
+                yield from _arrays(one, f"{where}.{name}")
+    elif isinstance(value, Mapping):
+        for key, one in value.items():
+            yield from _arrays(one, f"{where}[{key!r}]")
+    elif isinstance(value, (tuple, list, set, frozenset)):
+        for index, one in enumerate(value):
+            yield from _arrays(one, f"{where}[{index}]")
+
+
+@pytest.mark.parametrize("segment", [0, 1])
+@pytest.mark.parametrize("image_type", list(ImageType))
+def test_the_view_can_change_no_array_that_it_is_given(image_type: ImageType, segment: int):
+    """Also not one of a property that is added later, or deep inside the shapes of the 3D view."""
+    pane = ProjectionPaneViewModel()
+    pane.show_dataset(ProjDataset(small_demo()))
+    pane.set_slice_mode(image_type)
+    pane.set_value("segment", segment)
+    pane.hover_at(3.0, 2.0)
+    shown = {name: value for name, value in inspect.getmembers(pane) if not name.startswith("_")}
+    arrays = [found for name, value in shown.items() for found in _arrays(value, name)]
+    assert {"image.data", "scanner_scene.lit", "scanner_scene.lines[0].points", "scanner_boxes.inner"} <= {
+        where for where, _ in arrays
+    }
+    assert [where for where, array in arrays if array.flags.writeable] == []
 
 
 def test_an_image_knows_its_far_edges_and_where_a_point_lies_on_it():

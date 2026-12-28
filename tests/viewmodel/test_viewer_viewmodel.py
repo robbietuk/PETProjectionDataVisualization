@@ -2,9 +2,10 @@
 import numpy as np
 import pytest
 
-from fakes import CountingSource, non_tof_source, shifted_tof_source, small_demo
+from fakes import CountingSource, FakeGateway, non_tof_source, shifted_tof_source, small_demo
 from helpers import as_is, lock_global_range, need
 from pet_projection_data_visualization.model import ProjDataset, TofMode
+from pet_projection_data_visualization.stir_interface import open_stir_source
 from pet_projection_data_visualization.viewmodel import COLORMAPS, ImageType, LevelMode, TofDisplay, ViewerViewModel
 from pet_projection_data_visualization.viewmodel.pane_viewmodel import MAX_FPS, MIN_FPS
 
@@ -720,3 +721,20 @@ def test_a_newer_status_stays_when_the_tof_profile_is_read(monkeypatch):
     vm = _vm_whose_tof_profile_failed(monkeypatch)
     vm.pane.click_at(1, 5)
     assert vm.error is None and vm.status.startswith("Profiles frozen")
+
+
+def test_a_stir_file_in_a_long_folder_is_headed_with_its_name():
+    vm = ViewerViewModel(source_factory=lambda obj: open_stir_source(obj, gateway=FakeGateway()))
+    folder = "/archive/" + "reconstruction/" * 8
+    for name in ("scan_a.hs", "scan_b.hs"):
+        path = folder + name
+        assert vm.load(path)
+        assert vm.pane.title == vm.source_label == name and vm.window_title.endswith(f" - {name}")
+        assert vm.pane.title_path == path and f"Source:      {path}\n" in vm.pane.info_text
+    assert vm.load(object()) and vm.pane.title == "wrapped" and vm.pane.title_path == ""
+
+
+def test_the_path_follows_when_a_file_of_the_same_name_is_opened():
+    vm = ViewerViewModel(source_factory=lambda obj: open_stir_source(obj, gateway=FakeGateway()))
+    assert vm.load("/patient_1/scan.hs") and vm.load("/patient_2/scan.hs")
+    assert vm.pane.title == "scan.hs" and vm.pane.title_path == "/patient_2/scan.hs"

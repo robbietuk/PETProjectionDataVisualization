@@ -1,5 +1,5 @@
 # Same generic hooks as STIR's .pre-commit-config.yaml, plus ruff, Pyrefly type checks (strict for the package,
-# with the default checks for the tests) and guardlint.
+# with the default checks for the tests), zizmor and guardlint.
 # Run locally with:  pip install pre-commit && pre-commit run --all-files
 repos:
 - repo: https://github.com/pre-commit/pre-commit-hooks
@@ -36,6 +36,11 @@ repos:
     types_or: [python, pyi, toml]
     args: [--config, tests/pyrefly.toml]
     additional_dependencies: *pyrefly-deps
+- repo: https://github.com/zizmorcore/zizmor-pre-commit
+  rev: v1.33.1  # the zizmor version; settings are in .github/zizmor.yml
+  hooks:
+  - id: zizmor  # security of the workflows in .github/
+    args: [--no-progress, --offline]
 - repo: https://github.com/robbietuk/guardlint-pre-commit
   rev: v0.3.0  # the guardlint version; settings are in guardlint.toml, this project's own rules in lint/
   hooks:

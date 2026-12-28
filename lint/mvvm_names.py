@@ -7,10 +7,41 @@ from abc import ABC, abstractmethod
 from collections.abc import Iterator, Set
 from pathlib import Path
 
-from guardlint import File
+from guardlint import File, Use
 
 PKG = "pet_projection_data_visualization"
 VM = f"from {PKG}.viewmodel import ViewerViewModel\n"  # for the examples
+
+
+# what these give shares its memory with the array that they get
+KEEPS_MEMORY = frozenset(
+    [
+        "asanyarray",
+        "asarray",
+        "ascontiguousarray",
+        "asfortranarray",
+        "atleast_1d",
+        "atleast_2d",
+        "atleast_3d",
+        "broadcast_to",
+        "cast",
+        "expand_dims",
+        "flip",
+        "fliplr",
+        "flipud",
+        "memoryview",
+        "moveaxis",
+        "ravel",
+        "reshape",
+        "rot90",
+        "squeeze",
+        "swapaxes",
+        "transpose",
+    ]
+)
+PART_OF_MEMORY = frozenset(
+    ["diagonal", "get", "items", "ravel", "reshape", "squeeze", "swapaxes", "transpose", "values", "view"]
+)
 
 
 def is_private(name: str) -> bool:
@@ -79,6 +110,25 @@ def names_below(file: File, package: str) -> Iterator[tuple[ast.expr, str]]:
             and (name := f"{names[root]}.{rest}".strip("."))
         ):
             yield node, name
+
+
+def only_names_a_type(file: File, use: Use) -> bool:
+    """Whether a use is an import, or in an annotation: a view may be given a ``QSettings``."""
+    inside = file.node(use)
+    for around in (inside, *file.parents(inside)):
+        if isinstance(around, (ast.alias, ast.ImportFrom, ast.arg)):
+            return True
+        if isinstance(around, ast.AnnAssign) and inside is around.annotation:
+            return True
+        if isinstance(around, (ast.FunctionDef, ast.AsyncFunctionDef)) and inside is around.returns:
+            return True
+        inside = around
+    return False
+
+
+def docstrings(tree: ast.Module) -> set[ast.AST]:
+    """The strings that stand alone, which is what documents a module, class, function or attribute."""
+    return {n.value for n in ast.walk(tree) if isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant)}
 
 
 def _names_a_view_model(annotation: ast.AST | None) -> bool:

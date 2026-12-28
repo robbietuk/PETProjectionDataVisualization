@@ -1,0 +1,576 @@
+=== agent-implement.yml
+name: agent implement
+on:
+  issue_comment:
+    types: [created]
+  issues:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: Issue number to implement
+        required: true
+        type: number
+      notes:
+        description: Extra instructions for the agent (optional)
+        required: false
+        type: string
+        default: ""
+permissions:
+  contents: read
+jobs:
+  implement:
+    name: "agent: implement"
+    if: >-
+      github.actor == github.repository_owner && github.triggering_actor == github.repository_owner &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'issues' && github.event.label.name == 'agent:approved' &&
+        github.event.issue.state == 'open') ||
+      (github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
+        github.event.issue.state == 'open' && startsWith(github.event.comment.body, '/approve')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    concurrency:
+      group: agent-implement-${{ github.event.issue.number || inputs.issue }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+      actions: read
+      checks: read
+      id-token: write
+    env:
+      ISSUE: ${{ github.event.issue.number || inputs.issue }}
+      BRANCH: agent/issue-${{ github.event.issue.number || inputs.issue }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - name: Mark the issue as in progress
+        run: ...
+      - uses: actions/checkout
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Create or reuse the agent branch
+        run: ...
+      - name: Prepare the task for the agent
+        uses: actions/github-script
+        env:
+          NOTES: ${{ github.event.comment.body || inputs.notes }}
+        with:
+          script: ...
+      - uses: actions/setup-python
+        with:
+          python-version: "3.12"
+      - name: Install the project, the Qt libraries and pre-commit
+        run: ...
+      - name: Take the agent configuration from the default branch
+        env:
+          BASE_REF: ${{ github.event.repository.default_branch }}
+        run: ...
+      - name: Implement with Claude
+        id: claude
+        uses: anthropics/claude-code-action
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          additional_permissions: |
+            actions: read
+            checks: read
+          prompt: ...
+          claude_args: |
+            --permission-mode acceptEdits
+            --allowedTools "Read,Edit(./**),Glob,Grep,LS,TodoWrite,Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git add:*),Bash(git rm:*),Bash(git mv:*),Bash(git commit:*),Bash(git restore:*),Bash(git fetch:*),Bash(git merge:*),Bash(git push -u origin HEAD:${{ env.BRANCH }}),Bash(git push origin HEAD:${{ env.BRANCH }}),Bash(python:*),Bash(python3:*),Bash(pip:*),Bash(pytest:*),Bash(pre-commit:*),Bash(ruff:*),Bash(ls:*),Bash(cat:*),Bash(mkdir:*),Bash(gh issue comment:*),Bash(gh pr create:*),Bash(gh pr edit:*),Bash(gh pr list:*),Bash(gh pr diff:*),Bash(gh pr checks:*),Bash(gh run view:*)"
+            --disallowedTools "Bash(gh pr merge:*),Bash(gh api:*)"
+      - name: Report the outcome on the issue
+        if: always()
+        uses: actions/github-script
+        env:
+          OUT: ${{ steps.claude.outputs.structured_output }}
+        with:
+          script: ...
+
+=== agent-pr.yml
+name: agent review
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_run:
+    workflows: [app, build, pre-commit, real STIR, tests]
+    types: [completed]
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number
+        required: true
+        type: number
+      mode:
+        description: review, or fix the findings of the latest review
+        required: true
+        type: choice
+        options: [review, fix]
+        default: review
+      notes:
+        description: Extra instructions for the agent (optional)
+        required: false
+        type: string
+        default: ""
+permissions:
+  contents: read
+jobs:
+  context:
+    name: "agent: context"
+    if: >-
+      (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        github.actor != 'dependabot[bot]') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.conclusion != 'action_required') ||
+      (github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner &&
+        github.triggering_actor == github.repository_owner) ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+        github.event.issue.state == 'open' &&
+        (startsWith(github.event.comment.body, '/review') || startsWith(github.event.comment.body, '/fix')) &&
+        github.event.comment.user.login == github.repository_owner &&
+        github.triggering_actor == github.repository_owner)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+      actions: read
+      statuses: write
+    outputs:
+      pr: ${{ steps.pr.outputs.pr }}
+      head_sha: ${{ steps.pr.outputs.head_sha }}
+      head_ref: ${{ steps.pr.outputs.head_ref }}
+      base_ref: ${{ steps.pr.outputs.base_ref }}
+      own: ${{ steps.pr.outputs.own }}
+      autofix: ${{ steps.pr.outputs.autofix }}
+      mode: ${{ steps.pr.outputs.mode }}
+      notes: ${{ steps.pr.outputs.notes }}
+    steps:
+      - name: Resolve the pull request
+        id: pr
+        uses: actions/github-script
+        env:
+          INPUT_PR: ${{ inputs.pr }}
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_NOTES: ${{ inputs.notes }}
+        with:
+          retries: 3
+          script: ...
+  review:
+    name: "agent: review"
+    needs: context
+    if: needs.context.outputs.mode == 'review'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    concurrency:
+      group: agent-review-${{ needs.context.outputs.pr }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+      statuses: write
+      checks: read
+      actions: read
+      id-token: write
+    outputs:
+      verdict: ${{ steps.publish.outputs.verdict }}
+    env:
+      PR: ${{ needs.context.outputs.pr }}
+      HEAD_SHA: ${{ needs.context.outputs.head_sha }}
+      OWN: ${{ needs.context.outputs.own }}
+      AUTOFIX: ${{ needs.context.outputs.autofix }}
+    steps:
+      - name: Wait for the other workflows on this commit
+        id: ci
+        uses: actions/github-script
+        with:
+          script: ...
+      - name: Check out the pull request
+        if: env.OWN == 'true'
+        uses: actions/checkout
+        with:
+          ref: ${{ env.HEAD_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Take the agent configuration from the default branch
+        if: env.OWN == 'true'
+        env:
+          BASE_REF: ${{ github.event.repository.default_branch }}
+        run: ...
+      - name: Check out the base branch (someone else's pull request)
+        if: env.OWN != 'true'
+        uses: actions/checkout
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch the pull request's files (read only)
+        if: env.OWN != 'true'
+        run: ...
+      - name: Write the change and the failed CI logs to files
+        env:
+          BASE_REF: ${{ needs.context.outputs.base_ref }}
+          CI_SUMMARY: ${{ steps.ci.outputs.summary }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: ...
+      - name: Prepare the pull request for the agent
+        uses: actions/github-script
+        with:
+          script: ...
+      - name: Review with Claude
+        id: claude
+        uses: anthropics/claude-code-action
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          allowed_bots: claude
+          allow_fork_prs: "true"
+          prompt: ...
+          claude_args: |
+            ${{ env.OWN != 'true' && format('--add-dir {0}/pr-head', runner.temp) || '' }}
+            --permission-mode dontAsk
+            --tools "Read,Glob,Grep"
+            --allowedTools "Read(./**)${{ env.OWN != 'true' && format(',Read(/{0}/pr-head/**)', runner.temp) || '' }}"
+            --disallowedTools "Read(./.git/**),Read(//proc/**),Read(//sys/**)"
+      - name: Publish the verdict
+        id: publish
+        uses: actions/github-script
+        env:
+          OUT: ${{ steps.claude.outputs.structured_output }}
+          CLAUDE_OUTCOME: ${{ steps.claude.outcome }}
+          CI_OK: ${{ steps.ci.outputs.ok }}
+          CI_SUMMARY: ${{ steps.ci.outputs.summary }}
+          MAX_ROUNDS: ${{ vars.AGENT_MAX_FIX_ROUNDS || '3' }}
+        with:
+          script: ...
+      - name: Mark the review as errored
+        if: failure() || cancelled()
+        uses: actions/github-script
+        with:
+          script: ...
+  fix:
+    name: "agent: fix"
+    needs: [context, review]
+    if: >-
+      !cancelled() && needs.context.result == 'success' && needs.context.outputs.own == 'true' &&
+      (needs.context.outputs.mode == 'fix' ||
+        (needs.review.result == 'success' && needs.review.outputs.verdict == 'request_changes' &&
+          needs.context.outputs.autofix == 'true'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    concurrency:
+      group: agent-fix-${{ needs.context.outputs.pr }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+      checks: read
+      actions: read
+      id-token: write
+    outputs:
+      go: ${{ steps.round.outputs.go }}
+      rounds: ${{ steps.round.outputs.rounds }}
+      before: ${{ steps.before.outputs.sha }}
+    env:
+      PR: ${{ needs.context.outputs.pr }}
+      HEAD_REF: ${{ needs.context.outputs.head_ref }}
+      MODE: ${{ needs.context.outputs.mode }}
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - name: Count the fix rounds
+        id: round
+        uses: actions/github-script
+        env:
+          MAX_ROUNDS: ${{ vars.AGENT_MAX_FIX_ROUNDS || '3' }}
+        with:
+          script: ...
+      - uses: actions/checkout
+        if: steps.round.outputs.go == 'true'
+        with:
+          ref: ${{ env.HEAD_REF }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Note the commit before the fix
+        id: before
+        if: steps.round.outputs.go == 'true'
+        run: ...
+      - name: Prepare the review for the agent
+        if: steps.round.outputs.go == 'true'
+        uses: actions/github-script
+        with:
+          script: ...
+      - uses: actions/setup-python
+        if: steps.round.outputs.go == 'true'
+        with:
+          python-version: "3.12"
+      - name: Install the project, the Qt libraries and pre-commit
+        if: steps.round.outputs.go == 'true'
+        run: ...
+      - name: Take the agent configuration from the default branch
+        if: steps.round.outputs.go == 'true'
+        env:
+          BASE_REF: ${{ github.event.repository.default_branch }}
+        run: ...
+      - name: Fix with Claude
+        id: claude
+        if: steps.round.outputs.go == 'true'
+        uses: anthropics/claude-code-action
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          allowed_bots: claude
+          additional_permissions: |
+            actions: read
+            checks: read
+          prompt: ...
+          claude_args: |
+            --permission-mode acceptEdits
+            --allowedTools "Read,Edit(./**),Glob,Grep,LS,TodoWrite,Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git add:*),Bash(git rm:*),Bash(git mv:*),Bash(git commit:*),Bash(git restore:*),Bash(git fetch:*),Bash(git merge:*),Bash(git push origin HEAD:${{ env.HEAD_REF }}),Bash(python:*),Bash(python3:*),Bash(pip:*),Bash(pytest:*),Bash(pre-commit:*),Bash(ruff:*),Bash(ls:*),Bash(cat:*),Bash(mkdir:*),Bash(gh pr diff:*),Bash(gh pr checks:*),Bash(gh pr comment:*),Bash(gh run view:*)"
+            --disallowedTools "Bash(gh pr merge:*),Bash(gh api:*)"
+  record:
+    name: "agent: record"
+    needs: [context, fix]
+    if: always() && needs.fix.outputs.go != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Record the round
+        uses: actions/github-script
+        env:
+          PR: ${{ needs.context.outputs.pr }}
+          HEAD_REF: ${{ needs.context.outputs.head_ref }}
+          GO: ${{ needs.fix.outputs.go }}
+          ROUNDS: ${{ needs.fix.outputs.rounds }}
+          BEFORE: ${{ needs.fix.outputs.before }}
+        with:
+          script: ...
+
+=== agent-readme.yml
+name: agent readme
+on:
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  released:
+    name: "agent: was this a release?"
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner &&
+        github.triggering_actor == github.repository_owner) ||
+      (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - name: Find the release of this commit
+        id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: ...
+  readme:
+    name: "agent: readme"
+    needs: released
+    if: needs.released.outputs.tag != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    concurrency:
+      group: agent-readme
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    env:
+      BRANCH: docs/readme-${{ needs.released.outputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Create the branch
+        run: ...
+      - name: Write the changes since the release before to files
+        id: changes
+        env:
+          TAG: ${{ needs.released.outputs.tag }}
+          EVENT: ${{ github.event_name }}
+        run: ...
+      - name: Write the script that opens the pull request
+        env:
+          TITLE: Bring the README up to date with ${{ github.event_name == 'workflow_dispatch' && 'main' || needs.released.outputs.tag }}
+        run: ...
+      - name: Check the README with Claude
+        id: claude
+        uses: anthropics/claude-code-action
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          allowed_bots: claude
+          prompt: ...
+          claude_args: |
+            --permission-mode dontAsk
+            --tools "Read,Glob,Grep,Edit,Write,Bash"
+            --allowedTools "Read(./**),Edit(./README.md),Edit(./docs/**/*.md),Edit(./.agent-input/body.md),Bash(${{ runner.temp }}/open-readme-pr)"
+            --disallowedTools "Bash(git:*),Read(./.git/**),Read(//proc/**),Read(//sys/**)"
+      - name: Report the outcome
+        env:
+          OUT: ${{ steps.claude.outputs.structured_output }}
+        run: ...
+
+=== agent-triage.yml
+name: agent triage
+on:
+  issues:
+    types: [opened, reopened]
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: Issue number to triage
+        required: true
+        type: number
+permissions:
+  contents: read
+jobs:
+  triage:
+    name: "agent: triage"
+    if: >-
+      github.actor == github.repository_owner && github.triggering_actor == github.repository_owner &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'issues' && github.event.issue.user.login == github.repository_owner) ||
+      (github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
+        (startsWith(github.event.comment.body, '/triage') ||
+         (github.event.issue.user.login == github.repository_owner &&
+          !startsWith(github.event.comment.body, '/') &&
+          contains(github.event.issue.labels.*.name, 'agent:needs-info')))))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    concurrency:
+      group: agent-triage-${{ github.event.issue.number || inputs.issue }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      issues: write
+    env:
+      ISSUE: ${{ github.event.issue.number || inputs.issue }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout
+        with:
+          persist-credentials: false
+      - name: Collect the issue for the agent
+        run: ...
+      - name: Triage with Claude
+        id: claude
+        uses: anthropics/claude-code-action
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ github.token }}
+          allowed_bots: claude
+          prompt: ...
+          claude_args: |
+            --permission-mode dontAsk
+            --tools "Read,Glob,Grep"
+            --allowedTools "Read(./**)"
+            --disallowedTools "Read(./.git/**),Read(//proc/**),Read(//sys/**)"
+      - name: Post the triage and set labels
+        uses: actions/github-script
+        env:
+          OUT: ${{ steps.claude.outputs.structured_output }}
+        with:
+          script: ...
+
+=== claude.yml
+name: claude
+on:
+  issue_comment:
+    types: [created]
+  pull_request_review_comment:
+    types: [created]
+  pull_request_review:
+    types: [submitted]
+permissions:
+  contents: read
+jobs:
+  claude:
+    name: "agent: claude"
+    if: >-
+      github.triggering_actor == github.repository_owner &&
+      ((github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude') &&
+        github.event.comment.user.login == github.repository_owner) ||
+      (github.event_name == 'pull_request_review_comment' && contains(github.event.comment.body, '@claude') &&
+        github.event.comment.user.login == github.repository_owner) ||
+      (github.event_name == 'pull_request_review' && contains(github.event.review.body, '@claude') &&
+        github.event.review.user.login == github.repository_owner))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      checks: read
+      actions: read
+      id-token: write
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - name: Refuse what someone else opened
+        id: guard
+        uses: actions/github-script
+        with:
+          script: ...
+      - uses: actions/checkout
+        if: steps.guard.outputs.own == 'true'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python
+        if: steps.guard.outputs.own == 'true'
+        with:
+          python-version: "3.12"
+      - name: Install the project, the Qt libraries and pre-commit
+        if: steps.guard.outputs.own == 'true'
+        run: ...
+      - uses: anthropics/claude-code-action
+        if: steps.guard.outputs.own == 'true'
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          track_progress: true
+          include_comments_by_actor: "${{ github.repository_owner }},claude[bot],github-actions[bot]"
+          additional_permissions: |
+            actions: read
+            checks: read
+          claude_args: |
+            --allowedTools "Bash(python:*),Bash(python3:*),Bash(pip:*),Bash(pytest:*),Bash(pre-commit:*),Bash(ruff:*),Bash(gh pr diff:*),Bash(gh pr checks:*),Bash(gh run view:*)"
+            --disallowedTools "Bash(gh pr merge:*),Bash(gh api:*)"

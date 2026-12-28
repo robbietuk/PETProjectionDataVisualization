@@ -63,6 +63,7 @@ PLOT_COLUMN_WIDTH = (
     300 + 2 * GUTTER
 )  # fixed width of the profile plot column, with room for the shadows of its cards: what the plots show never resizes the image
 FOLD_BELOW = 1000  # a pane narrower than this folds the plot column away, so that the image keeps its room
+LAST_MOVE_MS = 10  # a mouse move that pyqtgraph dropped is read this long after it, unless another one comes
 NO_PROFILE = "hover over the image"
 NO_LINE_PROFILE = "hover over the image, or choose Free and drag the line"
 FROZEN_ELSEWHERE = f"the frozen LOR is not on this image ({key_name(BACK_KEY)} releases it)"
@@ -93,6 +94,7 @@ def colormap(name: str) -> pg.ColorMap:
             return pg.colormap.get(name)
         except Exception:  # noqa: BLE001 - fall through to grey
             pass
+    # guardlint: ignore[python/no-fixed-colour] a colour map for data, the same in both themes
     return pg.ColorMap([0.0, 1.0], [(0, 0, 0), (255, 255, 255)])
 
 
@@ -103,12 +105,18 @@ class _ImageArea(pg.GraphicsLayoutWidget):
     crashed at exit with PySide6 6.12 on Python 3.11."""
 
     pressed = QtCore.Signal()
+    moved = QtCore.Signal(QtCore.QPointF)  # every mouse move, at its place on the screen, before the plot handles it
     left = QtCore.Signal()  # the mouse left the widget, which no mouse move announces
 
     @override
     def mousePressEvent(self, ev: QtGui.QMouseEvent) -> None:
         self.pressed.emit()
         super().mousePressEvent(ev)
+
+    @override
+    def mouseMoveEvent(self, ev: QtGui.QMouseEvent) -> None:
+        self.moved.emit(ev.globalPosition())
+        super().mouseMoveEvent(ev)
 
     @override
     def leaveEvent(self, ev: QtCore.QEvent) -> None:
@@ -170,6 +178,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self._line_extent: tuple[object, ...] | None = None  # what the line plot's x axis was last fitted to
         self._ignore_press = False  # the press about to reach the image closed a flyout
         self._ignore_click = False  # ... so the click it starts is not a freeze or a release
+        self._mouse: QtCore.QPointF | None = None  # where the mouse is on the screen (None: not over the image area)
         self._build()
         self._restyle_plots()
         self.bindings = BindingRegistry(vm)
@@ -249,7 +258,13 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.hist.sigLevelsChanged.connect(self._on_levels_dragged)
         self.hist.sigLookupTableChanged.connect(self._paint_scanner_image)
         self.plot.scene().sigMouseMoved.connect(self._on_mouse_moved)
-        self.glw.left.connect(self.vm.hover_leave)
+        # pyqtgraph drops a move that comes within 10 ms of the one before, also the last one before the mouse rests
+        self._last_move_timer = QtCore.QTimer(self)
+        self._last_move_timer.setSingleShot(True)
+        self._last_move_timer.setInterval(LAST_MOVE_MS)
+        self._last_move_timer.timeout.connect(self._read_under_mouse)
+        self.glw.moved.connect(self._on_mouse_at)
+        self.glw.left.connect(self._on_mouse_left)
         self.plot.scene().sigMouseClicked.connect(self._on_mouse_clicked)
         # the frozen LOR (a click) and the free line of the line profile, drawn on the image
         self.freeze_marker = pg.ScatterPlotItem(symbol="+", size=27, antialias=True)
@@ -604,7 +619,22 @@ class ProjectionDataPane(QtWidgets.QWidget):
             p = vb.mapSceneToView(scene_pos)
             self.vm.click_at(p.x(), p.y())
 
+    def _on_mouse_at(self, screen_pos: QtCore.QPointF) -> None:
+        self._mouse = QtCore.QPointF(screen_pos)
+        self._last_move_timer.start()  # _on_mouse_moved, next, stops it if pyqtgraph lets this move through
+
+    def _on_mouse_left(self) -> None:
+        self._mouse = None
+        self._last_move_timer.stop()
+        self.vm.hover_leave()
+
+    def _read_under_mouse(self) -> None:
+        """Read the bin under a mouse that rests, when no move announces it."""
+        if self._mouse is not None:
+            self._on_mouse_moved(self.glw.mapToScene(self.glw.mapFromGlobal(self._mouse).toPoint()))
+
     def _on_mouse_moved(self, scene_pos: QtCore.QPointF) -> None:
+        self._last_move_timer.stop()
         vb = self.plot.vb
         if vb.sceneBoundingRect().contains(scene_pos):
             p = vb.mapSceneToView(scene_pos)
@@ -616,7 +646,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
     # ------------------------------------------------------------------ view-model -> widgets
     def _declare_bindings(self) -> None:
         b = self.bindings.bind
-        b("title", lambda: self.title_label.setText(self.vm.title))
+        b(("title", "title_path"), lambda: self.title_label.set_text_and_details(self.vm.title, self.vm.title_path))
         b("scanner_title", lambda: self.scanner_dock.set_title(self.vm.scanner_title))
         b(("scanner_note", "show_scanner_view"), self._paint_scanner_available)
         b("scanner_boxes", lambda: self.scanner_view.set_scanner(self.vm.scanner_boxes))
@@ -783,6 +813,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
             self.scanner_view.set_image(colour_image(im.data, levels, self.hist.getLookupTable(n=COLOUR_STEPS)))
 
     def _on_image_resized(self) -> None:
+        self._read_under_mouse()  # another bin may have come under a mouse at rest
         self._place_readout()
         self._paint_title()
 

@@ -95,8 +95,15 @@ jobs:
           printf '%s\n' '```' "" "The **tests** workflow runs on this branch with every Python on every operating system." \
             "This is updated every week: commits on this branch are overwritten."
         } > "$RUNNER_TEMP/body.md"
-        number=$(gh pr list --head deps/uv-lock --base main --state open --json number --jq '.[0].number // empty')
+        # only a pull request from this repository's own branch
+        number=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&head=$GITHUB_REPOSITORY_OWNER:deps/uv-lock" \
+          --jq 'map(select(.head.repo.full_name == .base.repo.full_name))[0].number // empty')
         if [ -n "$number" ]; then
+          # the label is about the commit before this push, and no other workflow starts by itself on a push from here
+          if ! answer=$(gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$number/labels/agent:ready-to-merge" 2>&1) &&
+              [[ $answer != *"HTTP 404"* ]]; then
+            echo "::error::The label agent:ready-to-merge could not be taken from #$number: $answer"; exit 1
+          fi
           gh pr edit "$number" --body-file "$RUNNER_TEMP/body.md"
         else
           gh pr create --head deps/uv-lock --base main --title "$TITLE" --body-file "$RUNNER_TEMP/body.md"

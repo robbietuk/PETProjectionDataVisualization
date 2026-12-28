@@ -74,13 +74,6 @@ class _Rendered:
     stats: SliceStats
 
 
-def _read_only(data: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:
-    """``data`` for the view, which cannot write to it: it may be the data set's cached segment, not a copy."""
-    shown = data.view()
-    shown.flags.writeable = False
-    return shown
-
-
 def _command(
     fn: Callable[Concatenate[ProjectionPaneViewModel, _P], _R],
 ) -> Callable[Concatenate[ProjectionPaneViewModel, _P], _R]:
@@ -97,6 +90,7 @@ def _command(
 class ProjectionPaneViewModel(ObservableObject):
     # ---- observable state (read-only for the view) --------------------------------
     title: Observed[str] = Observed("")  # name of the data set shown in this pane
+    title_path: Observed[str] = Observed("")  # the path of its file, if ``title`` is only the file's name
     axis_rows: Observed[tuple[AxisRow, ...]] = Observed(())  # the slice toolbar's rows, in order
     slice_mode: Observed[ImageType] = Observed(ImageType.SINOGRAM)
     tof_mode: Observed[TofDisplay] = Observed(TofDisplay.BIN)
@@ -301,6 +295,7 @@ class ProjectionPaneViewModel(ObservableObject):
         self._wanted_axial = None
         self.data_number += 1
         self.title = dataset.info.name
+        self.title_path = dataset.info.path
         self.summary = formatting.dataset_summary(dataset.info)
         self.tof_available = dataset.info.is_tof
         self.tof_range = (dataset.info.min_tof, dataset.info.max_tof) if dataset.info.is_tof else None
@@ -736,7 +731,7 @@ class ProjectionPaneViewModel(ObservableObject):
         old = self.image
         rows, cols = image.shape
         new = DisplayImage(
-            _read_only(rendered.display),
+            rendered.display,
             image.col_origin - 0.5,
             image.row_origin - 0.5,
             float(cols),
@@ -885,7 +880,7 @@ class ProjectionPaneViewModel(ObservableObject):
                 self._scanner_slice = key, build_slice(geometry, boxes, sel)
             self.scanner_scene = with_lor(self._scanner_slice[1], geometry, sel, self._profile_lor)
         except Exception:  # noqa: BLE001 - as in _load_scanner; not an error banner for every slice
-            _log.warning("%s: no 3D view", dataset.info.name, exc_info=True)
+            _log.warning("%s: no 3D view", dataset.info.path or dataset.info.name, exc_info=True)
             self.scanner_scene = None
             self.scanner_boxes, self.scanner_title, self.scanner_note = NO_CARD
 
