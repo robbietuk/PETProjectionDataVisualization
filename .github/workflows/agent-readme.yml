@@ -189,7 +189,9 @@ jobs:
           status=$(jq -r '.status // "failed"' <<< "${OUT:-{\}}")
           jq -r '.summary // "The README agent returned no result."' <<< "${OUT:-{\}}" >> "$GITHUB_STEP_SUMMARY"
           # trust GitHub, not the agent, about whether the pull request exists
-          pr=$(gh pr list --head "$BRANCH" --state open --json url --jq '.[0].url // empty')
+          # only a pull request from this repository's own branch
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&head=$GITHUB_REPOSITORY_OWNER:$BRANCH" \
+            --jq 'map(select(.head.repo.full_name == .base.repo.full_name))[0].html_url // empty')
           if [ -n "$pr" ]; then
             echo "Opened $pr" >> "$GITHUB_STEP_SUMMARY"
           elif [ "$status" != up_to_date ]; then
