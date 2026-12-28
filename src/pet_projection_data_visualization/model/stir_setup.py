@@ -23,6 +23,7 @@ class StirCheck:
     message: str
     version_mismatch: bool = False  # the folder's STIR was built for another Python version
     needs_library_path: bool = False  # it imports only with its library folder on LD_/DYLD_LIBRARY_PATH
+    library_path_is_set: bool = False  # it needs that, and the user has set it for this process
 
 
 @dataclass(frozen=True)

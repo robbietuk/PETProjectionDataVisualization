@@ -13,7 +13,7 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtTest, QtWidgets
 
 from pet_projection_data_visualization.model import StirCheck
 from pet_projection_data_visualization.sources.loader import make_source
@@ -163,6 +163,29 @@ def test_no_text_is_cut_off(dialog: DialogAndService):
     QtWidgets.QApplication.processEvents()
     for label in (d.explanation, d.how_to, d.result_label):
         assert label.height() >= label.heightForWidth(label.width())
+
+
+def test_long_names_are_not_cut_off(app: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch):
+    name, folder = "scan_" * 47 + ".hs", "/" + "x" * 200
+    svc = FakeService()
+    monkeypatch.setattr(svc, "test", lambda _path: StirCheck(False, f"This folder doesn't exist: {folder}"))
+    d = StirSetupDialog(StirSetupViewModel(svc, f"/data/{name}"))
+    try:
+        d.show()
+        d.test_button.click()
+        QtWidgets.QApplication.processEvents()
+        for label, long_text in ((d.explanation, name), (d.result_label, folder)):
+            assert long_text in label.text().replace("\u200b", "")
+            flags = QtCore.Qt.TextFlag.TextWordWrap
+            text = label.fontMetrics().boundingRect(0, 0, label.width(), 10_000, flags, label.text())
+            assert text.width() <= label.width() and text.height() <= label.height()
+        assert d.width() == d.minimumWidth()
+        d.result_label.setFocus()
+        for key in (QtCore.Qt.Key.Key_A, QtCore.Qt.Key.Key_C):
+            QtTest.QTest.keyClick(d.result_label, key, QtCore.Qt.KeyboardModifier.ControlModifier)
+        assert folder in QtWidgets.QApplication.clipboard().text()  # without the invisible breaks
+    finally:
+        d.close()
 
 
 # ---- the main window opens it ---------------------------------------------------------------
