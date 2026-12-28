@@ -10,6 +10,7 @@ header, or that this reader does not understand, is left to STIR.
 
 from __future__ import annotations
 
+import codecs
 import errno
 import itertools
 import locale
@@ -31,6 +32,7 @@ from ..model.header import (
     PathTooLongError,
     UnreadableDataFileError,
 )
+from .other_computer import is_on_other_computer
 
 SIZE_TOLERANCE = 0.05  # a data file this much shorter than expected still opens, with a warning
 MAX_PATH_BYTES = 999  # STIR copies paths, with a zero at the end, into 1,000 bytes without a check
@@ -39,6 +41,8 @@ _MAX_SHOWN_NAME = 60
 _MAX_VARIABLES = 1000  # in one line; more means a variable that contains itself
 
 _DATA_FILE = "name of data file"
+_CRYSTAL_MAP = "name of crystal map"  # STIR reads this file too
+_END = "end of interfile"
 _NUMBER_FORMAT = "number format"
 _BYTES_PER_VALUE = "number of bytes per pixel"
 _OFFSET = "data offset in bytes"
@@ -52,6 +56,7 @@ _COMPRESSION = "%compression"  # Siemens headers only
 _DIMENSIONS = "number of dimensions"
 _MATRIX_SIZE = "matrix size"
 _RING_DIFFERENCES = ("minimum ring difference per segment", "maximum ring difference per segment")
+_WINDOWS = sys.platform == "win32"
 _BLANKS = " \t\n\v\f\r"  # in C++; Python has more, such as the no-break space
 _COUNTS = ("number of time frames", "number of scan data types", "number of energy windows")  # of data sets
 _NO_SUCH_FILE = (errno.ENOENT, errno.ENOTDIR, errno.EINVAL, errno.ENAMETOOLONG)  # also names that cannot exist
@@ -62,14 +67,26 @@ _DEFAULT_BYTE_ORDER = "BIGENDIAN"
 
 
 def _standard(keyword: str) -> str:
-    """As STIR's ``standardise_interfile_keyword``: case, ``!``, ``_`` and repeated blanks do not matter."""
-    return re.sub(r"[\s_!]+", " ", keyword, flags=re.ASCII).strip(_BLANKS).lower()
+    """As STIR's ``standardise_interfile_keyword``: case, ``!``, ``_`` and repeated blanks do not matter. Of the other
+    blanks, such as a form feed, it leaves one at each end."""
+    return re.sub(r"[\s_!]+", " ", keyword.strip(" \t_!"), flags=re.ASCII).lower()
+
+
+def _encoding() -> str:
+    return locale.getencoding() if sys.platform == "win32" else sys.getfilesystemencoding()
 
 
 def _text(data: bytes) -> str:
     """Decoded so that a file name in it opens the file that the same bytes open in STIR."""
-    encoding = locale.getencoding() if sys.platform == "win32" else sys.getfilesystemencoding()
-    return data.decode(encoding, "surrogateescape")
+    return data.decode(_encoding(), "surrogateescape")
+
+
+def _variable(name: bytes) -> bytes:
+    """An environment variable as C finds it: a zero byte ends its name. Empty when it is not set."""
+    if _WINDOWS and not name.isascii():  # Python and C compare such names differently there
+        raise HeaderMismatchError("a header line has an environment variable (${...}) with other letters than a to z")
+    value = os.environ.get(_text(name.partition(b"\0")[0]), "")
+    return value.encode(_encoding(), "replace" if sys.platform == "win32" else "surrogateescape")
 
 
 def _shown(name: object) -> str:
@@ -82,41 +99,41 @@ def _short(name: str) -> str:
     return name if len(name) <= _MAX_SHOWN_NAME else f"{name[: _MAX_SHOWN_NAME // 2]}…{name[-_MAX_SHOWN_NAME // 2 :]}"
 
 
-def _expand(line: str) -> str:
+def _expand(line: bytes) -> bytes:
     """Replaces ``${NAME}`` by the environment variable as STIR does: from the left, one at a time, until none is
     left, also those that a replacement brings in."""
     for _ in range(_MAX_VARIABLES):
-        match = re.search(r"\$\{([^}]*)\}", line)
+        match = re.search(rb"\$\{([^}]*)\}", line)
         if match is None:
             return line
-        name = match[1].partition("\0")[0]  # where C ends the name
-        line = line[: match.start()] + os.environ.get(name, "") + line[match.end() :]
+        line = line[: match.start()] + _variable(match[1]) + line[match.end() :]
     raise HeaderMismatchError("a header line has an environment variable (${...}) whose replacement never ends")
 
 
-def _lines(text: str) -> list[str]:
-    """As STIR's ``read_line``: only a newline ends a line (``str.splitlines`` knows others), a backslash
-    continues it, and ``${NAME}`` is an environment variable (empty when not set)."""
-    lines: list[str] = []
-    continued = ""
-    for part in text.split("\n"):
-        line = continued + part.removesuffix("\r")
-        if line.endswith("\\"):
+def _lines(data: bytes) -> list[bytes]:
+    """As STIR's ``read_line``: only a newline ends a line (``bytes.splitlines`` knows others), a backslash
+    continues it, and ``${NAME}`` is an environment variable (empty when not set). Not decoded yet: in some encodings
+    a letter can end in the byte of a backslash or a brace, which STIR takes for one."""
+    lines: list[bytes] = []
+    continued = b""
+    for part in data.split(b"\n"):
+        line = continued + part.removesuffix(b"\r")
+        if line.endswith(b"\\"):
             continued = line[:-1]
             continue
-        continued = ""
+        continued = b""
         lines.append(line)
     lines.append(continued)  # the file ends in a continued line
     return [_expand(line) for line in lines]
 
 
-def _never_ends(text: str, lines: list[str]) -> bool:
+def _never_ends(data: bytes, lines: list[str]) -> bool:
     """Does STIR's ``read_line`` go on for ever? It does if the file ends in a backslash, without a newline after it:
     it then adds the last line again and again. STIR does not read beyond the end of the header.
     (Built with Microsoft's compiler it stops, but such a header is probably cut off there too.)"""
-    if not text.rpartition("\n")[2].removesuffix("\r").endswith("\\"):
+    if not data.rpartition(b"\n")[2].removesuffix(b"\r").endswith(b"\\"):
         return False
-    return all(_keyword(line) != "end of interfile" for line in lines[1:-1])  # the last one is the endless line
+    return all(_keyword(line) != _END for line in lines[1:-1])  # the last one is the endless line
 
 
 def _parse(lines: list[str]) -> dict[str, str]:
@@ -126,7 +143,7 @@ def _parse(lines: list[str]) -> dict[str, str]:
     for line in lines[1:]:
         keyword, _, value = line.partition(":=")
         keyword = re.sub(r"\s*\[\s*", "[", _standard(keyword)).replace(" ]", "]")
-        if keyword == "end of interfile":
+        if keyword == _END:
             break
         if value.strip() and not keyword.startswith(";"):
             values[keyword] = value.strip()
@@ -143,6 +160,66 @@ def _data_file_names(lines: list[str]) -> tuple[str, ...]:
     end: for a check that must not miss any."""
     found = (line for line in lines if _keyword(line) == _DATA_FILE)
     return tuple(line.partition("=")[2].strip(" \t") for line in found)
+
+
+def _refuse_name(filename: str) -> None:
+    """Raises ``UnreadableDataFileError`` for a path with which STIR on Windows opens another file than this one, so
+    that checking this one says nothing."""
+    name = _shown(Path(filename).name)
+    if (
+        not filename.isascii() and codecs.lookup(locale.getencoding()).name != "utf-8"
+    ):  # STIR gets UTF-8, and Windows takes it for this
+        raise UnreadableDataFileError(
+            f"the path of {name} has letters that STIR cannot use on Windows. Rename the file, or move it to a folder, "
+            "so that the whole path has only unaccented letters, digits and signs",
+            "The path has letters that STIR cannot use on Windows.",
+        )
+    kind_from = filename.partition(",")[0]
+    if kind_from != filename and Path(kind_from).is_file():
+        raise UnreadableDataFileError(
+            f"STIR takes the file {_shown(Path(kind_from).name)} for the start of {name}, because of the comma. Rename "
+            "the file or folder without the comma",
+            "STIR cannot use the comma in the path.",
+        )
+
+
+def _refuse_unchecked(data: bytes, is_whole: bool, filename: str) -> None:
+    """Raises ``HeaderMismatchError`` if STIR may find lines in the header that this reader does not: ``data`` is only
+    the start of it, or, on Windows, a zero byte makes STIR lose its place. After the end of the header neither matters."""
+    zero = data.find(b"\0") if _WINDOWS else -1
+    if is_whole and zero < 0:
+        return
+    checked = data if zero < 0 else data[:zero]
+    *finished, _ = _lines(checked.rpartition(b"\n")[0])  # the last one is empty, or goes on in the next line
+    if all(_keyword(_text(line)) != _END for line in finished):
+        what = f"is longer than {_MAX_HEADER_BYTES:,} bytes" if zero < 0 else "contains a zero byte"
+        raise HeaderMismatchError(f"the header {_shown(Path(filename).name)} {what}, so it cannot be checked")
+
+
+def _may_be(keyword: str, line: str) -> bool:
+    """Could STIR take the keyword of ``line`` for this one? It asks Windows what is a blank and what is a capital, and
+    in some languages other bytes are blanks, or a capital i. So blanks, those bytes and every i are left out."""
+    unsure = re.compile(r"[^!-~]|[!_i]")
+    return unsure.sub("", re.split(r":=|\[", line, maxsplit=1)[0].lower()) == unsure.sub("", keyword)
+
+
+def _refuse_other_computer(lines: list[bytes], filename: str) -> None:
+    """Raises ``UnreadableDataFileError`` if the header names a file on a server that the user did not choose. This
+    must come before anything looks at that file (see ``other_computer``)."""
+    for line in lines:
+        text, single_bytes = _text(line), line.decode("latin-1")
+        name = text.partition("=")[2].strip()
+        for keyword in (_DATA_FILE, _CRYSTAL_MAP):
+            if not _may_be(keyword, text) and not _may_be(keyword, single_bytes):
+                continue
+            if is_on_other_computer(name, filename):
+                raise UnreadableDataFileError(
+                    f"the header {_shown(Path(filename).name)} names the file '{_shown(name)}', which may be on "
+                    "another computer, so it was not opened. If you trust that computer, put the header next to the "
+                    f"file and write only the file's name in the '{keyword}' line, or connect the network folder as "
+                    "a drive and use its letter there",
+                    "The header names a file on another computer.",
+                )
 
 
 def _int(text: str | None) -> int | None:
@@ -180,7 +257,7 @@ def _entries(lines: list[str]) -> Iterator[tuple[str, int | None, str]]:
     """The keyword, the index in brackets (None without one) and the value of each line up to the end, in order."""
     for line in lines[1:]:
         keyword = _keyword(line)
-        if keyword == "end of interfile":
+        if keyword == _END:
             break
         index, _ = _c_int(line.partition(":=")[0].partition("[")[2])
         yield keyword, index, line.partition("=")[2].partition("\0")[0].strip(_BLANKS)
@@ -244,15 +321,27 @@ class InterfileHeader:
 
     @classmethod
     def read(cls, filename: str) -> InterfileHeader | None:
-        """The header in ``filename``, or None if there is no such file or it is of another kind."""
+        """The header in ``filename``, or None if there is no such file or it is of another kind. Raises
+        ``HeaderMismatchError`` if it names a file on another computer, or cannot be checked for that."""
         path = Path(filename)
         if not path.is_file():
             return None  # STIR reports it
+        if _WINDOWS:
+            _refuse_name(filename)
         with path.open("rb") as file:
-            text = _text(file.read(_MAX_HEADER_BYTES))
-        if _standard(text.partition("\n")[0].partition(":")[0]) != "interfile":
+            data = file.read(_MAX_HEADER_BYTES)
+            is_whole = not file.read(1)
+        if _WINDOWS:
+            data = data.replace(b"\r\n", b"\n")  # as STIR gets it there
+            data = data.rstrip(b"\0") if is_whole else data  # padding does no harm
+        first = _text(data.partition(b"\n")[0]).partition(":")[0]
+        if _standard(first) != "interfile" and not (_WINDOWS and _may_be("interfile", first)):
             return None
-        lines = _lines(text)
+        _refuse_unchecked(data, is_whole, filename)
+        raw = _lines(data)
+        if _WINDOWS:
+            _refuse_other_computer(raw, filename)
+        lines = [_text(line) for line in raw]
         return cls(
             path,
             _parse(lines),
@@ -261,7 +350,7 @@ class InterfileHeader:
             _missing_matrix_sizes(lines),
             _skipped_offset(lines),
             _scaling_factors(lines),
-            _never_ends(text, lines),
+            _never_ends(data, lines),
         )
 
     @property
