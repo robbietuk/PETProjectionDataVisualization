@@ -67,7 +67,7 @@ def test_a_stir_that_ends_the_process_does_so_only_once(stir):
     for _ in range(2):  # and at every later start
         assert not stir.ends()
     with pytest.raises(StirNotFoundError, match="closed the viewer last time"):
-        import_stir()
+        import_stir(str(stir.inst))  # not the saved path: it would go on to an installed STIR
 
 
 def test_a_repaired_stir_is_used_again(stir):
@@ -83,7 +83,7 @@ def test_a_stir_that_ends_only_the_viewer_is_not_tried_a_third_time(stir):
     assert stir.ends()  # the test passed: the first may have been Ctrl-C
     assert not stir.ends()
     with pytest.raises(StirNotFoundError) as error:
-        import_stir()
+        import_stir(str(stir.inst))  # not the saved path: it would go on to an installed STIR
     assert str(stir.mark) in str(error.value)
 
 
@@ -129,10 +129,10 @@ def test_an_import_that_returns_needs_no_test_and_leaves_no_mark(stir, no_test, 
     seen = tmp_path / "seen"
     stir.body(f"import pathlib, shutil\nshutil.copy({str(stir.mark)!r}, {str(seen)!r})\n{body}")
     if error is None:
-        import_stir()
+        import_stir(str(stir.inst))  # not the saved path: it would go on to an installed STIR
     else:
         with pytest.raises(error):
-            import_stir()
+            import_stir(str(stir.inst))
     assert need(read_mark(seen)).pid == os.getpid()
     assert not stir.mark.exists()
 
@@ -171,11 +171,10 @@ def test_a_mark_that_cannot_be_written_does_not_stop_the_import(stir, tmp_path, 
 def test_the_packaged_app_counts_without_a_test(stir, monkeypatch, no_test):
     for module in (import_mark, swig_gateway):
         monkeypatch.setattr(module, "is_frozen", lambda: True)
-    monkeypatch.setenv(ENV_VAR, str(stir.inst))
     stir.body(ABORTS_IN_VIEWER)  # not the app itself, but it leaves the same marks
     assert stir.ends() and stir.ends()
     with pytest.raises(StirNotFoundError, match=r"the last two times\. To try again, delete"):
-        import_stir()
+        import_stir(str(stir.inst))  # not the saved path: it would go on to an installed STIR
 
 
 def test_the_packaged_app_does_not_watch_its_own_stir(stir, monkeypatch):
@@ -207,6 +206,14 @@ def test_the_test_looks_where_this_process_looks(stir, tmp_path, monkeypatch):
     stir.body("import stir_needs_this\n" + WORKS)
     monkeypatch.syspath_prepend(str(tmp_path / "extra"))
     import_stir()
+
+
+def test_the_test_uses_the_numpy_of_the_viewer(stir, tmp_path):
+    assert stir.ends()
+    stir.body(WORKS)
+    (stir.inst / "python" / "numpy.py").write_text("raise RuntimeError('of the conda environment')", encoding="utf-8")
+    sys.path.append(tmp_path)  # scripts do this, and Python ignores it
+    assert import_stir(str(stir.inst)).MARK == "fake"
 
 
 def test_a_process_that_has_ended_is_not_running():

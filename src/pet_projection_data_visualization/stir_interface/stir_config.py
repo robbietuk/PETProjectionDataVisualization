@@ -583,12 +583,16 @@ def _needs_the_path_it_has(
         return False
 
 
-def why_import_fails(location: StirLocation, use_dll_dirs: bool) -> str | None:
+def why_import_fails(location: StirLocation, chosen: bool) -> str | None:
     """Why ``import stir`` from ``location`` fails in a child process with the environment and ``sys.path`` of this
     one. None if it works, or if the test itself does not work or takes too long, which says nothing about STIR.
-    ``check_stir`` also tries what a restart could change; this says what an import here would do."""
-    env = {**os.environ, "PYTHONPATH": os.pathsep.join(p for p in sys.path if p)}
-    dll_dirs: list[str] = windows_dll_dirs(location) if use_dll_dirs and sys.platform == "win32" else []
+    ``chosen``: see ``import_marked``. ``check_stir`` also tries what a restart could change; this says what an
+    import here would do."""
+    # a chosen folder is first on sys.path now, but was not when the viewer loaded its numpy and Qt, which a conda
+    # environment's folder has too; the script adds it after those. Python ignores entries that are not text
+    folders = [p for p in (sys.path[1:] if chosen else sys.path) if isinstance(p, str) and p]
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(folders)}
+    dll_dirs: list[str] = windows_dll_dirs(location) if chosen and sys.platform == "win32" else []
     try:
         result = _run_import(sys.executable, location, dll_dirs, env, False, _START_TEST_TIMEOUT)
     except (OSError, subprocess.TimeoutExpired) as exc:
