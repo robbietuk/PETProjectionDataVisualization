@@ -38,6 +38,7 @@ from .formatting import clean_path
 from .observable import ObservableObject, Observed
 from .options import PLAY_MODE_OPTIONS
 from .pane_viewmodel import ProjectionPaneViewModel
+from .profiles import TOF_PROFILE_ERROR
 from .stir_setup import StirSetupService, StirSetupViewModel
 
 DEFAULT_STATUS = "Open a file, or use File > Demo data"
@@ -178,7 +179,8 @@ class ViewerViewModel(ObservableObject):
         the memory budget of each loaded data set's caches (None: unlimited). ``log_path`` is the file that
         this package's log messages go to, for pointing the user to it ("": there is none).
         ``expand_home`` replaces a ``~`` at the start of a typed path (the default keeps it).
-        ``file_exists`` tells whether saving the image would replace a file (see ``picture_file``),
+        ``file_exists`` tells whether a typed path exists as it is (see ``load_path``), and whether saving the
+        image would replace a file (see ``picture_file``),
         and ``write_file`` writes the image, or raises ``OSError`` with the reason (the default always does)."""
         super().__init__()
         if cache_bytes is not None and cache_bytes < 0:
@@ -200,6 +202,7 @@ class ViewerViewModel(ObservableObject):
         self.pane = ProjectionPaneViewModel(on_status=self._set_status, on_error=self._show_error)
         self._opened: tuple[str, ...] = ()  # the files opened since the settings were last saved, latest first
         self._pane_as_saved = self.pane.settings()  # to tell what the user has changed since then
+        self.pane.subscribe(self._after_pane_change)
         self.refresh_stir_status()
 
     # ---- read access ------------------------------------------------------------------
@@ -353,8 +356,12 @@ class ViewerViewModel(ObservableObject):
 
     @_command
     def load_path(self, text: str) -> bool:
-        """Load a path typed or pasted by the user: surrounding whitespace and quotes (e.g. from Windows
-        "Copy as path") are removed, a ``file:`` address becomes a path and ``~`` is expanded. Blank input does nothing."""
+        """Load a path typed or pasted by the user. If there is no such file, surrounding whitespace and quotes (e.g.
+        from Windows "Copy as path") are removed, a ``file:`` address becomes a path and ``~`` is expanded. Blank input
+        does nothing."""
+        for typed in (text.rstrip(), text):  # Windows also finds a file with spaces after its name, but not its type
+            if self._file_exists(typed):
+                return self.load(typed)
         path = clean_path(text)
         if not path:
             return False
@@ -485,6 +492,16 @@ class ViewerViewModel(ObservableObject):
         path = _absolute(path)
         self.recent_files = _recent((path, *self.recent_files))
         self._opened = _recent((path, *self._opened))
+
+    def _after_pane_change(self, changed: frozenset[str]) -> None:
+        """A TOF profile that is shown ends the error about an earlier one that could not be read."""
+        if "tof_profile" not in changed or self.pane.tof_profile is None:
+            return
+        with self.transaction():
+            if (self.error or "").startswith(TOF_PROFILE_ERROR):
+                self.error = None
+            if self.status.startswith(TOF_PROFILE_ERROR):  # also after the user dismissed the banner
+                self.status = f"Loaded {self.source_label}"
 
     def _set_status(self, message: str) -> None:
         self.status = message

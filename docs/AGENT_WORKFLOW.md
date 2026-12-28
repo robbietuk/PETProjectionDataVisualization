@@ -90,11 +90,17 @@ in [CLAUDE.md](../CLAUDE.md#agent-labels). `scripts/agent_labels.sh` creates the
 3. **Create the labels:** `scripts/agent_labels.sh`.
 4. **Protect `main` and the release tags** (Settings › Rules › Rulesets), with no bypass for the
    Claude app:
-   - `main`: require a pull request, require the CI checks and `agent/review` (from GitHub Actions),
-     block force-pushes and deletion;
+   - `main`: require a pull request, require `agent/review` (from GitHub Actions) and the checks of the **tests**,
+     **build** and **pre-commit** workflows, block force-pushes and deletion. Do not require those of **real STIR** and
+     **app**: they skip some pull requests, which would then wait for them for ever;
    - tags `v*`: restrict creation, update and deletion to yourself, because a tag publishes a release.
 
    This is what stops an agent from merging, pushing to `main` or releasing, whatever it is told.
+
+   Pull requests made by bots do not get all of these checks by themselves:
+   - **Dependabot's** get CI but no review: comment `/review`.
+   - **The weekly `uv.lock` update and "Release ..."** are made with a workflow's own token, so their checks wait: press
+     **Approve workflows to run** on the pull request. Then comment `/review` if `agent/review` is still missing or failed.
 
 The workflows only run from `main`: the Claude action refuses to run a workflow file that differs from
 the default branch's copy. So a pull request cannot change what the agents may do for itself.

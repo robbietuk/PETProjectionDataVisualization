@@ -92,3 +92,11 @@ def test_a_wrapper_that_forwards_to_a_stir_object_goes_to_the_stir_interface(mon
     monkeypatch.setitem(sys.modules, "stir", None)
     with pytest.raises(StirNotFoundError):
         make_source(Wrapper())
+
+
+@pytest.mark.parametrize("name", ["folder", "folder.npy", "folder.hs"])
+def test_a_folder_is_refused_as_a_folder_not_as_missing_stir(monkeypatch, tmp_path, name):
+    monkeypatch.setitem(sys.modules, "stir", None)
+    (tmp_path / name).mkdir()
+    with pytest.raises(IsADirectoryError, match=f"{name} is a folder, not a projection data file"):
+        make_source(tmp_path / name)

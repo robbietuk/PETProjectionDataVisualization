@@ -31,6 +31,7 @@ class LoadMessageDialog(QtWidgets.QDialog):
         layout.addWidget(self.detail)
         self.path_box = QtWidgets.QLineEdit(message.path)
         self.path_box.setReadOnly(True)
+        self.path_box.setAccessibleName("Path of the file")
         self.path_box.setToolTip(as_plain_text(message.path))
         layout.addWidget(self.path_box)
         buttons = QtWidgets.QDialogButtonBox()
@@ -41,7 +42,7 @@ class LoadMessageDialog(QtWidgets.QDialog):
         self.log_button.clicked.connect(lambda: QtGui.QDesktopServices.openUrl(url))
         self.ok_button = PrimaryButton("OK")
         buttons.addButton(self.ok_button, QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole)
-        self.ok_button.setDefault(True)
         self.ok_button.clicked.connect(self.accept)
         layout.addWidget(buttons)
+        self.ok_button.setDefault(True)  # not Open log; only a button already in the window can be it
         self.ok_button.setFocus()  # not the path, which would then be shown selected

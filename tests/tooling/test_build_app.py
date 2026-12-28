@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """packaging/build_app.py: the self-test of the frozen app, with a stand-in for the app."""
 
+import contextlib
 import io
 import sys
+import types
 
 import pytest
 
@@ -157,3 +159,23 @@ def test_the_environment_is_hidden_on_github_or_when_asked(build_app, monkeypatc
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     monkeypatch.setenv(variable, "true")
     assert build_app.build_parser().parse_args(option).hide_environment is hidden
+
+
+def test_the_version_is_written_before_the_app_is_frozen(build_app, tmp_path, monkeypatch):
+    """Otherwise a build outside CI has the version of the last install, or 0.0.0."""
+    done: list[object] = []
+    monkeypatch.setitem(sys.modules, "stir", types.SimpleNamespace(__file__="stir"))
+    monkeypatch.setattr(sys, "argv", ["build_app.py", "--installer", "--dist", str(tmp_path), "--work", str(tmp_path)])
+    monkeypatch.setattr(build_app, "run", lambda *command: done.append(command[1:]))
+    monkeypatch.setattr(build_app, "app_version", lambda: "2026.12.0" if done else "0.0.0+unknown")
+    monkeypatch.setattr(build_app, "freeze", lambda dist, work: done.append("freeze") or tmp_path)
+    monkeypatch.setattr(build_app, "self_test", lambda *args: None)
+    monkeypatch.setattr(build_app, "check_installed", lambda *args, **kwargs: None)
+    installer = tmp_path / "installer"
+    installer.touch()
+    monkeypatch.setattr(
+        build_app.make_installer, "build", lambda bundle, version, dist: done.append(version) or installer
+    )
+    monkeypatch.setattr(build_app.make_installer, "installed", contextlib.nullcontext)
+    build_app.main()
+    assert done == [("-m", "pip", "install", "--no-deps", "-e", ROOT), "freeze", "2026.12.0"]

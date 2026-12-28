@@ -374,6 +374,7 @@ class SwigProjData:
             min_tof=pd.get_min_tof_pos_num(),
             max_tof=pd.get_max_tof_pos_num(),
             axial_ranges={s: (pd.get_min_axial_pos_num(s), pd.get_max_axial_pos_num(s)) for s in range(lo, hi + 1)},
+            tof_mash_factor=_try(lambda: int(pd.get_proj_data_info().get_tof_mash_factor())) or 0,
         )
 
     def layout(self) -> ProjDataLayout:
