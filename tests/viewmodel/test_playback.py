@@ -7,6 +7,7 @@ import pytest
 from fakes import CountingSource, non_tof_source, shifted_tof_source, small_demo
 from helpers import as_is, need
 from pet_projection_data_visualization.model import ProjDataset, Selection, SliceMode, TofMode
+from pet_projection_data_visualization.sources import ArraySource
 from pet_projection_data_visualization.viewmodel import (
     ImageType,
     PlayMode,
@@ -324,6 +325,19 @@ def test_playing_again_does_not_bring_back_an_axial_position_the_user_replaced()
     while need(pane._selection).segment != 0:
         pane.tick()
     assert need(pane._selection).axial == last - 1  # not last
+
+
+def test_a_new_file_does_not_take_over_the_axial_position_of_the_last_one():
+    vm = make_vm()
+    pane = vm.pane
+    pane.set_value("axial", 5)
+    pane.toggle_play_axis("segment")
+    pane.tick()  # from here on position 5 comes back in every segment that has it
+    # position 5 would end up at the only one of segment 0, which hides it until the next segment
+    assert vm.load(ArraySource({0: np.ones((4, 1, 5)), 1: np.ones((4, 8, 5))}))
+    pane.toggle_play_axis("segment")
+    pane.tick()
+    assert (need(pane._selection).segment, need(pane._selection).axial) == (1, 0)
 
 
 def test_playing_the_axial_positions_moves_where_the_segments_start_from():

@@ -387,6 +387,14 @@ def test_toggle_freeze_is_the_keyboard_click():
     assert pane.frozen_at is None
 
 
+def test_toggle_freeze_takes_the_lor_under_the_cursor():
+    pane, _ = _pane()
+    (x, y), _ = _centre(pane)
+    pane.hover_at(x + 2, y)  # not the centre of the image, where it freezes without a cursor
+    pane.toggle_freeze()
+    assert pane.frozen_at == (x + 2, y)
+
+
 def test_a_new_data_set_releases_the_freeze_and_the_free_line():
     pane, _ = _pane()
     (x, y), _ = _centre(pane)
@@ -529,6 +537,17 @@ def test_the_context_does_not_claim_the_image_shows_a_frozen_lor_of_another_slic
     assert "the image shows" not in need(pane.tof_profile).context and "another slice" in need(pane.tof_profile).context
     pane.set_value("axial", need(pane._selection).axial - 1)
     assert "the image shows their Sum" in need(pane.tof_profile).context
+
+
+def test_the_context_says_that_a_frozen_lor_is_on_another_segment():
+    pane, _ = _pane()
+    pane.set_tof_mode(TofDisplay.SUM)
+    (x, y), _ = _centre(pane)
+    pane.click_at(x, y)
+    axial = need(pane._selection).axial
+    pane.set_value("segment", 1)
+    assert need(pane._selection).axial == axial  # only the segment differs
+    assert "the image shows" not in need(pane.tof_profile).context and "another slice" in need(pane.tof_profile).context
 
 
 def test_a_free_line_is_cut_along_its_own_direction():
