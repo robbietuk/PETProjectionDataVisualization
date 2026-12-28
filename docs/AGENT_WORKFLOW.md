@@ -63,7 +63,7 @@ passed. The workflow, not the model, makes this call: failing CI or a blocking f
 - the "Agent review" comment says so.
 
 The maintainer merges with a merge commit. Each new push starts CI and the review again and replaces
-the status, except on someone else's, where you ask for each review. A review that a push overtakes is not published.
+the status and takes the label away, except on someone else's, where you ask for each review. A review that a push overtakes is not published.
 
 ### Other people's issues and pull requests
 
@@ -101,12 +101,19 @@ in [CLAUDE.md](../CLAUDE.md#agent-labels). `scripts/agent_labels.sh` creates the
      of **real STIR** and **app** either: they skip some pull requests, which would then wait for them for ever;
    - tags `v*`: restrict update and deletion. Creation has to stay open, because `release.yml` makes the tag.
 
-   This is what stops an agent from merging, pushing to `main` or releasing, whatever it is told.
+   This is what stops an agent from merging or pushing to `main`, whatever it is told.
 
    Pull requests made by bots do not get all of these checks by themselves:
    - **Dependabot's** get CI but no review: comment `/review`.
    - **The weekly `uv.lock` update and "Release ..."** are made with a workflow's own token, so their checks wait: press
      **Approve workflows to run** on the pull request. Then comment `/review` if `agent/review` is still missing or failed.
+5. **Make releases immutable**, before the first one: Settings › General › Releases › **Enable release immutability**.
+   GitHub then refuses to change the files and the tag of a published release, whoever asks. It does not cover releases
+   that exist already, the title and notes, or deleting a whole release.
+
+   An agent's token can still create a `v*` tag, which no rule here stops. `release.yml` ignores tags that the owner
+   did not push, from the version that has this check on. If a release appears that you did not start, delete it and
+   its tag.
 
 The workflows only run from `main`: the Claude action refuses to run a workflow file that differs from
 the default branch's copy. So a pull request cannot change what the agents may do for itself.
@@ -149,7 +156,11 @@ token that can push.
   opened a pull request, not who wrote its commits: don't open one yourself for someone else's branch.
 - **Pull requests that change the agent workflows** are reviewed by `main`'s copy of them, so the change
   itself is not in use yet. A draft made ready after CI has finished is the exception: the Claude action refuses
-  to run a changed copy, and the review says so. Look at all of those by hand as well.
+  to run a changed copy. The review then says "Not reviewed", and `agent/review` does not turn green. Look at all of
+  those by hand as well.
+- **Agent configuration comes from `main`.** The review, fix and implement jobs replace `CLAUDE.md`, `.claude/` and the
+  like in every folder with `main`'s copies before the agent starts.
+- **The agent jobs keep no package cache**, so what one of them ran cannot reach the next.
 - **The review agent can only read files**, in the checkout and, for someone else's pull request, in the copy of its files. It has no
   shell, because even `git log` can write files (`--output=.git/config`), and git runs commands that its
   configuration names. The workflow writes the change, its commits and the logs of failed CI to files for it,

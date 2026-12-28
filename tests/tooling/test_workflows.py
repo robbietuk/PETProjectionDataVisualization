@@ -426,6 +426,61 @@ def test_only_the_review_agent_runs_on_pull_requests_from_forks():
 
 @needs_workflows
 @needs_bash
+def test_the_agent_configuration_comes_from_the_default_branch(tmp_path):
+    name, steps = "- name: Take the agent configuration from the default branch\n", []
+    for workflow in ("agent-implement.yml", "agent-pr.yml"):
+        for part in _read(workflow).split(name)[1:]:
+            steps.append(textwrap.dedent(part.split("        run: |\n")[1].split("\n\n")[0]))
+            # nothing of the project runs between this step and the agent
+            assert "pip install" not in part.split("claude-code-action@")[0]
+    assert len(steps) == 3 and len(set(steps)) == 1  # implement, review and fix
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"]
+
+    def commit(files: dict[str, str]) -> None:
+        for file, text in files.items():
+            (tmp_path / file).parent.mkdir(parents=True, exist_ok=True)
+            (tmp_path / file).write_text(text, encoding="utf-8")
+        subprocess.run([*git, "add", "-A", "-f"], cwd=tmp_path, check=True)
+        subprocess.run([*git, "commit", "-q", "--no-gpg-sign", "-m", "x"], cwd=tmp_path, check=True)
+
+    subprocess.run([*git, "init", "-q"], cwd=tmp_path, check=True)
+    main = {"CLAUDE.md": "main", "a b/CLAUDE.md": "main", ".claude/x/s.json": "main", "a.py": "main"}
+    commit(main)
+    subprocess.run([*git, "update-ref", "refs/remotes/origin/main", "HEAD"], cwd=tmp_path, check=True)
+    (tmp_path / "a b" / "CLAUDE.md").unlink()
+    added = ["src/CLAUDE.md", "src/deep/AGENTS.md", "src/.claude/settings.json", ".claude/hook.sh", ".mcp.json"]
+    commit({"CLAUDE.md": "branch", "a.py": "branch", "NOT-CLAUDE.md": "branch"} | dict.fromkeys(added, "branch"))
+    (tmp_path / "d").mkdir()
+    (tmp_path / "d" / "CLAUDE.md").symlink_to("../a.py")
+    subprocess.run(["bash", "-e", "-c", steps[0]], cwd=tmp_path, env={**os.environ, "BASE_REF": "main"}, check=True)
+    left = {
+        p.relative_to(tmp_path).as_posix(): p.read_text(encoding="utf-8")
+        for p in tmp_path.rglob("*")
+        if p.is_file() and ".git" not in p.relative_to(tmp_path).parts
+    }
+    assert left == main | {"a.py": "branch", "NOT-CLAUDE.md": "branch"}
+
+
+@needs_workflows
+def test_a_job_that_runs_an_agent_uses_no_cache():
+    """What an agent ran could change the cache, and the next agent job would install from it."""
+    agents = [text for path in WORKFLOWS.glob("*.y*ml") if "claude-code-action@" in (text := _read(path.name))]
+    assert len(agents) == 5
+    for text in agents:
+        assert not re.search(r"^ +(?:- )?(?:cache|enable-cache|uses: actions/cache)\b", text, re.MULTILINE)
+
+
+@needs_workflows
+def test_only_the_owners_tag_is_released():
+    plan = _read("release.yml").split("\n  plan:\n")[1].split("    runs-on:")[0]
+    assert " ".join(plan.split("if: >-\n")[1].split()) == (
+        "github.ref == 'refs/heads/main' || (startsWith(github.ref, 'refs/tags/v') && "
+        "github.actor == github.repository_owner && github.triggering_actor == github.repository_owner)"
+    )
+
+
+@needs_workflows
+@needs_bash
 def test_the_files_of_a_fork_are_fetched_without_links_and_agent_configuration(tmp_path):
     step = _read("agent-pr.yml").split("- name: Fetch the pull request's files (read only)\n")[1]
     step = textwrap.dedent(step.split("        run: |\n")[1].split("\n\n")[0])

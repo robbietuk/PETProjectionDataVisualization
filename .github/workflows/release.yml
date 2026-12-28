@@ -8,7 +8,7 @@
 # - otherwise nothing.
 # The tag comes last, so a failed release leaves none: fix the cause and re-run the failed jobs. Until there is a tag,
 # other pushes to main plan nothing; the last job looks at them once the release is out.
-# Pushing a tag by hand (v2026.12.0rc1 for a pre-release) releases that commit in the same way.
+# When the owner pushes a tag by hand (v2026.12.0rc1 for a pre-release), that commit is released in the same way.
 #
 # Everything happens in one run because a tag or pull request made with GITHUB_TOKEN starts no other workflow;
 # this way no personal token or GitHub App is needed. For the same reason the checks of the release pull request
@@ -36,7 +36,10 @@ permissions:
 
 jobs:
   plan:
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    # a tag counts only when the owner pushed it
+    if: >-
+      github.ref == 'refs/heads/main' || (startsWith(github.ref, 'refs/tags/v') &&
+        github.actor == github.repository_owner && github.triggering_actor == github.repository_owner)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:

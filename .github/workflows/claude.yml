@@ -68,7 +68,6 @@ jobs:
         if: steps.guard.outputs.own == 'true'
         with:
           python-version: "3.12"
-          cache: pip
 
       - name: Install the project, the Qt libraries and pre-commit
         if: steps.guard.outputs.own == 'true'

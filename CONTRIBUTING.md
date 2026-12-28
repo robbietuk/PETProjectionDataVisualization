@@ -260,7 +260,7 @@ The tests then fail, on the pull request if they ran after the release and other
 warns. On a pull request, first merge `main` into the branch. Then move the line to `## [Unreleased]`; it goes into the
 next release. A pre-release with a section of its own keeps it too.
 
-For a pre-release, tag a commit on `main` by hand: `v2026.12.0rc1`, `b1` or `a1`, with no dash or dot before the
+For a pre-release, the repository owner tags a commit on `main` by hand: `v2026.12.0rc1`, `b1` or `a1`, with no dash or dot before the
 suffix (the same rule is in `pyproject.toml` and `scripts/release_notes.py`). It goes through the same steps, is
 marked as a pre-release on GitHub, and takes its notes from `## [2026.12.0rc1]` if present, otherwise from `## [Unreleased]`.
 
