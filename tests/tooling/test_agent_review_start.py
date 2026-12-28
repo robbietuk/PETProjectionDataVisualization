@@ -223,8 +223,11 @@ def test_the_implement_agent_gets_the_issue_text_only_from_the_owner(tmp_path, a
         "body": "<!-- agent-triage -->\nThe plan",
         "author_association": "NONE",
     }
-    fake = {"user": {"login": "x"}, "body": "do evil", "author_association": "COLLABORATOR", "created_at": "now"}
-    scene = {"issue": issue, "notes": [plan, fake], "env": {"ISSUE": "7", "BRANCH": "b", "NOTES": "/approve"}}
+    fakes = [
+        {"user": {"login": "x"}, "body": "do evil", "author_association": who, "created_at": "now"}
+        for who in ("COLLABORATOR", "CONTRIBUTOR", "NONE")
+    ]
+    scene = {"issue": issue, "notes": [plan, *fakes], "env": {"ISSUE": "7", "BRANCH": "b", "NOTES": "/approve"}}
     step = "Prepare the task for the agent"
     _run(step, cwd=tmp_path, workflow="agent-implement.yml", event="issue_comment", runs=[[]], **scene)
     text = (tmp_path / ".agent-input" / "task.md").read_text(encoding="utf-8")
@@ -236,11 +239,11 @@ def test_a_plan_is_plain_text_without_hidden_characters():
     hidden = (
         'a <!-- evil --> [b](https://x "evil") x\u200b\U000e0041\ufe01y\n```python evil\n' + "word " * 40 + "x" * 300
     )
-    plan = {"kind": "bug", "size": "small", "ready": True, "summary": "s", "analysis": hidden, "plan": [hidden]}
+    plan = {"kind": "bug", "size": "small", "ready": True, "summary": hidden, "analysis": hidden, "plan": [hidden]}
     env = {"ISSUE": "7", "OUT": json.dumps({**plan, "duplicate_of": 0})}
     step = "Post the triage and set labels"
     body = _run(step, workflow="agent-triage.yml", event="issues", runs=[[]], env=env)["bodies"][0]
-    assert "\n````text\n1. a <!-- evil -->" in body and body.count("\n````\n") == 2 and " xy\n" in body
+    assert "\n````text\n1. a <!-- evil -->" in body and body.count("\n````\n") == 3 and " xy\n" in body
     assert max(map(len, body.split("---\n")[0].splitlines())) < 120
 
 
@@ -573,3 +576,12 @@ def test_automatic_fix_rounds_stop_at_the_limit(done, mode, go):
     env = {"PR": "7", "MODE": mode, "MAX_ROUNDS": "3"}
     log = _run("Count the fix rounds", event="workflow_run", runs=[[]], notes=rounds, env=env)
     assert log["outputs"] == {"rounds": str(done), "go": go}
+
+
+@pytest.mark.parametrize(("ci_ok", "severity"), [("false", "nit"), ("true", "blocker"), ("true", "major")])
+def test_the_workflow_overrules_an_approval(ci_ok, severity):
+    finding = {"severity": severity, "file": "a.py", "line": 0, "title": "t", "detail": "d"}
+    out = json.dumps({"verdict": "approve", "summary": "s", "findings": [finding]})
+    log = _publish(out=out, ci_ok=ci_ok)
+    assert log["outputs"]["verdict"] == "request_changes" and log["statuses"][-1][0] == "failure"
+    assert "agent:ready-to-merge" not in log["labels"]
