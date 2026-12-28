@@ -309,6 +309,7 @@ jobs:
         env:
           BASE_REF: ${{ github.event.repository.default_branch }}
         run: |
+          set -o pipefail
           # in every folder: Claude Code also reads the ones next to the files that it opens
           names='CLAUDE.md CLAUDE.local.md AGENTS.md .claude .claude.json .mcp.json .gitmodules .ripgreprc .husky'
           for name in $names; do find . -path ./.git -prune -o -name "$name" -prune -exec rm -rf {} +; done
@@ -677,6 +678,7 @@ jobs:
         env:
           BASE_REF: ${{ github.event.repository.default_branch }}
         run: |
+          set -o pipefail
           # in every folder: Claude Code also reads the ones next to the files that it opens
           names='CLAUDE.md CLAUDE.local.md AGENTS.md .claude .claude.json .mcp.json .gitmodules .ripgreprc .husky'
           for name in $names; do find . -path ./.git -prune -o -name "$name" -prune -exec rm -rf {} +; done
@@ -716,7 +718,7 @@ jobs:
                `git push origin HEAD:${{ env.HEAD_REF }}`. Never force-push and never push to another branch.
                If the push is rejected because the branch moved, `git fetch origin` and merge, then push again.
                `CLAUDE.md`, `.claude` and the like may show as changed: they are the default branch's copies. Never
-               commit them, and `git restore` them before a merge.
+               commit them. Before a merge, `git restore` them, and delete those that are untracked.
             5. Post one comment with `gh pr comment ${{ env.PR }} --body-file <file>` that lists each finding and what
                you did about it.
             Do not change files under .github/workflows/.

@@ -64,6 +64,8 @@ passed. The workflow, not the model, makes this call: failing CI or a blocking f
 
 The maintainer merges with a merge commit. Each new push starts CI and the review again and replaces
 the status and takes the label away, except on someone else's, where you ask for each review. A review that a push overtakes is not published.
+The comment names the commit it is about. Check that when a commit message has `[skip ci]`: GitHub starts nothing then,
+so the label stays.
 
 ### Other people's issues and pull requests
 
@@ -112,8 +114,9 @@ in [CLAUDE.md](../CLAUDE.md#agent-labels). `scripts/agent_labels.sh` creates the
    that exist already, the title and notes, or deleting a whole release.
 
    An agent's token can still create a `v*` tag, which no rule here stops. `release.yml` ignores tags that the owner
-   did not push, from the version that has this check on. If a release appears that you did not start, delete it and
-   its tag.
+   did not push, from the version that has this check on. Delete a tag or a release that you did not make (switch the
+   tag rule off for that): the release workflow takes a version that has a tag for released. The version number of a
+   deleted immutable release can't be used again.
 
 The workflows only run from `main`: the Claude action refuses to run a workflow file that differs from
 the default branch's copy. So a pull request cannot change what the agents may do for itself.

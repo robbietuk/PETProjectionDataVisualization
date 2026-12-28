@@ -134,6 +134,7 @@ jobs:
         env:
           BASE_REF: ${{ github.event.repository.default_branch }}
         run: |
+          set -o pipefail
           # in every folder: Claude Code also reads the ones next to the files that it opens
           names='CLAUDE.md CLAUDE.local.md AGENTS.md .claude .claude.json .mcp.json .gitmodules .ripgreprc .husky'
           for name in $names; do find . -path ./.git -prune -o -name "$name" -prune -exec rm -rf {} +; done
@@ -164,7 +165,8 @@ jobs:
             You are on the branch `${{ env.BRANCH }}`, checked out from `main` (or from an earlier attempt:
             if it already has commits, continue from there; `git fetch origin main && git merge origin/main`
             if it is behind and conflicts). If `CLAUDE.md`, `.claude` and the like show as changed before you start,
-            they are the default branch's copies: do not commit them, and `git restore` them before a merge.
+            they are the default branch's copies: do not commit them. Before a merge, `git restore` them, and delete
+            those that are untracked.
 
             Steps:
             1. Make the change, with tests, in small commits. Stage files by name (no `git add -A`).

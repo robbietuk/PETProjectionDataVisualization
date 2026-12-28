@@ -307,8 +307,11 @@ def test_a_workflow_takes_only_its_own_pull_request(tmp_path, name, branch, own)
         assert not own or summary.read_text(encoding="utf-8").endswith("/pull/85\n")
         return
     assert r.returncode == 0, r.stderr
-    call = log.read_text(encoding="utf-8").splitlines()[0]
-    assert call.startswith("pr edit 85 " if own else f"pr create --head {branch} --base main ")
+    calls = log.read_text(encoding="utf-8").splitlines()
+    if own:
+        # the push before this step replaced the commit that was reviewed
+        assert calls.pop(0) == "api -X DELETE repos/me/repo/issues/85/labels/agent:ready-to-merge"
+    assert calls[0].startswith("pr edit 85 " if own else f"pr create --head {branch} --base main ")
 
 
 @needs_workflows
@@ -459,6 +462,9 @@ def test_the_agent_configuration_comes_from_the_default_branch(tmp_path):
         if p.is_file() and ".git" not in p.relative_to(tmp_path).parts
     }
     assert left == main | {"a.py": "branch", "NOT-CLAUDE.md": "branch"}
+    # an agent must not start without the project's rules
+    missing = {**os.environ, "BASE_REF": "missing"}
+    assert subprocess.run(["bash", "-e", "-c", steps[0]], cwd=tmp_path, env=missing, check=False).returncode != 0
 
 
 @needs_workflows

@@ -493,3 +493,10 @@ def test_both_kinds_of_github_token_are_hidden(workflow):
         step = "Post the triage and set labels"
         body = _run(step, workflow=workflow, event="issues", runs=[[]], env=env)["bodies"][0]
     assert body.count("[redacted]") == 4 and not any(token[:12] in body for token in tokens)
+
+
+def test_a_token_where_a_long_plan_is_cut_is_hidden():
+    plan = {"kind": "bug", "size": "small", "ready": True, "summary": "s", "analysis": "x " * 1990 + "ghs_" + "a1" * 18}
+    env = {"ISSUE": "7", "OUT": json.dumps({**plan, "plan": [], "duplicate_of": 0})}
+    step = "Post the triage and set labels"
+    assert "ghs_" not in _run(step, workflow="agent-triage.yml", event="issues", runs=[[]], env=env)["bodies"][0]
