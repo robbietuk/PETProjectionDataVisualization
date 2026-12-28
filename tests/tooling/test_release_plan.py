@@ -65,7 +65,9 @@ def test_merging_the_release_pull_request_releases_its_version():
 def test_a_later_push_does_not_release_an_unfinished_version(capsys):
     merged = plan.cut(PENDING, "2026.12.0", DAY)
     assert plan.decide(merged, merged, TAGS, DAY) == ("none", "")
-    assert "2026.12.0 is in the CHANGELOG but was not released" in capsys.readouterr().err
+    warning = capsys.readouterr().err
+    # the tag comes last, so the release may also be running still: starting it again would release it twice
+    assert "2026.12.0 is in the CHANGELOG but has no tag yet. If its release run is still going, wait" in warning
     assert plan.decide(merged, "", TAGS, DAY) == ("release", "2026.12.0")  # started by hand
 
 

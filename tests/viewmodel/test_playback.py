@@ -7,6 +7,7 @@ import pytest
 from fakes import CountingSource, non_tof_source, shifted_tof_source, small_demo
 from helpers import as_is, need
 from pet_projection_data_visualization.model import ProjDataset, Selection, SliceMode, TofMode
+from pet_projection_data_visualization.sources import ArraySource
 from pet_projection_data_visualization.viewmodel import (
     ImageType,
     PlayMode,
@@ -238,6 +239,58 @@ def test_playing_the_segments_gives_the_axial_position_back():
     assert need(pane._selection).axial == 1
 
 
+def test_stepping_through_the_segments_by_hand_gives_the_axial_position_back():
+    pane = make_vm().pane
+    pane.set_value("segment", 0)
+    last = pane.dimension("axial").hi
+    pane.set_value("axial", last)
+    pane.step("segment", 1)
+    clamped = need(pane._selection).axial
+    assert clamped < last
+    pane.step("segment", 5)  # already at the last segment: nothing changes
+    assert need(pane._selection).axial == clamped
+    pane.step("segment", -1)
+    assert need(pane._selection).axial == last
+
+
+def test_an_axial_position_chosen_on_a_short_segment_is_kept():
+    pane = make_vm().pane
+    pane.set_value("segment", 0)
+    pane.set_value("axial", pane.dimension("axial").hi)
+    pane.set_value("segment", 1)
+    chosen = need(pane._selection).axial - 1
+    pane.set_value("axial", chosen)
+    pane.set_value("segment", 0)
+    assert need(pane._selection).axial == chosen
+
+
+def test_an_axial_position_chosen_again_on_a_short_segment_is_kept():
+    """Away and back to the clamped position: only the user's steps tell it from the remembered one."""
+    pane = make_vm().pane
+    pane.set_value("segment", 0)
+    pane.set_value("axial", pane.dimension("axial").hi)
+    pane.set_value("segment", 1)
+    clamped = need(pane._selection).axial
+    pane.step("axial", -1)
+    pane.step("axial", 1)
+    pane.set_value("segment", 0)
+    assert need(pane._selection).axial == clamped
+
+
+def test_a_new_data_set_forgets_the_axial_position_of_the_old_one():
+    vm = make_vm()
+    pane = vm.pane
+    pane.set_value("segment", 0)
+    pane.set_value("axial", pane.dimension("axial").hi)
+    pane.set_value("segment", 1)
+    assert vm.load(small_demo())
+    assert pane._wanted_axial is None
+    initial = need(pane._selection).axial
+    pane.step("segment", 1)
+    pane.step("segment", -1)
+    assert need(pane._selection).axial == initial
+
+
 def test_pausing_on_a_short_segment_does_not_lose_the_axial_position():
     vm = make_vm()
     pane = vm.pane
@@ -267,12 +320,24 @@ def test_playing_again_does_not_bring_back_an_axial_position_the_user_replaced()
     pane.set_value("segment", 0)
     pane.set_value("axial", last - 1)
     pane.set_value("segment", 1)
-    clamped = need(pane._selection).axial
-    assert clamped < last
+    assert need(pane._selection).axial < last - 1
     pane.toggle_play_axis("segment")
     while need(pane._selection).segment != 0:
         pane.tick()
-    assert need(pane._selection).axial == clamped
+    assert need(pane._selection).axial == last - 1  # not last
+
+
+def test_a_new_file_does_not_take_over_the_axial_position_of_the_last_one():
+    vm = make_vm()
+    pane = vm.pane
+    pane.set_value("axial", 5)
+    pane.toggle_play_axis("segment")
+    pane.tick()  # from here on position 5 comes back in every segment that has it
+    # position 5 would end up at the only one of segment 0, which hides it until the next segment
+    assert vm.load(ArraySource({0: np.ones((4, 1, 5)), 1: np.ones((4, 8, 5))}))
+    pane.toggle_play_axis("segment")
+    pane.tick()
+    assert (need(pane._selection).segment, need(pane._selection).axial) == (1, 0)
 
 
 def test_playing_the_axial_positions_moves_where_the_segments_start_from():

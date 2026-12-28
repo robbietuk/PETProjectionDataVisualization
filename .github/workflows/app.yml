@@ -71,8 +71,8 @@ jobs:
       with: &conda
         environment-file: packaging/environment-app.yml
         create-args: ${{ runner.os == 'Windows' && 'nsis' || '' }}   # makes the Windows installer
-        cache-environment: true
-        cache-downloads: true
+        cache-environment: false   # a cached environment comes without the packages' licence texts
+        cache-downloads: false
 
     - name: Wait before trying the conda set-up again
       if: steps.conda.outcome == 'failure'
