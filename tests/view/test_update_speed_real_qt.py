@@ -304,9 +304,11 @@ def test_a_step_leaves_the_texts_and_ranges_of_the_slider_rows_alone(win: Viewer
     row = need(pane.dimension("axial"))
     told: list[str] = []
     for ctrl in win.dim_controls.values():
-        for part in (ctrl._label, ctrl._spin, ctrl._slider, ctrl._prev, ctrl._next):
+        for part in (ctrl._label, ctrl._spin, ctrl._slider, ctrl._prev, ctrl._next, ctrl._lowest, ctrl._highest):
             monkeypatch.setattr(part, "setToolTip", lambda text, told=told: told.append(text))
             monkeypatch.setattr(part, "setAccessibleName", lambda text, told=told: told.append(text))
+        for end in (ctrl._lowest, ctrl._highest):
+            monkeypatch.setattr(end, "setText", lambda text, told=told: told.append(text))
         monkeypatch.setattr(ctrl._spin, "setRange", lambda lo, hi, told=told: told.append(f"range {lo} {hi}"))
     for value in (row.lo + 1, row.lo + 2, row.lo + 1):
         pane.set_value("axial", value)
@@ -325,6 +327,7 @@ def test_a_slider_row_takes_another_name_or_range(win: ViewerWindow, app):
     assert (ctrl._spin.minimum(), ctrl._spin.maximum(), ctrl._slider.maximum()) == (0, 9, 9)
     ctrl.show_row("Axial", 0, 12, 4, True, True, "", False)
     assert ctrl._slider.toolTip() == "Axial: 0 – 12" and (ctrl._spin.maximum(), ctrl._slider.maximum()) == (12, 12)
+    assert (ctrl._lowest.text(), ctrl._highest.text(), ctrl._highest.toolTip()) == ("0", "12", "Axial: 0 – 12")
     ctrl.show_row("View", 0, 12, 4, True, True, "", False)
     assert ctrl._label.text() == "View" and ctrl._next.accessibleName() == "View: next"
     assert ctrl._spin.accessibleName() == ctrl._slider.accessibleName() == "View"
