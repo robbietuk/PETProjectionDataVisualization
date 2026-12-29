@@ -29,7 +29,7 @@ def win(app: QtWidgets.QApplication):
     vm = ViewerViewModel(as_is)
     w = ViewerWindow(vm)
     vm.load(small_demo())
-    w.resize(1320, 840)  # wide enough for the TOF profile beside the image: without it the old pixels went away
+    w.resize(1320, 840)  # wide enough to dock the plot column: with it folded away the old pixels went away
     w.show()
     app.processEvents()
     yield w
@@ -71,15 +71,24 @@ def test_the_profile_line_leaves_nothing_behind_when_the_mouse_moves_on(win: Vie
     assert _left_behind(win) == 0
 
 
-def test_a_dragged_free_line_leaves_nothing_behind(win: ViewerWindow):
-    vm = win.vm.pane
-    vm.set_line_mode(LineMode.FREE)
-    image = need(vm.image)
-    x0, _, x1, y1 = need(vm.free_line)
-    for part in np.linspace(0.1, 0.9, 9):
-        # a drag also moves the mouse over the image
-        vm.hover_at(image.x0 + image.width * part, image.y0 + image.height * part)
-        vm.set_free_line(x0, image.y0 + image.height * part, x1, y1)
-        QTest.qWait(20)
-    assert win.pane.free_roi.isVisible()
-    assert _left_behind(win) == 0
+@pytest.mark.parametrize("along", [0.0, 0.5], ids=["its end", "its middle"])
+def test_a_dragged_free_line_leaves_nothing_behind(win: ViewerWindow, along: float):
+    """Dragged with the mouse, by a handle or as a whole."""
+    win.vm.pane.set_line_mode(LineMode.FREE)
+    before = x0, y0, x1, y1 = need(win.vm.pane.free_line)
+    port, left = win.pane.glw.viewport(), QtCore.Qt.MouseButton.LeftButton
+    grip = QtCore.QPointF(x0 + (x1 - x0) * along, y0 + (y1 - y0) * along)
+    start = win.pane.glw.mapFromScene(win.pane.plot.vb.mapViewToScene(grip))
+    QTest.mouseMove(port, start)
+    QTest.qWait(20)
+    QTest.mousePress(port, left, pos=start)
+    for step in range(1, 11):
+        at = QtCore.QPointF(start + QtCore.QPoint(6, 14) * step)
+        none, plain = QtCore.Qt.MouseButton.NoButton, QtCore.Qt.KeyboardModifier.NoModifier
+        move = QtGui.QMouseEvent(QtCore.QEvent.Type.MouseMove, at, port.mapToGlobal(at), none, left, plain)
+        QtWidgets.QApplication.sendEvent(port, move)
+        QTest.qWait(20)  # pyqtgraph drops moves that follow too soon
+    left_behind = _left_behind(win)
+    QTest.mouseRelease(port, left, pos=start + QtCore.QPoint(60, 140))
+    assert win.vm.pane.free_line != before
+    assert left_behind == 0
