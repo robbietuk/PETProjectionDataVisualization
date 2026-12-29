@@ -117,7 +117,8 @@ class IconRail(QtWidgets.QFrame):
         button = QtWidgets.QPushButton(label)
         button.setCheckable(True)
         button.setProperty("rail", "true")
-        button.setToolTip(tooltip)
+        if peek is None:  # the peek is the hint, and a tooltip would lie over it
+            button.setToolTip(tooltip)
         button.setAccessibleName(title)
         button.setAccessibleDescription(tooltip)
         button.setFocusPolicy(

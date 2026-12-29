@@ -15,6 +15,7 @@ from helpers import need, without_garbage_collection
 from pet_projection_data_visualization.view import components as ui
 from pet_projection_data_visualization.view.chips import Chip, ChipRow
 from pet_projection_data_visualization.view.label_text import ZERO_WIDTH_SPACE, as_plain_text, breakable
+from pet_projection_data_visualization.view.metric_grid import MetricGrid
 from pet_projection_data_visualization.view.styling import apply_theme, theme_colours
 from pet_projection_data_visualization.view.theme import (
     CHIP_HEIGHT,
@@ -89,7 +90,7 @@ def test_chip_row_grows_shrinks_and_reuses_widgets(app: QtWidgets.QApplication):
 
 
 def test_metric_grid_fills_wraps_and_hides_extras(app: QtWidgets.QApplication):
-    grid = ui.MetricGrid(columns=3)
+    grid = MetricGrid(columns=3)
     grid.set_metrics([("Min", "1"), ("Max", "2"), ("Mean", "3"), ("Std", "4")])
     assert grid.pairs() == [("Min", "1"), ("Max", "2"), ("Mean", "3"), ("Std", "4")]
     grid.set_metrics([("Only", "9")])
@@ -325,7 +326,7 @@ def test_elided_label_keeps_its_text_and_only_elides_when_short_of_space(app: Qt
 def test_metric_grid_reflows_into_balanced_rows_when_narrow(app: QtWidgets.QApplication):
     holder = QtWidgets.QWidget()  # a top-level layout would pin the grid's minimum
     apply_theme(holder, DARK)
-    grid = ui.MetricGrid(columns=6, parent=holder)
+    grid = MetricGrid(columns=6, parent=holder)
     grid.set_metrics([(f"Name {i}", f"{i * 1000.5:.4g}") for i in range(6)])
     grid.resize(1200, 80)
     _settle(app, holder)
@@ -346,7 +347,7 @@ def test_metric_grid_keeps_its_rows_whatever_the_values(app: QtWidgets.QApplicat
     """#457: the picture above it changed height from slice to slice."""
     holder = QtWidgets.QWidget()
     apply_theme(holder, DARK)
-    grid = ui.MetricGrid(columns=6, parent=holder, longest=LONGEST_METRICS)
+    grid = MetricGrid(columns=6, parent=holder, longest=LONGEST_METRICS)
     names = ("Min", "Max", "Mean", "Std", "Sum", "Non-zero")
     slices = [[(name, value) for name in names] for value in ("0", *LONGEST_METRICS, "12.5")]
     grid.set_metrics(slices[0])
@@ -366,9 +367,9 @@ def test_metric_grid_keeps_its_rows_whatever_the_values(app: QtWidgets.QApplicat
     holder.close()
 
 
-def _metric_grid(app: QtWidgets.QApplication, holder: QtWidgets.QWidget) -> ui.MetricGrid:
+def _metric_grid(app: QtWidgets.QApplication, holder: QtWidgets.QWidget) -> MetricGrid:
     apply_theme(holder, DARK)
-    grid = ui.MetricGrid(columns=6, parent=holder, longest=LONGEST_METRICS)
+    grid = MetricGrid(columns=6, parent=holder, longest=LONGEST_METRICS)
     grid.set_metrics([("Min", "0")] * 6)
     _settle(app, holder)
     return grid

@@ -13,14 +13,15 @@ Shared behaviour is written once:
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Callable, Generator, Hashable, Iterable
+import re
+from collections.abc import Callable, Generator, Hashable
 from typing import Generic, TypeVar
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..viewmodel.options import ChoiceOptions
 from ._compat import override
-from .label_text import ZERO_WIDTH_SPACE, as_plain_text, breakable
+from .label_text import ZERO_WIDTH_SPACE, as_plain_text, breakable, hint
 from .slider import JumpSlider, LimitLabel
 from .styling import draw_focus_line, theme_colours
 from .theme import GAP, PAD
@@ -299,7 +300,8 @@ class SpinBox(QtWidgets.QSpinBox):
     without buttons 1 px wide, so the box looks empty.
 
     A typed number counts at Enter or when the focus leaves, not at every digit; buttons, arrow keys and the
-    wheel count at once."""
+    wheel count at once. Any whole number can be typed; one out of range goes to the nearest end of it. Qt itself
+    drops the digits that lead out of the range, so 99 of 23 became 9."""
 
     _EDGE = 7  # the border and padding of a compact box in the stylesheet
 
@@ -320,6 +322,21 @@ class SpinBox(QtWidgets.QSpinBox):
         self.setValue(self.value())  # the typed number is not the value yet, so this changes only the text
         self._typing_done()
         self.lineEdit().selectAll()  # the next key replaces the number
+
+    def _digits(self, text: str) -> str:
+        return text.removeprefix(self.prefix()).removesuffix(self.suffix()).strip()
+
+    @override
+    def validate(self, text: str, pos: int) -> tuple[QtGui.QValidator.State, str, int]:
+        state, digits = QtGui.QValidator.State, self._digits(text)
+        if re.fullmatch(r"[+-]?[0-9]+", digits):
+            return state.Acceptable, text, pos
+        return (state.Intermediate if digits in ("", "+", "-") else state.Invalid), text, pos
+
+    @override
+    def valueFromText(self, text: str) -> int:
+        number = float(self._digits(text))  # not int(), which refuses thousands of digits; float() gives infinity
+        return int(min(max(number, self.minimum()), self.maximum()))
 
     def show_value(self, lo: int, hi: int, value: int) -> None:
         """Set the range and the value, but leave a number that is being typed in the box."""
@@ -549,124 +566,6 @@ class CopyableLabel(QtWidgets.QLabel):
         event.accept()
 
 
-class MetricTile(QtWidgets.QFrame):
-    def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.setObjectName("Tile")
-        lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(10, 4, 4, 4)  # no box, only a line on its left
-        lay.setSpacing(2)
-        self.name = QtWidgets.QLabel("")
-        self.name.setObjectName("TileLabel")
-        self.value = QtWidgets.QLabel("")
-        self.value.setObjectName("TileValue")
-        lay.addWidget(self.name)
-        lay.addWidget(self.value)
-
-    def width_around(self) -> int:
-        """How much wider the tile is than its texts."""
-        return self.minimumSizeHint().width() - max(
-            self.name.minimumSizeHint().width(), self.value.minimumSizeHint().width()
-        )
-
-
-class MetricGrid(QtWidgets.QWidget):
-    """Grid of label/value tiles filled from ``((label, value), ...)``.
-
-    ``columns`` is the most tiles per row. When the grid is too narrow for that many, it reflows into
-    fewer columns (down to half of ``columns``) instead of squeezing the numbers.
-
-    ``longest`` are the longest values to expect. Every tile keeps room for them, so that the number of rows, and with
-    it the height, depends on the width of the grid and not on the values it shows now."""
-
-    def __init__(self, columns: int = 3, parent: QtWidgets.QWidget | None = None, longest: Iterable[str] = ()) -> None:
-        super().__init__(parent)
-        self._columns = columns
-        self._longest = tuple(longest)
-        self._longest_width = 0  # in the font and on the screen of ``_measured_for``
-        self._measured_for: tuple[object, ...] | None = None
-        self._min_columns = max(1, (columns + 1) // 2)
-        self._shown_columns = columns
-        self._grid = QtWidgets.QGridLayout(self)
-        self._grid.setContentsMargins(0, 0, 0, 0)
-        self._grid.setSpacing(8)
-        self._tiles: list[MetricTile] = []
-
-    def pairs(self) -> list[tuple[str, str]]:
-        return [(t.name.text(), t.value.text()) for t in self._tiles if not t.isHidden()]
-
-    def column_count(self) -> int:
-        return self._shown_columns
-
-    def set_metrics(self, pairs: Iterable[tuple[str, str]]) -> None:
-        pairs = list(pairs)
-        while len(self._tiles) < len(pairs):
-            tile = MetricTile()
-            n = len(self._tiles)
-            self._grid.addWidget(tile, n // self._shown_columns, n % self._shown_columns)
-            self._tiles.append(tile)
-        for tile, (name, value) in zip(self._tiles, pairs, strict=False):  # spare tiles are hidden below
-            tile.name.setText(name)
-            tile.value.setText(value)
-            tile.setVisible(True)
-        for tile in self._tiles[len(pairs) :]:
-            tile.setVisible(False)
-        # new values may need wider tiles: reflow once the tiles have taken the new text
-        soon(self, self._reflow_to_width)
-
-    def _reflow_to_width(self) -> None:
-        self._reflow(self.width())
-
-    def _room_for_longest(self) -> int:
-        """The width of the widest of ``longest``. Measuring takes long for something done at every slice, so it is
-        done again only when the font (also through the stylesheet) or the scale of the screen has changed."""
-        value = self._tiles[0].value  # they all have the same font
-        now = (value.font().key(), value.logicalDpiX(), value.devicePixelRatioF())
-        if now != self._measured_for:
-            text = value.fontMetrics()
-            widest = max((text.size(0, v).width() for v in self._longest), default=0)
-            self._longest_width = widest + 1  # unlike digits next to each other can take a little more room
-            self._measured_for = now
-        return self._longest_width
-
-    def _tile_width(self) -> int:
-        if not self._tiles:
-            return 0
-        reserved = self._tiles[0].width_around() + self._room_for_longest()
-        return max(reserved, *(t.minimumSizeHint().width() for t in self._tiles))
-
-    def _row_width(self, columns: int) -> int:
-        return columns * self._tile_width() + (columns - 1) * self._grid.horizontalSpacing()
-
-    def _reflow(self, width: int) -> None:
-        columns = self._columns
-        while columns > self._min_columns and self._row_width(columns) > width:
-            columns -= 1
-        shown = max(1, sum(1 for t in self._tiles if not t.isHidden()))
-        rows = -(-shown // columns)
-        while columns > self._min_columns and -(-shown // (columns - 1)) == rows:
-            columns -= 1  # same number of rows, fuller last row: 3 + 3, not 5 + 1
-        if columns == self._shown_columns:
-            return
-        self._shown_columns = columns
-        for tile in self._tiles:
-            self._grid.removeWidget(tile)
-        for n, tile in enumerate(self._tiles):
-            self._grid.addWidget(tile, n // columns, n % columns)
-        for c in range(self._columns):  # columns left over from the wider layout take no space
-            self._grid.setColumnStretch(c, 1 if c < columns else 0)
-
-    @override
-    def minimumSizeHint(self) -> QtCore.QSize:
-        hint = super().minimumSizeHint()
-        return QtCore.QSize(min(hint.width(), self._row_width(self._min_columns)), hint.height())
-
-    @override
-    def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
-        super().resizeEvent(event)
-        self._reflow(event.size().width())
-
-
 class Banner(QtWidgets.QFrame):
     """Inline, dismissable error message (replaces modal error dialogs)."""
 
@@ -810,6 +709,10 @@ class AxisRowControl(QtWidgets.QWidget):
         return super().eventFilter(watched, event)
 
     @property
+    def value_box(self) -> SpinBox:
+        return self._spin
+
+    @property
     def play_button(self) -> QtWidgets.QPushButton:
         return self._play
 
@@ -841,7 +744,7 @@ class AxisRowControl(QtWidgets.QWidget):
         silently(self._play, lambda: self._play.setChecked(playing))
         self._play.setText(PAUSE_TEXT if playing else PLAY_TEXT)
         self._play.setEnabled(can_play or playing)
-        self._play.setToolTip(play_tip)
+        self._play.setToolTip(hint(play_tip))
         self._play.setAccessibleName(f"{label}: {'pause' if playing else 'play'}")
 
 

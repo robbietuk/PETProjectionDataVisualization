@@ -92,6 +92,16 @@ def pixel_of(image: SliceImage, lor: Lor) -> tuple[int, int] | None:
     return (row, col) if 0 <= row < rows and 0 <= col < cols else None
 
 
+def other_slice(lor: Lor, sel: Selection) -> str:
+    """What the caption of a profile of ``sel`` adds while the profiles are frozen at ``lor`` of another slice,
+    e.g. " of axial 21 (frozen: axial 11)"; "" while the LOR is in this slice."""
+    axes = [axis for axis in ("segment", sel.slice_mode.fixed_dimension) if lor[axis] != sel.get(axis)]
+    if not axes:
+        return ""
+    shown, frozen = (", ".join(f"{a} {value(a)}" for a in axes) for value in (sel.get, lor.__getitem__))
+    return f" of {shown} (frozen: {frozen})"
+
+
 def line_axis_names(image: SliceImage) -> tuple[str, str]:
     """What ``ROW`` and ``COLUMN`` read on ``image``, e.g. ("along tangential", "along view") on a sinogram."""
     return f"along {image.col_axis}", f"along {image.row_axis}"

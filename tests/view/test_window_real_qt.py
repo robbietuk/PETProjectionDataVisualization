@@ -799,7 +799,7 @@ def _wheel_over_tof_plot(win: ViewerWindow, app: QtWidgets.QApplication, delta=2
         QtCore.QPoint(0, 0),
         QtCore.QPoint(0, delta),
         QtCore.Qt.MouseButton.NoButton,
-        QtCore.Qt.KeyboardModifier.NoModifier,
+        QtCore.Qt.KeyboardModifier.ControlModifier,  # without it the wheel scrolls the column
         QtCore.Qt.ScrollPhase.NoScrollPhase,
         False,
     )

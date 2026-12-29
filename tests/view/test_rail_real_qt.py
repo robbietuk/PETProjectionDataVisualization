@@ -175,10 +175,10 @@ def test_without_an_open_flyout_esc_and_clicks_do_nothing_to_the_rail(win: Viewe
 
 
 # ---- keyboard ----
-def test_every_rail_button_takes_keyboard_focus_and_has_a_tooltip(win: ViewerWindow):
+def test_every_rail_button_takes_keyboard_focus_and_has_a_description(win: ViewerWindow):
     for button in win.rail.buttons.values():
         assert button.focusPolicy() & QtCore.Qt.FocusPolicy.TabFocus
-        assert button.toolTip() and button.accessibleName() and button.accessibleDescription()
+        assert button.accessibleName() and button.accessibleDescription()
 
 
 def test_focusing_a_rail_button_peeks(win: ViewerWindow):

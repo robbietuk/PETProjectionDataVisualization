@@ -8,6 +8,7 @@ from PySide6 import QtCore, QtWidgets
 
 from ..viewmodel import REMIND_AFTER_MS, BindingRegistry, UpdateStep, UpdatesViewModel
 from . import components as ui
+from .label_text import hint
 from .theme import Palette
 from .update_icon import IconLook, UpdateIcon
 from .update_panel import UpdatePanel
@@ -55,7 +56,7 @@ class UpdateControls(QtCore.QObject):
         self.status.setObjectName("Muted")
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
-        self.check_button.setToolTip("Ask GitHub for the newest version. Nothing about you or your data is sent")
+        self.check_button.setToolTip(hint("Ask GitHub for the newest version. Nothing about you or your data is sent"))
         self.check_button.clicked.connect(lambda: updates.check())
         layout.addWidget(self.check_button)
         self.start_switch.toggled.connect(self._on_start_switch)

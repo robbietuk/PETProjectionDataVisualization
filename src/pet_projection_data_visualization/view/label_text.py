@@ -6,9 +6,11 @@ from __future__ import annotations
 
 import html
 import re
+import textwrap
 
 from PySide6 import QtGui
 
+HINT_WIDTH = 64  # characters in a line of a tooltip
 LONGEST_WORD = 25  # characters; a longer word may not fit in a flyout or a peek
 ZERO_WIDTH_SPACE = "\u200b"  # invisible; a line may break there
 
@@ -22,6 +24,11 @@ def breakable(text: str) -> str:
         return ZERO_WIDTH_SPACE.join(ZERO_WIDTH_SPACE.join(p) if len(p) >= LONGEST_WORD else p for p in parts)
 
     return re.sub(rf"\S{{{LONGEST_WORD},}}", with_breaks, text)
+
+
+def hint(text: str) -> str:
+    """``text`` for a tooltip, in lines of a readable length: Qt shows a plain text as one line, however long."""
+    return "\n".join(textwrap.fill(line, HINT_WIDTH) for line in text.split("\n"))
 
 
 def as_plain_text(text: str) -> str:
