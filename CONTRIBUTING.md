@@ -111,6 +111,10 @@ Dependabot (`.github/dependabot.yml`) looks for new releases every week, and pro
 - one for each linting tool in `.pre-commit-config.yaml`: the `rev` of each hook repository, and the PySide6,
   Pillow and pytest that Pyrefly checks against
 
+Each `rev` is the commit of a release, because a tag can be moved to other code, and the comment after it names the
+version (`# frozen: v1.2.3`). Dependabot updates both. By hand, `pre-commit autoupdate --freeze --repo <url>` does the
+same.
+
 If an update brings new findings, fix them on its pull request. These stay by hand:
 
 - the numpy that Pyrefly checks against, which stays at 2.4 while Python 3.11 is supported
@@ -134,7 +138,7 @@ pip install pyrefly==<version> && pyrefly check     # or directly, against the a
 pyrefly check -c tests/pyrefly.toml
 ```
 
-`<version>` is the `rev` of the Pyrefly hook in `.pre-commit-config.yaml`.
+`<version>` is in the comment after the `rev` of the Pyrefly hook, in `.pre-commit-config.yaml`.
 
 The hooks check against numpy 2.4 (the newest numpy that installs on Python 3.11); a direct run uses the
 numpy of the active environment, whose stubs can differ slightly. CI runs the hooks.
@@ -172,7 +176,7 @@ out of it; and `colour_rules.py`, which finds colours outside `view/theme.py`. T
 
 ```sh
 pre-commit run guardlint --all-files                # the check, and each rule on its own examples
-pip install guardlint==<version>                    # for the commands below; the hook's rev, without the "v"
+pip install guardlint==<version>                    # for the commands below; the version after the hook's rev
 guardlint exceptions                                # every exception with its reason
 guardlint baseline                                  # take fixed findings out of the baseline
 ```
