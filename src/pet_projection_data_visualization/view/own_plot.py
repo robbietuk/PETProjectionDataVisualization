@@ -23,6 +23,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from ..viewmodel import plot_frame as frame
 from ._compat import override
 from .plot_mouse import ctrl_held
+from .styling import keep_paints_all_of_itself
 from .theme import FONT_SIZE
 
 Curve = tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]
@@ -93,6 +94,19 @@ class OwnPlot(QtWidgets.QWidget):
         """What the axes show: (left, right) and (bottom, top)."""
         self._settle()
         return self._view
+
+    def curve_area(self) -> QtCore.QRectF:
+        """Where the curves are drawn, inside the axes."""
+        box = self._settle()
+        return QtCore.QRectF(box.left, box.top, box.width, box.height)
+
+    def place_of(self, x: float, y: float) -> QtCore.QPointF:
+        """Where the value ``(x, y)`` is drawn in the widget."""
+        box = self._settle()
+        across, up = self._view
+        return QtCore.QPointF(
+            frame.pixel_of(x, across, box.left, box.width), frame.pixel_of(y, up, box.top, box.height, upwards=True)
+        )
 
     def fits(self) -> tuple[bool, bool]:
         """Whether the horizontal and the vertical axis follow the curves by themselves."""
@@ -176,6 +190,12 @@ class OwnPlot(QtWidgets.QWidget):
         return box
 
     # ---- painting ------------------------------------------------------------------------------------
+    @override
+    def event(self, event: QtCore.QEvent) -> bool:
+        done = super().event(event)
+        keep_paints_all_of_itself(self, event)
+        return done
+
     @override
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:
         box = self._settle()
@@ -272,13 +292,15 @@ class OwnPlot(QtWidgets.QWidget):
             painter.drawLine(QtCore.QLineF(box.left, y, box.left + box.width, y))
 
     # ---- the mouse -----------------------------------------------------------------------------------
-    def _moved_by_hand(self, across: frame.Range, up: frame.Range) -> None:
-        if not self._fixed_x:
+    def zoom_to(self, across: frame.Range | None = None, up: frame.Range | None = None) -> None:
+        """Show these ranges, as a user who zoomed to them: that axis no longer follows the curves."""
+        if across is not None and not self._fixed_x:
             self._view = (across, self._view[1])
             self._auto[0] = False
-        self._view = (self._view[0], up)
-        self._auto[1] = False
-        self._fit_button.setVisible(True)
+        if up is not None:
+            self._view = (self._view[0], frame.held(up, self._floor))
+            self._auto[1] = False
+        self._fit_button.setVisible(not self._auto[1] or not (self._fixed_x or self._auto[0]))
         self.update()
 
     def zoom(self, notches: float, at: QtCore.QPointF) -> None:
@@ -287,7 +309,7 @@ class OwnPlot(QtWidgets.QWidget):
         across, up = self._view
         x = frame.value_at(at.x(), across, box.left, box.width)
         y = frame.value_at(at.y(), up, box.top, box.height, upwards=True)
-        self._moved_by_hand(frame.zoomed(across, x, notches), frame.zoomed(up, y, notches, self._floor))
+        self.zoom_to(frame.zoomed(across, x, notches), frame.zoomed(up, y, notches, self._floor))
 
     def pan(self, dx: float, dy: float) -> None:
         """Move the curves by ``dx``, ``dy`` pixels, as a drag does."""
@@ -295,7 +317,7 @@ class OwnPlot(QtWidgets.QWidget):
         across, up = self._view
         by_x = -dx * (across[1] - across[0]) / box.width
         by_y = dy * (up[1] - up[0]) / box.height
-        self._moved_by_hand(frame.panned(across, by_x), frame.panned(up, by_y, self._floor))
+        self.zoom_to(frame.panned(across, by_x), frame.panned(up, by_y, self._floor))
 
     @override
     def wheelEvent(self, event: QtGui.QWheelEvent) -> None:

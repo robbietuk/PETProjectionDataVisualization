@@ -178,6 +178,14 @@ def paints_all_of_itself(view: pg.GraphicsView) -> None:
     view.viewport().setAttribute(QtCore.Qt.WidgetAttribute.WA_OpaquePaintEvent)
 
 
+def keep_paints_all_of_itself(widget: QtWidgets.QWidget, event: QtCore.QEvent) -> None:
+    """Call from ``event()`` of a widget that fills its whole area in ``paintEvent``, after the event was handled.
+    A style sheet takes the mark ``WA_OpaquePaintEvent`` away from the widgets it styles, so one set in the
+    constructor is gone in the themed window, and Qt paints the card and the window under the widget again."""
+    if event.type() in (QtCore.QEvent.Type.Polish, QtCore.QEvent.Type.StyleChange):
+        widget.setAttribute(QtCore.Qt.WidgetAttribute.WA_OpaquePaintEvent)
+
+
 def let_title_shrink(plot_item: pg.PlotItem) -> None:
     """Do not let the width of the plot's title set the minimum width of the plot, and so of the window.
     pyqtgraph's label claims its whole text every time it is measured; use ``set_elided_title`` with this."""

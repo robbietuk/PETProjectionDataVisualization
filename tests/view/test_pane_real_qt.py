@@ -200,19 +200,19 @@ def test_f_freezes_and_releases_from_the_keyboard(win: ViewerWindow):
 def test_collapsed_tof_draws_the_profile_as_context_with_a_reference_line(win: ViewerWindow):
     pane = win.pane
     _cursor_at(win, 0.5, 0.4)
-    assert pane.tof_marker_line.isVisible() and pane.tof_context.isHidden() and not pane.tof_reference_line.isVisible()
+    assert pane.tof_plot.marker is not None and pane.tof_context.isHidden() and pane.tof_plot.reference is None
     win.tof_mode_control._buttons[1].click()  # Sum
     QtWidgets.QApplication.processEvents()
-    assert not pane.tof_marker_line.isVisible() and pane.tof_reference_line.isVisible()
+    assert pane.tof_plot.marker is None and pane.tof_plot.reference is not None
     assert pane.tof_context.isVisible() and "the image shows their Sum" in pane.tof_context.text()
-    assert pane.tof_reference_line.value() == pytest.approx(need(win.vm.pane.tof_profile).reference)
+    assert pane.tof_plot.reference == pytest.approx(need(win.vm.pane.tof_profile).reference)
 
 
 def test_the_line_profile_plots_row_column_and_free(win: ViewerWindow):
     pane = win.pane
     _cursor_at(win, 0.5, 0.4)
-    assert pane.line_curve.getData()[1] is not None and len(need(pane.line_curve.getData()[1])) == 15  # tangential bins
-    assert pane.line_plot.getPlotItem().getAxis("bottom").labelText == "tangential"
+    assert len(pane.line_plot.curve[1]) == 15  # tangential bins
+    assert pane.line_plot.labels[0] == "tangential"
     tips = [b.toolTip() for b in pane.line_mode_control._buttons]
     assert tips[:2] == ["Along tangential", "Along view"]
     assert not pane.free_roi.isVisible()
@@ -226,7 +226,7 @@ def test_the_line_profile_plots_row_column_and_free(win: ViewerWindow):
 
     pane.free_roi.movePoint(pane.free_roi.getHandles()[1], QtCore.QPointF(x1 - 2.0, y0))  # the user drags an end
     assert win.vm.pane.free_line == pytest.approx((x0, y0, x1 - 2.0, y0))
-    assert pane.line_plot.getPlotItem().getAxis("bottom").labelText == "distance (bins)"
+    assert pane.line_plot.labels[0] == "distance (bins)"
     pane.line_mode_control._buttons[0].click()
     assert not pane.free_roi.isVisible()
 
@@ -289,12 +289,12 @@ def test_the_plot_column_keeps_its_width_whatever_it_shows(win: ViewerWindow, ap
 def test_the_per_tof_bin_overlay_adds_faint_curves(win: ViewerWindow):
     pane = win.pane
     _cursor_at(win, 0.5, 0.4)
-    assert pane.overlay_curves == [] and pane.overlay_switch.isVisible()
+    assert pane.line_plot.overlay == () and pane.overlay_switch.isVisible()
     pane.overlay_switch.setChecked(True)
-    assert len(pane.overlay_curves) == 5 and win.vm.pane.show_tof_overlay
-    assert pane.overlay_curves[0].opts["pen"].color().alpha() < 255
+    assert len(pane.line_plot.overlay) == 5 and win.vm.pane.show_tof_overlay
+    assert pane.line_plot.colour("overlay").alpha() < 255 == pane.line_plot.colour("curve").alpha()
     pane.overlay_switch.setChecked(False)
-    assert pane.overlay_curves == []
+    assert pane.line_plot.overlay == ()
 
 
 @pytest.mark.parametrize("theme", ["dark", "light"])
@@ -415,14 +415,14 @@ def test_the_line_plot_refits_when_it_reads_another_axis(win: ViewerWindow, app:
     win.vm.pane.set_show_scanner_view(False)  # the line plot is on screen without scrolling
     _cursor_at(win, 0.5, 0.4)
     app.processEvents()
-    view = pane.line_plot.getPlotItem().vb
-    view.setXRange(-1, 1, padding=0)  # the user zooms in ...
+    view = pane.line_plot
+    view.zoom_to(across=(-1, 1))  # the user zooms in ...
     _cursor_at(win, 0.5, 0.6)
     app.processEvents()
-    assert view.viewRange()[0] == pytest.approx([-1, 1])  # ... and keeps the zoom along the same axis
+    assert view.view_range()[0] == pytest.approx([-1, 1])  # ... and keeps the zoom along the same axis
     pane.line_mode_control._buttons[1].click()  # Column: another axis
     app.processEvents()
-    lo, hi = view.viewRange()[0]
+    lo, hi = view.view_range()[0]
     xs = need(win.vm.pane.line_profile).x
     assert lo <= xs[0] and hi >= xs[-1]
 
@@ -439,30 +439,33 @@ def _tof_source(counts):
 
 def test_the_reference_line_does_not_flatten_the_profile(win: ViewerWindow, app: QtWidgets.QApplication):
     pane = win.pane
-    view = pane.tof_plot.getPlotItem().vb
+    view = pane.tof_plot
     for counts, fits in (([5.0] * 60, False), ([1.0, 5.0, 1.0], True), ([5.0] * 60, False)):
         assert win.vm.load(_tof_source(counts))
         win.tof_mode_control._buttons[1].click()  # Sum
         _cursor_at(win, 0.5, 0.5)
         app.processEvents()
-        assert need(win.vm.pane.tof_profile).reference == sum(counts) == pane.tof_reference_line.value()
-        assert (view.viewRange()[1][1] >= sum(counts)) is fits and view.viewRange()[1][1] < 10
+        assert need(win.vm.pane.tof_profile).reference == sum(counts) == pane.tof_plot.reference
+        assert (view.view_range()[1][1] >= sum(counts)) is fits and view.view_range()[1][1] < 10
 
 
 def test_the_tof_plot_can_be_panned_below_zero_only_for_negative_counts(win: ViewerWindow):
     for counts, floor in (([1.0, 2.0], 0.0), ([-1.0, 2.0], None), ([1.0, 2.0], 0.0)):
         assert win.vm.load(_tof_source(counts))
         _cursor_at(win, 0.5, 0.5)
-        assert win.pane.tof_view.state["limits"]["yLimits"][0] == floor
+        assert win.pane.tof_plot.floor == floor
+        win.pane.tof_plot.pan(0, -500)  # a long drag downwards
+        assert (win.pane.tof_plot.view_range()[1][0] >= 0) is (floor == 0.0)
+        win.pane.tof_plot.fit()
 
 
 @pytest.mark.parametrize("bad", [float("nan"), float("inf")])
 def test_a_profile_with_a_bad_bin_has_no_reference_line(win: ViewerWindow, app: QtWidgets.QApplication, bad):
     assert win.vm.load(_tof_source([1.0, bad, 2.0]))
-    win.tof_mode_control._buttons[1].click()  # Sum: NaN or inf, which pyqtgraph cannot draw
+    win.tof_mode_control._buttons[1].click()  # Sum: NaN or inf, which cannot be drawn
     _cursor_at(win, 0.5, 0.5)
     app.processEvents()
-    assert not win.pane.tof_reference_line.isVisible()
+    assert win.pane.tof_plot.reference is None
     win.pane.tof_plot.grab()
 
 
@@ -703,14 +706,14 @@ def test_the_line_plot_says_when_the_frozen_lor_is_not_on_the_image(win: ViewerW
 
 
 def test_new_data_of_the_same_size_is_not_drawn_with_the_old_zoom(win: ViewerWindow, app: QtWidgets.QApplication):
-    view = win.pane.line_plot.getPlotItem().vb
+    view = win.pane.line_plot
     for scale in (1.0, 1000.0):
         assert win.vm.load(_tof_source([scale, 2 * scale]))
         _cursor_at(win, 0.5, 0.5)
         app.processEvents()
         peak = max(need(win.vm.pane.line_profile).y)
-        assert view.viewRange()[1][0] <= peak <= view.viewRange()[1][1]
-        view.setYRange(0, scale / 100)  # the user zooms in
+        assert view.view_range()[1][0] <= peak <= view.view_range()[1][1]
+        view.zoom_to(up=(0, scale / 100))  # the user zooms in
 
 
 # ---- the mouse over the image ----

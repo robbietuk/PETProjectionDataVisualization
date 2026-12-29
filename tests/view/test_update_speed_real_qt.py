@@ -89,7 +89,7 @@ def test_a_plot_that_says_it_paints_all_of_itself_leaves_no_pixel_out(win: Viewe
     win.vm.pane.set_show_line_profile(True)
     win.vm.pane.set_show_scanner_view(True)
     app.processEvents()
-    viewport = (win.pane.glw, win.pane.tof_plot, win.pane.line_plot)[plot].viewport()
+    viewport = (win.pane.glw.viewport(), win.pane.tof_plot, win.pane.line_plot)[plot]
     assert viewport.isVisible() and viewport.testAttribute(QtCore.Qt.WidgetAttribute.WA_OpaquePaintEvent)
     assert not (_painted_over_magenta(viewport) == MAGENTA).all(axis=2).any()
 
@@ -198,14 +198,10 @@ def test_the_profile_curves_are_drawn_line_by_line_and_still_show_every_value(wi
     vm.set_line_mode(LineMode.ROW)
     vm.hover_at(3, 2)
     app.processEvents()
-    for curve in (pane.line_curve, pane.tof_curve):
-        assert curve.curve.opts["segmentedLineMode"] == "on"
     profile = need(vm.line_profile)
-    np.testing.assert_array_equal(pane.line_curve.yData, np.asarray(profile.y, dtype=float))
+    np.testing.assert_array_equal(pane.line_plot.curve[1], np.asarray(profile.y, dtype=float))
     pixels = _rgb(pane.line_plot.grab().toImage()).astype(int)
     assert (np.abs(pixels - pixels[2, 2]).sum(axis=2) > 60).any()  # a curve is there
-    for curve in (pane.line_curve, pane.tof_curve):  # round ends, or the segments would leave gaps at the corners
-        assert curve.opts["pen"].capStyle() == QtCore.Qt.PenCapStyle.RoundCap
 
 
 def test_the_kept_walls_are_drawn_again_for_another_display_scale(vm, monkeypatch):

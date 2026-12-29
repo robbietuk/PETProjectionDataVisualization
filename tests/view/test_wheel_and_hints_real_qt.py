@@ -18,6 +18,7 @@ from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 from fakes import small_demo
 from helpers import as_is
 from pet_projection_data_visualization.view.label_text import HINT_WIDTH, hint
+from pet_projection_data_visualization.view.own_plot import OwnPlot
 from pet_projection_data_visualization.view.theme import DARK, LIGHT
 from pet_projection_data_visualization.view.window import ViewerWindow
 from pet_projection_data_visualization.viewmodel import LevelMode, TofDisplay, ViewerViewModel
@@ -63,6 +64,18 @@ def _ranges(box: pg.ViewBox) -> list[float]:
     return [end for axis in box.viewRange() for end in axis]
 
 
+def _plot_ranges(plot: OwnPlot) -> list[float]:
+    return [end for axis in plot.view_range() for end in axis]
+
+
+def _wheel_on_plot(plot: OwnPlot, modifiers: QtCore.Qt.KeyboardModifier = NONE) -> None:
+    """One notch away from the user in the middle of the curves, sent to the window like a real one."""
+    window = plot.window()
+    at = QtCore.QPointF(plot.mapTo(window, plot.curve_area().center().toPoint()))
+    QtTest.QTest.wheelEvent(window.windowHandle(), at, QtCore.QPoint(0, 120), stateKey=modifiers)
+    QtWidgets.QApplication.processEvents()
+
+
 def _scroll_to(win: ViewerWindow, plot: QtWidgets.QWidget) -> QtWidgets.QScrollBar:
     """Bring ``plot`` into view; the scroll bar of its column, which can then go back up."""
     area = win.pane.plot_column.findChild(QtWidgets.QScrollArea)
@@ -77,23 +90,23 @@ def _scroll_to(win: ViewerWindow, plot: QtWidgets.QWidget) -> QtWidgets.QScrollB
 @pytest.mark.parametrize("tof", [True, False])
 def test_the_wheel_over_a_profile_plot_scrolls_the_column(win: ViewerWindow, tof: bool):
     plot = win.pane.tof_plot if tof else win.pane.line_plot
-    box, bar = plot.getPlotItem().vb, _scroll_to(win, plot)
+    bar = _scroll_to(win, plot)
     start = bar.value()
-    before = _ranges(box)
-    _wheel(plot, box)
+    before = _plot_ranges(plot)
+    _wheel_on_plot(plot)
     assert bar.value() < start
-    assert _ranges(box) == pytest.approx(before)
-    assert any(box.autoRangeEnabled())  # the next profile is fitted too
+    assert _plot_ranges(plot) == pytest.approx(before)
+    assert any(plot.fits())  # the next profile is fitted too
 
 
 @pytest.mark.parametrize("tof", [True, False])
 def test_ctrl_and_the_wheel_zoom_a_profile_plot(win: ViewerWindow, tof: bool):
     plot = win.pane.tof_plot if tof else win.pane.line_plot
-    box, bar = plot.getPlotItem().vb, _scroll_to(win, plot)
+    bar = _scroll_to(win, plot)
     start = bar.value()
-    before = _ranges(box)
-    _wheel(plot, box, CTRL)
-    assert _ranges(box) != pytest.approx(before) and bar.value() == start
+    before = _plot_ranges(plot)
+    _wheel_on_plot(plot, CTRL)
+    assert _plot_ranges(plot) != pytest.approx(before) and bar.value() == start
 
 
 def test_the_wheel_over_the_colour_bar_zooms_its_axis_only_with_ctrl(win: ViewerWindow):

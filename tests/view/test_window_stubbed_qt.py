@@ -134,8 +134,8 @@ class Harness:
         w.info_view.setPlainText = self.info.append
         w.pane.readout.setText = self.pixel.append
         w.pane._place_readout = lambda: None  # real Qt geometry; test_layout_real_qt covers it
-        w.pane.tof_curve.setData = lambda x, y: self.curve.append((list(x), list(y)))
-        w.pane.tof_marker_line.setValue = self.marker.append
+        w.pane.tof_plot.set_curves = lambda x, y, overlay=(): self.curve.append((list(x), list(y)))
+        w.pane.tof_plot.set_marker = self.marker.append
         w.fps_spin.setValue = lambda v: None
         if source is not None:
             self.vm.load(source)
@@ -452,9 +452,12 @@ def test_theme_switch_applies_stylesheet_and_restyles_every_plot(window_module, 
     monkeypatch.setattr(pane_module, "style_plot", lambda plot, pal: calls.append(("plot", pal.name)))
     monkeypatch.setattr(pane_module, "style_histogram", lambda hist, pal: calls.append(("hist", pal.name)))
     monkeypatch.setattr(pane_module, "style_graphics_widget", lambda w, pal: calls.append(("glw", pal.name)))
+    for plot in (h.win.pane.tof_plot, h.win.pane.line_plot):
+        plot.set_colours = lambda **colours: calls.append(("own plot", "light" * (colours["surface"] == window_module.LIGHT.surface)))
     h.win.set_palette(window_module.LIGHT)
     kinds = [k for k, name in calls if name == "light"]
-    assert kinds.count("plot") == 3 and {"theme", "hist", "glw"} <= set(kinds)  # image, TOF and line profiles
+    assert kinds.count("plot") == 1 and kinds.count("own plot") == 2  # the image; the TOF and line profiles
+    assert {"theme", "hist", "glw"} <= set(kinds)
 
 
 def test_tof_profile_is_cleared_when_the_view_model_clears_it(window_module):

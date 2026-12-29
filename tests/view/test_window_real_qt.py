@@ -780,22 +780,21 @@ def test_plot_minimum_follows_the_scene_when_its_layout_changes_later(win: Viewe
 
 # ---- TOF profile plot: x fixed to the TOF bins, mouse acts on y only ---------------------------
 def _tof_x_range(win: ViewerWindow):
-    return tuple(win.pane.tof_view.viewRange()[0])
+    return win.pane.tof_plot.view_range()[0]
 
 
 def _tof_y_range(win: ViewerWindow):
-    win.pane.tof_view.updateAutoRange()
-    return tuple(win.pane.tof_view.viewRange()[1])
+    return win.pane.tof_plot.view_range()[1]
 
 
 def _wheel_over_tof_plot(win: ViewerWindow, app: QtWidgets.QApplication, delta=240):
     from PySide6 import QtCore, QtGui
 
-    vb, view = win.pane.tof_view, win.pane.tof_plot
-    centre = view.mapFromScene(vb.mapViewToScene(vb.viewRect().center()))
+    plot = win.pane.tof_plot
+    centre = plot.curve_area().center()
     ev = QtGui.QWheelEvent(
-        QtCore.QPointF(centre),
-        QtCore.QPointF(view.mapToGlobal(centre)),
+        centre,
+        QtCore.QPointF(plot.mapToGlobal(centre.toPoint())),
         QtCore.QPoint(0, 0),
         QtCore.QPoint(0, delta),
         QtCore.Qt.MouseButton.NoButton,
@@ -803,24 +802,8 @@ def _wheel_over_tof_plot(win: ViewerWindow, app: QtWidgets.QApplication, delta=2
         QtCore.Qt.ScrollPhase.NoScrollPhase,
         False,
     )
-    QtWidgets.QApplication.sendEvent(view.viewport(), ev)
+    QtWidgets.QApplication.sendEvent(plot, ev)
     app.processEvents()
-
-
-class _DoubleClick:
-    def __init__(self):
-        self.accepted = False
-
-    def double(self):
-        return True
-
-    def button(self):
-        from PySide6 import QtCore
-
-        return QtCore.Qt.MouseButton.LeftButton
-
-    def accept(self):
-        self.accepted = True
 
 
 @pytest.fixture
@@ -831,11 +814,15 @@ def shown(win: ViewerWindow, app: QtWidgets.QApplication):
     return win
 
 
-def test_tof_plot_mouse_moves_only_y_and_has_no_menu(shown: ViewerWindow):
-    vb = shown.pane.tof_view
-    assert vb.state["mouseEnabled"] == [False, True]
-    assert vb.autoRangeEnabled()[0] is False and vb.autoRangeEnabled()[1]
-    assert not shown.pane.tof_plot.getPlotItem().menuEnabled() and not vb.menuEnabled()
+def test_tof_plot_mouse_moves_only_y_and_has_no_menu(shown: ViewerWindow, app: QtWidgets.QApplication):
+    plot = shown.pane.tof_plot
+    shown.vm.pane.hover_at(0, 3)
+    app.processEvents()
+    assert plot.fits() == (False, True)
+    x0, y0 = plot.view_range()
+    plot.pan(40, 25)  # a drag to the right and down
+    assert plot.view_range()[0] == x0 and plot.view_range()[1] != y0
+    assert plot.contextMenuPolicy() == QtCore.Qt.ContextMenuPolicy.DefaultContextMenu and not plot.actions()
 
 
 def test_tof_plot_x_range_matches_the_tof_bins_of_each_dataset(shown: ViewerWindow, app: QtWidgets.QApplication):
@@ -866,25 +853,24 @@ def test_tof_plot_wheel_zooms_y_only_and_double_click_or_auto_button_refits(
 
     _wheel_over_tof_plot(shown, app)
     assert _tof_x_range(shown) == pytest.approx(x0)
-    zoomed = tuple(shown.pane.tof_view.viewRange()[1])
+    zoomed = _tof_y_range(shown)
     assert zoomed[1] - zoomed[0] < fitted[1] - fitted[0]
-    assert not shown.pane.tof_view.autoRangeEnabled()[1]  # the user zoomed: a new profile keeps the zoom
+    plot = shown.pane.tof_plot
+    assert not plot.fits()[1] and plot.fit_button.isVisible()  # the user zoomed: a new profile keeps the zoom
     shown.vm.pane.hover_at(1, 3)
     app.processEvents()
-    assert tuple(shown.pane.tof_view.viewRange()[1]) == pytest.approx(zoomed)
+    assert _tof_y_range(shown) == pytest.approx(zoomed)
 
-    ev = _DoubleClick()
-    shown.pane.tof_view.mouseClickEvent(ev)  # pyrefly: ignore[bad-argument-type]  # a stand-in for pyqtgraph's event
-    assert ev.accepted and shown.pane.tof_view.autoRangeEnabled()[1]
-    assert shown.pane.tof_view.autoRangeEnabled()[0] is False
+    QtTest.QTest.mouseDClick(plot, QtCore.Qt.MouseButton.LeftButton, pos=plot.curve_area().center().toPoint())
+    assert plot.fits() == (False, True) and not plot.fit_button.isVisible()
     refitted, counts = _tof_y_range(shown), need(shown.vm.pane.tof_profile).y
     assert refitted != pytest.approx(zoomed)
     assert refitted[0] <= min(counts) and max(counts) <= refitted[1]  # the whole profile is in view
     assert _tof_x_range(shown) == pytest.approx(x0)
 
     _wheel_over_tof_plot(shown, app)
-    shown.pane.tof_plot.getPlotItem().autoBtnClicked()  # pyqtgraph's "A" button
-    assert shown.pane.tof_view.autoRangeEnabled()[0] is False and shown.pane.tof_view.autoRangeEnabled()[1]
+    plot.fit_button.click()  # the "A" button
+    assert plot.fits() == (False, True)
     assert _tof_y_range(shown) == pytest.approx(refitted)
     assert _tof_x_range(shown) == pytest.approx(x0)
 
@@ -895,14 +881,14 @@ def test_tof_plot_fits_the_counts_of_another_data_set_again(shown: ViewerWindow,
     shown.vm.pane.hover_at(0, 3)
     app.processEvents()
     _wheel_over_tof_plot(shown, app)
-    assert not shown.pane.tof_view.autoRangeEnabled()[1]
+    assert not shown.pane.tof_plot.fits()[1]
     shown.vm.load(shifted_tof_source(-3, tof_bins=7))
     app.processEvents()
     shown.vm.pane.hover_at(0, 3)
     app.processEvents()
     fitted, counts = _tof_y_range(shown), need(shown.vm.pane.tof_profile).y
     assert fitted[0] <= min(counts) and max(counts) <= fitted[1]
-    assert shown.pane.tof_view.autoRangeEnabled()[0] is False  # the TOF bins stay fixed
+    assert shown.pane.tof_plot.fits() == (False, True)  # the TOF bins stay fixed
 
 
 def test_tof_plot_y_cannot_be_panned_below_zero_for_non_negative_counts(
@@ -910,13 +896,16 @@ def test_tof_plot_y_cannot_be_panned_below_zero_for_non_negative_counts(
 ):
     shown.vm.pane.hover_at(0, 3)
     app.processEvents()
-    vb = shown.pane.tof_view
-    assert vb.state["limits"]["yLimits"][0] == 0.0
-    vb.translateBy(y=-1e6)
+    plot = shown.pane.tof_plot
+    assert plot.floor == 0.0
+    plot.pan(0, -1e6)
     app.processEvents()
-    assert vb.viewRange()[1][0] >= 0.0
-    vb.set_floor(None)
-    assert vb.state["limits"]["yLimits"][0] is None
+    assert plot.view_range()[1][0] >= 0.0
+    plot.zoom(-40, plot.curve_area().center())  # far out
+    assert plot.view_range()[1][0] >= 0.0
+    plot.set_floor(None)
+    plot.pan(0, -1e6)
+    assert plot.view_range()[1][0] < 0.0
 
 
 # ---- orientation (docs/ORIENTATION.md; the model side is pinned in tests/model/test_orientation.py) ----------
