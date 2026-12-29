@@ -47,9 +47,12 @@ from .readout import DEFAULT_CORNER, near_for, readout_corner
 from .scanner_view import ScannerView
 from .styling import (
     HaloLineROI,
+    curve_pen,
     disable_gradient_menu,
+    draw_in_segments,
     fit_graphics_width,
     let_title_shrink,
+    paints_all_of_itself,
     set_elided_title,
     style_graphics_widget,
     style_histogram,
@@ -60,9 +63,7 @@ from .theme import DARK, GAP, GUTTER, Palette
 from .tof_plot import TofViewBox
 
 COLOUR_STEPS = 512  # in the colour table; what pyqtgraph takes for an image of floats
-PLOT_COLUMN_WIDTH = (
-    300 + 2 * GUTTER
-)  # fixed width of the profile plot column, with room for the shadows of its cards: what the plots show never resizes the image
+PLOT_COLUMN_WIDTH = 300 + 2 * GUTTER  # fixed, with room for the shadows of its cards: the plots never resize the image
 FOLD_BELOW = 1000  # a pane narrower than this folds the plot column away, so that the image keeps its room
 LAST_MOVE_MS = 10  # a mouse move that pyqtgraph dropped is read this long after it, unless another one comes
 NO_PROFILE = "hover over the image"
@@ -181,6 +182,8 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self._ignore_click = False  # ... so the click it starts is not a freeze or a release
         self._mouse: QtCore.QPointF | None = None  # where the mouse is on the screen (None: not over the image area)
         self._build()
+        for view in (self.glw, self.tof_plot, self.line_plot):
+            paints_all_of_itself(view)
         self._restyle_plots()
         self.bindings = BindingRegistry(vm)
         self._declare_bindings()
@@ -442,6 +445,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.tof_context = self._caption("")  # while TOF is collapsed: the plot is context
         self.tof_context.setVisible(False)
         self.tof_curve = self.tof_plot.plot([], [], antialias=True, symbol="o", symbolSize=7)
+        draw_in_segments(self.tof_curve)
         self.tof_marker_line = pg.InfiniteLine(angle=90, movable=False)
         self.tof_plot.addItem(self.tof_marker_line)
         self.tof_reference_line = pg.InfiniteLine(angle=0, movable=False)  # the Sum/Mean/Max the image shows
@@ -481,6 +485,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.line_plot.setMinimumHeight(150)
         self.line_curve = self.line_plot.plot([], [], antialias=True, connect="finite")
         self.line_curve.setZValue(5)  # above the per-TOF-bin curves
+        draw_in_segments(self.line_curve)
         self.overlay_curves: list[pg.PlotDataItem] = []
         self.line_dock.body.addWidget(self.line_plot, 1)
         return self.line_dock
@@ -497,14 +502,14 @@ class ProjectionDataPane(QtWidgets.QWidget):
         style_histogram(self.hist, p)
         style_plot(self.tof_plot.getPlotItem(), p)
         self.tof_plot.setBackground(p.surface)
-        self.tof_curve.setPen(pg.mkPen(p.curve, width=2))
+        self.tof_curve.setPen(curve_pen(p.curve))
         self.tof_curve.setSymbolBrush(p.curve)
         self.tof_curve.setSymbolPen(p.curve)
         self.tof_marker_line.setPen(pg.mkPen(p.marker, width=2))
         self.tof_reference_line.setPen(pg.mkPen(p.marker, width=2, style=QtCore.Qt.PenStyle.DashLine))
         style_plot(self.line_plot.getPlotItem(), p)
         self.line_plot.setBackground(p.surface)
-        self.line_curve.setPen(pg.mkPen(p.curve, width=2))
+        self.line_curve.setPen(curve_pen(p.curve))
         for curve in self.overlay_curves:
             curve.setPen(self._overlay_pen())
         self.scanner_view.set_palette(p)
@@ -926,6 +931,9 @@ class ProjectionDataPane(QtWidgets.QWidget):
                     self.hist.setHistogramRange(*levels)
             else:
                 self.hist.autoHistogramRange()
+                # now, not when pyqtgraph gets to it in the middle of the next paint: the new range would ask for
+                # a second paint of the colour bar right after the first
+                self.hist.vb.prepareForPaint()
         finally:
             self._applying_levels = False
         self._painted_levels = levels
@@ -976,16 +984,16 @@ class ProjectionDataPane(QtWidgets.QWidget):
             self.tof_marker_line.setValue(marker)
 
     def _draw_image(self) -> None:
-        im = self.vm.image
-        if im is None:
+        if (im := self.vm.image) is None:
             return
         self.img.setImage(np.ascontiguousarray(im.data), autoLevels=False)
-        self.img.setRect(QtCore.QRectF(im.x0, im.y0, im.width, im.height))
-        self.plot.setLabel("bottom", im.col_label)
-        self.plot.setLabel("left", im.row_label)
         self._paint_title()
-        fit_graphics_width(self.glw)  # the plot title or the axes may have changed
         key = (im.data.shape, im.row_label, im.col_label, im.x0, im.y0, im.width, im.height)
         if key != self._geometry_key:
+            # only then: each of these makes pyqtgraph lay out and draw the axes again, also for the values they have
             self._geometry_key = key
+            self.img.setRect(QtCore.QRectF(im.x0, im.y0, im.width, im.height))
+            self.plot.setLabel("bottom", im.col_label)
+            self.plot.setLabel("left", im.row_label)
+            fit_graphics_width(self.glw)  # the axes may have changed; the title sets no minimum width
             self.plot.setRange(xRange=(im.x0, im.x1), yRange=(im.y0, im.y1), padding=0)

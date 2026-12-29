@@ -183,8 +183,9 @@ resolved by STIR, not by the viewer.
 * use File > **Demo data** for the synthetic phantom.
 
 If loading fails, the reason is shown in a banner at the top of the window and the previously loaded data
-stays on screen. The most common message, *Could not import the 'stir' module*, means the viewer cannot see
-STIR's Python bindings: use the conda environment, or `--stir-path` / `STIR_PYTHON_PATH` as above.
+stays on screen. The most common message, *Couldn't open scan.hs because STIR isn't set up yet*, means the viewer
+cannot see STIR's Python bindings: choose where STIR is installed in the window that opens with it
+([below](#the-stir-setup-window)), or use the conda environment, or `--stir-path` / `STIR_PYTHON_PATH` as above.
 
 A file that opens but may be shown wrongly, for example because its header does not match its data file, brings
 up a pop-up; its *Open log* button shows the details. STIR's own warnings about a file are listed
@@ -257,13 +258,17 @@ prompt, it raises a `RuntimeError`, because Qt's windows only work in the main t
 viewer from a terminal.
 
 Ctrl-C closes the window and raises a `KeyboardInterrupt`, unless your program handles Ctrl-C itself, as `asyncio.run`
-does. While a file is being read, the window closes after that; press Ctrl-C again to stop sooner.
+does. While a file is being read, the window closes after that; press Ctrl-C again to stop sooner. If
+a program with a running Qt event loop has opened several viewers, one Ctrl-C closes them all.
 
 On Linux without a display, such as over SSH or in a notebook on a server, `launch` raises a `RuntimeError` too. It
 also raises one when the display does not answer, such as one left over from a closed SSH connection.
 
 An in-memory `stir.ProjData` is not shown from its own memory: the viewer copies the segments and slices that it shows
 into its cache, up to the `cache_bytes` limit.
+
+In a program that uses Qt without windows, create a `QApplication` instead of a `QCoreApplication` or `QGuiApplication`;
+with those, `launch` raises a `RuntimeError`.
 
 In a program with Qt windows of its own, `launch` changes neither their look nor pyqtgraph's settings.
 

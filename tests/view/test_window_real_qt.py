@@ -500,6 +500,19 @@ def test_save_image_writes_a_png(win: ViewerWindow, tmp_path, monkeypatch):
     assert win.vm.error is None and win.statusBar().currentMessage() == f"Saved {out}"
 
 
+def test_the_save_dialog_starts_where_the_last_image_went(win: ViewerWindow, tmp_path, monkeypatch):
+    starts: list[str] = []
+
+    def dialog(_parent, _title, start, _filter):
+        starts.append(start)
+        return str(tmp_path / "view 3.png"), ""
+
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", dialog)
+    win._save_image()
+    win._save_image()
+    assert starts == ["slice.png", str(tmp_path / "slice.png")]
+
+
 def test_a_tag_in_a_file_name_is_shown_as_it_is_in_the_replace_question(win: ViewerWindow, tmp_path, monkeypatch):
     out = tmp_path / "s<b>.png"
     try:
