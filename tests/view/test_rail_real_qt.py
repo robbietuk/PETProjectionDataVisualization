@@ -422,8 +422,7 @@ def test_settings_flyout_lists_the_keyboard_shortcuts(win: ViewerWindow):
         "L": "Lock or unlock the colour levels",
         "T": "Collapse TOF, or show it again",
         "F": "Freeze the profiles at the cursor, or release them (like a click on the image)",
-        "Esc": "Give up a number being typed; otherwise close the open flyout; otherwise release frozen profiles; "
-        "otherwise close the profile pop-out",
+        "Esc": "Give up a typed number, else close the flyout, else release the profiles, else close the pop-out",
         "Arrows, + / -, Home": "Rotate, zoom or reset the scanner view, once it is clicked",
     }
     assert win.rail.pages["settings"].isAncestorOf(win.shortcut_list)

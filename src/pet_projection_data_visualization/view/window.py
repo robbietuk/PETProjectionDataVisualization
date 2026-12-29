@@ -503,8 +503,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
                 {Key.Key_F: lambda: self._run(pane.toggle_freeze)},
             ),
             KeyRow(
-                "Give up a number being typed; otherwise close the open flyout; otherwise release frozen profiles; "
-                "otherwise close the profile pop-out",
+                "Give up a typed number, else close the flyout, else release the profiles, else close the pop-out",
                 {BACK_KEY: self._on_escape},
             ),
         )
