@@ -191,7 +191,6 @@ def test_everyone_can_start_what_root_installs_with_a_strict_umask(tmp_path, mak
     prefix = tmp_path / "usr"
     r = _install_with_umask(make("2026.12.0"), prefix, 0o077)
     assert r.returncode == 0, r.stderr
-    assert "chmod" not in r.stdout
     _assert_open_to_everyone(prefix)
     # as the first installer left it
     (prefix / "opt" / mi.NAME).chmod(0o700)
@@ -201,35 +200,83 @@ def test_everyone_can_start_what_root_installs_with_a_strict_umask(tmp_path, mak
     _assert_open_to_everyone(prefix)
 
 
+@pytest.fixture
+def open_folder():
+    """A folder that every user can open, unlike tmp_path."""
+    with tempfile.TemporaryDirectory() as name:
+        folder = pathlib.Path(name).resolve()
+        folder.chmod(0o755)
+        yield folder
+
+
 @linux_only
 @pytest.mark.skipif(not AS_ROOT, reason="only root installs for everyone")
-def test_root_is_told_which_folders_other_users_cannot_open(tmp_path, make):
-    """Issue #463: those that were there already keep their mode."""
+def test_everyone_can_start_an_app_that_was_built_with_a_strict_umask(tmp_path, make, monkeypatch):
+    pack = mi.shutil.make_archive
+
+    def pack_closed(kind, name, root_dir, base_dir, **options):
+        subprocess.run(["chmod", "-R", "go=", root_dir / base_dir], check=True)
+        return pack(kind, name, root_dir=root_dir, base_dir=base_dir, **options)
+
+    monkeypatch.setattr(mi.shutil, "make_archive", pack_closed)
     prefix = tmp_path / "usr"
-    closed = [prefix, prefix / "opt", prefix / "share"]
-    for folder in closed:
-        folder.mkdir(mode=0o700)
     r = _install_with_umask(make("2026.12.0"), prefix, 0o022)
     assert r.returncode == 0, r.stderr
-    assert [ln.split("chmod ")[1] for ln in r.stdout.splitlines() if "chmod" in ln] == [
-        f'go+rx "{folder}"' for folder in closed
+    _assert_open_to_everyone(prefix)
+    assert (prefix / "opt" / mi.NAME / mi.NAME).stat().st_mode & 0o777 == 0o755
+    assert (prefix / "opt" / mi.NAME / "_internal" / "2026.12.0").stat().st_mode & 0o777 == 0o644
+
+
+def _warnings(run, prefix, **env):
+    r = _sh(run, "--prefix", prefix, home=env.pop("home", "/root"), **env)
+    assert r.returncode == 0, r.stderr
+    return [ln.removeprefix("Other users cannot start it, because ") for ln in r.stdout.splitlines() if "Other" in ln]
+
+
+@linux_only
+@pytest.mark.skipif(not AS_ROOT, reason="only root installs for everyone")
+def test_root_is_told_which_folders_other_users_cannot_open(open_folder, make):
+    """Issue #463: those that were there already keep their mode, also the ones above the prefix."""
+    run = make("2026.12.0")
+    assert _warnings(run, open_folder / "open") == []
+    above = open_folder / "above"
+    prefix = above / "usr"
+    closed = [prefix, above, prefix / "opt", prefix / "share"]
+    for folder in (above, prefix, *closed[2:]):
+        folder.mkdir(mode=0o700)
+    assert _warnings(run, prefix) == [
+        f'{folder} is closed to them. To open it: chmod {mode} "{folder}"'
+        for folder, mode in zip(closed, ["go+x", "go+x", "go+rx", "go+rx"], strict=True)
     ]
     assert {folder.stat().st_mode & 0o777 for folder in closed} == {0o700}
 
 
 @linux_only
-def test_a_user_who_is_not_root_keeps_their_umask(tmp_path, make):
+@pytest.mark.skipif(not AS_ROOT, reason="only root installs for everyone")
+def test_root_is_not_told_to_open_the_home_folder(open_folder, make):
+    home = open_folder / "root"
+    home.mkdir(mode=0o700)
+    run = make("2026.12.0")
+    advice = f"{home} is closed to them. To install it for everyone, add: --prefix /usr/local"
+    assert _warnings(run, home / ".local", home=home) == [advice]
+    home.chmod(0o755)
+    assert _warnings(run, home / ".local", home=home) == []
+    (home / ".local" / "share").chmod(0o700)
+    assert _warnings(run, home / ".local", home=home) == [advice.replace(str(home), f"{home}/.local/share", 1)]
+
+
+@linux_only
+def test_a_user_who_is_not_root_keeps_their_umask(open_folder, make):
     run = make("2026.12.0")
     who = {"user": 1001, "group": 1001, "extra_groups": []} if AS_ROOT else {}
-    with tempfile.TemporaryDirectory() as name:  # tmp_path is closed to other users
-        home = pathlib.Path(name)
-        shutil.copy(run, home)
-        if AS_ROOT:
-            os.chown(home, 1001, 1001)
-        r = _install_with_umask(home / run.name, home / "local", 0o077, **who)
-        assert r.returncode == 0, r.stderr
-        private = [home / "local", home / "local" / "bin", home / "local" / "opt" / mi.NAME]
-        assert [p.stat().st_mode & 0o777 for p in private] == [0o700] * 3
+    shutil.copy(run, open_folder)
+    if AS_ROOT:
+        os.chown(open_folder, 1001, 1001)
+    r = _install_with_umask(open_folder / run.name, open_folder / "local", 0o077, **who)
+    assert r.returncode == 0, r.stderr
+    assert "Other" not in r.stdout
+    private = [open_folder / "local" / name for name in ("bin", "opt", f"opt/{mi.NAME}")]
+    assert [p.stat().st_mode & 0o777 for p in private] == [0o700] * 3
 
 
 @linux_only

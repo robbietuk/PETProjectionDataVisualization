@@ -93,6 +93,8 @@ echo "Installing $TITLE $VERSION in $app"
 # the files belong to whoever installs: root's tar would otherwise give them to the owner named in the archive.
 # Not tar -C, which reads a backslash in the folder's name as its own
 tail -n "+$PAYLOAD_LINE" "$0" | (cd "$new" && tar --no-same-owner -xzf -)
+# root's tar also keeps the permissions of the build machine, whose umask may have been strict
+[ -z "$as_root" ] || chmod -R go=rX "$new/$NAME"
 [ -x "$new/$NAME/$NAME" ] || { echo "The installer is damaged; download it again" >&2; exit 1; }
 # unpacked completely: now replace an older version, which is deleted at the end
 check
@@ -125,10 +127,27 @@ else
 fi
 # folders that were there already, perhaps from an older installer that followed root's umask. They may be closed on
 # purpose, so only say so.
+closed() {  # folder, permission bits that others need there, the same for chmod
+  [ -n "$(find "$1/." -prune ! -perm "-$2")" ] || return 0
+  if [ -n "$in_home" ]; then
+    echo "Other users cannot start it, because $1 is closed to them. To install it for everyone, add: --prefix /usr/local"
+    in_home=told
+  else
+    echo "Other users cannot start it, because $1 is closed to them. To open it: chmod $3 \"$1\""
+  fi
+}
 if [ -n "$as_root" ]; then
-  for folder in "$prefix" "$prefix/opt" "$prefix/bin" "$prefix/share" "$prefix/share/applications"; do
-    [ -z "$(find "$folder/." -prune ! -perm -005)" ] ||
-      echo "Other users cannot start it, because $folder is closed to them. To open it: chmod go+rx \"$folder\""
+  folder=$(cd "$prefix" && pwd -P)
+  home=$(cd "$HOME" 2>/dev/null && pwd -P) || home=/
+  in_home=
+  [ "$home" = / ] || case "$folder/" in "$home"/*) in_home=1 ;; esac
+  while [ "$in_home" != told ]; do  # the prefix and the folders above it
+    closed "$folder" 001 go+x
+    [ "$folder" != / ] || break
+    folder=$(dirname "$folder")
+  done
+  for folder in "$prefix/opt" "$prefix/bin" "$prefix/share" "$prefix/share/applications"; do
+    [ "$in_home" = told ] || closed "$folder" 005 go+rx
   done
 fi
 # library:Debian package. Only what the app does not bring itself has to come from the system.
