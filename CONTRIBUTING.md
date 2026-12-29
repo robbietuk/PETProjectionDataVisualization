@@ -27,7 +27,11 @@ To add or change a dependency, edit `pyproject.toml`, run `uv lock` and commit b
 
 Pull requests and pushes to `main` test every supported Python once, on Linux or Windows, and run one Mac test, in
 the **real STIR** workflow. Every Python on every system is tested before a release, and on demand with **Actions** ›
-**tests** or **real STIR** › **Run workflow**.
+**tests** or **real STIR** › **Run workflow**. The **app** workflow builds the installers for a change under `src/` only
+after it is merged.
+
+When a check fails on `main`, its failed jobs run once more. If they fail again, an issue is opened and an agent
+proposes a fix as a pull request ([docs/AGENT_WORKFLOW.md](docs/AGENT_WORKFLOW.md), "When a check fails on main").
 
 The real-STIR tests run only where `import stir` works. STIR is not on PyPI, so uv can't install it: use a conda
 environment with conda-forge `stir` and point the tests at a file with `STIR_TEST_PROJDATA=/path/to/file.hs`.

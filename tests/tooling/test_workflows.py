@@ -12,6 +12,8 @@ import textwrap
 
 import pytest
 
+from helpers import need
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
 CI = ["app.yml", "build.yml", "pre-commit.yml", "stir.yml", "test.yml"]
@@ -394,9 +396,17 @@ def test_only_the_owner_starts_an_agent():
     """`triggering_actor` is whoever runs a job again; `actor` stays the one who started it first."""
     actor, again = (f"github.{who} == github.repository_owner" for who in ("actor", "triggering_actor"))
     names = ["agent-implement.yml", "agent-pr.yml", "agent-readme.yml", "agent-triage.yml", "claude.yml"]
-    start = {name: " ".join(_read(name).split("    if: >-\n")[1].split("    runs-on:")[0].split()) for name in names}
+    condition = r"    if: >-(?: # .*)?\n((?:.+\n)*?)    runs-on:"
+    start = {name: " ".join(need(re.search(condition, _read(name)))[1].split()) for name in names}
     for name in names:
         assert "author_association" not in start[name] and "allowed_non_write_users" not in _read(name), name
+    # the one exception: main-ci.yml starts the implement agent, on its own issue about a check that fails on main
+    bot = "github.actor == 'github-actions[bot]' && github.triggering_actor == 'github-actions[bot]'"
+    main_ci = f") || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && {bot})"
+    implement = start["agent-implement.yml"]
+    assert implement.startswith("(") and implement.endswith(main_ci)
+    start["agent-implement.yml"] = implement[1:].removesuffix(main_ci)
+    assert "issue.labels.some(l => l.name === 'main-ci')" in _read("agent-implement.yml")
     for name in ("agent-implement.yml", "agent-triage.yml"):
         assert start[name].startswith(f"{actor} && {again} && (github.event_name ==") and start[name].endswith("))")
     by_hand = f"(github.event_name == 'workflow_dispatch' && {actor} && {again}) ||"
@@ -695,3 +705,13 @@ def test_the_conda_set_up_gets_a_second_try_with_the_same_settings(name):
     assert text.count("uses: mamba-org/setup-micromamba@") == 2
     assert text.count("with: &conda\n") == 1 and text.count("with: *conda\n") == 1
     assert "      id: conda\n      continue-on-error: true" in text
+
+
+@needs_workflows
+def test_every_check_on_main_is_watched():
+    names = [
+        re.findall(r"^name: (.+)$", text, re.MULTILINE)[0]
+        for text in (_read(path.name) for path in WORKFLOWS.glob("*.y*ml"))
+        if re.search(r"^  push:\n    branches:\n      - main$", text, re.MULTILINE)
+    ]
+    assert f"    workflows: [{', '.join(sorted(names, key=str.lower))}]\n" in _read("main-ci.yml")

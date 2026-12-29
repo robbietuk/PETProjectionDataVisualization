@@ -22,12 +22,14 @@ jobs:
   implement:
     name: "agent: implement"
     if: >-
-      github.actor == github.repository_owner && github.triggering_actor == github.repository_owner &&
+      (github.actor == github.repository_owner && github.triggering_actor == github.repository_owner &&
       (github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'issues' && github.event.label.name == 'agent:approved' &&
         github.event.issue.state == 'open') ||
       (github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
-        github.event.issue.state == 'open' && startsWith(github.event.comment.body, '/approve')))
+        github.event.issue.state == 'open' && startsWith(github.event.comment.body, '/approve')))) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+        github.actor == 'github-actions[bot]' && github.triggering_actor == 'github-actions[bot]')
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     concurrency:
@@ -79,6 +81,7 @@ jobs:
           additional_permissions: |
             actions: read
             checks: read
+          allowed_bots: ${{ github.actor == 'github-actions[bot]' && 'github-actions' || '' }}
           prompt: ...
           claude_args: |
             --permission-mode acceptEdits
