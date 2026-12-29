@@ -282,9 +282,16 @@ def _short(value: float) -> str:
     return "n/a" if value != value else f"{value:.4g}"
 
 
-# The longest texts that ``format_metrics`` gives, one per digit: the digits of most fonts differ in width. The pixels
-# are float32, so an exponent has two digits.
-LONGEST_METRICS = tuple(f"-{d}.{d}{d}{d}e{sign}{d}{d}" for d in range(10) for sign in "+-")
+# The longest texts that ``format_metrics`` gives. Which one is the widest depends on the font, also from digit to
+# digit. The pixels are float32, so an exponent has two digits.
+LONGEST_METRICS = (
+    "100.0 %",
+    *(
+        text
+        for d in range(10)
+        for text in (f"-{d}.{d}{d}{d}e+{d}{d}", f"-{d}.{d}{d}{d}e-{d}{d}", f"-0.000{d}{d}{d}{d}", f"{d}{d}.{d} %")
+    ),
+)
 
 
 def format_metrics(stats: SliceStats) -> tuple[tuple[str, str], ...]:

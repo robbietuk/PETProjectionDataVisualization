@@ -366,6 +366,60 @@ def test_metric_grid_keeps_its_rows_whatever_the_values(app: QtWidgets.QApplicat
     holder.close()
 
 
+def _metric_grid(app: QtWidgets.QApplication, holder: QtWidgets.QWidget) -> ui.MetricGrid:
+    apply_theme(holder, DARK)
+    grid = ui.MetricGrid(columns=6, parent=holder, longest=LONGEST_METRICS)
+    grid.set_metrics([("Min", "0")] * 6)
+    _settle(app, holder)
+    return grid
+
+
+def test_metric_grid_has_room_for_every_number_in_the_fonts_it_may_get(app: QtWidgets.QApplication):
+    holder = QtWidgets.QWidget()
+    grid = _metric_grid(app, holder)
+    installed = set(QtGui.QFontDatabase.families())
+    for family in installed & {"Inter", "Segoe UI", "Helvetica Neue", "Arial", "DejaVu Sans", "FreeSans", "Loma"}:
+        holder.setStyleSheet(f"QLabel {{ font-family: '{family}'; font-size: 15px; font-weight: 600; }}")
+        grid.set_metrics([("Min", "0")] * 6)
+        app.processEvents()
+        reserved = grid._tile_width()
+        for value in ("-0.0009444", "-0.0004443", "100.0 %", "-6.485e+06", "-4.444e+44", "-1.235e-38"):
+            grid.set_metrics([("Min", value)] * 6)
+            app.processEvents()
+            assert grid._tile_width() == reserved, (family, value)
+    holder.close()
+
+
+def test_metric_grid_measures_its_longest_numbers_once_per_font_and_screen_scale(
+    app: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch
+):
+    """It is asked at every slice, and measuring took 2 ms."""
+
+    class Counted(tuple[str, ...]):
+        times = 0
+
+        def __iter__(self):
+            Counted.times += 1
+            return super().__iter__()
+
+    holder = QtWidgets.QWidget()
+    grid = _metric_grid(app, holder)
+    grid._longest = Counted(LONGEST_METRICS)
+    for value in ("1", "-0.0009444", "12.5"):
+        grid.set_metrics([("Min", value)] * 6)
+        app.processEvents()
+    assert Counted.times == 0  # measured when the grid was shown
+    before = grid._tile_width()
+    holder.setStyleSheet("QLabel { font-size: 30px; }")
+    app.processEvents()
+    assert grid._tile_width() > before + 50 and Counted.times == 1
+    monkeypatch.setattr(grid._tiles[0].value, "devicePixelRatioF", lambda: 1.5)
+    grid._tile_width()
+    grid._tile_width()
+    assert Counted.times == 2
+    holder.close()
+
+
 @pytest.mark.parametrize("palette", PALETTES.values(), ids=lambda p: p.name)
 def test_hint_text_in_a_box_meets_wcag_aa(app: QtWidgets.QApplication, palette: Palette):
     """#462: Qt's own colour for it is the text colour, half transparent."""

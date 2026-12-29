@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
+import re
 from pathlib import Path
 
 import pytest
@@ -80,10 +81,19 @@ def test_format_metrics_uses_four_significant_digits():
     assert pairs["Min"] == "0.1235" and pairs["Max"] == "1235" and pairs["Non-zero"] == "50.0 %"
 
 
-@pytest.mark.parametrize("value", [-3.4e38, -1.234e-45, -1.234e46, -0.0001234, -1234.5, 99999.0])
-def test_no_metric_is_longer_than_the_longest(value: float):
-    pairs = formatting.format_metrics(SliceStats(value, value, value, value, value, 1.0))
-    assert max(len(text) for _, text in pairs) <= min(len(text) for text in formatting.LONGEST_METRICS)
+@pytest.mark.parametrize("value", [-3.4e38, -1.234e-45, -1.234e46, -0.0009444, -0.001234, -1234.5, 99999.0])
+@pytest.mark.parametrize("nonzero", [0.0, 0.555, 1.0])
+def test_every_metric_is_shorter_than_the_longest_or_looks_like_one(value: float, nonzero: float):
+    """In some fonts -0.0009444 is wider than -9.444e-04, though both have as many characters."""
+
+    def look(text: str) -> str:
+        return re.sub(r"\d", "8", text)
+
+    looks = {look(text) for text in formatting.LONGEST_METRICS}
+    longest = max(map(len, looks))
+    metrics = dict(formatting.format_metrics(SliceStats(value, value, value, value, value, nonzero)))
+    assert len(look(metrics["Non-zero"])) < len("88.8 %") or look(metrics["Non-zero"]) in looks
+    assert len(metrics["Min"]) < longest or look(metrics["Min"]) in looks
 
 
 def test_context_chips_without_tof():

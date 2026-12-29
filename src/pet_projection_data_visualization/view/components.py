@@ -554,13 +554,11 @@ class MetricTile(QtWidgets.QFrame):
         lay.addWidget(self.name)
         lay.addWidget(self.value)
 
-    def width_for(self, values: Iterable[str]) -> int:
-        """The width that the tile needs to show any of ``values``."""
-        text = self.value.fontMetrics()
-        around = self.minimumSizeHint().width() - max(
+    def width_around(self) -> int:
+        """How much wider the tile is than its texts."""
+        return self.minimumSizeHint().width() - max(
             self.name.minimumSizeHint().width(), self.value.minimumSizeHint().width()
         )
-        return around + max((text.size(0, v).width() for v in values), default=0)
 
 
 class MetricGrid(QtWidgets.QWidget):
@@ -576,6 +574,8 @@ class MetricGrid(QtWidgets.QWidget):
         super().__init__(parent)
         self._columns = columns
         self._longest = tuple(longest)
+        self._longest_width = 0  # in the font and on the screen of ``_measured_for``
+        self._measured_for: tuple[object, ...] | None = None
         self._min_columns = max(1, (columns + 1) // 2)
         self._shown_columns = columns
         self._grid = QtWidgets.QGridLayout(self)
@@ -608,8 +608,23 @@ class MetricGrid(QtWidgets.QWidget):
     def _reflow_to_width(self) -> None:
         self._reflow(self.width())
 
+    def _room_for_longest(self) -> int:
+        """The width of the widest of ``longest``. Measuring takes long for something done at every slice, so it is
+        done again only when the font (also through the stylesheet) or the scale of the screen has changed."""
+        value = self._tiles[0].value  # they all have the same font
+        now = (value.font().key(), value.logicalDpiX(), value.devicePixelRatioF())
+        if now != self._measured_for:
+            text = value.fontMetrics()
+            widest = max((text.size(0, v).width() for v in self._longest), default=0)
+            self._longest_width = widest + 1  # unlike digits next to each other can take a little more room
+            self._measured_for = now
+        return self._longest_width
+
     def _tile_width(self) -> int:
-        return max((max(t.minimumSizeHint().width(), t.width_for(self._longest)) for t in self._tiles), default=0)
+        if not self._tiles:
+            return 0
+        reserved = self._tiles[0].width_around() + self._room_for_longest()
+        return max(reserved, *(t.minimumSizeHint().width() for t in self._tiles))
 
     def _row_width(self, columns: int) -> int:
         return columns * self._tile_width() + (columns - 1) * self._grid.horizontalSpacing()
