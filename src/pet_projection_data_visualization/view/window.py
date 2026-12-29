@@ -947,7 +947,6 @@ class ViewerWindow(QtWidgets.QMainWindow):
 
     def _status_text(self) -> str:
         how = f" (click again or press {key_name(BACK_KEY)} to release)" if self.vm.status_says_frozen else ""
-        # guardlint: ignore[python/no-data-maths-in-view] joins two texts; only the view knows the key
         return self.vm.status + how
 
     def _paint_stir_available(self) -> None:
