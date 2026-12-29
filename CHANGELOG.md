@@ -9,6 +9,8 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 
 ## [Unreleased]
 
+## [2026.12.0] - 2026-12-29
+
 The first release: a desktop viewer for [STIR](https://github.com/UCL/STIR) projection data, for Windows, macOS and
 Linux. It started as a rewrite of STIR's `examples/python/projdata_visualisation`, which is still part of STIR.
 
@@ -73,4 +75,5 @@ Linux. It started as a rewrite of STIR's `examples/python/projdata_visualisation
   if it has TOF bins (#292).
 - The installed Windows app cannot show STIR's own warnings about a file.
 
-[Unreleased]: https://github.com/robbietuk/PETProjectionDataVisualization/commits/main
+[Unreleased]: https://github.com/robbietuk/PETProjectionDataVisualization/compare/v2026.12.0...main
+[2026.12.0]: https://github.com/robbietuk/PETProjectionDataVisualization/releases/tag/v2026.12.0
