@@ -108,17 +108,21 @@ def _install_again(viewer: Viewer, installer: Path, before: dict[str, tuple[int,
         raise SystemExit("the next installation did not leave the same files")
 
 
+def _kill_while_it_unpacks(command: str, folder: Path) -> None:
+    running = subprocess.Popen(command)
+    _wait("it unpacks", lambda: running.poll() is not None or len(list((folder / ".new").rglob("*.dll"))) > 5)
+    if running.poll() is not None:
+        raise SystemExit("the installer ended before it could be killed, so this tested nothing")
+    running.kill()
+    running.wait()
+
+
 def check_interrupted(viewer: Viewer, installer: Path) -> None:
     """An installation that stops on the way leaves the old version or can be repeated, and leaves nothing behind."""
     app, silent = viewer.folder, f'"{installer}" /S'
     before = _files(app)
     print("== installer killed while it unpacks", flush=True)
-    running = subprocess.Popen(silent)
-    _wait("it unpacks", lambda: running.poll() is not None or len(list((app / ".new").rglob("*.dll"))) > 5)
-    if running.poll() is not None:
-        raise SystemExit("the installer ended before it could be killed, so this tested nothing")
-    running.kill()
-    running.wait()
+    _kill_while_it_unpacks(silent, app)
     _check_unchanged(viewer, before, "the killed installer")
     _install_again(viewer, installer, before)
 
@@ -151,6 +155,63 @@ def check_interrupted(viewer: Viewer, installer: Path) -> None:
     (app / "_internal" / "part of the new version.txt").touch()
     _install_again(viewer, installer, before)
     print("== interrupted installations did no harm", flush=True)
+
+
+def check_folder_choice(viewer: Viewer, installer: Path, out_dir: Path) -> None:
+    """setup.exe /D=folder must refuse a folder that holds another program, and must work in any other folder and over
+    what is left of an installation. It ends with ``viewer`` installed again."""
+    program = viewer.program.name
+    before = _files(viewer.folder)
+    names = {p.name for p in viewer.folder.iterdir()}
+    if names != {program, "_internal", "uninstall.exe"}:  # installer.nsi replaces and removes only these
+        raise SystemExit(f"the installer wrote {sorted(names)}, which installer.nsi does not remove")
+
+    def install(folder: Path) -> int:
+        command = f'"{installer}" /S /D={folder}'  # /D must be last and unquoted
+        print(f"+ {command}", flush=True)
+        return subprocess.run(command, check=False, timeout=300).returncode
+
+    with tempfile.TemporaryDirectory(dir=out_dir.resolve()) as tmp:
+        for name in ("etc", "_internal", "uninstall.exe", ".new", ".old", ".update", ".update-1"):
+            other = Path(tmp) / f"with {name}"
+            file = other / name if name.endswith(".exe") else other / name / "keep.txt"
+            file.parent.mkdir(parents=True)
+            file.write_text("another program", encoding="utf-8")
+            files = _files(other)
+            status = install(other)
+            if _files(other) != files:
+                raise SystemExit(f"the installer changed a folder that holds another program's {name}")
+            if status != 2:
+                raise SystemExit(f"installing over another program's {name} ended with exit status {status}, not 2")
+
+        folder = Path(tmp) / "my apps"
+        folder.mkdir()
+        (folder / "notes.txt").touch()
+
+        def install_here(case: str) -> None:
+            status = install(folder)
+            if status != 0 or _files(folder).keys() != before.keys() | {"notes.txt"}:
+                raise SystemExit(f"the installation {case} failed (exit status {status})")
+
+        def check_uninstalled(*left: str) -> None:
+            if {p.name for p in folder.iterdir()} != {"notes.txt", *left}:
+                raise SystemExit(f"the uninstaller left {sorted(p.name for p in folder.iterdir())}")
+
+        _kill_while_it_unpacks(f'"{installer}" /S /D={folder}', folder)
+        install_here("after a first one that was killed")
+        (folder / program).unlink()
+        (folder / "_internal" / "stale.txt").touch()
+        install_here("over one without its program file")
+        # in place, as in the README, the uninstaller cannot delete itself; the next installation must accept it
+        subprocess.run(f'"{folder / "uninstall.exe"}" /S _?={folder}', check=True, timeout=300)
+        check_uninstalled("uninstall.exe")
+        install_here("where only the uninstaller was left")
+        subprocess.run([folder / "uninstall.exe", "/S"], check=True, timeout=300)
+        make_installer.wait_until_gone(folder / "uninstall.exe")
+        check_uninstalled()
+    viewer.program.unlink()  # and that uninstaller has removed the registry entry
+    _install_again(viewer, installer, before)
+    print("== the installer refused other programs' folders and worked in the others", flush=True)
 
 
 # ---- every system ------------------------------------------------------------------------------------------------
