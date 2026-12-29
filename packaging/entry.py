@@ -10,6 +10,13 @@ Self-test (used by build_app.py and CI)::
 runs the bundled ``scripts/ci_smoke.py`` instead of opening the window, and reports where ``stir``
 was imported from. The report goes to PETPDV_SELF_TEST_LOG when set, because a windowed Windows
 executable has no stdout.
+
+Update test (update_test.py)::
+
+    PETPDV_UPDATE_TEST=<port> <installed executable>
+
+takes itself for an old version, looks for a release on that port of this computer instead of on GitHub, and clicks
+through the update. Only a port can be given, so that nobody can send a viewer to a download of theirs with it.
 """
 
 from __future__ import annotations
@@ -78,6 +85,48 @@ def _self_test(argv: list[str]) -> int:
             log.flush()
             sys.stdout, sys.stderr = saved
             log.close()
+
+
+def _prepare_update_test(port: int) -> None:
+    """Have the viewer that starts next find a new version on ``port``, download it and install it."""
+    from PySide6 import QtCore, QtWidgets
+
+    from pet_projection_data_visualization import app as viewer
+    from pet_projection_data_visualization.view.window import ViewerWindow
+    from pet_projection_data_visualization.viewmodel import ViewerViewModel
+
+    site = f"http://127.0.0.1:{port}"
+
+    class FromThisComputer(viewer.SelfUpdate):
+        def __init__(self, program: Path | None, folder: Path) -> None:
+            super().__init__(program, folder, web=site, api=site)
+
+    show = viewer._show_viewer
+
+    def show_and_update(
+        app: QtWidgets.QApplication,
+        vm: ViewerViewModel,
+        window: ViewerWindow,
+        projdata: object,
+        demo: bool,
+        start_problem: str | None = None,
+        session: QtCore.QSettings | None = None,
+    ) -> int:
+        panel = window.updates.panel
+        buttons = [window.updates.icon, panel.download_button, panel.install_button]
+
+        def click_the_next() -> None:
+            if buttons and buttons[0].isVisible():
+                buttons.pop(0).click()
+
+        timer = QtCore.QTimer(window)
+        timer.timeout.connect(click_the_next)
+        timer.start(200)
+        return show(app, vm, window, projdata, demo, start_problem, session)
+
+    viewer.__version__ = "2000.1.0"
+    viewer.SelfUpdate = FromThisComputer
+    viewer._show_viewer = show_and_update
 
 
 def _loaded_native_libraries() -> list[str]:
@@ -166,6 +215,8 @@ def main() -> int:
     if os.environ.get("PETPDV_SELF_TEST") == "1":
         return _self_test(sys.argv[1:])
     _give_missing_streams()
+    if port := os.environ.pop("PETPDV_UPDATE_TEST", ""):  # not for the viewer that the update opens
+        _prepare_update_test(int(port))
     from pet_projection_data_visualization.cli import main as cli_main
 
     return cli_main()

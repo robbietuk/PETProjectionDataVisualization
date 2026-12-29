@@ -14,7 +14,9 @@ pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6 import QtCore, QtWidgets
+from PySide6.QtTest import QTest
 
+from helpers import need
 from pet_projection_data_visualization import app as app_module
 from pet_projection_data_visualization.view.reopening import KEY_OPENING, KEY_SESSION
 from pet_projection_data_visualization.view.start_page import ReopenSwitch
@@ -175,11 +177,25 @@ def test_the_switch_and_a_restart(scan):
         (switch,) = window.findChildren(ReopenSwitch)
         assert not switch.isChecked() and not window.vm.loaded and window.empty.reopen_button.isVisible()
         window.empty.reopen_button.click()
-        window.vm.reopen_after_restart()
+        window.updates.restarting.emit()  # as the in-app update does before it closes the window
 
     _session(offered)
     _session(_is_there)  # as an update restarts it
     _session(_nothing_open)
+
+
+def test_a_level_still_being_typed_when_the_window_closes_is_saved(scan):
+    def type_a_level(window: ViewerWindow) -> None:
+        window.activateWindow()
+        edit = window.level_edits["high"]
+        edit.setFocus()
+        edit.selectAll()
+        QTest.keyClicks(edit, "0.625")
+
+    _session(type_a_level, scan)
+    levels: list[tuple[float, float]] = []
+    _session(lambda window: levels.append(need(window.vm.pane.levels)))
+    assert [high for _low, high in levels] == [0.625]
 
 
 def test_a_first_start_offers_nothing():

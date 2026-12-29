@@ -15,6 +15,15 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
   the same locked colour levels, frozen profiles, free line and view of the scanner (#522). A file on the command line
   wins, and *Settings > Reopen the last data* turns it off. If the viewer closed while it was opening the file, or the
   file is not there, the start page says so and offers *Reopen*. `launch()` does none of this.
+- **Updates from inside the app.** When a newer version is out, the installed app shows a download icon in the top bar.
+  It downloads the new version in the background and asks before it installs it. It asks GitHub at every start; *Settings*
+  can switch that off.
+
+### Changed
+
+- The installed app stays with STIR 6.5 until a later version of the viewer says otherwise. Until now each release took
+  the newest STIR.
+- **Windows installer.** An installation that is interrupted, or that finds a full disk, leaves the old version as it was.
 
 ### Fixed
 

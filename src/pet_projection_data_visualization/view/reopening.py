@@ -34,7 +34,8 @@ class SessionKeeper(QtCore.QObject):
         self._bindings.bind("reopened_camera", self._turn_scanner)
         self._bindings.start()
         window.empty.reopen_requested.connect(self._reopen_as_asked)
-        window.closed.connect(self._save)
+        window.settings_saved.connect(self._save)
+        window.updates.restarting.connect(self._reopen_after_restart)
 
     def reopen(self) -> None:
         """Open the last session's data, unless the user switched that off or it ended the viewer the last time. The
@@ -55,6 +56,9 @@ class SessionKeeper(QtCore.QObject):
 
     def _reopen_as_asked(self) -> None:
         self._reopen(by_itself=False)
+
+    def _reopen_after_restart(self) -> None:
+        self._vm.reopen_after_restart()
 
     def _reopen(self, by_itself: bool) -> None:
         self._settings.setValue(KEY_OPENING, True)
