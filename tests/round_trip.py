@@ -65,7 +65,7 @@ def _move(window: ViewerWindow) -> None:
     assert places["view"] != rows["view"].value, "the view would not change"
     for axis, place in places.items():
         window.dim_controls[axis].findChildren(QtWidgets.QSlider)[0].setValue(place)
-        _wait_until(lambda axis=axis, place=place: window.vm.pane.dimension(axis).value == place)
+        wait_until(lambda axis=axis, place=place: window.vm.pane.dimension(axis).value == place)
     pane = window.vm.pane
     pane.set_manual_levels(0.25, 3.5)
     pane.toggle_freeze()
@@ -107,7 +107,7 @@ def _pictures(window: ViewerWindow) -> dict[str, np.ndarray]:
     return found
 
 
-def _wait_until(done: Callable[[], bool]) -> None:
+def wait_until(done: Callable[[], bool]) -> None:
     from PySide6 import QtWidgets
 
     give_up = time.monotonic() + GIVE_UP_S

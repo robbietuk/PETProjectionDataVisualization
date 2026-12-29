@@ -22,7 +22,7 @@ from pet_projection_data_visualization.view.reopening import KEY_OPENING, KEY_SE
 from pet_projection_data_visualization.view.start_page import ReopenSwitch
 from pet_projection_data_visualization.view.window import ViewerWindow
 from pet_projection_data_visualization.viewmodel import Camera, ImageType
-from round_trip import check_round_trip
+from round_trip import check_round_trip, wait_until
 
 CAMERA = Camera(10.0, 20.0, 1.5)
 
@@ -39,8 +39,8 @@ def scan(tmp_path: Path) -> str:
     return str(path)
 
 
-def _session(look: Callable[[ViewerWindow], None], projdata: object = None, wait: int = 200, **options) -> None:
-    """One session of the viewer: ``look`` at its window after ``wait`` ms, then close it."""
+def _session(look: Callable[[ViewerWindow], None], projdata: object = None, **options) -> None:
+    """One session of the viewer: ``look`` at its window once its data is there, then close it."""
     options.setdefault("reopen_last", True)
     seen: list[ViewerWindow] = []
     give_up = time.monotonic() + 20
@@ -58,7 +58,7 @@ def _session(look: Callable[[ViewerWindow], None], projdata: object = None, wait
         finally:
             window.close()
 
-    QtCore.QTimer.singleShot(wait, run)
+    QtCore.QTimer.singleShot(200, run)
     assert app_module.launch(projdata, **options) == 0
     assert seen, "the check of the window failed"
 
@@ -147,9 +147,10 @@ def test_the_mark_ends_while_the_window_is_open(scan, monkeypatch):
 
     def no_mark(window: ViewerWindow) -> None:
         _is_there(window)
-        assert not app_module.open_settings().contains(KEY_OPENING)
+        wait_until(lambda: not app_module.open_settings().contains(KEY_OPENING))
+        assert window.isVisible()
 
-    _session(no_mark, wait=400)
+    _session(no_mark)
 
 
 def test_a_file_that_has_gone(scan):
