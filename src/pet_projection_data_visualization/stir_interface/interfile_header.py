@@ -43,6 +43,9 @@ _MAX_VARIABLES = 1000  # in one line; more means a variable that contains itself
 _DATA_FILE = "name of data file"
 _CRYSTAL_MAP = "name of crystal map"  # STIR reads this file too
 _END = "end of interfile"
+# As STIR's ``get_keyword`` and ``standardise_interfile_keyword`` find it. The locale decides, there and here, if a
+# small i is the same letter as a capital one: in Turkish it is not.
+_SURE_END = re.compile(rb"[ \t_!]*END[\s_!]+OF[\s_!]+INTERFILE[ \t_!]*(:=|\[|:?\Z)", re.IGNORECASE | re.LOCALE)
 _NUMBER_FORMAT = "number format"
 _BYTES_PER_VALUE = "number of bytes per pixel"
 _OFFSET = "data offset in bytes"
@@ -110,10 +113,10 @@ def _expand(line: bytes) -> bytes:
     raise HeaderMismatchError("a header line has an environment variable (${...}) whose replacement never ends")
 
 
-def _lines(data: bytes) -> list[bytes]:
-    """As STIR's ``read_line``: only a newline ends a line (``bytes.splitlines`` knows others), a backslash
-    continues it, and ``${NAME}`` is an environment variable (empty when not set). Not decoded yet: in some encodings
-    a letter can end in the byte of a backslash or a brace, which STIR takes for one."""
+def _split(data: bytes) -> list[bytes]:
+    """As STIR's ``read_line``: only a newline ends a line (``bytes.splitlines`` knows others), and a backslash
+    continues it. Not decoded yet: in some encodings a letter can end in the byte of a backslash or a brace, which STIR
+    takes for one."""
     lines: list[bytes] = []
     continued = b""
     for part in data.split(b"\n"):
@@ -124,7 +127,22 @@ def _lines(data: bytes) -> list[bytes]:
         continued = b""
         lines.append(line)
     lines.append(continued)  # the file ends in a continued line
-    return [_expand(line) for line in lines]
+    return lines
+
+
+def _is_sure_end(line: bytes) -> bool:
+    """Does STIR surely stop reading after this line (as ``_split`` gives it)? If in doubt, no: the lines after it are
+    then checked like the others."""
+    found = _SURE_END.match(line)
+    return found is not None and found[0].isascii()
+
+
+def _lines(data: bytes) -> list[bytes]:
+    """The lines with ``${NAME}`` replaced by the environment variable (empty when not set). What follows the end of
+    the header can be the data, which only looks like text by chance: STIR does not read it, so it is left as it is."""
+    lines = _split(data)
+    end = next((number for number, line in enumerate(lines) if _is_sure_end(line)), len(lines))
+    return [_expand(line) for line in lines[:end]] + lines[end:]
 
 
 def _never_ends(data: bytes, lines: list[str]) -> bool:
@@ -190,8 +208,8 @@ def _refuse_unchecked(data: bytes, is_whole: bool, filename: str) -> None:
     if is_whole and zero < 0:
         return
     checked = data if zero < 0 else data[:zero]
-    *finished, _ = _lines(checked.rpartition(b"\n")[0])  # the last one is empty, or goes on in the next line
-    if all(_keyword(_text(line)) != _END for line in finished):
+    *finished, _ = _split(checked.rpartition(b"\n")[0])  # the last one is empty, or goes on in the next line
+    if not any(map(_is_sure_end, finished)):
         what = f"is longer than {_MAX_HEADER_BYTES:,} bytes" if zero < 0 else "contains a zero byte"
         raise HeaderMismatchError(f"the header {_shown(Path(filename).name)} {what}, so it cannot be checked")
 

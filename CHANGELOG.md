@@ -9,6 +9,11 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 
 ## [Unreleased]
 
+### Fixed
+
+- On Windows, a header that is followed by its binary data in the same file is no longer refused because of bytes in the
+  data that look like an environment variable (`${...}`).
+
 ## [2026.12.0] - 2026-12-29
 
 The first release: a desktop viewer for [STIR](https://github.com/UCL/STIR) projection data, for Windows, macOS and

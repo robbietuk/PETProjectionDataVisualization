@@ -36,6 +36,7 @@ from pet_projection_data_visualization.stir_interface.swig_gateway import SwigSt
 from pet_projection_data_visualization.viewmodel import ViewerViewModel  # noqa: E402
 from test_fake_is_like_stir import check_reads_like_stir  # noqa: E402 - only where stir is there
 from test_gateway_contract import check_handle_contract  # noqa: E402
+from test_other_computer import ENDS  # noqa: E402 - only where stir is there
 
 
 def _non_tof_path() -> str:
@@ -383,6 +384,18 @@ def _numbered(path: str, in_front: int = 0) -> None:
     """Replaces the data by 0, 1, 2, ..., with ``in_front`` other bytes before it."""
     data = next(pathlib.Path(path).parent.glob("*.s"))
     data.write_bytes(b"\xff" * in_front + np.arange(data.stat().st_size // 4, dtype="<f4").tobytes())
+
+
+@pytest.mark.parametrize("end", ENDS)
+def test_stir_reads_nothing_after_the_end_of_the_header(tof_file, tmp_path, end: bytes):
+    """So the viewer need not check what is there."""
+    path = pathlib.Path(_edited(tof_file, tmp_path, "!END OF INTERFILE", "!END OF INTERFILE"))
+    header = path.read_bytes().partition(b"!END OF INTERFILE")[0]
+    path.write_bytes(header + end + b"\nname of data file := gone.s\n")
+    stir.ProjData.read_from_file(str(path))
+    path.write_bytes(header + b"; " + end + b"\nname of data file := gone.s\n")
+    with pytest.raises(RuntimeError):
+        stir.ProjData.read_from_file(str(path))
 
 
 def test_a_data_offset_is_used_below_the_type_of_data_and_reported_above(tof_file, tmp_path):
