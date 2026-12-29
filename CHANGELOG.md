@@ -9,6 +9,10 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 
 ## [Unreleased]
 
+### Fixed
+
+- The Data panel shows the whole STIR path when it is opened, instead of cutting off its last lines.
+
 ## [2026.12.0] - 2026-12-29
 
 The first release: a desktop viewer for [STIR](https://github.com/UCL/STIR) projection data, for Windows, macOS and

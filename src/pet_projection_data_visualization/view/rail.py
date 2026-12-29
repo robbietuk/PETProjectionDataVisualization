@@ -161,6 +161,7 @@ class IconRail(QtWidgets.QFrame):
         if key is not None:
             self._attach()
             self.flyouts.setCurrentIndex(list(self.pages).index(key))
+            self._lay_out(self.pages[key])
             self._place()
             self.flyouts.raise_()
         self.flyouts.setVisible(key is not None and self._host is not None)  # only beside a placed rail
@@ -260,6 +261,17 @@ class IconRail(QtWidgets.QFrame):
         self.flyouts.setVisible(False)
         self.peek.setVisible(False)
         host.installEventFilter(self)
+
+    @staticmethod
+    def _lay_out(page: ui.Card) -> None:
+        """Work out the places on a page that is about to be shown. Qt gives hidden widgets their stylesheet only when
+        it shows them, and the layout would keep the places that it worked out from their sizes without it."""
+        for widget in (page, *page.findChildren(QtWidgets.QWidget)):
+            widget.ensurePolished()
+        layout = page.layout()
+        if layout is not None:
+            layout.invalidate()
+            layout.activate()
 
     def _place(self) -> None:
         if self._host is None:
