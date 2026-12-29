@@ -16,7 +16,15 @@ from pet_projection_data_visualization.view import components as ui
 from pet_projection_data_visualization.view.chips import Chip, ChipRow
 from pet_projection_data_visualization.view.label_text import ZERO_WIDTH_SPACE, as_plain_text, breakable
 from pet_projection_data_visualization.view.styling import apply_theme, theme_colours
-from pet_projection_data_visualization.view.theme import CHIP_HEIGHT, DARK, LIGHT, SHADOW_ALPHA
+from pet_projection_data_visualization.view.theme import (
+    CHIP_HEIGHT,
+    DARK,
+    LIGHT,
+    PALETTES,
+    SHADOW_ALPHA,
+    Palette,
+    contrast_ratio,
+)
 from pet_projection_data_visualization.viewmodel import COLORMAP_OPTIONS, SLICE_MODE_OPTIONS, ImageType
 
 
@@ -330,6 +338,18 @@ def test_metric_grid_reflows_into_balanced_rows_when_narrow(app: QtWidgets.QAppl
     grid.resize(1200, 80)
     app.processEvents()
     assert grid.column_count() == 6
+    holder.close()
+
+
+@pytest.mark.parametrize("palette", PALETTES.values(), ids=lambda p: p.name)
+def test_hint_text_in_a_box_meets_wcag_aa(app: QtWidgets.QApplication, palette: Palette):
+    """#462: Qt's own colour for it is the text colour, half transparent."""
+    holder = QtWidgets.QWidget()
+    box = QtWidgets.QLineEdit(holder)
+    apply_theme(holder, palette)
+    _settle(app, holder)
+    hint = box.palette().color(QtGui.QPalette.ColorRole.PlaceholderText)
+    assert hint.alpha() == 255 and contrast_ratio(hint.name(), palette.raised) >= 4.5
     holder.close()
 
 

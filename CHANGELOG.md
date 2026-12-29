@@ -12,6 +12,7 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 ### Fixed
 
 - The Data panel shows the whole STIR path when it is opened, instead of cutting off its last lines.
+- The hint text in the path boxes is easier to read, in the dark and in the light look.
 
 ## [2026.12.0] - 2026-12-29
 
