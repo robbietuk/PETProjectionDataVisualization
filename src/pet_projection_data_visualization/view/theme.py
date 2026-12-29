@@ -134,9 +134,10 @@ MONO_FAMILY = '"JetBrains Mono", "Cascadia Mono", "SF Mono", Menlo, Consolas, mo
 # type scale (px)
 FONT_SIZE_SMALL = 11  # captions: card titles, tile labels
 FONT_SIZE = 13  # body
+FONT_SIZE_LARGE = 15  # the title of a panel
 FONT_SIZE_TITLE = 17  # the data set title
 FONT_SIZE_DISPLAY = 22  # empty-state heading
-TYPE_SCALE = (FONT_SIZE_SMALL, FONT_SIZE, FONT_SIZE_TITLE, FONT_SIZE_DISPLAY)
+TYPE_SCALE = (FONT_SIZE_SMALL, FONT_SIZE, FONT_SIZE_LARGE, FONT_SIZE_TITLE, FONT_SIZE_DISPLAY)
 
 # (foreground, background) pairs that must stay readable; checked by the tests
 TEXT_PAIRS = (
