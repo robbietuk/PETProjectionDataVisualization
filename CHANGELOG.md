@@ -15,6 +15,8 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
   data that look like an environment variable (`${...}`).
 - A header that names a pipe or a device, such as `/dev/zero`, as its data file is refused with a message. It could freeze
   the window, or open as if it were data.
+- The line that marks the profile on the image no longer stays behind when the mouse moves to another row or column.
+  The free line and the mark of a frozen LOR could leave traces in the same way.
 
 ## [2026.12.0] - 2026-12-29
 
