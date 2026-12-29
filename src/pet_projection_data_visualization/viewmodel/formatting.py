@@ -317,6 +317,18 @@ def _short(value: float) -> str:
     return "n/a" if value != value else f"{value:.4g}"
 
 
+# The longest texts that ``format_metrics`` gives. Which one is the widest depends on the font, also from digit to
+# digit. The pixels are float32, so an exponent has two digits.
+LONGEST_METRICS = (
+    "100.0 %",
+    *(
+        text
+        for d in range(10)
+        for text in (f"-{d}.{d}{d}{d}e+{d}{d}", f"-{d}.{d}{d}{d}e-{d}{d}", f"-0.000{d}{d}{d}{d}", f"{d}{d}.{d} %")
+    ),
+)
+
+
 def format_metrics(stats: SliceStats) -> tuple[tuple[str, str], ...]:
     """(label, value) pairs for the metric tiles under the image."""
     return (
@@ -355,6 +367,11 @@ def nonfinite_chips(stats: SliceStats) -> tuple[str, ...]:
 def level_caption(name: str, log_display: bool) -> str:
     """Caption of a level box (``name`` is Max or Min), with the unit when the levels are not counts."""
     return f"{name}, {LOG_CHIP}" if log_display else name
+
+
+def level_not_a_number(name: str, text: str) -> str:
+    """Why the text typed as a level (``name`` is Max or Min) was not used."""
+    return f'Ignored {name} level "{text}": type a number, such as 1000, 2.5 or 1e-8'
 
 
 def level_too_large(lo: float, hi: float, largest: float, log_display: bool) -> str:
