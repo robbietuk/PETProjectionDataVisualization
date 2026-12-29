@@ -334,8 +334,10 @@ class _Ranks(LocalValues):
 
     def has(self, node: ast.AST) -> bool:
         match node:
-            case ast.Name():
-                return self.is_known(node)
+            case ast.Name(id=name):
+                return name.isupper() or self.is_known(node)
+            case ast.IfExp(body=body, orelse=other):
+                return self.has(body) or self.has(other)
             case ast.Call(func=ast.Name(), args=args):  # int(0.9 * n)
                 return any(map(self.has, args))
             case _:
@@ -397,6 +399,8 @@ _PICKS = [  # a median, a percentile, the lowest
     "return sorted(v for v in profile.y)[int(len(profile.y) * 0.9)]",
     "return list(sorted(profile.y))[3]",
     "middle = len(profile.y) // 2\n    return sorted(profile.y)[middle]",
+    "return sorted(profile.y)[MIDDLE]",
+    "middle = len(profile.y) // 2 if profile.y else 0\n    return sorted(profile.y)[middle]",
     "ordered = sorted(profile.y)\n    return ordered[len(ordered) // 2]",
     "return (ordered := sorted(profile.y))[len(ordered) // 2]",
     "ordered = list(profile.y)\n    ordered.sort()\n    return ordered[len(ordered) // 2]",
