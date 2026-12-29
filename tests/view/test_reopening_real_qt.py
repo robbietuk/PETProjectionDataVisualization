@@ -188,6 +188,7 @@ def test_the_switch_and_a_restart(scan):
 def test_a_level_still_being_typed_when_the_window_closes_is_saved(scan):
     def type_a_level(window: ViewerWindow) -> None:
         window.activateWindow()
+        assert QTest.qWaitForWindowActive(window)  # else the box has no focus to lose, and Qt takes no number
         edit = window.level_edits["high"]
         edit.setFocus()
         edit.selectAll()
@@ -222,9 +223,10 @@ def test_a_document_opened_first_is_not_replaced(scan, tmp_path: Path, monkeypat
     assert paths == [str(other)]
 
 
-def test_the_program_started_again_shows_the_same_data_at_the_same_place(tmp_path: Path):
-    """In processes of their own, as a user does it. With STIR files: ``test_real_stir_integration.py``."""
+def test_the_program_started_again_shows_the_same_data_at_the_same_place(tmp_path: Path, monkeypatch):
+    """In processes of their own, as a user does it: the file is named from the current folder.
+    With STIR files: ``test_real_stir_integration.py``."""
     data = np.random.default_rng(2).random((3, 12, 8, 10), dtype=np.float32)  # TOF bin, view, axial, tangential
-    path = tmp_path / "scan.npy"
-    np.save(path, data)
-    check_round_trip(str(path), tmp_path, lambda _segment, view, tof_bin: data[tof_bin, view])
+    monkeypatch.chdir(tmp_path)
+    np.save("scan.npy", data)
+    check_round_trip("scan.npy", tmp_path, lambda _segment, view, tof_bin: data[tof_bin, view])

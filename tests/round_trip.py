@@ -29,7 +29,8 @@ def check_round_trip(path: str, folder: Path, viewgram: Callable[[int, int, int]
     before = _start(folder / "before.npz", path)
     after = _start(folder / "after.npz")
     was, now = json.loads(str(before["place"])), json.loads(str(after["place"]))
-    assert was["moved"] and now == {**was, "moved": False}  # the second one was not told where to go
+    assert was.pop("moved") and not now.pop("moved")  # the second one was not told where to go
+    assert now == was, f"before: {was}\nafter: {now}"
     pictures = [name for name in before.files if name != "place"]
     assert pictures and sorted(before.files) == sorted(after.files)
     for name in pictures:
@@ -80,7 +81,7 @@ def _place(window: ViewerWindow) -> dict[str, object]:
         row.name: window.dim_controls[row.name].findChildren(QtWidgets.QSlider)[0].value() for row in pane.axis_rows
     }
     return {
-        "file": window.vm.source_path,
+        "file": str(Path(window.vm.source_path).absolute()),  # a path typed at the start may be relative
         "position": pane.position(),
         "sliders": sliders,
         "shown": [pane.slice_mode.name, list(pane.levels or ()), list(pane.frozen_at or ()), list(pane.context)],
