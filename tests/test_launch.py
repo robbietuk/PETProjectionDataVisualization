@@ -735,6 +735,122 @@ def test_a_second_ctrl_c_while_the_window_closes_does_not_keep_it_open(monkeypat
     assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
 
 
+@pytest.fixture
+def two_viewers(gave_up):
+    """Opens two viewers from a running event loop, the second while the first waits. ``launch`` calls the function
+    given to it once both are shown, and returns how each viewer ended, the second first."""
+
+    def launch(then, nested: bool = True) -> list[tuple[str, str]]:
+        ended: list[tuple[str, str]] = []
+        outer = QtCore.QEventLoop()
+
+        def run(name: str) -> None:
+            try:
+                app_module.launch(small_demo())
+                ended.append((name, "closed"))
+            except KeyboardInterrupt:
+                ended.append((name, "interrupted"))
+
+        def first() -> None:
+            QtCore.QTimer.singleShot(0, second)
+            run("first")
+            outer.quit()
+
+        def second() -> None:
+            QtCore.QTimer.singleShot(0, then)
+            run("second")
+
+        if nested:
+            QtCore.QTimer.singleShot(0, first)
+            outer.exec()
+        else:
+            first()
+        assert not gave_up
+        return ended
+
+    return launch
+
+
+@pytest.mark.parametrize("nested", [True, False])
+def test_ctrl_c_closes_all_viewers_of_a_running_program(monkeypatch, pythons_ctrl_c, two_viewers, nested: bool):
+    """The second one stayed open, and kept the first launch from returning (#446)."""
+    saved, errors = [], []
+    monkeypatch.setattr(ViewerWindow, "save_settings", lambda _self: saved.append(True))
+    monkeypatch.setattr(app_module.sys, "excepthook", lambda *error: errors.append(error))
+    ended = two_viewers(lambda: signal.raise_signal(signal.SIGINT), nested)
+    assert ended == [("second", "interrupted"), ("first", "interrupted")] and not errors
+    assert len(saved) == 2  # both closed as by hand
+    assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
+
+
+def test_ctrl_c_still_closes_the_first_viewer_after_the_second(monkeypatch, pythons_ctrl_c, two_viewers):
+    shown: list[weakref.ref] = []
+    show = ViewerWindow.show
+    monkeypatch.setattr(ViewerWindow, "show", lambda self: (shown.append(weakref.ref(self)), show(self)))
+
+    def close_second() -> None:
+        second = shown[1]()
+        assert second is not None
+        second.close()
+        QtCore.QTimer.singleShot(50, lambda: signal.raise_signal(signal.SIGINT))
+
+    assert two_viewers(close_second) == [("second", "closed"), ("first", "interrupted")]
+
+
+def test_ctrl_c_while_a_second_viewer_is_being_made_closes_it_too(monkeypatch, pythons_ctrl_c, two_viewers):
+    real_build, built = app_module.build, []
+
+    def build(*args, **kwargs):
+        built.append(True)
+        if len(built) == 2:
+            signal.raise_signal(signal.SIGINT)
+        return real_build(*args, **kwargs)
+
+    monkeypatch.setattr(app_module, "build", build)
+    assert two_viewers(lambda: None) == [("second", "interrupted"), ("first", "interrupted")]
+
+
+def test_a_viewer_opened_after_ctrl_c_stays_until_the_next_one(monkeypatch, pythons_ctrl_c, two_viewers):
+    """The program can open one while the first launch, whose window has closed, has not returned yet."""
+    third: list[object] = []
+
+    real_launch = app_module.launch
+
+    def launch(*args, **kwargs):
+        try:
+            return real_launch(*args, **kwargs)
+        except KeyboardInterrupt:
+            if not third:
+                third.append(None)
+                QtCore.QTimer.singleShot(300, lambda: third.append(_shown_window().close()))
+                third.append(real_launch(small_demo()))
+            raise
+
+    monkeypatch.setattr(app_module, "launch", launch)
+    assert two_viewers(lambda: signal.raise_signal(signal.SIGINT)) == [
+        ("second", "interrupted"),
+        ("first", "interrupted"),
+    ]
+    assert third == [None, True, 0]
+
+
+@pytest.mark.parametrize("handler", [signal.SIG_IGN, "own"])
+def test_two_viewers_leave_the_callers_ctrl_c_handler_alone(two_viewers, handler):
+    wanted = _own_handler if handler == "own" else handler
+    before = signal.signal(signal.SIGINT, wanted)
+    during: list[object] = []
+
+    def close() -> None:
+        during.append(signal.getsignal(signal.SIGINT))
+        QtWidgets.QApplication.closeAllWindows()
+
+    try:
+        assert two_viewers(close) == [("second", "closed"), ("first", "closed")]
+        assert during == [wanted] and signal.getsignal(signal.SIGINT) == wanted
+    finally:
+        signal.signal(signal.SIGINT, before)
+
+
 def _own_handler(_signal: int, _frame: object) -> None:
     """What a program may do at Ctrl-C."""
 

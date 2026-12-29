@@ -192,48 +192,68 @@ class _UntilClosed:
         return code
 
 
+class _CtrlC:
+    """What Ctrl-C has done to the viewer of one ``launch``."""
+
+    def __init__(self, window: ViewerWindow) -> None:
+        self.window: weakref.ref[ViewerWindow] | None = weakref.ref(window)  # None once Ctrl-C has closed it
+        # opened while others wait for a Ctrl-C to close them: that one counts here too
+        self.pressed = any(viewer.pressed and viewer.window is not None for viewer in _ctrl_c_viewers)
+        self.closing = False  # an interrupt now would leave the window open, or our handler set
+
+
+_ctrl_c_viewers: list[_CtrlC] = []  # a launch from a running event loop can come while another one waits
+
+
+def _on_ctrl_c(_signal: int, _frame: object) -> None:
+    if any(viewer.closing for viewer in _ctrl_c_viewers):
+        return
+    if all(viewer.pressed for viewer in _ctrl_c_viewers):  # not closed yet: get out of whatever keeps Python busy
+        raise KeyboardInterrupt
+    for viewer in _ctrl_c_viewers:
+        viewer.pressed = True  # no more here: this runs in the middle of any Python code, such as a paint event
+
+
+def _close_after_ctrl_c() -> None:
+    """Close all windows that wait for it at once: the event loop of the first viewer to close may end the others'."""
+    waiting = [viewer for viewer in _ctrl_c_viewers if viewer.pressed and viewer.window is not None]
+    for viewer in waiting:
+        viewer.closing = True
+    for viewer in waiting:
+        window = None if viewer.window is None else viewer.window()
+        viewer.window = None
+        if window is not None and shiboken6.isValid(window):
+            window.close()
+    for viewer in waiting:
+        viewer.closing = False
+
+
 @contextmanager
 def _ctrl_c_closes(window: ViewerWindow) -> Generator[None, None, None]:
     """Close ``window`` at Ctrl-C, and raise the ``KeyboardInterrupt`` once its event loop has ended. Python's own
     handler would raise it in whichever Qt slot runs next, where PySide prints it and goes on. A second Ctrl-C does
     that, to interrupt a slot that does not end. Another handler than Python's own is the caller's, and stays."""
-    if signal.getsignal(signal.SIGINT) is not signal.default_int_handler:
+    before = signal.getsignal(signal.SIGINT)
+    if before is not signal.default_int_handler and before is not _on_ctrl_c:
         yield
         return
-    window_ref = weakref.ref(window)  # Qt may keep a timer's callback for longer
-    del window
-    pressed = closing = False
-
-    def on_ctrl_c(_signal: int, _frame: object) -> None:
-        nonlocal pressed
-        if closing:  # an interrupt now would leave the window open, or this handler set
-            return
-        if pressed:  # the window has not closed yet: get out of whatever keeps Python busy
-            raise KeyboardInterrupt
-        pressed = True  # no more here: this runs in the middle of any Python code, such as a paint event
-
-    def close_if_pressed() -> None:
-        nonlocal closing
-        open_window = window_ref()
-        if pressed and open_window is not None and shiboken6.isValid(open_window):
-            closing = True
-            timer.stop()
-            open_window.close()
-            closing = False
-
+    viewer = _CtrlC(window)
+    del window  # Qt may keep a timer's callback for longer
     # Python runs a handler only between two steps of Python code, and Qt waits for events without running any
     timer = QtCore.QTimer()
-    timer.timeout.connect(close_if_pressed)
+    timer.timeout.connect(_close_after_ctrl_c)
     timer.start(_CTRL_C_CHECK_MS)
-    signal.signal(signal.SIGINT, on_ctrl_c)
+    _ctrl_c_viewers.append(viewer)
+    signal.signal(signal.SIGINT, _on_ctrl_c)
     try:
         yield
     finally:
-        closing = True
+        viewer.closing = True
         timer.stop()
-        if signal.getsignal(signal.SIGINT) is on_ctrl_c:  # else the caller has set another one meanwhile
-            signal.signal(signal.SIGINT, signal.default_int_handler)
-    if pressed:
+        if signal.getsignal(signal.SIGINT) is _on_ctrl_c:  # else the caller has set another one meanwhile
+            signal.signal(signal.SIGINT, before)
+        _ctrl_c_viewers.remove(viewer)
+    if viewer.pressed:
         raise KeyboardInterrupt
 
 
@@ -406,8 +426,8 @@ def launch(
     ``restart_on_save`` is for the command line, see ``build``, and so is ``start_problem``: what went wrong before
     this start, to show in the window.
 
-    Ctrl-C closes the window and raises ``KeyboardInterrupt``, unless the caller has replaced Python's handler for it
-    (as ``asyncio.run`` does). While the viewer or the caller's own code is busy, a second Ctrl-C interrupts that.
+    Ctrl-C closes the window and raises ``KeyboardInterrupt``, in each ``launch`` that has not returned, unless the
+    caller has replaced Python's handler for it (as ``asyncio.run`` does). While the viewer or the caller's own code is busy, a second Ctrl-C interrupts that.
 
     Raises ``RuntimeError`` when called from a thread other than the main one, where Qt's windows can crash Python,
     when PySide6 was first imported in another thread, or when the program has a Qt application that cannot show
