@@ -9,8 +9,8 @@ with the process, which looks like a memory leak. macOS and Windows have allocat
 
 from __future__ import annotations
 
-import ctypes  # guardlint: ignore[python/only-listed-imports-in-model] asks the C library for one thing about this process, opens nothing
-import sys  # guardlint: ignore[python/only-listed-imports-in-model] only the name of the system
+import ctypes
+import sys
 
 
 def return_freed_memory() -> bool:
