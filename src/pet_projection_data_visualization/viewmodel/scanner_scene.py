@@ -23,6 +23,7 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from enum import Enum
+from typing import ClassVar
 
 import numpy as np
 import numpy.typing as npt
@@ -207,8 +208,8 @@ def _lit(
 class _SectorsKept:
     """What ``_lit_sectors`` returned last, and for what."""
 
-    key: tuple[ScannerGeometry, DetectorBoxes, bytes, bytes] | None = None
-    sectors: tuple[npt.NDArray[np.bool_], npt.NDArray[np.bool_]] | None = None
+    key: ClassVar[tuple[ScannerGeometry, DetectorBoxes, bytes, bytes] | None] = None
+    sectors: ClassVar[tuple[npt.NDArray[np.bool_], npt.NDArray[np.bool_]] | None] = None
 
 
 def _lit_sectors(

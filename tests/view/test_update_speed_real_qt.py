@@ -1,0 +1,206 @@
+# SPDX-License-Identifier: Apache-2.0
+"""What the faster drawing of a step must not change (docs/UPDATE_SPEED.md), in real PySide6 + pyqtgraph,
+offscreen: pictures that are kept from one paint to the next must not go stale, and a widget that says it
+paints all of itself must do so."""
+
+import os
+
+import numpy as np
+import pytest
+
+pytest.importorskip("PySide6")
+pytest.importorskip("pyqtgraph")
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6 import QtCore, QtGui, QtWidgets
+
+from fakes import small_demo
+from helpers import as_is, need
+from pet_projection_data_visualization.app import write_file
+from pet_projection_data_visualization.model import ProjDataset
+from pet_projection_data_visualization.view.scanner_view import ScannerView
+from pet_projection_data_visualization.view.theme import DARK, LIGHT
+from pet_projection_data_visualization.view.window import ViewerWindow
+from pet_projection_data_visualization.viewmodel import (
+    SIDE,
+    ImageType,
+    LineMode,
+    ProjectionPaneViewModel,
+    ViewerViewModel,
+)
+
+MAGENTA = (255, 0, 255)  # in no theme
+
+
+@pytest.fixture(scope="module")
+def app():
+    return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+
+
+@pytest.fixture
+def win(app: QtWidgets.QApplication):
+    vm = ViewerViewModel(as_is, write_file=write_file)
+    w = ViewerWindow(vm)
+    vm.load(small_demo())
+    w.resize(1320, 840)
+    w.show()
+    app.processEvents()
+    yield w
+    w._timer.stop()
+    w.rail.open(None)
+    w.close()
+    w.deleteLater()  # gone now, not at some later test's processEvents()
+    QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+
+
+@pytest.fixture
+def vm(app: QtWidgets.QApplication):
+    vm = ProjectionPaneViewModel()
+    vm.show_dataset(ProjDataset(small_demo()))
+    vm.hover_at(3, 2)
+    return vm
+
+
+def _rgb(image: QtGui.QImage) -> np.ndarray:
+    image = image.convertToFormat(QtGui.QImage.Format.Format_RGB888)
+    data = np.frombuffer(image.constBits(), np.uint8).reshape(image.height(), image.bytesPerLine())
+    return data[:, : image.width() * 3].reshape(image.height(), image.width(), 3).copy()
+
+
+def _painted_over_magenta(widget: QtWidgets.QWidget) -> np.ndarray:
+    """What ``widget`` paints by itself, without the background Qt would give it, on magenta."""
+    picture = QtGui.QPixmap(widget.size())
+    picture.fill(QtGui.QColor(*MAGENTA))
+    widget.render(picture, QtCore.QPoint(), QtGui.QRegion(), QtWidgets.QWidget.RenderFlag.DrawChildren)
+    return _rgb(picture.toImage())
+
+
+def _scanner_view(vm: ProjectionPaneViewModel, palette=DARK, size=(300, 260)) -> ScannerView:
+    view = ScannerView(palette)
+    view.resize(*size)
+    view.set_scanner(vm.scanner_boxes)
+    view.set_scene(vm.scanner_scene)
+    return view
+
+
+# ---- widgets that paint all of themselves -------------------------------------------------------------------
+@pytest.mark.parametrize("plot", [0, 1, 2], ids=["image area", "TOF plot", "line plot"])
+def test_a_plot_that_says_it_paints_all_of_itself_leaves_no_pixel_out(win: ViewerWindow, app, plot):
+    win.vm.pane.set_show_line_profile(True)
+    win.vm.pane.set_show_scanner_view(True)
+    app.processEvents()
+    viewport = (win.pane.glw, win.pane.tof_plot, win.pane.line_plot)[plot].viewport()
+    assert viewport.isVisible() and viewport.testAttribute(QtCore.Qt.WidgetAttribute.WA_OpaquePaintEvent)
+    assert not (_painted_over_magenta(viewport) == MAGENTA).all(axis=2).any()
+
+
+@pytest.mark.parametrize("palette", [DARK, LIGHT], ids=["dark", "light"])
+def test_the_scanner_view_paints_all_of_itself_in_the_colour_of_its_card(vm, palette):
+    view = _scanner_view(vm, palette)
+    assert view.testAttribute(QtCore.Qt.WidgetAttribute.WA_OpaquePaintEvent)
+    pixels = _painted_over_magenta(view)
+    assert not (pixels == MAGENTA).all(axis=2).any()
+    surface = QtGui.QColor(palette.surface)
+    assert pixels[1, 1].tolist() == [surface.red(), surface.green(), surface.blue()]  # a corner: nothing drawn
+
+
+def test_the_scanner_view_takes_the_colours_of_a_new_palette(vm):
+    view = _scanner_view(vm, DARK)
+    _painted_over_magenta(view)  # the walls are now kept as pictures, in dark colours
+    view.set_palette(LIGHT)
+    np.testing.assert_array_equal(_painted_over_magenta(view), _painted_over_magenta(_scanner_view(vm, LIGHT)))
+
+
+# ---- the scanner's walls, kept as pictures -----------------------------------------------------------------
+def test_the_kept_walls_are_used_again_for_another_slice_and_light_its_boxes(vm):
+    vm.set_slice_mode(ImageType.SINOGRAM)
+    vm.hover_leave()
+    view = _scanner_view(vm)
+    first = _painted_over_magenta(view)
+    kept = view._wall_shapes
+    assert kept is not None
+    row = vm.dimension("axial")
+    vm.set_value("axial", row.hi if row.value != row.hi else row.lo)
+    view.set_scene(vm.scanner_scene)
+    second = _painted_over_magenta(view)
+    assert view._wall_shapes is kept  # not worked out or drawn again
+    assert (first != second).any()  # other boxes are lit
+    # and nothing of the slice before is left: a view that never showed it paints the same
+    np.testing.assert_array_equal(second, _painted_over_magenta(_scanner_view(vm)))
+
+
+@pytest.mark.parametrize("change", ["camera", "size", "scanner"])
+def test_the_kept_walls_are_drawn_again_when_they_look_different(vm, change):
+    view = _scanner_view(vm)
+    _painted_over_magenta(view)
+    kept = view._wall_shapes
+    fresh = _scanner_view(vm)
+    if change == "camera":
+        view.set_camera(SIDE)
+        fresh.set_camera(SIDE)
+    elif change == "size":
+        view.resize(340, 220)
+        fresh.resize(340, 220)
+    else:
+        other = ProjectionPaneViewModel()
+        other.show_dataset(ProjDataset(small_demo(num_views=20)))
+        for each in (view, fresh):
+            each.set_scanner(other.scanner_boxes)
+            each.set_scene(other.scanner_scene)
+    painted = _painted_over_magenta(view)
+    assert view._wall_shapes is not kept
+    np.testing.assert_array_equal(painted, _painted_over_magenta(fresh))
+
+
+# ---- the image's axes, set only when they change -----------------------------------------------------------
+def test_a_step_leaves_the_axes_of_the_image_alone(win: ViewerWindow, app, monkeypatch):
+    pane = win.pane
+    calls: list[str] = []
+    monkeypatch.setattr(pane.plot, "setLabel", lambda axis, *a, **k: calls.append(axis))
+    monkeypatch.setattr(pane.img, "setRect", lambda *a, **k: calls.append("rect"))
+    before = _rgb(pane.glw.grab().toImage())
+    row = win.vm.pane.dimension("axial")
+    win.vm.pane.set_value("axial", row.value + 1 if row.value < row.hi else row.value - 1)
+    app.processEvents()
+    assert calls == []
+    assert (before != _rgb(pane.glw.grab().toImage())).any()  # yet the picture is the new slice
+
+
+def test_another_slice_type_gets_its_own_axes_and_place(win: ViewerWindow, app):
+    pane, vm = win.pane, win.vm.pane
+    for mode in (ImageType.VIEWGRAM, ImageType.SINOGRAM, ImageType.TANGENTIAL, ImageType.SINOGRAM):
+        vm.set_slice_mode(mode)
+        app.processEvents()
+        image = need(vm.image)
+        assert pane.plot.getAxis("bottom").labelText == image.col_label
+        assert pane.plot.getAxis("left").labelText == image.row_label
+        rect = pane.img.mapRectToParent(pane.img.boundingRect())
+        assert (rect.x(), rect.y(), rect.width(), rect.height()) == (image.x0, image.y0, image.width, image.height)
+        (x0, x1), (y0, y1) = pane.plot.getViewBox().viewRange()
+        assert (x0, x1) == pytest.approx((image.x0, image.x1)) and sorted((y0, y1)) == pytest.approx(
+            sorted((image.y0, image.y1))
+        )
+
+
+def test_a_data_set_of_another_size_gets_its_own_axes(win: ViewerWindow, app):
+    win.vm.load(small_demo(num_tangential=11))
+    app.processEvents()
+    image = need(win.vm.pane.image)
+    rect = win.pane.img.mapRectToParent(win.pane.img.boundingRect())
+    assert (rect.x(), rect.width()) == (image.x0, image.width)
+    assert win.pane.plot.getViewBox().viewRange()[0] == pytest.approx([image.x0, image.x1])
+
+
+# ---- the curves, drawn as single lines ---------------------------------------------------------------------
+def test_the_profile_curves_are_drawn_line_by_line_and_still_show_every_value(win: ViewerWindow, app):
+    pane, vm = win.pane, win.vm.pane
+    vm.set_show_line_profile(True)
+    vm.set_line_mode(LineMode.ROW)
+    vm.hover_at(3, 2)
+    app.processEvents()
+    for curve in (pane.line_curve, pane.tof_curve):
+        assert curve.curve.opts["segmentedLineMode"] == "on"
+    profile = need(vm.line_profile)
+    np.testing.assert_array_equal(pane.line_curve.yData, np.asarray(profile.y, dtype=float))
+    pixels = _rgb(pane.line_plot.grab().toImage()).astype(int)
+    assert (np.abs(pixels - pixels[2, 2]).sum(axis=2) > 60).any()  # a curve is there

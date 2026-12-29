@@ -107,6 +107,24 @@ def test_a_colour_table_without_transparency_is_opaque():
     assert pixels[0].tolist() == [[192, 192, 192, 255], [0, 0, 0, 0]]
 
 
+@pytest.mark.parametrize("channels", [3, 4])
+def test_every_pixel_has_the_colour_of_its_step_of_the_table(channels):
+    rng = np.random.default_rng(3)
+    data = rng.normal(5.0, 4.0, (9, 13)).astype(np.float32)
+    data[0, :3] = (np.nan, np.inf, -np.inf)
+    table = rng.integers(0, 256, (64, channels), dtype=np.uint8)
+    lo, hi = 1.0, 9.5
+    pixels = colour_image(data, (lo, hi), table)
+    assert pixels.dtype == np.uint8 and pixels.shape == (9, 13, 4)
+    for (row, column), value in np.ndenumerate(data):
+        if np.isnan(value):
+            expected = [0, 0, 0, 0]
+        else:
+            step = min(max((float(value) - lo) / (hi - lo) * 64, 0), 63)
+            expected = [*table[int(step)].tolist(), 255][:4]
+        assert pixels[row, column].tolist() == expected
+
+
 def test_panel_pixels_need_the_image_of_the_same_slice(vm):
     vm.set_slice_mode(ImageType.VIEWGRAM)
     panel, data = need(need(vm.scanner_scene).panel), need(vm.scanner_image).data

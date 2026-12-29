@@ -15,6 +15,7 @@ import numpy as np
 import numpy.typing as npt
 
 from .camera import EYE_DISTANCE, Camera
+from .read_only import make_read_only
 from .scanner_boxes import DetectorBoxes
 from .scanner_scene import ImagePanel, Role, ScannerScene, SceneLine
 
@@ -63,6 +64,9 @@ class ScannerPicture:
     lines_in_front: list[FlatLine]
     marks: list[FlatLine]  # the marked LOR and its TOF part, never covered by the slice
     # and the near wall of ``walls`` last
+
+    def __post_init__(self) -> None:
+        make_read_only(self, lit=self.lit)
 
 
 def _flat(points: Points) -> Polygon:

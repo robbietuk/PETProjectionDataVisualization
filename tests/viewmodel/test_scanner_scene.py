@@ -10,6 +10,7 @@ import pytest
 
 from helpers import need
 from pet_projection_data_visualization.model import Selection, SliceMode, TofMode
+from pet_projection_data_visualization.viewmodel import scanner_scene
 from pet_projection_data_visualization.viewmodel.scanner_boxes import build_boxes
 from pet_projection_data_visualization.viewmodel.scanner_scene import RING_REACH, Role, build_scene
 from scanner_geometries import geometry, total_body
@@ -292,3 +293,40 @@ def test_a_tangential_slice_or_lor_outside_the_ring_is_empty():
     g = geometry(s=BEYOND)
     scene = scene_of(g, select(SliceMode.TANGENTIAL, tangential=-15), {**LOR, "tangential": 15})
     assert not scene.lines and not scene.lit.any()
+
+
+@pytest.mark.parametrize("mode", list(SliceMode))
+def test_the_lit_boxes_kept_for_one_scanner_are_not_used_for_another(mode, monkeypatch):
+    """The sectors at the ends of the LORs are kept from one slice to the next (docs/UPDATE_SPEED.md)."""
+    scanners = [(g, build_boxes(g)) for g in (geometry(), geometry(views=4, phi0=3.5 * np.pi / 32))]
+    selections = [select(mode, 0, view=0, axial=axial) for axial in (1, 2)]
+    worked_out = 0
+    sector_of = type(scanners[0][1]).sector_of
+
+    def counted(boxes, angles):
+        nonlocal worked_out
+        worked_out += 1
+        return sector_of(boxes, angles)
+
+    def lit():
+        return [build_scene(g, boxes, sel, None).lit.copy() for g, boxes in scanners for sel in selections]
+
+    def forget():
+        monkeypatch.setattr(scanner_scene._SectorsKept, "key", None)
+        monkeypatch.setattr(scanner_scene._SectorsKept, "sectors", None)
+
+    expected = []
+    for g, boxes in scanners:  # each answer worked out with nothing kept
+        for sel in selections:
+            forget()
+            expected.append(build_scene(g, boxes, sel, None).lit.copy())
+    forget()
+    for _ in range(2):  # the second time with the other scanner's answer kept
+        for got, wanted in zip(lit(), expected, strict=True):
+            np.testing.assert_array_equal(got, wanted)
+    monkeypatch.setattr(type(scanners[0][1]), "sector_of", counted)
+    g, boxes = scanners[0]
+    build_scene(g, boxes, selections[0], None)
+    before = worked_out
+    build_scene(g, boxes, selections[1 if mode is SliceMode.SINOGRAM else 0], None)
+    assert worked_out == before  # the same views and positions: kept

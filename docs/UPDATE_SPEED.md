@@ -1,0 +1,213 @@
+# How fast the window shows another slice
+
+A research log for [#494](https://github.com/robbietuk/PETProjectionDataVisualization/issues/494): what was tried
+to make a step through the slices faster, what each change did, and why. Every attempt is here, also those that
+did nothing.
+
+## The result
+
+Time from a step (a slider, a key, the wheel, playing) to the finished picture, median, in milliseconds.
+
+| Size | Before | After | Faster |
+| --- | ---: | ---: | ---: |
+| `clinical`: 252 views x 344 positions, 127 axial positions, 3 segments, no TOF | 35.8 | 16.5 | 2.17x |
+| `tof`: 224 x 357, 89 axial positions, 7 TOF bins | 29.5 | 17.6 | 1.68x |
+
+The goal was 2x at both sizes. The clinical size reached it; the TOF size did not. "What is left" says where its
+time goes now.
+
+Per way of stepping:
+
+| Way of stepping | clinical before | after | faster | tof before | after | faster |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| sinogram, axial position | 28.1 | 11.8 | 2.37x | 26.1 | 12.6 | 2.08x |
+| the same, mouse on the image | 50.8 | 21.4 | 2.37x | 35.9 | 20.3 | 1.77x |
+| viewgram, view | 23.9 | 14.0 | 1.71x | 22.9 | 14.1 | 1.62x |
+| the same, mouse on the image | 48.3 | 21.1 | 2.29x | 33.8 | 23.8 | 1.42x |
+| sinogram, TOF bin, mouse on the image | | | | 25.6 | 15.6 | 1.64x |
+| sinogram, axial, mouse, a curve per TOF bin | | | | 35.9 | 22.1 | 1.62x |
+
+"Mouse on the image" means that the readout, the TOF profile and the line profile follow the step as well, as
+they do when you scroll with the wheel over the image.
+
+## How it is measured
+
+```sh
+QT_QPA_PLATFORM=offscreen python scripts/measure_update_time.py --size clinical   # or tof, demo
+QT_QPA_PLATFORM=offscreen python scripts/measure_update_time.py --size tof --json after.json
+python scripts/measure_update_time.py --compare before.json after.json
+python scripts/measure_update_time.py --size tof --profile "viewgram, view, mouse on image"
+```
+
+- The script opens the real window (1320 x 840, dark theme, 3D scanner view and both profile plots shown) on
+  synthetic data with Poisson noise, kept in memory. Reading a file is not part of the number: this is the cost of
+  the viewer itself. STIR is not involved.
+- A step is a `set_value` command on the view model, then `processEvents()` until the window is repainted. The
+  number is the median over 3 rounds of 60 steps. The overall number is the geometric mean over the ways of
+  stepping.
+- The script fails if a step did not change the image, or if the window's picture did not change. It prints the
+  number of steps measured and the errors (0).
+- Limits. Qt's offscreen platform paints with the same software painter as the desktop platforms, but it does
+  not copy the picture to a screen, so a real display adds a cost per repaint that is not measured. One machine
+  (4 cores, Linux, Python 3.13, PySide6 6.12, pyqtgraph 0.14, numpy 2.5). The total varies by 5 to 7 % from run
+  to run, so a change of a few per cent was judged with a timer on the part it touches (the paint of one widget,
+  or the command alone), which repeats within 2 %.
+
+## Where the time went
+
+Before, a sinogram step at the clinical size with the mouse on the image took 50 ms. The view model's own work
+was a few milliseconds of that. The rest was the window: stroking the profile curves, painting the image area
+twice, projecting and filling the 3D view's detector boxes, and painting the window under the plots three or four
+times per step.
+
+So the data model was never the limit. The time is Qt painting, and Python code that prepares the same things
+again for every step. Four patterns came back:
+
+1. **Work that gives the same answer every step.** The projected detector boxes, the sectors a sinogram lights,
+   the axis labels. Keep the answer.
+2. **Painting what has not changed.** A plot that is not opaque makes Qt repaint every widget under it. The unlit
+   detector boxes are the same picture every step.
+3. **One paint that causes another.** A range that settles in the middle of a paint asks for a second paint.
+4. **A slow way to draw.** Qt's software painter is slow at wide, antialiased paths with many corners.
+
+## The attempts
+
+One change at a time, each measured against the one before, kept or reverted. "Total" is the overall number for
+clinical / tof in ms.
+
+### 1. Set the image's axis labels only when they change: no gain at first, reverted
+
+pyqtgraph lays an axis out again when its label is set, also to the same text. Setting the labels only on a change
+gave 32.6 to 34.1 ms on the first, smooth data: nothing, within the noise. The idea was right but could not be
+seen in the total. It came back as attempt 5, measured with a timer on the image area alone.
+
+### 2. Draw the profile curves as single lines: kept, 35.8 to 32.3 ms at the clinical size
+
+`view/styling.py` `draw_in_segments`, `curve_pen`.
+
+A profile of noisy data is a path with a corner at every bin. Qt's software painter strokes an antialiased path
+that is wider than a pixel by building its outline, with a join at every corner, and filling that: 20 ms for 344
+points in a test outside the viewer. pyqtgraph can draw the same curve as separate line segments (`setSegmentedLineMode("on")`), which Qt
+draws one by one: 5 ms. Round caps on the pen close the small gaps that separate segments would leave at the
+corners.
+
+With the mouse on the image a step became 1.3x faster. Nothing changed for the TOF size's total: its curves have
+7 points.
+
+### 3. Keep the scanner's projected detector boxes: kept, 32.3 / 30.7 to 27.5 / 26.3 ms
+
+`viewmodel/scanner_picture.py` `draw_walls`, `Walls`; `view/scanner_view.py` `_shapes_of_walls`.
+
+The 3D view projected about 400 detector boxes to the screen for every paint, and made a Qt polygon of each.
+A step changes only which boxes are lit. The projection now happens once per camera, size and scanner
+(`draw_walls`), and the view keeps the polygons. 1.18x.
+
+### 4. Look up the lit sectors of a sinogram once: kept, 27.5 / 26.3 to 25.4 / 24.9 ms
+
+`viewmodel/scanner_scene.py` `_lit_sectors`.
+
+To light the detectors at the ends of a sinogram's lines of response, the scene looked up the sector of each end:
+252 views x 344 positions x 2 ends, about 170 000 angles, for every step. The sectors depend on the views and the
+positions, not on the axial position, so the answer is the same for every sinogram of a data set. The last answer
+is kept. Sinogram steps became 1.24x faster, the others stayed.
+
+### 5. Paint the image area once, and leave its axes alone: kept, 25.4 / 24.9 to 20.4 / 20.1 ms
+
+`view/pane.py` `_draw_image`, `_paint_levels`.
+
+Two things made the image area paint twice per step, 8.8 ms.
+
+- `setLabel`, `setRect` and the layout were run for every image, although they change only with the slice type or
+  the data set. Each makes pyqtgraph work out and draw an axis again. They now run only when the image's shape,
+  labels or place change.
+- The colour bar's range follows the slice. pyqtgraph settles such a range at the start of a paint
+  (`ViewBox.prepareForPaint`), and the new range then asks for another paint. Calling `prepareForPaint()` right
+  after the levels are set settles it before the paint.
+
+The image area then took 5.6 ms. 1.24x for the total.
+
+### 6. Set the line plot's axis label only when it changes: no gain, reverted
+
+3.91 to 3.79 ms for the plots' paint: pyqtgraph already skips an unchanged label here.
+
+### 7. Skip the shadows when only a plot changed: reverted
+
+The cards' shadows are repainted with whatever lies on them. Skipping that when the changed region is covered by
+the cards saved about 0.6 ms (3 %), too little to see in the total, and it risked a stale shadow.
+
+### 8. Tell Qt that the plots paint all of themselves: kept, 20.4 / 20.1 to 18.5 / 19.3 ms
+
+`view/styling.py` `paints_all_of_itself`; `view/scanner_view.py`.
+
+Before a widget paints, Qt paints every widget under it in the same region, unless the widget is marked opaque
+(`WA_OpaquePaintEvent`). Under each plot are a card, its shadow host, the scroll area and the window: about 2 ms
+per step for pixels that the plot covers anyway. The three pyqtgraph views fill their background themselves, so
+they are now marked. The scanner view was see-through and now fills itself with the card's colour first.
+
+### 9. Keep the unlit detector boxes as a picture: kept, 18.5 / 19.3 to 16.4 / about 18.0 ms
+
+`view/scanner_view.py` `_WallShapes`, `_picture_of`.
+
+After attempt 3 the view still filled about 350 antialiased boxes per paint (2 ms), of which a step changes a few
+dozen. The unlit far wall and the unlit near wall are now two pictures (`QPixmap`), drawn again only when the
+camera, the size, the scanner or the theme changes. A paint copies the two pictures and draws the lit boxes over
+them. The scanner view's paint went from 4.6 to 2.2 ms.
+
+The picture is not the same to the pixel: where a lit box meets an unlit one, the edge pixels differ by up to 36
+of 255 levels, because the lit box is drawn over its unlit self and not in its place. Side by side the two cannot
+be told apart.
+
+### 10. Do not copy an all-finite slice for its statistics: no gain, reverted
+
+`compute_stats` copies the finite values out of every slice. Skipping the copy when all are finite did not change
+the command's time (27.2 ms summed over the six TOF cases, before and after).
+
+### 11. Colour the scanner view's slice with one look-up per pixel: kept, 0.6 ms per viewgram step
+
+`viewmodel/scanner_picture.py` `colour_image`.
+
+The slice on the 3D view's panel was coloured by looking the four bytes of each pixel up in the colour table,
+after three passes with `np.where`. A pixel is now looked up as one 32-bit number, in place: 1.66 to 0.28 ms for
+224 x 357 bins, with the same pixels. A viewgram step's command went from 3.9 to 3.3 ms.
+
+## What is left
+
+A TOF viewgram step with the mouse on the image, the slowest case, now takes about 23 ms:
+
+| Part | ms |
+| --- | ---: |
+| The command: the view model (2.5) and the widgets taking the new values (3) | 5.5 |
+| Image area: image 0.7, colour bar 2.4, axes and labels 1, the rest inside Qt | 5 |
+| The two profile plots | 4.5 |
+| 3D scanner view | 2 to 3 |
+| Other widgets (number boxes, chips, tiles, shadows) | 1.5 |
+| Three repaint passes, layouts, events | 3 to 4 |
+
+No part stands out any more. What I measured and did not do:
+
+- **The axis ticks.** pyqtgraph works the ticks of an axis out again whenever its range changes, 0.9 ms each, in
+  Python. The colour bar's axis changes with every slice in *Adaptive* mode, and the two profile plots' value axes
+  with every profile: 1 to 3 axes per step, 4 to 12 % of a step. Two ways out, both with a cost: round the
+  automatic ranges to "nice" bounds, so that noise does not move them (the axes would stand still while you
+  scroll, and the curve would not always fill the plot), or write our own tick code (about 250 lines of pyqtgraph
+  to keep in step).
+- **Three repaints per step.** Each of the three pyqtgraph scenes repaints the window by itself. Qt offers no
+  public way to join them.
+- **Text.** Caching the axis labels and titles as pictures gave nothing measurable.
+- **The histogram in the colour bar.** Drawing its curve in segments or without antialiasing gave nothing.
+
+The next real gain is probably not a faster step but fewer of them: while a slider is dragged or a key repeats,
+draw the image at once and the profiles, the statistics and the 3D view only for the step the user stops on.
+That changes what the user sees during fast scrolling, so it is a decision, not an optimisation.
+
+## Things learned about Qt and pyqtgraph
+
+- `QGraphicsScene` repaints its views from a queued call, and that call also sends the window's pending repaint
+  at once. Three scenes are three repaint passes, and a widget that changed "at the same time" can be painted in
+  another pass than the scene under it.
+- A pyqtgraph `paint` method cannot be timed by replacing it on the class: Qt calls it through C++. A
+  `QApplication.notify` override that times `Paint` events per widget works.
+- `ViewBox` auto-range is settled in `prepareForPaint`, inside the paint. Whatever it changes is painted in the
+  next pass.
+- Antialiased strokes wider than one pixel are the slow path of Qt's software painter; thin lines, and separate
+  segments, are not.

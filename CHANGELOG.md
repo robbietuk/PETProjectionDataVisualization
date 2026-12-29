@@ -9,6 +9,14 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 
 ## [Unreleased]
 
+### Changed
+
+- **Faster steps through the slices.** The window shows another slice in about half the time when you drag a slider,
+  hold a key, scroll or play: measured without file reading, 36 ms to 17 ms for a clinical non-TOF size and 30 ms to
+  18 ms for TOF data. What was tried, and what each change gained, is in
+  [docs/UPDATE_SPEED.md](docs/UPDATE_SPEED.md); `scripts/measure_update_time.py` measures it. In the 3D scanner view
+  the edges between lit and unlit detectors are drawn very slightly differently.
+
 ## [2026.12.0] - 2026-12-29
 
 The first release: a desktop viewer for [STIR](https://github.com/UCL/STIR) projection data, for Windows, macOS and

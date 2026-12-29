@@ -76,9 +76,7 @@ def _noisy(smooth: ArraySource) -> ArraySource:
     rng = np.random.default_rng(1)
     info = smooth.info
     segments = {
-        seg: np.stack(
-            [rng.poisson(0.3 * smooth.get_segment(seg, k) + 1.0).astype(np.float32) for k in info.tof_bins]
-        )
+        seg: np.stack([rng.poisson(0.3 * smooth.get_segment(seg, k) + 1.0).astype(np.float32) for k in info.tof_bins])
         for seg in info.segments
     }
     return ArraySource(segments, name="noisy phantom", geometry=info.geometry, min_tof=info.min_tof, copy=False)
