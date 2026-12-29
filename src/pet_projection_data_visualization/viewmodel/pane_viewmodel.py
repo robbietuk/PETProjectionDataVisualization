@@ -61,6 +61,7 @@ MIN_FPS, MAX_FPS = 1, 30
 # how these errors start (as ``TOF_PROFILE_ERROR``)
 SLICE_ERROR = "Could not read the slice"
 GLOBAL_RANGE_ERROR = "Could not compute the global range"
+COLLAPSE_ERROR = "TOF is not collapsed: the sum over the TOF bins could not be read"
 
 MessageSink = Callable[[str], None]
 
@@ -245,7 +246,6 @@ class ProjectionPaneViewModel(ObservableObject):
     def restore_settings(self, saved: Mapping[str, object]) -> None:
         """Restore what ``settings`` returned. Unknown keys and values of the wrong kind (an old or
         hand-edited settings file) are skipped, each on its own."""
-
         colormap = saved.get("colormap")
         if isinstance(colormap, str) and colormap in COLORMAPS:
             self.set_colormap(colormap)
@@ -321,7 +321,7 @@ class ProjectionPaneViewModel(ObservableObject):
         if self.scanner_scene is None:  # the same data set again: for _commit nothing has changed
             self._update_scanner_scene()
         if no_sum is not None:
-            self._report_error(f"TOF is not collapsed: the sum over the TOF bins could not be read: {no_sum}", no_sum)
+            self._report_error(f"{COLLAPSE_ERROR}: {no_sum}", no_sum)
         return was_locked
 
     @_command
@@ -373,6 +373,7 @@ class ProjectionPaneViewModel(ObservableObject):
         before = current[1].tof_mode
         if self._show_tof(TofMode.SUM if collapse else self._tof_mode_before, collapse) and collapse:
             self._tof_mode_before = before
+            self._on_recovered(COLLAPSE_ERROR)
 
     @_command
     def toggle_collapse_tof(self) -> None:

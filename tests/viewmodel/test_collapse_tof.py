@@ -16,7 +16,10 @@ class SumFails:
     def __init__(self, bad_bin: int):
         self._inner = small_demo()
         self.info = self._inner.info
-        self._bad_bin = bad_bin
+        self._bad_bin: int | None = bad_bin
+
+    def repair(self):
+        self._bad_bin = None
 
     def get_segment(self, segment, tof_bin):
         if tof_bin == self._bad_bin:
@@ -172,3 +175,14 @@ def test_the_settings_summary_says_why_the_tof_profile_is_hidden():
     assert "TOF profile: hidden, TOF is collapsed" in vm.settings_summary
     vm.load(non_tof_source())
     assert "TOF profile: shown" in vm.settings_summary
+
+
+def test_the_message_about_the_sum_goes_once_tof_is_collapsed():
+    vm = ViewerViewModel(as_is)
+    vm.pane.set_collapse_tof(True)
+    source = SumFails(bad_bin=0)
+    vm.load(source)
+    assert "TOF is not collapsed" in need(vm.error)
+    source.repair()
+    vm.pane.toggle_collapse_tof()
+    assert vm.pane.collapse_tof and vm.error is None

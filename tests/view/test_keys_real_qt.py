@@ -104,6 +104,8 @@ def test_holding_a_key_that_switches_acts_once(shown: ViewerWindow):
     assert pane.level_mode is LevelMode.LOCKED
     _hold(shown.pages, Key.Key_F, "f")
     assert pane.frozen_at is not None
+    _hold(shown.pages, Key.Key_T, "t")
+    assert pane.collapse_tof
     shown.rail.open("display")
     _hold(shown.pages, Key.Key_Escape)
     assert shown.rail.open_flyout is None and pane.frozen_at is not None  # only the first of what Esc does
@@ -121,7 +123,7 @@ def test_holding_a_step_key_goes_on(shown: ViewerWindow):
     assert need(pane._selection).get("segment") == 1
 
 
-@pytest.mark.parametrize(("key", "text"), [(Key.Key_Space, " "), (Key.Key_L, "l"), (Key.Key_F, "f")])
+@pytest.mark.parametrize(("key", "text"), [(Key.Key_Space, " "), (Key.Key_L, "l"), (Key.Key_F, "f"), (Key.Key_T, "t")])
 def test_a_key_held_in_a_text_field_is_typed_again_and_again(shown: ViewerWindow, key: QtCore.Qt.Key, text: str):
     shown.rail.open("data")
     shown.path_edit.setFocus()
