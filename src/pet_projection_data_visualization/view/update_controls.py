@@ -18,6 +18,7 @@ _LOOKS = {UpdateStep.OFFER: IconLook.OFFER, UpdateStep.DOWNLOAD: IconLook.PROGRE
 
 
 class UpdateControls(QtCore.QObject):
+    restarting = QtCore.Signal()  # the window is about to close, and the new version to start
     focusFreed = QtCore.Signal()  # the panel closed with the focus in it: put it elsewhere
 
     def __init__(self, updates: UpdatesViewModel, window: QtWidgets.QWidget, palette: Palette) -> None:
@@ -107,4 +108,5 @@ class UpdateControls(QtCore.QObject):
 
     def _on_step(self) -> None:
         if self._updates.step is UpdateStep.CLOSE:
+            self.restarting.emit()
             ui.soon(self._window, self._window.close)  # the installer waits for the end of the program

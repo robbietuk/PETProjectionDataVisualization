@@ -29,7 +29,7 @@ import numpy.typing as npt
 
 from ..model import ProjDataInfo, ProjDataset, Selection, SliceImage, SliceMode, SliceStats, TofMode, finite_range
 from . import formatting
-from .display_image import DisplayImage, same_place
+from .display_image import DisplayImage, display_values, same_place
 from .error_log import log_error
 from .levels import LARGEST_VALUE, GlobalRangeReader, LevelLock, has_range, min_span
 from .observable import ObservableObject, Observed
@@ -52,10 +52,11 @@ from .profiles import (
     other_slice,
     tof_profile,
 )
+from .saved_position import DrawnLine, Position, position_to_save, saved_position
 from .scanner_boxes import DetectorBoxes
 from .scanner_card import NO_CARD, SCANNER_TITLE, scanner_card, view_angle
 from .scanner_scene import ScannerScene, build_slice, with_lor
-from .toolbar_axes import DIM_LABELS, DIM_NOUNS, AxisRow, play_blocker, toolbar_axes
+from .toolbar_axes import DIM_NOUNS, AxisRow, axis_rows, play_blocker, toolbar_axes
 
 _log = logging.getLogger(__name__)
 
@@ -251,6 +252,16 @@ class ProjectionPaneViewModel(ObservableObject):
             "show_scanner_view": self.show_scanner_view,
         }
 
+    def position(self) -> dict[str, object]:
+        """Where the user is in the data set, as plain JSON-able values for ``restore_position``: the slice, locked
+        colour levels, frozen profiles and the free line. Empty before data is loaded."""
+        current = self._current()
+        if current is None:
+            return {}
+        line, axes = self._free_line_drawn, self._free_line_axes
+        drawn = DrawnLine(line, axes) if line is not None and axes is not None else None
+        return position_to_save(Position(current[1], self._lock, self._frozen, drawn), current[0].info)
+
     def looks_misread(self) -> bool:
         """Do the values on screen look as if the header gives a wrong number format or byte order?"""
         current = self._current()
@@ -327,6 +338,27 @@ class ProjectionPaneViewModel(ObservableObject):
         if self.scanner_scene is None:  # the same data set again: for _commit nothing has changed
             self._update_scanner_scene()
         return was_locked
+
+    @_command
+    def restore_position(self, saved: Mapping[str, object]) -> bool:
+        """Go to what ``position`` returned, in the data set just shown. Returns False, and stays, if that was for
+        data of other dimensions, or if the slice cannot be read."""
+        current = self._current()
+        position = None if current is None else saved_position(saved, current[0].info)
+        if position is None:
+            return False
+        before = self._lock, self._frozen, self._free_line_drawn, self._free_line_axes
+        self._lock, self._frozen = position.lock, position.frozen
+        if (drawn := position.drawn_line) is not None:
+            self.free_line = None  # drawn again from this one
+            self._free_line_drawn, self._free_line_axes = drawn.line, drawn.axes
+        shown = self._show(position.selection)
+        if not shown:
+            self._lock, self._frozen, self._free_line_drawn, self._free_line_axes = before
+            self._update_free_line()
+        self.level_mode = LevelMode.ADAPTIVE if self._lock is None else LevelMode.LOCKED
+        self._update_profiles()  # ``_commit`` leaves them for a slice that is on screen already
+        return shown
 
     @_command
     def set_value(self, dim: str, value: int) -> None:
@@ -774,16 +806,9 @@ class ProjectionPaneViewModel(ObservableObject):
             self._cursor = same_place(self._cursor, old, new)  # the mouse rests while the axes change
         self.levels = rendered.levels
         self.metrics = formatting.format_metrics(rendered.stats)
-        levels_chips = (
-            (formatting.format_level_lock(*rendered.levels, self.log_display),)
-            if self._lock is not None
-            else (formatting.LOG_CHIP,)
-            if self.log_display
-            else ()
-        )
         self.context = (
             *formatting.context_chips(info, sel),
-            *levels_chips,
+            *formatting.level_chips(rendered.levels if self._lock is not None else None, self.log_display),
             *formatting.nonfinite_chips(rendered.stats),
         )
         self.info_text = (
@@ -825,33 +850,17 @@ class ProjectionPaneViewModel(ObservableObject):
     def _refresh_rows(self) -> None:
         dataset, sel = self._loaded()
         info = dataset.info
-        rows: list[AxisRow] = []
-        for dim in toolbar_axes(info, sel):
-            lo, hi = sel.range(info, dim)
-            blocker = play_blocker(info, sel, dim)
-            enabled = hi > lo and (dim != "tof" or sel.tof_mode is TofMode.BIN)
-            tip = blocker if blocker is not None else f"Play through {DIM_NOUNS[dim]} {lo} to {hi}"
-            rows.append(
-                AxisRow(
-                    dim, DIM_LABELS[dim], lo, hi, sel.get(dim), enabled, blocker is None, tip, self.play_axis == dim
-                )
-            )
-        self.axis_rows = tuple(rows)
+        self.axis_rows = axis_rows(info, sel, self.play_axis)
         target = self.play_target
         self.can_play = target is not None and play_blocker(info, sel, target) is None
         if (dim := self.play_axis or target) is not None:
             self.play_noun = DIM_NOUNS[dim]
 
-    def _display_values(self, data: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:
-        if self.log_display:
-            return np.log1p(np.clip(data, 0, None)).astype(np.float32)
-        return np.ascontiguousarray(data, dtype=np.float32)
-
     def _render(self, dataset: ProjDataset, sel: Selection, lock: LevelLock | None) -> _Rendered:
         """Everything needed to show ``sel``, computed without touching any observable state (may raise).
         Locked levels depend only on ``lock`` and the display scale, never on the slice."""
         image = dataset.slice(sel)
-        disp = self._display_values(image.data)
+        disp = display_values(image.data, self.log_display)
         lo, hi = lock.shown(self.log_display) if lock is not None else (finite_range(disp) or (0.0, 1.0))
         if hi <= lo:
             hi = lo + min_span(lo)
