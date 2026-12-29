@@ -3,6 +3,7 @@
 ;   VERSION, NUMERIC_VERSION (four numbers), BUNDLE (the PyInstaller folder), OUT, NAME, TITLE, APP_ID
 ; Installs for the current user, so it needs no administrator. Silent: setup.exe /S, uninstall.exe /S.
 Unicode true
+!include FileFunc.nsh
 !include LogicLib.nsh
 !include MUI2.nsh
 
@@ -31,6 +32,9 @@ VIAddVersionKey "LegalCopyright" "Apache-2.0"
 !insertmacro MUI_LANGUAGE "English"
 
 !define OPEN_MESSAGE "${TITLE} is open. Close it, and then choose Retry.$\r$\n$\r$\nNothing has been changed yet."
+!define FOLDER_MESSAGE "$INSTDIR holds another program (_internal, etc or uninstall.exe), so ${TITLE} cannot be \
+installed there. Nothing was changed.$\r$\n$\r$\nChoose another folder. If these are the remains of an older \
+${TITLE}, delete them first."
 
 ; Only what the installer wrote: never the whole folder, which might hold the user's files.
 ; The program goes first: Windows refuses to delete it while it runs, and nothing has been changed by then.
@@ -46,14 +50,35 @@ VIAddVersionKey "LegalCopyright" "Apache-2.0"
     Abort "${TITLE} is open. Nothing was changed."
   ${Loop}
   RMDir /r "$INSTDIR\_internal"
-  RMDir /r "$INSTDIR\etc"
+!macroend
+
+; setup.exe /D=folder can name any folder. Stop if another program's files there would be deleted or overwritten, or if
+; its etc shows that the folder belongs to one. An installation of this app without its program file (an update that
+; was interrupted, a file taken by a virus scanner) can still be known by the registry, its folder's name or STIR's tables.
+!macro StopInFolderOfAnotherProgram
+  ReadRegStr $0 HKCU "${UNINSTALL_KEY}" "InstallLocation"
+  ${GetFileName} "$INSTDIR" $1
+  ${IfNot} ${FileExists} "$INSTDIR\${NAME}.exe"
+  ${AndIfNot} ${FileExists} "$INSTDIR\_internal\stir_config"
+  ${AndIf} $0 != $INSTDIR
+  ${AndIf} $1 != "${NAME}"
+    ${If} ${FileExists} "$INSTDIR\_internal"
+    ${OrIf} ${FileExists} "$INSTDIR\etc"
+    ${OrIf} ${FileExists} "$INSTDIR\uninstall.exe"
+      MessageBox MB_OK|MB_ICONSTOP "${FOLDER_MESSAGE}" /SD IDOK
+      Abort "$INSTDIR holds another program. Nothing was changed."
+    ${EndIf}
+  ${EndIf}
 !macroend
 
 Section "Install"
+  !insertmacro StopInFolderOfAnotherProgram
   ; an update must not leave files of the old version behind
   !insertmacro RemoveApp
   SetOutPath "$INSTDIR"
-  File /r "${BUNDLE}\*"
+  ; the program first: with it, a second attempt after an interruption knows the folder
+  File "${BUNDLE}\${NAME}.exe"
+  File /r /x "${NAME}.exe" "${BUNDLE}\*"
   WriteUninstaller "$INSTDIR\uninstall.exe"
   CreateShortcut "$SMPROGRAMS\${TITLE}.lnk" "$INSTDIR\${NAME}.exe"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${TITLE}"

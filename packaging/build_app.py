@@ -31,6 +31,7 @@ import platform
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager, nullcontext
@@ -283,6 +284,55 @@ def check_refused_while_open(app: Path, installer: Path) -> None:
         raise SystemExit("the update after closing the viewer did not install the same files")
 
 
+def check_folder_choice(app: Path, installer: Path, out_dir: Path) -> None:
+    """Windows: setup.exe /D=folder must refuse a folder that holds another program, and must work in any other folder
+    and over an installation without its program file. It ends with ``app`` installed again."""
+    before = _files(app)
+    installed_names = {p.name for p in app.iterdir()}
+    if installed_names != {f"{NAME}.exe", "_internal", "uninstall.exe"}:  # installer.nsi removes only these
+        raise SystemExit(f"the installer wrote {sorted(installed_names)}, which installer.nsi does not remove")
+
+    def install(folder: Path | None = None) -> int:
+        command = f'"{installer}" /S' + (f" /D={folder}" if folder else "")  # /D must be last and unquoted
+        print(f"+ {command}", flush=True)
+        return subprocess.run(command, check=False, timeout=300).returncode
+
+    def update_without_program(folder: Path, option: Path | None) -> None:
+        (folder / f"{NAME}.exe").unlink()
+        stale = folder / "_internal" / "stale.txt"
+        stale.touch()
+        status = install(option)
+        if status != 0 or stale.exists() or not (folder / f"{NAME}.exe").exists():
+            raise SystemExit(f"an installation without its program file was not updated (exit status {status})")
+
+    with tempfile.TemporaryDirectory(dir=out_dir.resolve()) as tmp:
+        for name in ("etc", "_internal", "uninstall.exe"):
+            other = Path(tmp) / f"with {name}"
+            file = other / name if name.endswith(".exe") else other / name / "keep.txt"
+            file.parent.mkdir(parents=True)
+            file.write_text("another program", encoding="utf-8")
+            files = _files(other)
+            status = install(other)
+            if _files(other) != files:
+                raise SystemExit(f"the installer changed a folder that holds another program's {name}")
+            if status != 2:
+                raise SystemExit(f"installing over another program's {name} ended with exit status {status}, not 2")
+        folder = Path(tmp) / "my apps"
+        folder.mkdir()
+        (folder / "notes.txt").touch()
+        if install(folder) != 0 or _files(folder).keys() != before.keys() | {"notes.txt"}:
+            raise SystemExit(f"the installer did not install in {folder}")
+        update_without_program(folder, folder)
+        run(folder / "uninstall.exe", "/S")
+        make_installer.wait_until_gone(folder / "uninstall.exe")
+        if [p.name for p in folder.iterdir()] != ["notes.txt"]:
+            raise SystemExit(f"the uninstaller left or removed too much in {folder}")
+    update_without_program(app, None)  # that uninstaller has also removed the registry entry
+    if _files(app).keys() != before.keys():
+        raise SystemExit("the update did not install the same files")
+    print("== the installer refused other programs' folders and worked in the others", flush=True)
+
+
 def archive(bundle: Path, dist: Path) -> Path:
     system = {"darwin": "macos", "win32": "windows"}.get(sys.platform, "linux")
     stem = dist / f"{NAME}-{system}-{platform.machine().lower()}"
@@ -375,6 +425,7 @@ def main() -> None:
             check_installed(app, args.sample, out_dir, x11=args.x11, hide_environment=args.hide_environment)
             if sys.platform == "win32":
                 check_refused_while_open(app, out)
+                check_folder_choice(app, out, out_dir)
         print(f"== installer {out} ({out.stat().st_size / 1e6:.0f} MB)", flush=True)
 
 

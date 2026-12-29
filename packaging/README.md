@@ -66,6 +66,8 @@ None of them needs an administrator, and each replaces an older version of the a
 
 - **Windows** (NSIS, conda-forge `nsis`): installs for the current user in `%LOCALAPPDATA%\Programs`, with a Start
   menu entry; uninstall from *Settings > Apps*. Silent: `...-setup.exe /S`.
+  `/D=<folder>`, as the last argument and without quotes, installs elsewhere. If that folder holds another program
+  (`_internal`, `etc` or `uninstall.exe`), the installer changes nothing and stops, silently with exit code 2.
   While the viewer is open, updating and uninstalling change nothing and ask to close it. A silent update ends with
   exit code 2. `uninstall.exe /S` always returns 0 at once, because it carries on in a copy of itself; to get its exit
   code, add the folder as the last argument, without quotes: `uninstall.exe /S _?=<folder>`.
@@ -73,6 +75,8 @@ None of them needs an administrator, and each replaces an older version of the a
   current user. Uninstall by dragging the app to the Bin.
 - **Linux** (a shell script with the app attached): `sh ...-linux-x86_64.run` installs in `~/.local`, with a menu entry
   and the command `pet-projection-data-visualization`. `--prefix DIR` installs elsewhere and `--uninstall` removes it.
+  Run as root, it makes the app readable for everyone, whatever root's umask is. It names the folders in the prefix
+  that were there already and that other users cannot open, and leaves them as they are.
 
 `--installer` also tests the installer: it installs it, runs the self-test on the installed app
 (the demo and the sample), and uninstalls it. On GitHub Actions, or with `--hide-environment`, the build environment is
@@ -80,7 +84,8 @@ moved to `<environment>.hidden` during that test, so that the app cannot use fil
 is killed at that moment, rename it back. This is not possible on Windows, where only the environment variables are
 cleaned.
 It stops if the app is already installed there. On Windows it also checks that updating and uninstalling change
-nothing while the installed app is open.
+nothing while the installed app is open, that `/D=` refuses a folder with another program, and that an installation
+without its program file can be updated.
 
 ## First launch
 

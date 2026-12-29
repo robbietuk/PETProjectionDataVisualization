@@ -9,6 +9,13 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 
 ## [Unreleased]
 
+### Fixed
+
+- Linux: after an installation as root with a strict umask (077), every user can start the viewer, not only root.
+  If an earlier installation left folders that only root can open, the installer names them and says how to open them.
+- Windows: the installer no longer deletes `etc` and `_internal` of another program when `/D=` names that program's
+  folder. It now stops there and changes nothing.
+
 ## [2026.12.0] - 2026-12-29
 
 The first release: a desktop viewer for [STIR](https://github.com/UCL/STIR) projection data, for Windows, macOS and
