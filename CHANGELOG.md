@@ -44,6 +44,10 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 - Space did nothing while TOF was shown as Sum, Mean or Max. It now plays the fixed axis.
 - With frozen profiles on another slice, the caption of the line profile names both slices and the cross is an outline.
 - Tooltips no longer cover the summaries of the rail on the left, and long ones have several lines.
+- On Windows, a header that is followed by its binary data in the same file is no longer refused because of bytes in the
+  data that look like an environment variable (`${...}`).
+- A header that names a pipe or a device, such as `/dev/zero`, as its data file is refused with a message. It could freeze
+  the window, or open as if it were data.
 
 ## [2026.12.0] - 2026-12-29
 

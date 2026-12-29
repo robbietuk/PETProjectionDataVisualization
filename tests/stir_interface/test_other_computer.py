@@ -183,6 +183,52 @@ def test_a_header_with_a_zero_byte_is_refused(tmp_path: Path):
     assert InterfileHeader.read(path) is not None
 
 
+ENDS = [
+    b"!END OF INTERFILE :=",
+    b"end__of ! interfile:= x",
+    b"END OF\\\n INTERFILE\r",
+    b"END\vOF INTERFILE[2]",
+    b"END OF INTERFILE:",
+]
+NEARLY_ENDS = [
+    b"; END OF INTERFILE :=",
+    b"END OF INTERFILE\\\n2",
+    b"END OF INTERFILE: x",
+    b"END OF INTERFILE\v:=",
+    b"END OF INTERFILE\r\r\r",
+    b"END OF INTERFILE\xa0:=",
+    b"END OF INTERF\xddLE :=",
+    b"${PET_TEST_END} :=",
+]
+
+
+def write_bytes_after(folder: Path, end: bytes, after: bytes) -> str:
+    path = write(folder, "name of data file := scan.s", end="")
+    Path(path).write_bytes(Path(path).read_bytes() + end + b"\n" + after)
+    return path
+
+
+@pytest.mark.usefixtures("windows")
+@pytest.mark.parametrize("end", ENDS)
+def test_data_after_the_header_may_look_like_a_variable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, end: bytes):
+    monkeypatch.setenv("PET_TEST_LOOP", "${PET_TEST_LOOP}")
+    for data in (b"\x01${\xe9}\x02", b"\0\n${\xe9}", b"${PET_TEST_LOOP}"):
+        path = write_bytes_after(tmp_path, end, data)
+        assert need(InterfileHeader.read(path)).values["name of data file"] == "scan.s"
+
+
+@pytest.mark.usefixtures("windows")
+@pytest.mark.parametrize("end", NEARLY_ENDS)
+def test_a_line_that_may_not_be_the_end_for_stir_ends_no_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, end: bytes
+):
+    monkeypatch.setenv("PET_TEST_END", "END OF INTERFILE")
+    monkeypatch.setenv("PET_TEST_FAR", FAR)
+    assert_refused(write_bytes_after(tmp_path, end, b"name of data file := ${PET_TEST_FAR}\n"))
+    assert_refused(write_bytes_after(tmp_path, end, b"x := ${\xe9}\n"), "other letters than a to z")
+    assert_refused(write_bytes_after(tmp_path, end, b"\0x"), "contains a zero byte")
+
+
 @pytest.mark.usefixtures("windows")
 def test_a_header_that_changes_after_the_first_check_does_not_reach_stir(tmp_path: Path):
     path = write(tmp_path, f"name of data file := {FAR}")
