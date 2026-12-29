@@ -19,6 +19,7 @@ from ..viewmodel.scanner_picture import (
     SHADES,
     FlatBox,
     FlatLine,
+    PanelSize,
     Polygon,
     Rgba,
     ScannerPicture,
@@ -215,7 +216,7 @@ class ScannerView(QtWidgets.QWidget):
         for fill in picture.fills:
             painter.drawPolygon(_polygon(fill))
         self._draw_lines(painter, picture.lines)
-        if picture.panel is not None:
+        if picture.panel is not None and picture.panel_size is not None:
             self._draw_panel(painter, _polygon(picture.panel), picture.panel_size)
         self._draw_lines(painter, picture.lines_in_front)
         self._draw_lines(painter, picture.marks)
@@ -270,7 +271,7 @@ class ScannerView(QtWidgets.QWidget):
                 for x, y in line.points:
                     painter.drawEllipse(QtCore.QPointF(x, y), 4.0, 4.0)
 
-    def _draw_panel(self, painter: QtGui.QPainter, corners: QtGui.QPolygonF, size: tuple[float, float]) -> None:
+    def _draw_panel(self, painter: QtGui.QPainter, corners: QtGui.QPolygonF, size: PanelSize) -> None:
         p = self._palette
         painter.setPen(QtCore.Qt.PenStyle.NoPen)
         painter.setBrush(_faded(p.surface, 235))

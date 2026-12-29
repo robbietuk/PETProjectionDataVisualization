@@ -17,8 +17,10 @@ from pet_projection_data_visualization.viewmodel import (
     facing_view,
 )
 from pet_projection_data_visualization.viewmodel.scanner_picture import (
+    FAR_SIDE,
     MAX_REPEATED,
     SHADES,
+    PanelSize,
     PanelTexture,
     ScannerPicture,
     colour_image,
@@ -109,36 +111,72 @@ def test_the_panels_size_is_measured_across_its_columns_and_rows(vm):
     vm.set_slice_mode(ImageType.VIEWGRAM)
     panel = need(need(vm.scanner_scene).panel)
     front = facing_view(np.arctan2(-panel.normal[0], panel.normal[1]))
-    a, b, _, d = need(picture(vm, front).panel)
-    assert picture(vm, front).panel_size == pytest.approx((np.hypot(*np.subtract(b, a)), np.hypot(*np.subtract(d, a))))
-    slanted = picture(vm, front.rotated(60, 30))
-    a, b, _, d = need(slanted.panel)
-    assert slanted.panel_size[0] < np.hypot(*np.subtract(b, a)) and slanted.panel_size[1] < np.hypot(*np.subtract(d, a))
-    assert picture(vm, ALONG_AXIS).panel_size == pytest.approx((0, 0), abs=1e-6)  # edge on
+
+    def edges(camera):
+        a, b, _, d = need(picture(vm, camera).panel)
+        return np.hypot(*np.subtract(b, a)), np.hypot(*np.subtract(d, a))
+
+    size = need(picture(vm, front).panel_size)
+    assert size.average == pytest.approx(edges(front)) and size.smallest == pytest.approx(edges(front))
+    slanted = front.rotated(60, 30)
+    size = need(picture(vm, slanted).panel_size)
+    assert all(np.less(size.smallest, size.average)) and all(np.less(size.average, edges(slanted)))
+    edge_on = need(picture(vm, ALONG_AXIS).panel_size)
+    assert edge_on.average == pytest.approx((0, 0), abs=1e-6) == edge_on.smallest
+
+
+def test_the_smallest_size_is_that_of_the_farthest_bins(vm):
+    """Compared with how far apart two neighbouring lines at each side of the panel are drawn."""
+    vm.set_slice_mode(ImageType.VIEWGRAM)
+    boxes, scene = need(vm.scanner_boxes), need(vm.scanner_scene)
+    a, b, c, d = need(scene.panel).corners
+    camera = facing_view(np.arctan2(-need(scene.panel).normal[0], need(scene.panel).normal[1])).rotated(0, 50)
+
+    def gap(part):  # between the lines at ``part`` and a little further, of 1 across all columns
+        ends = [a + x * (b - a) for x in (part, part + 1e-4)] + [d + part * (c - d)]
+        p, q, r = camera.project(np.array(ends), 300, 260, boxes.extent)[:, :2]
+        (ux, uy), (vx, vy) = q - p, r - p
+        return abs(ux * vy - uy * vx) / np.hypot(vx, vy) / 1e-4
+
+    size = need(picture(vm, camera).panel_size)
+    assert size.smallest[0] == pytest.approx(min(gap(0), gap(1 - 1e-4)), rel=1e-2)
+
+
+def even(columns, rows):
+    """The size of a panel that is seen face on: the same everywhere."""
+    return PanelSize((columns, rows), (columns, rows))
 
 
 def test_a_shrunk_panel_gets_no_more_pixels_than_the_screen_shows():
     for shown in np.linspace(1, 343, 50):
-        texture = panel_texture(344, 100, (shown, 100))
+        texture = panel_texture(344, 100, even(shown, 100))
         assert texture.smooth and shown / 1.2 - 1 < texture.columns <= shown and texture.rows == 100
-    assert panel_texture(344, 100, (0, 0)) == PanelTexture(1, 1, smooth=True)  # edge on
+    assert panel_texture(344, 100, even(0, 0)) == PanelTexture(1, 1, smooth=True)  # edge on
+
+
+def test_the_far_side_of_a_tilted_panel_counts():
+    """Enlarged on average, but shrunk on the far side: painted with interpolation, or bins there are missing."""
+    assert panel_texture(344, 100, PanelSize((350, 200), (300, 180))) == PanelTexture(344, 200, smooth=True)
+    assert panel_texture(344, 100, PanelSize((400, 110), (380, 90))) == PanelTexture(344 * 2, 100, smooth=True)
+    assert not panel_texture(344, 100, PanelSize((400, 120), (344, 100))).smooth
+    assert panel_texture(344, 100, PanelSize((340, 100), (100, 100))).columns <= FAR_SIDE * 100
 
 
 def test_a_screen_with_smaller_pixels_shows_more_of_them():
-    assert panel_texture(344, 100, (90, 40), 2) == panel_texture(344, 100, (180, 80))
-    assert not panel_texture(344, 100, (172, 50), 2).smooth
+    assert panel_texture(344, 100, even(90, 40), 2) == panel_texture(344, 100, even(180, 80))
+    assert not panel_texture(344, 100, even(172, 50), 2).smooth
 
 
 def test_few_turns_need_another_texture():
-    assert len({panel_texture(344, 100, (shown, 150)).columns for shown in range(100, 200)}) <= 5
+    assert len({panel_texture(344, 100, even(shown, 150)).columns for shown in range(100, 200)}) <= 5
 
 
 def test_an_enlarged_panel_keeps_its_pixels():
-    assert panel_texture(344, 5, (344, 90)) == PanelTexture(344, 5, smooth=False)
+    assert panel_texture(344, 5, even(344, 90)) == PanelTexture(344, 5, smooth=False)
     # shrunk in one direction only: the bins are repeated in the other, so that they keep their edges there
-    assert panel_texture(344, 5, (200, 90)) == PanelTexture(181, 5 * 32, smooth=True)
-    assert panel_texture(344, 5, (200, 1e6)).rows <= MAX_REPEATED
-    assert panel_texture(344, 3000, (200, 1e6)).rows == 3000
+    assert panel_texture(344, 5, even(200, 90)) == PanelTexture(181, 5 * 32, smooth=True)
+    assert panel_texture(344, 5, even(200, 1e6)).rows <= MAX_REPEATED
+    assert panel_texture(344, 3000, even(200, 1e6)).rows == 3000
 
 
 def test_the_image_is_for_a_viewgram_while_the_view_is_shown(vm):

@@ -31,7 +31,7 @@ from pet_projection_data_visualization.viewmodel import (
     facing_view,
 )
 from pet_projection_data_visualization.viewmodel.scanner_boxes import build_boxes
-from pet_projection_data_visualization.viewmodel.scanner_picture import colour_image
+from pet_projection_data_visualization.viewmodel.scanner_picture import PanelSize, colour_image, draw_scanner
 from pet_projection_data_visualization.viewmodel.scanner_scene import build_slice
 from scanner_geometries import geometry
 
@@ -470,6 +470,48 @@ def test_a_narrow_line_is_seen_wherever_it_is_on_a_shrunk_panel(app, turn):
     assert min(seen) > 0.5 * max(seen) > 0
 
 
+@pytest.mark.parametrize(
+    ("columns", "size", "ratio", "camera"),
+    [
+        (344, (700, 600), 2.0, facing_view(0.0).rotated(0, 40)),
+        (344, (1500, 950), 1.0, facing_view(0.0).rotated(0, 18)),
+        (40, (380, 340), 1.0, Camera(0, -35)),  # here the far rows are the narrow ones
+    ],
+)
+def test_no_line_is_missing_where_a_tilted_panel_has_about_a_pixel_per_bin(app, columns, size, ratio, camera):
+    """Its near side is enlarged and its far side is shrunk. Only the panel is painted, as nothing else changes."""
+    view, image = panel_view(columns, rows=127)
+    view.resize(*size)
+    view.devicePixelRatioF = lambda: ratio
+    assert view._boxes is not None
+    drawn = draw_scanner(view._boxes, view._scene, camera, *size)
+    assert drawn.panel is not None and drawn.panel_size is not None
+    corners = QtGui.QPolygonF([QtCore.QPointF(x, y) for x, y in drawn.panel])
+    screen = QtCore.QRect(QtCore.QPoint(), QtCore.QSize(*size))
+    part = (corners.boundingRect().toAlignedRect() & screen).adjusted(-1, -1, 1, 1)
+
+    def painted(pixels_):
+        view.set_image(pixels_)
+        picture = QtGui.QImage(part.size() * ratio, QtGui.QImage.Format.Format_RGB32)
+        picture.setDevicePixelRatio(ratio)
+        picture.fill(0)
+        painter = QtGui.QPainter(picture)
+        painter.translate(-part.topLeft())
+        view._draw_panel(painter, corners, drawn.panel_size)
+        painter.end()
+        return np.frombuffer(picture.constBits(), np.uint8).astype(int)
+
+    dark, missing = painted(image), []
+    across_rows = columns < 127
+    bins = 127 if across_rows else columns
+    for i in range(5, bins - 5):  # the outline covers the outermost
+        with_line = image.copy()
+        with_line[i if across_rows else (slice(None), i)] = 255
+        if np.abs(painted(with_line) - dark).max() < 15:
+            missing.append(i)
+    assert not missing
+
+
 def test_transparent_bins_do_not_darken_their_neighbours_when_shrunk(app):
     view, image = panel_view(344)
     image[...] = 255
@@ -518,7 +560,9 @@ def test_rows_keep_their_edges_when_only_the_columns_are_shrunk(app):
     painter = QtGui.QPainter(painted)
     size = float(np.hypot(*(corners[1] - corners[0]))), float(np.hypot(*(corners[3] - corners[0])))
     assert size[0] < 344 and size[1] > 8 * 4
-    view._draw_panel(painter, QtGui.QPolygonF([QtCore.QPointF(x, y) for x, y in corners.tolist()]), size)
+    view._draw_panel(
+        painter, QtGui.QPolygonF([QtCore.QPointF(x, y) for x, y in corners.tolist()]), PanelSize(size, size)
+    )
     painter.end()
     middle, along = corners.mean(axis=0), corners[3] - corners[0]
     line = [painted.pixelColor(*(int(x) for x in middle + t * along)).red() for t in np.linspace(-0.45, 0.45, 90)]

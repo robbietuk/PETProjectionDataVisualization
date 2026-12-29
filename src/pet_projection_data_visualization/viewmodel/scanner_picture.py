@@ -21,6 +21,7 @@ from .scanner_scene import ImagePanel, Role, ScannerScene, SceneLine
 SHADES = 8  # the far wall's boxes come in 0 to ``SHADES``, by how squarely they face the eye
 LETTER_GAP = 7.0  # px from the tip of a small axis to the centre of its letter
 MAX_REPEATED = 2048  # px: bins are not repeated beyond this size
+FAR_SIDE = 1.5  # pixels of a texture to each one of the screen, at most, where the panel is farthest away
 
 Points = npt.NDArray[np.float64]  # shape (n, 3)
 Rgba = npt.NDArray[np.uint8]  # shape (rows, columns, 4)
@@ -43,6 +44,14 @@ class FlatLine:
 
 
 @dataclass(frozen=True)
+class PanelSize:
+    """How large the panel is on the screen, in pixels: across all its columns, and across all its rows."""
+
+    average: tuple[float, float]
+    smallest: tuple[float, float]  # if all of it were as small as at its farthest corner
+
+
+@dataclass(frozen=True)
 class ScannerPicture:
     """In the order to paint: a later shape covers an earlier one."""
 
@@ -51,7 +60,7 @@ class ScannerPicture:
     fills: list[Polygon]
     lines: list[FlatLine]  # those behind the panel, if there is one
     panel: Polygon | None  # in the order of ``ImagePanel.corners``
-    panel_size: tuple[float, float]  # px across all its columns, and across all its rows
+    panel_size: PanelSize | None
     lines_in_front: list[FlatLine]
     marks: list[FlatLine]  # the marked LOR and its TOF part, never covered by the slice
     near_wall: list[FlatBox]
@@ -84,14 +93,25 @@ def _end(boxes: DetectorBoxes, inner: Points, outer: Points, drawn: npt.NDArray[
     ]
 
 
-def _panel_size(corners: Polygon) -> tuple[float, float]:
-    """The average distance on the screen across all columns, and across all rows, of the panel with ``corners`` in
-    the order of ``ImagePanel.corners``. Measured at right angles to them: seen at a slant, the columns are closer
-    together than the length of the panel's edge says."""
-    a, b, c, d = corners
+def _panel_size(corners: Points) -> PanelSize:
+    """The size of the panel with projected ``corners``, in the order of ``ImagePanel.corners``. Measured at right
+    angles to the columns and rows: seen at a slant, the columns are closer together than the length of the panel's
+    edge says."""
+    sizes: list[tuple[float, float]] = []
+    for i, along_s, along_m in ((0, 1, 3), (1, 0, 2), (2, 3, 1), (3, 2, 0)):
+        # how fast the panel runs across the screen at this corner: with perspective, slower at its far corners than
+        # the length of its edges says
+        (ax, ay), (bx, by) = (
+            ((corners[j, :2] - corners[i, :2]) * corners[j, 2] / corners[i, 2]).tolist() for j in (along_s, along_m)
+        )
+        area = abs(ax * by - ay * bx)
+        sizes.append((area / max(math.hypot(bx, by), 1e-9), area / max(math.hypot(ax, ay), 1e-9)))
+    a, b, c, d = corners[:, :2].tolist()
     area = abs((c[0] - a[0]) * (d[1] - b[1]) - (c[1] - a[1]) * (d[0] - b[0])) / 2
     column, row = (math.dist(a, d) + math.dist(b, c)) / 2, (math.dist(a, b) + math.dist(d, c)) / 2
-    return area / max(column, 1e-9), area / max(row, 1e-9)
+    return PanelSize(
+        (area / max(column, 1e-9), area / max(row, 1e-9)), (min(s for s, _ in sizes), min(m for _, m in sizes))
+    )
 
 
 def draw_scanner(
@@ -116,7 +136,7 @@ def draw_scanner(
     marks: list[SceneLine] = []
     panel = None if scene is None else scene.panel
     front = 0
-    corners = None if panel is None else _flat(camera.project(panel.corners, *size, extent))
+    corners = None if panel is None else camera.project(panel.corners, *size, extent)
     if panel is not None:  # which side of the image panel is towards the eye
         view = EYE_DISTANCE * extent * eye - panel.corners.mean(axis=0)
         front = 1 if view @ panel.normal > 0 else -1
@@ -130,8 +150,8 @@ def draw_scanner(
         far_end=_end(boxes, inner, outer, far_boxes, eye),
         fills=[] if scene is None else [_flat(camera.project(points, *size, extent)) for points in scene.fills],
         lines=_flat_lines(lines, camera, size, extent),
-        panel=corners,
-        panel_size=(0.0, 0.0) if corners is None else _panel_size(corners),
+        panel=None if corners is None else _flat(corners),
+        panel_size=None if corners is None else _panel_size(corners),
         lines_in_front=_flat_lines(in_front, camera, size, extent),
         marks=_flat_lines(marks, camera, size, extent),
         near_wall=wall(outer, near_boxes),
@@ -188,22 +208,23 @@ class PanelTexture:
     smooth: bool  # paint with interpolation; if not, every bin keeps its edges
 
 
-def panel_texture(columns: int, rows: int, size: tuple[float, float], pixel_ratio: float = 1.0) -> PanelTexture:
-    """How to paint ``columns`` x ``rows`` pixels on a panel of ``ScannerPicture.panel_size`` ``size``, on a
-    screen with ``pixel_ratio`` real pixels to each of those (2 on many laptops).
-    Painting reads only the pixels next to each point of the screen. So a panel that is shrunk needs its pixels
-    averaged first, or a narrow line falls between those points and is missing."""
-    shown = size[0] * pixel_ratio, size[1] * pixel_ratio
-    if shown[0] >= columns and shown[1] >= rows:
+def panel_texture(columns: int, rows: int, size: PanelSize, pixel_ratio: float = 1.0) -> PanelTexture:
+    """How to paint ``columns`` x ``rows`` pixels on a panel of ``size``, on a screen with ``pixel_ratio`` real pixels
+    to each of those (2 on many laptops). Painting reads only the pixels next to each point of the screen. So a panel
+    that is shrunk needs its pixels averaged first, or a narrow line falls between those points and is missing."""
+    (s, m), (least_s, least_m) = ((x * pixel_ratio, y * pixel_ratio) for x, y in (size.average, size.smallest))
+    if least_s >= columns and least_m >= rows:  # enlarged everywhere, also on the far side
         return PanelTexture(columns, rows, smooth=False)
-    return PanelTexture(_texture_steps(columns, shown[0]), _texture_steps(rows, shown[1]), smooth=True)
+    return PanelTexture(_texture_steps(columns, s, least_s), _texture_steps(rows, m, least_m), smooth=True)
 
 
-def _texture_steps(steps: int, shown: float) -> int:
-    """About as many as there are pixels on the screen, never more. The sizes are some way apart, so that few
-    frames of a turning scanner need a new texture."""
-    if shown < steps:
-        return int(2 ** (math.floor(4 * math.log2(max(shown, 1.0))) / 4))
+def _texture_steps(steps: int, average: float, smallest: float) -> int:
+    """About as many as there are pixels on the screen: not many more on the far side, where interpolation would miss
+    some, and never more than ``average``. The sizes are some way apart, so that few frames of a turning scanner need
+    a new texture."""
+    if smallest < steps:
+        wanted = min(average, FAR_SIDE * smallest)
+        return steps if wanted >= steps else int(2 ** (math.floor(4 * math.log2(max(wanted, 1.0))) / 4))
     # the other direction is shrunk and needs interpolation: repeated, the bins still keep their edges in this one
-    repeat = 2 ** math.ceil(math.log2(shown / steps))
+    repeat = 2 ** math.ceil(math.log2(smallest / steps))
     return steps * max(1, min(repeat, MAX_REPEATED // steps))
