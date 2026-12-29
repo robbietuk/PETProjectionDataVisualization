@@ -87,6 +87,7 @@ def test_a_level_too_large_for_the_log_display_is_dropped(win: ViewerWindow):
 
 
 def test_the_level_boxes_say_when_they_are_in_log_units(win: ViewerWindow):
+    QtWidgets.QApplication.processEvents()  # the window gets its size
     unit, image = win.pane.level_unit, win.pane.glw.size()
     assert unit.text() == "" and win.level_edits["high"].accessibleDescription() == "Max"
     win.vm.pane.set_log_display(True)
