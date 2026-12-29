@@ -333,6 +333,32 @@ def test_the_command_line_says_that_there_is_no_display():
     assert done.returncode == 1 and "no display" in done.stderr and "Traceback" not in done.stderr, done.stderr
 
 
+APPLICATION_SCRIPT = """
+import os, sys
+from PySide6 import QtCore, QtGui
+from pet_projection_data_visualization.app import launch
+
+kind = sys.argv[1]
+app = getattr(QtCore, kind, None) or getattr(QtGui, kind)
+app = app([])
+try:
+    launch(demo=True)
+except RuntimeError as error:
+    assert f"has a {kind}." in str(error) and "QtWidgets.QApplication" in str(error), error
+    print("Python goes on", flush=True)
+os._exit(0)  # as in THREAD_SCRIPT
+"""
+
+
+@pytest.mark.parametrize("kind", ["QCoreApplication", "QGuiApplication"])
+def test_launch_in_a_program_whose_application_has_no_windows_does_not_end_python(tmp_path: Path, kind: str):
+    """Qt aborted Python at the first widget (#447), hence the process of its own."""
+    script = tmp_path / "script.py"
+    script.write_text(APPLICATION_SCRIPT, encoding="utf-8")
+    done = subprocess.run([sys.executable, str(script), kind], capture_output=True, text=True, timeout=120, check=False)
+    assert done.returncode == 0 and "Python goes on" in done.stdout, done.stderr
+
+
 def test_launch_frees_everything_after_playback(opened):
     """The play timer must not go on reading slices for a window that is gone."""
     ticks = []

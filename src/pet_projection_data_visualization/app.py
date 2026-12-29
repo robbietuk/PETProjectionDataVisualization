@@ -410,8 +410,9 @@ def launch(
     (as ``asyncio.run`` does). While the viewer or the caller's own code is busy, a second Ctrl-C interrupts that.
 
     Raises ``RuntimeError`` when called from a thread other than the main one, where Qt's windows can crash Python,
-    or when PySide6 was first imported in another thread, and on Linux when there is no display or it does not answer,
-    where Qt would end Python.
+    when PySide6 was first imported in another thread, or when the program has a Qt application that cannot show
+    windows (a ``QCoreApplication`` or ``QGuiApplication``), and on Linux when there is no display or it does not
+    answer, where Qt would end Python.
     """
     if threading.current_thread() is not threading.main_thread():
         raise RuntimeError(
@@ -427,6 +428,11 @@ def launch(
         except NoDisplayError:
             finish_restart()  # not the fault of STIR's libraries
             raise
+    elif not app.inherits("QApplication"):  # Qt ends Python at the first widget
+        raise RuntimeError(
+            f"launch() cannot show a window, because this program has a {app.metaObject().className()}. Create a "
+            "PySide6.QtWidgets.QApplication in its place: it does the same and can show windows too."
+        )
     _check_widgets_are_freed()
     settings = open_settings()
     theme = theme or saved_theme(settings) or DEFAULT_PALETTE.name

@@ -265,6 +265,9 @@ also raises one when the display does not answer, such as one left over from a c
 An in-memory `stir.ProjData` is not shown from its own memory: the viewer copies the segments and slices that it shows
 into its cache, up to the `cache_bytes` limit.
 
+In a program that uses Qt without windows, create a `QApplication` instead of a `QCoreApplication` or `QGuiApplication`;
+with those, `launch` raises a `RuntimeError`.
+
 In a program with Qt windows of its own, `launch` changes neither their look nor pyqtgraph's settings.
 
 **To make an in-memory object like one you already have, copy it** with `stir.ProjDataInMemory(proj_data)`. This copies the
