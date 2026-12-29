@@ -35,9 +35,10 @@ class AxisRow:
     playing: bool  # this axis is the one playing
 
 
-def toolbar_axes(info: ProjDataInfo, sel: Selection) -> tuple[str, ...]:
-    """The axes with a toolbar row, in order: segment, the fixed axis of the image type, then TOF."""
-    return ("segment", sel.slice_mode.fixed_dimension) + (("tof",) if info.is_tof else ())
+def toolbar_axes(info: ProjDataInfo, sel: Selection, collapse_tof: bool = False) -> tuple[str, ...]:
+    """The axes with a toolbar row, in order: segment, the fixed axis of the image type, then TOF.
+    TOF that is collapsed has none, as in non-TOF data."""
+    return ("segment", sel.slice_mode.fixed_dimension) + (("tof",) if info.is_tof and not collapse_tof else ())
 
 
 def play_blocker(info: ProjDataInfo, sel: Selection, dim: str) -> str | None:
@@ -51,3 +52,15 @@ def play_blocker(info: ProjDataInfo, sel: Selection, dim: str) -> str | None:
         how = sel.tof_mode.name.capitalize()
         return f"The image shows the {how} over all TOF bins: choose Bin to play through the TOF bins"
     return None
+
+
+def axis_rows(info: ProjDataInfo, sel: Selection, playing: str | None, collapse_tof: bool) -> tuple[AxisRow, ...]:
+    """The rows of the toolbar while the axis ``playing`` plays (None: none does)."""
+    rows: list[AxisRow] = []
+    for dim in toolbar_axes(info, sel, collapse_tof):
+        lo, hi = sel.range(info, dim)
+        blocker = play_blocker(info, sel, dim)
+        enabled = hi > lo and (dim != "tof" or sel.tof_mode is TofMode.BIN)
+        tip = blocker if blocker is not None else f"Play through {DIM_NOUNS[dim]} {lo} to {hi}"
+        rows.append(AxisRow(dim, DIM_LABELS[dim], lo, hi, sel.get(dim), enabled, blocker is None, tip, playing == dim))
+    return tuple(rows)

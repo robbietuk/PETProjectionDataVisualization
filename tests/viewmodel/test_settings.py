@@ -9,7 +9,13 @@ import pytest
 
 from fakes import small_demo
 from helpers import as_is, need
-from pet_projection_data_visualization.viewmodel import LineMode, PlayMode, ProjectionPaneViewModel, ViewerViewModel
+from pet_projection_data_visualization.viewmodel import (
+    LineMode,
+    PlayMode,
+    ProjectionPaneViewModel,
+    TofDisplay,
+    ViewerViewModel,
+)
 
 
 def _changed_viewer():
@@ -19,6 +25,7 @@ def _changed_viewer():
     pane.set_log_display(True)
     pane.set_fps(12)
     pane.set_play_mode(PlayMode.BOUNCE)
+    pane.set_collapse_tof(True)
     pane.set_show_tof_profile(False)
     pane.set_show_line_profile(False)
     pane.set_line_mode(LineMode.COLUMN)
@@ -48,6 +55,7 @@ def test_restored_settings_apply_to_the_next_data_set():
     vm = ViewerViewModel(as_is)
     vm.restore_settings(_changed_viewer().settings())
     assert vm.load(small_demo())
+    assert vm.pane.collapse_tof and vm.pane.tof_mode is TofDisplay.SUM
     assert vm.pane.log_display and vm.pane.colormap == "magma" and vm.pane.line_mode is LineMode.COLUMN
 
 

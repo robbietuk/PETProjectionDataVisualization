@@ -26,10 +26,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6 import QtCore, QtGui, QtWidgets
 from PySide6.QtTest import QTest
 
-from fakes import small_demo
+from fakes import non_tof_source, small_demo
 from helpers import need
 from pet_projection_data_visualization.app import write_file
-from pet_projection_data_visualization.model import SliceMode
+from pet_projection_data_visualization.model import ProjDataset, SliceMode
 from pet_projection_data_visualization.sources import ArraySource
 from pet_projection_data_visualization.view.window import ViewerWindow
 from pet_projection_data_visualization.viewmodel import (
@@ -94,7 +94,8 @@ def empty_win(app: QtWidgets.QApplication, files: Files):
 @pytest.fixture
 def win(empty_win: ViewerWindow, app: QtWidgets.QApplication):
     assert empty_win.vm.load_demo()
-    app.processEvents()
+    for _ in range(3):  # the toolbar gets its rows, then its height, then their places
+        app.processEvents()
     return empty_win
 
 
@@ -318,6 +319,61 @@ def test_clicking_a_tof_mode_reduces_the_tof_bins(win: ViewerWindow, mode):
     reduce = {TofDisplay.SUM: bins.sum, TofDisplay.MEAN: bins.mean, TofDisplay.MAX: bins.max}[mode]
     np.testing.assert_allclose(need(pane.image).data, reduce(axis=0), rtol=1e-5)
     _assert_drawn(win, reduce(axis=0))
+
+
+def test_the_collapse_switch_shows_tof_data_like_non_tof_data(win: ViewerWindow):
+    pane, source = win.vm.pane, small_demo()
+    _click_switch(win.collapse_tof_switch)
+    assert pane.collapse_tof and win.collapse_tof_switch.isChecked()
+    sel = need(pane._selection)
+    axial = sel.axial - source.info.axial_range(sel.segment)[0]
+    total = np.sum([source.get_segment(sel.segment, k)[:, axial, :] for k in source.info.tof_bins], axis=0)
+    np.testing.assert_allclose(need(pane.image).data, total, rtol=1e-5)
+    _assert_drawn(win, total)
+    tof_only = (win.dim_controls["tof"], win.pane.tof_dock, win.pane.overlay_switch)
+    assert not any(widget.isVisible() for widget in tof_only) and not win.tof_profile_switch.isEnabled()
+    _click_switch(win.collapse_tof_switch)
+    assert not pane.collapse_tof and pane.tof_mode is TofDisplay.BIN
+    assert all(widget.isVisible() for widget in tof_only) and win.tof_profile_switch.isEnabled()
+
+
+def test_the_collapse_key_does_what_the_switch_does_and_leaves_space_to_play(win: ViewerWindow):
+    slider = _slider(win, "tof")
+    slider.setFocus()  # it goes away with its row: the focus must not go on to a button, which Space would press
+    QTest.keyClick(slider, Key.Key_T)
+    assert win.vm.pane.collapse_tof and win.collapse_tof_switch.isChecked()
+    assert win.focusWidget() is win.pages
+    QTest.keyClick(win.pages, Key.Key_Space)
+    assert win.vm.pane.play_axis == "axial"
+    QTest.keyClick(win.pages, Key.Key_Space)
+    QTest.keyClick(win.pages, Key.Key_T)
+    assert not win.vm.pane.collapse_tof and not win.collapse_tof_switch.isChecked()
+
+
+@pytest.mark.parametrize("width", [1320, 960])
+def test_the_collapse_switch_stays_under_the_mouse(win: ViewerWindow, width):
+    win.resize(width, 840)
+    for _ in range(5):
+        QtWidgets.QApplication.processEvents()
+
+    def places() -> list[QtCore.QRect]:
+        shown = (win.collapse_tof_switch, win.toolbar, win.pane.glw)
+        return [QtCore.QRect(w.mapTo(win, QtCore.QPoint(0, 0)), w.size()) for w in shown]
+
+    before = places()
+    for _ in range(2):
+        _click_switch(win.collapse_tof_switch)
+        for _ in range(5):
+            QtWidgets.QApplication.processEvents()
+        assert places() == before
+
+
+def test_only_tof_data_has_the_collapse_switch(win: ViewerWindow):
+    assert win.collapse_tof_switch.isVisible()
+    win.vm.pane.show_dataset(ProjDataset(non_tof_source()))
+    assert not win.collapse_tof_switch.isVisible()
+    QTest.keyClick(win.pages, Key.Key_T)
+    assert not win.vm.pane.collapse_tof  # nothing on screen would show that the key did something
 
 
 # ---- the image and its colours ---------------------------------------------------------------------------------

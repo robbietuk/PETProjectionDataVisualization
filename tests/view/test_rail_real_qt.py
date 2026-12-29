@@ -420,6 +420,7 @@ def test_settings_flyout_lists_the_keyboard_shortcuts(win: ViewerWindow):
         "Left / Right": "Step the fixed axis (axial, view or tangential)",
         "Page Up / Page Down": "Next or previous segment",
         "L": "Lock or unlock the colour levels",
+        "T": "Collapse TOF, or show it again",
         "F": "Freeze the profiles at the cursor, or release them (like a click on the image)",
         "Esc": "Close the open flyout; otherwise release frozen profiles; otherwise close the profile pop-out",
         "Arrows, + / -, Home": "Rotate, zoom or reset the scanner view, once it is clicked",
@@ -431,7 +432,7 @@ def test_every_key_bound_in_the_window_is_in_the_shortcut_list(win: ViewerWindow
     labels = {w.text() for w in win.shortcut_list.findChildren(QtWidgets.QLabel, "Key")}
     listed = {name for text in labels for name in text.split(" / ")}
     bound = {shortcut.key().toString() for shortcut in win.findChildren(QtGui.QShortcut)}  # Qt's own names
-    assert bound == {"Space", "Left", "Right", "PgUp", "PgDown", "L", "F", "Esc"}
+    assert bound == {"Space", "Left", "Right", "PgUp", "PgDown", "L", "T", "F", "Esc"}
     assert {name.replace("Pg", "Page ") for name in bound} <= listed
 
 

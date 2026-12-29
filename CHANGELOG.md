@@ -9,6 +9,12 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 
 ## [Unreleased]
 
+### Added
+
+- **Collapse TOF.** A switch under the image type tabs (key `T`) shows TOF data as if it were non-TOF: the sum over all
+  TOF bins, without the TOF row, the TOF profile and the curves per TOF bin. Switching it off goes back to the TOF bin
+  or reduction shown before. The choice is remembered for the next file and session (#493).
+
 ## [2026.12.0] - 2026-12-29
 
 The first release: a desktop viewer for [STIR](https://github.com/UCL/STIR) projection data, for Windows, macOS and

@@ -57,7 +57,8 @@ them out over the image:
 ## What you can do
 
 * **Slice three ways:** sinogram, viewgram or tangential, through every segment.
-* **Explore TOF:** step or play through the bins, or show their Sum, Mean or Max.
+* **Explore TOF:** step or play through the bins, or show their Sum, Mean or Max. Or collapse TOF with one switch and
+  see plain non-TOF sinograms and viewgrams.
 * **Read values:** hover for the value and the TOF profile of a line of response; click to freeze it.
 * **Plot profiles** along a row, a column or any line you draw, also one curve per TOF bin.
 * **See where a slice lies in the scanner:** a 3D view shows its lines of response, and the one under the cursor.
@@ -339,7 +340,12 @@ image does not show: the segment, the fixed axis (axial position for a sinogram,
 tangential position for a tangential slice) and, for TOF data, the TOF bin. Each row has ‹ › step
 buttons, a value box, a slider and its own play button; only one axis plays at a time, so pressing
 another row's play switches to it. The TOF row also chooses a single bin or Sum / Mean / Max over all
-bins; while TOF is collapsed its play button is disabled, and its tooltip says why.
+bins; while the image shows one of these its play button is disabled, and its tooltip says why.
+
+For TOF data there is also the switch *Collapse TOF* (key T) under the image type tabs. It shows the data as if it were
+non-TOF: every image is the sum over all TOF bins, and the TOF row, the TOF profile and *per TOF bin* are hidden.
+Switching it off goes back to the TOF bin, or the Sum / Mean / Max, shown before. The viewer remembers the choice for
+the next file and the next session.
 
 Beside the colour bar are the colour levels: Max at the top, Min at the bottom, *Adaptive | Locked* and
 *Global range* (see below). Hovering shows a readout in a corner of the image (segment, view, axial and
@@ -361,7 +367,7 @@ following the cursor until you click the tab again or press Esc. The plots are:
   have no LOR, so nothing is drawn for them. It needs STIR data from a cylindrical scanner: other data shows a
   note instead, and the demo's scanner is invented;
 * the **TOF profile** of the LOR under the cursor (TOF data only), with the current bin marked. While
-  TOF is collapsed (Sum, Mean or Max) it is still shown, as context: "TOF bins at this LOR (the image
+  the image shows Sum, Mean or Max it is still shown, as context: "TOF bins at this LOR (the image
   shows their Sum: …)", with the collapsed value as a dashed reference line;
 * the **line profile**, *Row | Column | Free*. Row and Column read the exact bins of the image row or
   column through the cursor (their tooltips say which axis, e.g. "Along tangential"; Row, along
@@ -377,7 +383,7 @@ theme, the recent files and the display, profile and animation settings for the 
 
 Keys: Space plays or pauses the axis played last (TOF at first for TOF data, otherwise the fixed axis;
 the toolbar says which), Left/Right step the fixed axis, PgUp/PgDn change segment, L lock/unlock the colour
-levels, F freezes or releases the profiles (at the cursor, or the centre of the image), Esc closes the
+levels, T collapses TOF or shows it again, F freezes or releases the profiles (at the cursor, or the centre of the image), Esc closes the
 open flyout, or else releases frozen profiles, or else puts the popped-out plots away (*Settings* lists these keys). When a slider, spin box or
 text field has the keyboard focus, these keys go to it instead (e.g. Right on the segment slider moves
 the segment, L typed in the path box is just a letter). Space also presses a button or check box reached with
@@ -390,7 +396,7 @@ Colour levels (beside the colour bar, *Adaptive | Locked*):
 |---|---|---|
 | Min/Max and the colour bar | recomputed from every slice shown | stay exactly the same |
 | Step view / axial / tangential / segment / TOF bin, play | follow the new slice | unchanged |
-| Sinogram / viewgram / tangential, Bin / Sum / Mean / Max | follow the new slice | unchanged |
+| Sinogram / viewgram / tangential, Bin / Sum / Mean / Max, *Collapse TOF* | follow the new slice | unchanged |
 | Type Min or Max, drag the histogram | locks at the new values | stays locked at the new values |
 | *Global range* | locks at the range of the whole data set (current TOF mode), once it is read; the button cancels until then | same, replaces the lock |
 | log(1 + x) display | recomputed in the new scale | the same data values, mapped through log(1 + x) |

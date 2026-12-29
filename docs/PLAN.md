@@ -51,6 +51,7 @@ matplotlib because a new slice only swaps the array and the levels, without buil
   symmetric for an even count (-2 to 1), so the code uses `min_tof` and `max_tof`, never plus or minus half the count.
 * Sum, Mean and Max are worked out bin by bin into one array, so they never need all of the TOF bins in memory.
   Sum is the non-TOF projection data.
+* *Collapse TOF* shows that Sum and hides the TOF row and plots, for people who are used to non-TOF data (#493).
 * The TOF profile shows the counts of one line of response in every TOF bin, also while the image shows a reduction.
 * The viewer reads one TOF bin at a time. `ProjData.as_array()` would load all of the data at once.
 

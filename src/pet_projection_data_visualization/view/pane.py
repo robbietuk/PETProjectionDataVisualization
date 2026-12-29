@@ -652,7 +652,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         b("scanner_boxes", lambda: self.scanner_view.set_scanner(self.vm.scanner_boxes))
         b("scanner_scene", lambda: self.scanner_view.set_scene(self.vm.scanner_scene))
         b(("scanner_scene", "scanner_note", "slice_mode", "frozen_at"), self._paint_face_view)
-        b(("tof_available", "show_tof_profile"), self._paint_tof_available)
+        b(("tof_available", "collapse_tof", "show_tof_profile"), self._paint_tof_available)
         b("colormap", self._paint_colormap)
         b("image", self._draw_image)
         b(("levels", "level_mode"), self._paint_levels)  # after the image, as before
@@ -666,13 +666,13 @@ class ProjectionDataPane(QtWidgets.QWidget):
         )  # one line for screen readers
         b("tof_range", self._paint_tof_range)
         b("tof_profile", self._paint_tof_profile)
-        b(("show_line_profile", "tof_available", "show_tof_profile", "show_scanner_view"), self._paint_line_available)
+        b(
+            ("show_line_profile", "tof_available", "collapse_tof", "show_tof_profile", "show_scanner_view"),
+            self._paint_line_available,
+        )
         b("line_mode", lambda: self.line_mode_control.set_choice(self.vm.line_mode))
         b("line_axis_names", self._paint_line_axis_names)
-        b(
-            "show_tof_overlay",
-            lambda: ui.silently(self.overlay_switch, lambda: self.overlay_switch.setChecked(self.vm.show_tof_overlay)),
-        )
+        b("show_tof_overlay", lambda: self.overlay_switch.show_checked(self.vm.show_tof_overlay))
         b(("free_line", "show_line_profile"), self._paint_free_line)
         b(("line_profile", "frozen_at"), self._paint_line_profile)
         b(("line_profile", "show_line_profile", "line_mode"), self._paint_line_path)
@@ -826,11 +826,15 @@ class ProjectionDataPane(QtWidgets.QWidget):
             set_elided_title(self.plot, im.title)
 
     def _paint_tof_available(self) -> None:
+        if not self.vm.tof_plot_shown:
+            self._free_focus(self.tof_dock)
         self.tof_dock.setVisible(self.vm.tof_plot_shown)
 
     def _paint_line_available(self) -> None:
         self.line_dock.setVisible(self.vm.show_line_profile)
-        self.overlay_switch.setVisible(self.vm.tof_available)
+        if not self.vm.tof_shown:
+            self._free_focus(self.overlay_switch)
+        self.overlay_switch.setVisible(self.vm.tof_shown)
         shown = self.vm.tof_plot_shown or self.vm.show_line_profile or self.vm.show_scanner_view
         self.plot_panel.set_in_use(shown)  # no plots: the image takes the room
         self._fit_body()

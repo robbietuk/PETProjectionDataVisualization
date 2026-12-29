@@ -42,6 +42,8 @@ def named_random_command(vm: ViewerViewModel, rng: random.Random):
             ("set_log_display", lambda: vm.pane.set_log_display(rng.random() < 0.5)),
             ("set_manual_levels", lambda: vm.pane.set_manual_levels(rng.uniform(-1, 3), rng.uniform(-1, 3))),
             ("set_level_bounds", lambda: vm.pane.set_level_bounds(**{rng.choice(["low", "high"]): rng.uniform(-1, 3)})),
+            ("set_collapse_tof", lambda: vm.pane.set_collapse_tof(rng.random() < 0.5)),
+            ("toggle_collapse_tof", lambda: vm.pane.toggle_collapse_tof()),
             ("toggle_level_lock", lambda: vm.pane.toggle_level_lock()),
             ("lock_global_range", lambda: lock_global_range(vm.pane)),
             ("start_global_range", lambda: vm.pane.lock_global_range()),
@@ -62,8 +64,10 @@ def check_invariants(vm: ViewerViewModel):
     assert need(sel).is_valid_for(info)
     rows = vm.pane.axis_rows
     assert [d.name for d in rows] == ["segment", need(sel).slice_mode.fixed_dimension] + (
-        ["tof"] if info.is_tof else []
+        ["tof"] if info.is_tof and not vm.pane.collapse_tof else []
     )
+    if vm.pane.collapse_tof and info.is_tof:
+        assert need(sel).tof_mode is TofMode.SUM and vm.pane.tof_profile is None
     for d in rows:
         assert d.lo <= d.value <= d.hi and d.value == need(sel).get(d.name)
         assert not d.enabled or d.hi > d.lo

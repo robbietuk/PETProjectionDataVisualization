@@ -42,7 +42,7 @@ from . import components as ui
 from ._compat import override
 from .application_filter import install_application_filter
 from .elevation import ShadowedWidget
-from .keys import BACK_KEY, LOCK_KEY, PLAY_KEY, key_name, keys_text
+from .keys import BACK_KEY, COLLAPSE_TOF_KEY, LOCK_KEY, PLAY_KEY, key_name, key_table, keys_text
 from .label_text import as_plain_text, breakable
 from .load_message_dialog import LoadMessageDialog
 from .pane import ProjectionDataPane
@@ -89,7 +89,7 @@ def _uses_key(widget: QtWidgets.QWidget, key: QtCore.Qt.Key) -> bool:
         return isinstance(widget, (*text_entry, QtWidgets.QComboBox, QtWidgets.QAbstractButton))
     if key == BACK_KEY:  # closes the flyout or releases the profiles, wherever the focus is
         return False
-    if key in (Key.Key_L, Key.Key_F):  # a letter: typed into text fields, type-ahead in combo boxes
+    if key in (Key.Key_L, Key.Key_F, COLLAPSE_TOF_KEY):  # a letter: typed into text fields, type-ahead in combo boxes
         return isinstance(widget, (QtWidgets.QComboBox, *text_entry))
     if key in (Key.Key_PageUp, Key.Key_PageDown) and isinstance(widget, QtWidgets.QScrollArea):
         return True  # scrolls the flyout
@@ -406,21 +406,9 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.play_mode_control.choiceChanged.connect(self._slot(lambda: self.vm.pane.set_play_mode))
         card.body.addWidget(ui.LabeledRow("At the end", self.play_mode_control))
         card.body.addWidget(_section("Keyboard shortcuts"))
-        self.shortcut_list = QtWidgets.QWidget()
-        grid = QtWidgets.QGridLayout(self.shortcut_list)
-        grid.setContentsMargins(0, 0, 0, 0)
-        grid.setHorizontalSpacing(12)
-        grid.setVerticalSpacing(4)
-        help_rows = [*((keys_text(row.commands), row.what) for row in self._window_keys), SCANNER_KEY_HELP]
-        for i, (keys, action) in enumerate(help_rows):
-            key_label = QtWidgets.QLabel(keys)
-            key_label.setObjectName("Key")
-            action_label = QtWidgets.QLabel(action)
-            action_label.setObjectName("Muted")
-            action_label.setWordWrap(True)
-            grid.addWidget(key_label, i, 0, QtCore.Qt.AlignmentFlag.AlignTop)
-            grid.addWidget(action_label, i, 1)
-        grid.setColumnStretch(1, 1)
+        self.shortcut_list = key_table(
+            (*((keys_text(r.commands), r.what) for r in self._window_keys), SCANNER_KEY_HELP)
+        )
         card.body.addWidget(self.shortcut_list)
 
     def _build_viewer_page(self) -> QtWidgets.QWidget:
@@ -460,6 +448,13 @@ class ViewerWindow(QtWidgets.QMainWindow):
             QtWidgets.QSizePolicy.Policy.Preferred,
         )
         left.addWidget(self.mode_control)
+        self.collapse_tof_switch = ui.Switch("Collapse TOF")
+        self.collapse_tof_switch.setToolTip(
+            "Show the sum over all TOF bins, like non-TOF data, and hide the TOF controls and plots "
+            f"({key_name(COLLAPSE_TOF_KEY)})"
+        )
+        self.collapse_tof_switch.toggled.connect(self._slot(lambda: self.vm.pane.set_collapse_tof))
+        left.addWidget(self.collapse_tof_switch)
         self.play_hint = QtWidgets.QLabel("")
         self.play_hint.setObjectName("Muted")
         left.addWidget(self.play_hint)
@@ -509,6 +504,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
                 },
             ),
             _KeyRow("Lock or unlock the colour levels", {LOCK_KEY: lambda: self._run(pane.toggle_level_lock)}),
+            _KeyRow("Collapse TOF, or show it again", {COLLAPSE_TOF_KEY: lambda: self._run(pane.toggle_collapse_tof)}),
             _KeyRow(
                 "Freeze the profiles at the cursor, or release them (like a click on the image)",
                 {Key.Key_F: lambda: self._run(pane.toggle_freeze)},
@@ -873,25 +869,13 @@ class ViewerWindow(QtWidgets.QMainWindow):
 
         pane = self.vm.pane
         p = self.pane_bindings.bind
-        p("tof_available", lambda: self.tof_profile_switch.setEnabled(pane.tof_available))
-        p(
-            "show_scanner_view",
-            lambda: ui.silently(
-                self.scanner_view_switch, lambda: self.scanner_view_switch.setChecked(pane.show_scanner_view)
-            ),
-        )
-        p(
-            "show_tof_profile",
-            lambda: ui.silently(
-                self.tof_profile_switch, lambda: self.tof_profile_switch.setChecked(pane.show_tof_profile)
-            ),
-        )
-        p(
-            "show_line_profile",
-            lambda: ui.silently(
-                self.line_profile_switch, lambda: self.line_profile_switch.setChecked(pane.show_line_profile)
-            ),
-        )
+        p("tof_available", lambda: self.collapse_tof_switch.setVisible(pane.tof_available))
+        p("tof_available", lambda: self.dim_controls["tof"].keep_place(pane.tof_available))
+        p("collapse_tof", lambda: self.collapse_tof_switch.show_checked(pane.collapse_tof))
+        p(("tof_available", "collapse_tof"), lambda: self.tof_profile_switch.setEnabled(pane.tof_shown))
+        p("show_scanner_view", lambda: self.scanner_view_switch.show_checked(pane.show_scanner_view))
+        p("show_tof_profile", lambda: self.tof_profile_switch.show_checked(pane.show_tof_profile))
+        p("show_line_profile", lambda: self.line_profile_switch.show_checked(pane.show_line_profile))
         p("axis_rows", self._paint_rows)
         p("slice_mode", lambda: self.mode_control.set_choice(pane.slice_mode))
         p("tof_mode", lambda: self.tof_mode_control.set_choice(pane.tof_mode))
@@ -900,7 +884,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         p(("playing", "play_axis"), self._paint_playing)
         p("play_mode", lambda: self.play_mode_control.set_choice(pane.play_mode))
         p("colormap", lambda: self.cmap_control.set_choice(pane.colormap))
-        p("log_display", lambda: ui.silently(self.log_switch, lambda: self.log_switch.setChecked(pane.log_display)))
+        p("log_display", lambda: self.log_switch.show_checked(pane.log_display))
         p("info_text", lambda: self.info_view.setPlainText(pane.info_text))
         p(
             (
@@ -908,6 +892,8 @@ class ViewerWindow(QtWidgets.QMainWindow):
                 "colormap",
                 "log_display",
                 "show_scanner_view",
+                "tof_available",
+                "collapse_tof",
                 "show_tof_profile",
                 "show_line_profile",
                 "fps",
@@ -931,6 +917,11 @@ class ViewerWindow(QtWidgets.QMainWindow):
 
     def _paint_rows(self) -> None:
         rows = {row.name: row for row in self.vm.pane.axis_rows}
+        focus = self.focusWidget()
+        if focus is not None and any(
+            c.isAncestorOf(focus) for name, c in self.dim_controls.items() if name not in rows
+        ):
+            self.pages.setFocus()  # Qt would hand it to the next button, and Space would press that
         for name, ctrl in self.dim_controls.items():
             row = rows.get(name)
             if row is not None:

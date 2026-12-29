@@ -54,7 +54,7 @@ from .profiles import (
 from .scanner_boxes import DetectorBoxes
 from .scanner_card import NO_CARD, SCANNER_TITLE, scanner_card, view_angle
 from .scanner_scene import ScannerScene, build_slice, with_lor
-from .toolbar_axes import DIM_LABELS, DIM_NOUNS, AxisRow, play_blocker, toolbar_axes
+from .toolbar_axes import DIM_NOUNS, AxisRow, axis_rows, play_blocker, toolbar_axes
 
 _log = logging.getLogger(__name__)
 
@@ -95,6 +95,7 @@ class ProjectionPaneViewModel(ObservableObject):
     slice_mode: Observed[ImageType] = Observed(ImageType.SINOGRAM)
     tof_mode: Observed[TofDisplay] = Observed(TofDisplay.BIN)
     tof_available: Observed[bool] = Observed(False)
+    collapse_tof: Observed[bool] = Observed(False)  # the user's choice: show TOF data as if it were non-TOF
     tof_range: Observed[tuple[int, int] | None] = Observed(None)  # (first, last) TOF bin; None for non-TOF data
     can_play: Observed[bool] = Observed(False)  # ``toggle_play`` can play the axis played last
     playing: Observed[bool] = Observed(False)
@@ -158,6 +159,7 @@ class ProjectionPaneViewModel(ObservableObject):
         self._free_line_extent: tuple[int, int, int, int] | None = None  # the image extent it was fitted to
         self._last_play_axis: str | None = None  # the axis whose play button was pressed last
         self._wanted_axial: int | None = None  # the axial position to go back to after a shorter segment
+        self._tof_mode_before = TofMode.BIN  # what to go back to after ``collapse_tof``
         self._play_direction = 1  # +1 or -1; turns round at the ends in BOUNCE mode
 
     # ---- read access ------------------------------------------------------------------
@@ -169,8 +171,13 @@ class ProjectionPaneViewModel(ObservableObject):
 
     @property
     def tof_plot_shown(self) -> bool:
-        """Whether the TOF profile has a place on screen: only for TOF data, while the user has it switched on."""
-        return self.tof_available and self.show_tof_profile
+        """Whether the TOF profile has a place on screen: only while TOF is on screen and the user has it switched on."""
+        return self.tof_shown and self.show_tof_profile
+
+    @property
+    def tof_shown(self) -> bool:
+        """Whether the TOF controls and plots have a place on screen: for TOF data that is not collapsed."""
+        return self.tof_available and not self.collapse_tof
 
     @property
     def frozen_off_image(self) -> bool:
@@ -206,12 +213,12 @@ class ProjectionPaneViewModel(ObservableObject):
     @property
     def play_target(self) -> str | None:
         """The axis ``toggle_play`` plays: the one played last while it still has a toolbar row; otherwise TOF for
-        TOF data, else the fixed axis of the image type. None before data is loaded."""
+        TOF data that is not collapsed, else the fixed axis of the image type. None before data is loaded."""
         current = self._current()
         if current is None:
             return None
         dataset, sel = current
-        axes = toolbar_axes(dataset.info, sel)
+        axes = toolbar_axes(dataset.info, sel, self.collapse_tof)
         if self._last_play_axis in axes:
             return self._last_play_axis
         return "tof" if "tof" in axes else sel.active_dimension
@@ -229,6 +236,7 @@ class ProjectionPaneViewModel(ObservableObject):
             "log_display": self.log_display,
             "fps": self.fps,
             "play_mode": self.play_mode.name,
+            "collapse_tof": self.collapse_tof,
             "show_tof_profile": self.show_tof_profile,
             "show_line_profile": self.show_line_profile,
             "line_mode": self.line_mode.name,
@@ -265,6 +273,8 @@ class ProjectionPaneViewModel(ObservableObject):
             self.set_line_mode(LineMode[line_mode])
         if (value := flag("log_display")) is not None:
             self.set_log_display(value)
+        if (value := flag("collapse_tof")) is not None:
+            self.set_collapse_tof(value)
         if (value := flag("show_tof_profile")) is not None:
             self.set_show_tof_profile(value)
         if (value := flag("show_line_profile")) is not None:
@@ -284,11 +294,14 @@ class ProjectionPaneViewModel(ObservableObject):
         if self._dataset is not None:
             self._dataset.drop_unused()
         selection = Selection.initial(dataset.info)
+        if self.collapse_tof and dataset.info.is_tof:
+            selection = selection.with_tof_mode(TofMode.SUM)
         rendered = self._render(dataset, selection, None)  # first slice must be readable
         # A new data set starts adaptive: limits locked on another data set (other units, other scale)
         # would show it saturated or black without saying why.
         was_locked = self._lock is not None
         self._lock = None
+        self._tof_mode_before = TofMode.BIN
         self.level_mode = LevelMode.ADAPTIVE
         self._set_play_axis(None)
         self._last_play_axis = None
@@ -343,9 +356,44 @@ class ProjectionPaneViewModel(ObservableObject):
 
     @_command
     def set_tof_mode(self, mode: TofDisplay) -> None:
-        if (current := self._current()) is not None:
-            _, sel = current
-            self._show(sel.with_tof_mode(TofMode[mode.name]))
+        """One TOF bin, or their Sum, Mean or Max. This ends ``collapse_tof``."""
+        if self._ready():
+            self._show_tof(TofMode[mode.name], collapse=False)
+
+    @_command
+    def set_collapse_tof(self, collapse: bool) -> None:
+        """Show TOF data as if it were non-TOF: the sum over the TOF bins, without the TOF row and plots. Off goes
+        back to the TOF bin or reduction shown before. The choice holds for the next data set too, and can be made
+        before one is loaded."""
+        collapse = bool(collapse)
+        current = self._current()
+        if collapse == self.collapse_tof:
+            return
+        if current is None or not current[0].info.is_tof:
+            self.collapse_tof = collapse
+            return
+        before = current[1].tof_mode
+        if self._show_tof(TofMode.SUM if collapse else self._tof_mode_before, collapse) and collapse:
+            self._tof_mode_before = before
+
+    @_command
+    def toggle_collapse_tof(self) -> None:
+        """As the switch, which only TOF data has: for other data this does nothing."""
+        if self.tof_available:
+            self.set_collapse_tof(not self.collapse_tof)
+
+    def _show_tof(self, mode: TofMode, collapse: bool) -> bool:
+        """Display ``mode`` with TOF collapsed or not. All or nothing, like ``_show``."""
+        _, sel = self._loaded()
+        was = self.collapse_tof
+        self.collapse_tof = collapse  # first: the rows and the profiles depend on it
+        if not self._show(sel.with_tof_mode(mode)):
+            self.collapse_tof = was
+            self._refresh_rows()  # stopping playback drew them for the choice that failed
+            return False
+        if collapse != was and mode is sel.tof_mode:
+            self._update_profiles()  # the same image as before, so ``_commit`` left them as they were
+        return True
 
     @_command
     def set_playing(self, playing: bool) -> None:
@@ -699,7 +747,8 @@ class ProjectionPaneViewModel(ObservableObject):
         except Exception as exc:  # noqa: BLE001 - keep the previous picture, tell the user why
             self._set_play_axis(None)  # never keep playing into a stream of identical errors
             self._report_error(f"Could not read the slice: {exc}", exc)
-            self._mark_changed("axis_rows", "slice_mode", "tof_mode", "level_mode", "log_display")  # snap back
+            # snap back
+            self._mark_changed("axis_rows", "slice_mode", "tof_mode", "collapse_tof", "level_mode", "log_display")
             return False
         self._commit(dataset, selection, rendered)
         return True
@@ -794,18 +843,7 @@ class ProjectionPaneViewModel(ObservableObject):
     def _refresh_rows(self) -> None:
         dataset, sel = self._loaded()
         info = dataset.info
-        rows: list[AxisRow] = []
-        for dim in toolbar_axes(info, sel):
-            lo, hi = sel.range(info, dim)
-            blocker = play_blocker(info, sel, dim)
-            enabled = hi > lo and (dim != "tof" or sel.tof_mode is TofMode.BIN)
-            tip = blocker if blocker is not None else f"Play through {DIM_NOUNS[dim]} {lo} to {hi}"
-            rows.append(
-                AxisRow(
-                    dim, DIM_LABELS[dim], lo, hi, sel.get(dim), enabled, blocker is None, tip, self.play_axis == dim
-                )
-            )
-        self.axis_rows = tuple(rows)
+        self.axis_rows = axis_rows(info, sel, self.play_axis, self.collapse_tof)
         target = self.play_target
         self.can_play = target is not None and play_blocker(info, sel, target) is None
         if (dim := self.play_axis or target) is not None:
@@ -846,7 +884,7 @@ class ProjectionPaneViewModel(ObservableObject):
         dataset, sel = self._loaded()
         lor = self._profile_lor
         self._tof_profile_failed = False
-        if not dataset.info.is_tof or lor is None or not self.show_tof_profile:
+        if lor is None or not self.tof_plot_shown:
             self.tof_profile = None
         else:
             # The counts depend on the LOR alone; the rest on the selection, but only while TOF is collapsed.
@@ -893,7 +931,7 @@ class ProjectionPaneViewModel(ObservableObject):
         assert image is not None, "a slice is shown whenever data is loaded"
         try:
             reads = self.free_line if self.line_mode is LineMode.FREE else self._profile_lor
-            overlay = self.show_tof_overlay and dataset.info.is_tof and reads is not None
+            overlay = self.show_tof_overlay and self.tof_shown and reads is not None
             if overlay and self._bin_images is None and self.play_axis is not None:
                 # playback leaves the curves out if each step would read every TOF bin's segment from the source
                 overlay = dataset.tof_slices_are_cheap(sel, all_segments=self.play_axis == "segment")

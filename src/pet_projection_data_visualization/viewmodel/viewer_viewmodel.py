@@ -221,9 +221,11 @@ class ViewerViewModel(ObservableObject):
     def settings_summary(self) -> str:
         """The Settings rail button's hover peek: which plots are shown, and the animation."""
         pane = self.pane
+        collapsed = pane.tof_available and pane.collapse_tof
+        tof_profile = "hidden, TOF is collapsed" if collapsed else "shown" if pane.show_tof_profile else "hidden"
         return (
             f"Scanner view: {'shown' if pane.show_scanner_view else 'hidden'}\n"
-            f"TOF profile: {'shown' if pane.show_tof_profile else 'hidden'}\n"
+            f"TOF profile: {tof_profile}\n"
             f"Line profile: {'shown' if pane.show_line_profile else 'hidden'}\n"
             f"Animation: {pane.fps} fps, {PLAY_MODE_OPTIONS.label_of(pane.play_mode).lower()}"
         )
