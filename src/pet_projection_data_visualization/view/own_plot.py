@@ -345,7 +345,7 @@ class OwnPlot(QtWidgets.QWidget):
 
     @override
     def wheelEvent(self, event: QtGui.QWheelEvent) -> None:
-        if not ctrl_held(event):
+        if not ctrl_held(event) or not event.angleDelta().y():  # a sideways scroll zooms nothing
             event.ignore()  # Qt then offers it to the parent
             return
         self.zoom(event.angleDelta().y() / 120.0, event.position())

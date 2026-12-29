@@ -295,11 +295,12 @@ def widest_number(view: Range, pixels: float, per_label: float) -> str:
 
 def zoomed_at(
     across: Range, up: Range, px: float, py: float, notches: float, box: Box, floor: float | None = None
-) -> tuple[Range, Range]:
-    """Both ranges after the wheel was turned at the pixel ``(px, py)``. Beside the upright axis only that axis
-    zooms, under the level one only that one, as a user who points at an axis means."""
+) -> tuple[Range | None, Range | None]:
+    """The ranges after the wheel was turned at the pixel ``(px, py)``; None for one that the wheel leaves alone.
+    Beside the upright axis only that axis zooms, under the level one only that one, as a user who points at an
+    axis means. The other one goes on as it was: following the curve, if it did."""
     x, y = value_under(px, py, across, up, box)
     return (
-        across if px < box.left else zoomed(across, x, notches),
-        up if py > box.bottom else zoomed(up, y, notches, floor),
+        None if px < box.left else zoomed(across, x, notches),
+        None if py > box.bottom else zoomed(up, y, notches, floor),
     )

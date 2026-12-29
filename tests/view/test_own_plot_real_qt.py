@@ -457,9 +457,31 @@ def test_ctrl_and_the_wheel_over_an_axis_zoom_that_axis_only(plot: OwnPlot):
     area, before = plot.curve_area(), plot.view_range()
     _wheel(plot, QtCore.QPointF(area.left() - 10, area.center().y()))
     assert plot.view_range()[0] == before[0] and plot.view_range()[1] != before[1]
+    assert plot.fits() == (True, False)  # the other axis goes on following the curve
+    plot.set_curves([0, 40], [0, 4])
+    assert plot.view_range()[0][1] > 40
     plot.fit()
+    before = plot.view_range()
     _wheel(plot, QtCore.QPointF(area.center().x(), area.bottom() + 10))
     assert plot.view_range()[0] != before[0] and plot.view_range()[1] == before[1]
+    assert plot.fits() == (False, True)
+
+
+def test_a_sideways_scroll_with_ctrl_changes_nothing(plot: OwnPlot):
+    at, before = plot.curve_area().center(), plot.view_range()
+    event = QtGui.QWheelEvent(
+        at,
+        QtCore.QPointF(plot.mapToGlobal(at.toPoint())),
+        QtCore.QPoint(0, 0),
+        QtCore.QPoint(120, 0),
+        QtCore.Qt.MouseButton.NoButton,
+        CTRL,
+        QtCore.Qt.ScrollPhase.NoScrollPhase,
+        False,
+    )
+    QtWidgets.QApplication.sendEvent(plot, event)
+    assert not event.isAccepted() and plot.view_range() == before
+    assert plot.fits() == (True, True) and not plot.fit_button.isVisible()
 
 
 @pytest.mark.parametrize(

@@ -206,10 +206,13 @@ def test_the_wheel_cannot_zoom_past_what_a_float_holds():
 def test_the_wheel_beside_an_axis_zooms_that_axis_only():
     across, up = (0.0, 10.0), (0.0, 4.0)
     both = frame.zoomed_at(across, up, 150, 60, 1, BOX)
-    assert both[0] != across and both[1] != up
-    assert frame.zoomed_at(across, up, 20, 60, 1, BOX) == (across, both[1])  # left of the box
-    assert frame.zoomed_at(across, up, 150, 120, 1, BOX) == (both[0], up)  # under it
-    assert frame.zoomed_at(across, up, 150, 60, -30, BOX, floor=0.0)[1][0] == 0.0
+    assert both[0] not in (None, across) and both[1] not in (None, up)
+    assert frame.zoomed_at(across, up, 20, 60, 1, BOX) == (None, both[1])  # left of the box
+    assert frame.zoomed_at(across, up, 150, 120, 1, BOX) == (both[0], None)  # under it
+    assert frame.zoomed_at(across, up, 150, 60, -30, BOX, floor=0.0)[1] == (
+        0.0,
+        pytest.approx(4.0 / frame.ZOOM_PER_NOTCH**30),
+    )
 
 
 def test_the_widest_number_of_an_axis_is_known_before_it_is_drawn():
