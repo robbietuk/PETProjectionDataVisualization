@@ -13,6 +13,8 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 
 - On Windows, a header that is followed by its binary data in the same file is no longer refused because of bytes in the
   data that look like an environment variable (`${...}`).
+- A header that names a pipe or a device, such as `/dev/zero`, as its data file is refused with a message. It could freeze
+  the window, or open as if it were data.
 
 ## [2026.12.0] - 2026-12-29
 

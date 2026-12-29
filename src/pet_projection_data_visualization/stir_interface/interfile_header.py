@@ -240,6 +240,16 @@ def _refuse_other_computer(lines: list[bytes], filename: str) -> None:
                 )
 
 
+def _is_pipe_or_device(path: Path) -> bool:
+    """Is there something at ``path`` that is neither a file nor a folder? Does not open it: that alone can wait."""
+    try:
+        mode = path.stat().st_mode
+    # guardlint: ignore[exceptions/no-silent-fallback] then there is nothing to wait for, and STIR reports it
+    except (OSError, ValueError):  # ValueError: a zero byte in the name
+        return False
+    return not stat.S_ISREG(mode) and not stat.S_ISDIR(mode)
+
+
 def _int(text: str | None) -> int | None:
     """The number that ``text`` starts with, as C++ reads it: whatever follows is ignored."""
     match = re.match(r"[+-]?\d+", text or "")
@@ -454,9 +464,14 @@ class InterfileHeader:
                 "differences, where STIR needs it. Add the number of bins along each axis to the header"
             )
 
-    def refuse_folder(self) -> None:
-        """Raises ``HeaderMismatchError`` if the data file is a folder, as it is when the header names none: on Linux
-        STIR opens a folder too, and only reading the data fails."""
+    def refuse_no_file(self) -> None:
+        """Raises ``HeaderMismatchError`` if the data file is a pipe or a device, where STIR can wait or read without
+        end, or a folder, as it is when the header names none: on Linux STIR opens a folder too, and only reading the
+        data fails."""
+        for name in self.data_file_names:  # all of them: STIR may read a line that this reader does not
+            path = self.path.parent / name
+            if _is_pipe_or_device(path):
+                raise self._not_opened(path, "is not a file", "is not a file")
         if _DATA_FILE not in self.values and any(self.data_file_names):
             return  # STIR may read a line that this reader does not, such as one with the index [0]
         is_folder = os.path.isdir(self.data_path)  # noqa: PTH112 - Path raises for a name that is too long
@@ -487,8 +502,11 @@ class InterfileHeader:
                 problem, why = "is missing", "does not exist"
             else:
                 problem, why = "cannot be read", f"cannot be read ({exc.strerror})"
+        return self._not_opened(data, problem, why)
+
+    def _not_opened(self, data: Path, problem: str, why: str) -> UnreadableDataFileError:
         return UnreadableDataFileError(
-            f"the header {header} names the data file '{_shown(data)}', which {why}",
+            f"the header {_shown(self.path.name)} names the data file '{_shown(data)}', which {why}",
             f"The data file {_short(_shown(data.name))} {problem}.",
         )
 
