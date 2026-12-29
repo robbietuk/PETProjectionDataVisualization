@@ -31,6 +31,7 @@ from .scanner_boxes import DetectorBoxes
 from .scanner_scene import ImagePanel, Role, ScannerScene, SceneLine
 from .stir_setup import StirSetupResult, StirSetupService, StirSetupViewModel
 from .toolbar_axes import TOOLBAR_DIMENSIONS, AxisRow
+from .updates import REMIND_AFTER_MS, UpdateService, UpdateStep, UpdatesViewModel
 from .viewer_viewmodel import LoadMessage, ViewerViewModel
 
 __all__ = [
@@ -45,6 +46,7 @@ __all__ = [
     "MIN_FPS",
     "PATH_PLACEHOLDER",
     "PLAY_MODE_OPTIONS",
+    "REMIND_AFTER_MS",
     "SIDE",
     "SLICE_MODE_OPTIONS",
     "TOF_MODE_OPTIONS",
@@ -73,6 +75,9 @@ __all__ = [
     "StirSetupViewModel",
     "TofDisplay",
     "TofProfile",
+    "UpdateService",
+    "UpdateStep",
+    "UpdatesViewModel",
     "ViewerViewModel",
     "facing_view",
     "level_caption",
