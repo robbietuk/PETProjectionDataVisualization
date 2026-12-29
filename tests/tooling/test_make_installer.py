@@ -2,10 +2,12 @@
 """packaging/make_installer.py: installer names and versions, and the Linux installer with a stand-in app."""
 
 import os
+import pathlib
 import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 import xml.etree.ElementTree as ET
 
@@ -165,6 +167,69 @@ def test_linux_install_as_root_belongs_to_root(tmp_path, make, monkeypatch):
     installed = [prefix, *prefix.rglob("*")]
     assert prefix / "opt" / mi.NAME / "_internal" / "2026.12.0" in installed
     assert {(p.lstat().st_uid, p.lstat().st_gid) for p in installed} == {(0, 0)}
+
+
+def _install_with_umask(run, prefix, umask, **who):
+    return subprocess.run(
+        ["sh", run, "--prefix", prefix], check=False, capture_output=True, text=True, umask=umask, **who
+    )
+
+
+def _assert_open_to_everyone(prefix):
+    paths = [prefix, *prefix.rglob("*")]
+    assert {prefix / "bin", prefix / "opt" / mi.NAME, prefix / "share" / "applications"} < set(paths)
+    for path in paths:
+        mode = path.lstat().st_mode
+        assert mode & 0o004, path
+        assert mode & 0o001 or not path.is_dir(), path
+
+
+@linux_only
+@pytest.mark.skipif(not AS_ROOT, reason="only root installs for everyone")
+def test_everyone_can_start_what_root_installs_with_a_strict_umask(tmp_path, make):
+    """Issue #463: also an update over an app and a menu entry that only root can use."""
+    prefix = tmp_path / "usr"
+    r = _install_with_umask(make("2026.12.0"), prefix, 0o077)
+    assert r.returncode == 0, r.stderr
+    assert "chmod" not in r.stdout
+    _assert_open_to_everyone(prefix)
+    # as the first installer left it
+    (prefix / "opt" / mi.NAME).chmod(0o700)
+    (prefix / "share" / "applications" / f"{mi.APP_ID}.desktop").chmod(0o600)
+    r = _install_with_umask(make("2026.12.1"), prefix, 0o077)
+    assert r.returncode == 0, r.stderr
+    _assert_open_to_everyone(prefix)
+
+
+@linux_only
+@pytest.mark.skipif(not AS_ROOT, reason="only root installs for everyone")
+def test_root_is_told_which_folders_other_users_cannot_open(tmp_path, make):
+    """Issue #463: those that were there already keep their mode."""
+    prefix = tmp_path / "usr"
+    closed = [prefix, prefix / "opt", prefix / "share"]
+    for folder in closed:
+        folder.mkdir(mode=0o700)
+    r = _install_with_umask(make("2026.12.0"), prefix, 0o022)
+    assert r.returncode == 0, r.stderr
+    assert [ln.split("chmod ")[1] for ln in r.stdout.splitlines() if "chmod" in ln] == [
+        f'go+rx "{folder}"' for folder in closed
+    ]
+    assert {folder.stat().st_mode & 0o777 for folder in closed} == {0o700}
+
+
+@linux_only
+def test_a_user_who_is_not_root_keeps_their_umask(tmp_path, make):
+    run = make("2026.12.0")
+    who = {"user": 1001, "group": 1001, "extra_groups": []} if AS_ROOT else {}
+    with tempfile.TemporaryDirectory() as name:  # tmp_path is closed to other users
+        home = pathlib.Path(name)
+        shutil.copy(run, home)
+        if AS_ROOT:
+            os.chown(home, 1001, 1001)
+        r = _install_with_umask(home / run.name, home / "local", 0o077, **who)
+        assert r.returncode == 0, r.stderr
+        private = [home / "local", home / "local" / "bin", home / "local" / "opt" / mi.NAME]
+        assert [p.stat().st_mode & 0o777 for p in private] == [0o700] * 3
 
 
 @linux_only

@@ -82,6 +82,9 @@ if [ -e "$link" ] && [ ! -L "$link" ]; then
   exit 1
 fi
 
+# root installs for everyone, whatever root's umask is; anyone else keeps their own
+as_root=
+[ "$(id -u)" -ne 0 ] || { as_root=1; umask 022; }
 mkdir -p "$prefix/opt" "$prefix/bin" "$prefix/share/applications"
 new=$(mktemp -d "$prefix/opt/.$NAME.XXXXXX")
 trap clean_up EXIT
@@ -111,6 +114,7 @@ Exec=$exec
 Terminal=false
 Categories=Science;MedicalSoftware;
 EOF
+[ -z "$as_root" ] || chmod 644 "$desktop"  # one from an older installation keeps its mode
 
 if [ -n "$other" ]; then
   echo "$other"
@@ -118,6 +122,14 @@ if [ -n "$other" ]; then
 else
   echo "Done. Start it from your applications menu, or with: $link"
   case ":$PATH:" in *":$prefix/bin:"*) ;; *) echo "($prefix/bin is not on your PATH, so type the whole path)" ;; esac
+fi
+# folders that were there already, perhaps from an older installer that followed root's umask. They may be closed on
+# purpose, so only say so.
+if [ -n "$as_root" ]; then
+  for folder in "$prefix" "$prefix/opt" "$prefix/bin" "$prefix/share" "$prefix/share/applications"; do
+    [ -z "$(find "$folder/." -prune ! -perm -005)" ] ||
+      echo "Other users cannot start it, because $folder is closed to them. To open it: chmod go+rx \"$folder\""
+  done
 fi
 # library:Debian package. Only what the app does not bring itself has to come from the system.
 missing=
