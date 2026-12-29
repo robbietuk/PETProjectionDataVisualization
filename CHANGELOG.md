@@ -69,6 +69,14 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 - Esc while you type a number puts the old number back and does nothing else. It used to release the frozen profiles, and
   the half-typed number was used at the next click.
 - Holding Space, L, F or Esc acts once. It used to switch back and forth until the key was released.
+- 3D scanner view: a narrow bright or dark line of a viewgram no longer comes and goes while the scanner turns. When
+  the viewgram is drawn small, neighbouring bins are averaged instead of left out, so such a line is always there but
+  paler than in the image itself.
+- 3D scanner view: the "y" of the small axes in the corner is no longer cut off at the bottom.
+- Linux: after an installation as root with a strict umask (077), every user can start the viewer, not only root.
+  If the folder it is installed in is closed to other users, the installer says so.
+- Windows: the installer no longer deletes `etc` and `_internal` of another program when `/D=` names that program's
+  folder. It now stops there and changes nothing.
 
 ## [2026.12.0] - 2026-12-29
 
