@@ -90,7 +90,7 @@ def test_every_old_card_control_has_a_home(win: ViewerWindow):
     assert flyout["info"].isAncestorOf(win.info_view)
     for w in (win.cmap_control, win.log_switch):
         assert flyout["display"].isAncestorOf(w)
-    for w in (win.level_control, win.global_button, *win.level_edits.values()):  # beside the colour bar (phase 4)
+    for w in (win.level_control, win.global_button, *win.level_edits.values()):  # in the row under the image
         assert win.pane.level_panel.isAncestorOf(w) and w.isVisible()
     assert flyout["settings"].isAncestorOf(win.fps_spin)
     assert flyout["settings"].isAncestorOf(win.play_mode_control)
