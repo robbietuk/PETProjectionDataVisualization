@@ -377,9 +377,7 @@ def test_toolbar_rows_reach_the_widgets_and_the_image_axes_are_hidden(window_mod
     for name, ctrl in h.win.dim_controls.items():
         ctrl.show_row = (
             lambda n: (
-                lambda label, lo, hi, value, enabled, can_play, tip, playing: seen.__setitem__(
-                    n, (lo, hi, value, enabled, can_play, playing)
-                )
+                lambda row: seen.__setitem__(n, (row.lo, row.hi, row.value, row.enabled, row.can_play, row.playing))
             )
         )(name)
         ctrl.setVisible = (lambda n: lambda v: visible.__setitem__(n, v))(name)

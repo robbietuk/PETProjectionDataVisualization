@@ -28,6 +28,7 @@ ALLOWED_INTERNAL = {
     "sources": {"model", "sources", "stir_interface"},  # loader reaches stir_interface lazily
     "stir_interface": {"model", "stir_interface"},
     "viewmodel": {"model", "viewmodel"},
+    "system": {"system"},  # only app.py may use it
     "updater": {"stir_interface", "updater"},  # is this the installed app?
     "view": {"viewmodel", "view"},  # no model, no sources: everything comes from the view model
 }
@@ -96,7 +97,7 @@ def test_third_party_imports_are_confined(path):
     for name, line in imports_of(path):
         top = name.split(".")[0]
         if top in QT:
-            assert layer == "view" or rel in {"app.py", "updater/self_update.py"}, (
+            assert layer == "view" or rel in {"app.py", "system/files.py", "updater/self_update.py"}, (
                 f"{rel}:{line}: Qt/pyqtgraph ({name}) outside the view layer"
             )
         if top == "stir":
@@ -118,6 +119,7 @@ def test_swig_gateway_imports_stir_only_lazily():
         ["pet_projection_data_visualization.sources"],
         ["pet_projection_data_visualization.stir_interface"],
         ["pet_projection_data_visualization.viewmodel"],
+        [f"pet_projection_data_visualization.system.{name}" for name in ("display", "log", "memory")],
         [
             "pet_projection_data_visualization.stir_interface.stir_config",  # STIR lookup and saved setting
             "pet_projection_data_visualization.stir_interface.swig_gateway",
@@ -165,8 +167,8 @@ def test_composition_root_is_the_only_top_level_module_that_wires_layers():
         if path.name in ("app.py", "cli.py", "__main__.py", "__init__.py", "_version.py"):  # _version.py: hatch-vcs
             continue
         # _refcount_guard.py: a process-wide interpreter fix shared by app.py and the tests.
-        # _library_path.py: cli.py needs it when numpy does not load, and every layer that could hold it
-        # imports numpy.
+        # _library_path.py: cli.py needs it when numpy does not load, and stir_interface/ uses it too, which
+        # may not import system/.
         if path.name in ("_refcount_guard.py", "_library_path.py"):
             assert not [n for n, _ in imports_of(path) if n.split(".")[0] in QT | {PKG, "stir"}], path.name
             continue

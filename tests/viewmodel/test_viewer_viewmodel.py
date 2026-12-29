@@ -798,3 +798,18 @@ def test_the_error_about_the_global_range_goes_once_it_is_read():
     assert "global range" in need(vm.error)  # neither has shown that the whole data set can be read
     lock_global_range(vm.pane)
     assert vm.error is None and vm.status.startswith("Colour levels locked at")
+
+
+def test_a_row_says_which_steps_are_possible():
+    vm, _ = make_vm()
+    pane = vm.pane
+
+    def steps(value: int) -> tuple[bool, bool]:
+        pane.set_value("tof", value)
+        row = pane.dimension("tof")
+        return row.can_step_back, row.can_step_forward
+
+    assert [steps(value) for value in (0, 2, 4)] == [(False, True), (True, True), (True, False)]
+    pane.set_tof_mode(TofDisplay.SUM)  # no single bin to step from
+    row = pane.dimension("tof")
+    assert not row.can_step_back and not row.can_step_forward

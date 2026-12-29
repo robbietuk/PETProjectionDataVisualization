@@ -28,6 +28,7 @@ from pet_projection_data_visualization.viewmodel import (
     ProjectionPaneViewModel,
     ViewerViewModel,
 )
+from pet_projection_data_visualization.viewmodel.toolbar_axes import AxisRow
 
 MAGENTA = (255, 0, 255)  # in no theme
 
@@ -320,14 +321,14 @@ def test_a_step_leaves_the_texts_and_ranges_of_the_slider_rows_alone(win: Viewer
 
 def test_a_slider_row_takes_another_name_or_range(win: ViewerWindow, app):
     ctrl = win.dim_controls["axial"]
-    ctrl.show_row("Axial", 0, 9, 4, True, True, "", False)
+    ctrl.show_row(AxisRow("axial", "Axial", 0, 9, 4, True, True, "", False))
     assert (
         ctrl._slider.toolTip() == ctrl._spin.toolTip() == "Axial: 0 – 9" and ctrl._prev.toolTip() == "Axial: previous"
     )
     assert (ctrl._spin.minimum(), ctrl._spin.maximum(), ctrl._slider.maximum()) == (0, 9, 9)
-    ctrl.show_row("Axial", 0, 12, 4, True, True, "", False)
+    ctrl.show_row(AxisRow("axial", "Axial", 0, 12, 4, True, True, "", False))
     assert ctrl._slider.toolTip() == "Axial: 0 – 12" and (ctrl._spin.maximum(), ctrl._slider.maximum()) == (12, 12)
     assert (ctrl._lowest.text(), ctrl._highest.text(), ctrl._highest.toolTip()) == ("0", "12", "Axial: 0 – 12")
-    ctrl.show_row("View", 0, 12, 4, True, True, "", False)
+    ctrl.show_row(AxisRow("axial", "View", 0, 12, 4, True, True, "", False))
     assert ctrl._label.text() == "View" and ctrl._next.accessibleName() == "View: next"
     assert ctrl._spin.accessibleName() == ctrl._slider.accessibleName() == "View"

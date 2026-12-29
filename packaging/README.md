@@ -68,13 +68,20 @@ None of them needs an administrator, and each replaces an older version of the a
 
 - **Windows** (NSIS, conda-forge `nsis`): installs for the current user in `%LOCALAPPDATA%\Programs`, with a Start
   menu entry; uninstall from *Settings > Apps*. Silent: `...-setup.exe /S`.
+  `/D=<folder>`, as the last argument, with backslashes and without quotes, installs elsewhere. If that folder holds
+  another program (`_internal`, `etc`, `uninstall.exe`, `.new`, `.old`, `.update` or `.update-...`), the installer
+  changes nothing and stops, silently with exit code 2. It still accepts what is left of an installation of the viewer.
+  If it refuses only because of an `uninstall.exe` that no program needs any more, delete that file.
   While the viewer is open, updating and uninstalling change nothing and ask to close it. A silent update ends with
   exit code 2. `uninstall.exe /S` always returns 0 at once, because it carries on in a copy of itself; to get its exit
-  code, add the folder as the last argument, without quotes: `uninstall.exe /S _?=<folder>`.
+  code, add the folder as the last argument, without quotes: `uninstall.exe /S _?=<folder>`. Then `uninstall.exe` itself
+  stays; delete it, or leave it for the next installation there.
 - **macOS** (`pkgbuild`, `productbuild`): installs in `/Applications` for everyone, or in `~/Applications` for the
   current user. Uninstall by dragging the app to the Bin.
 - **Linux** (a shell script with the app attached): `sh ...-linux-x86_64.run` installs in `~/.local`, with a menu entry
   and the command `pet-projection-data-visualization`. `--prefix DIR` installs elsewhere and `--uninstall` removes it.
+  Run as root, it makes the app readable for everyone, whatever root's umask is. If other users cannot open the
+  prefix or a folder above it, it says so and leaves that folder as it is.
 
 `--installer` also tests the installer: it installs it, runs the self-test on the installed app
 (the demo and the sample), and uninstalls it. On GitHub Actions, or with `--hide-environment`, the build environment is
@@ -82,7 +89,8 @@ moved to `<environment>.hidden` during that test, so that the app cannot use fil
 is killed at that moment, rename it back. This is not possible on Windows, where only the environment variables are
 cleaned.
 It stops if the app is already installed there. On Windows it also checks that updating and uninstalling change
-nothing while the installed app is open.
+nothing while the installed app is open, that `/D=` refuses a folder with another program, and that it accepts
+what is left of an installation.
 
 ### How the app updates itself
 

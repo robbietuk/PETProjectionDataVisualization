@@ -83,6 +83,9 @@ if [ -e "$link" ] && [ ! -L "$link" ]; then
   exit 1
 fi
 
+# root installs for everyone, whatever root's umask is; anyone else keeps their own
+as_root=
+[ "$(id -u)" -ne 0 ] || { as_root=1; umask 022; }
 mkdir -p "$prefix/opt" "$prefix/bin" "$prefix/share/applications"
 new=$(mktemp -d "$prefix/opt/.$NAME.XXXXXX")
 trap clean_up EXIT
@@ -95,6 +98,8 @@ else
   # Not tar -C, which reads a backslash in the folder's name as its own
   tail -n "+$PAYLOAD_LINE" "$0" | (cd "$new" && tar --no-same-owner -xzf -)
 fi
+# root's tar keeps the permissions of the build machine, and the viewer uses root's umask: either may have been strict
+[ -z "$as_root" ] || chmod -R go=rX "$new/$NAME"
 [ -x "$new/$NAME/$NAME" ] || { echo "The installer is damaged; download it again" >&2; exit 1; }
 # unpacked completely: now replace an older version, which is deleted at the end
 check
@@ -116,6 +121,7 @@ Exec=$exec
 Terminal=false
 Categories=Science;MedicalSoftware;
 EOF
+[ -z "$as_root" ] || chmod 644 "$desktop"  # one from an older installation keeps its mode
 
 if [ -n "$other" ]; then
   echo "$other"
@@ -123,6 +129,31 @@ if [ -n "$other" ]; then
 else
   echo "Done. Start it from your applications menu, or with: $link"
   case ":$PATH:" in *":$prefix/bin:"*) ;; *) echo "($prefix/bin is not on your PATH, so type the whole path)" ;; esac
+fi
+# folders that were there already, perhaps from an older installer that followed root's umask. They may be closed on
+# purpose, so only say so.
+closed() {  # folder, permission bits that others need there, the same for chmod
+  [ -n "$(find "$1/." -prune ! -perm "-$2")" ] || return 0
+  if [ -n "$in_home" ]; then
+    echo "Other users cannot start it, because $1 is closed to them. To install it for everyone, add: --prefix /usr/local"
+    in_home=told
+  else
+    echo "Other users cannot start it, because $1 is closed to them. To open it: chmod $3 \"$1\""
+  fi
+}
+if [ -n "$as_root" ]; then
+  folder=$(cd "$prefix" && pwd -P)
+  home=$(cd "$HOME" 2>/dev/null && pwd -P) || home=/
+  in_home=
+  [ "$home" = / ] || case "$folder/" in "$home"/*) in_home=1 ;; esac
+  while [ "$in_home" != told ]; do  # the prefix and the folders above it
+    closed "$folder" 001 go+x
+    [ "$folder" != / ] || break
+    folder=$(dirname "$folder")
+  done
+  for folder in "$prefix/opt" "$prefix/bin" "$prefix/share" "$prefix/share/applications"; do
+    [ "$in_home" = told ] || closed "$folder" 005 go+rx
+  done
 fi
 # library:Debian package. Only what the app does not bring itself has to come from the system.
 missing=
