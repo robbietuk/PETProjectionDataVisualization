@@ -89,7 +89,8 @@ nothing while the installed app is open.
 `updater/self_update.py` asks GitHub for the newest release and downloads its installer into the user's cache folder. It runs the
 file only if its size and SHA-256 are those that GitHub's API gives. `updater/update_install.py` then starts it:
 
-- **Windows:** `...-setup.exe /UPDATE` waits for the viewer to close, shows only its progress and opens the new version.
+- **Windows:** `...-setup.exe /UPDATE` waits for the viewer to close, shows only its progress and opens the new version, or the
+  old one if it fails.
   The installer always unpacks beside the old version (`.new`) and swaps the two at the end (`.old`). A swap that was
   interrupted is repaired by the next installation.
 - **Linux:** a shell waits for the viewer to close, runs the `.run` file, and opens the viewer again, whether it worked

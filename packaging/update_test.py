@@ -124,11 +124,23 @@ def check_interrupted(viewer: Viewer, installer: Path) -> None:
 
     print("== another program holds a file of the app", flush=True)
     before = _files(app)
-    with (app / "_internal" / "base_library.zip").open("rb"):
-        status = subprocess.run(silent, check=False, timeout=300).returncode
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as settings:
+        with (app / "_internal" / "base_library.zip").open("rb"):
+            update = f'"{installer}" /S /UPDATE /D={app}'  # as from inside the viewer, but without a message box
+            env = {**viewer.env, "QT_QPA_PLATFORM": "offscreen", "PET_PDV_CONFIG_DIR": settings}
+            status = subprocess.run(update, check=False, timeout=300, env=env).returncode
+        if status != 2:
+            raise SystemExit(f"the installation that could not replace a file ended with exit status {status}")
+        _wait("the old version has been opened again", lambda: bool(_processes(viewer.program)))
+        time.sleep(5)
+        if not _processes(viewer.program):
+            raise SystemExit("the old version that was opened again has ended by itself")
+        for pid in _processes(viewer.program):
+            _end(pid)
+        time.sleep(2)  # until Windows lets go of the files
     _check_unchanged(viewer, before, "the installation that could not replace a file")
-    if status != 2 or any((app / name).exists() for name in SWAP_FOLDERS):
-        raise SystemExit(f"it ended with exit status {status} and left {sorted(p.name for p in app.iterdir())}")
+    if any((app / name).exists() for name in SWAP_FOLDERS):
+        raise SystemExit(f"it left {sorted(p.name for p in app.iterdir())}")
 
     print("== the computer went off while the versions changed places", flush=True)
     old = app / ".old"
