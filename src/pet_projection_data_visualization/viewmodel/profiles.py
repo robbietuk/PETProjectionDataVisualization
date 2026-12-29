@@ -92,6 +92,16 @@ def pixel_of(image: SliceImage, lor: Lor) -> tuple[int, int] | None:
     return (row, col) if 0 <= row < rows and 0 <= col < cols else None
 
 
+def other_slice(lor: Lor, sel: Selection) -> str:
+    """What the caption of a profile of ``sel`` adds while the profiles are frozen at ``lor`` of another slice,
+    e.g. " of axial 21 (frozen: axial 11)"; "" while the LOR is in this slice."""
+    axes = [axis for axis in ("segment", sel.slice_mode.fixed_dimension) if lor[axis] != sel.get(axis)]
+    if not axes:
+        return ""
+    shown, frozen = (", ".join(f"{a} {value(a)}" for a in axes) for value in (sel.get, lor.__getitem__))
+    return f" of {shown} (frozen: {frozen})"
+
+
 def line_axis_names(image: SliceImage) -> tuple[str, str]:
     """What ``ROW`` and ``COLUMN`` read on ``image``, e.g. ("along tangential", "along view") on a sinogram."""
     return f"along {image.col_axis}", f"along {image.row_axis}"
@@ -143,6 +153,32 @@ def keep_free_line_inside(line: FreeLine, previous: FreeLine, image: SliceImage)
         ends.append((min(max(a, lo), hi), min(max(b, lo), hi)))
     (x0, x1), (y0, y1) = ends
     return x0, y0, x1, y1
+
+
+class DrawnLine:
+    """The free line as the user drew it, and where it is on the image shown. It starts across the image, and again
+    when the image axes change (a line drawn on a sinogram means nothing on a viewgram). On a smaller image (a segment
+    with fewer axial positions) it is cut to the part inside, within reach; a larger one gives it back."""
+
+    def __init__(self) -> None:
+        self._line: FreeLine | None = None
+        self._axes: tuple[str, str] | None = None  # the image axes it was drawn on
+        self._extent: tuple[int, int, int, int] | None = None  # the image extent it was fitted to
+
+    def on(self, image: SliceImage, shown: FreeLine | None) -> FreeLine:
+        """The line on ``image``; ``shown`` is the one on screen now, None if there is none."""
+        axes, extent = (image.row_axis, image.col_axis), (*image.shape, image.row_origin, image.col_origin)
+        if self._line is None or self._axes != axes:
+            self._line = shown = default_free_line(image)
+        elif shown is None or extent != self._extent:
+            shown = fit_free_line(self._line, image)
+        self._axes, self._extent = axes, extent
+        return shown
+
+    def drag(self, line: FreeLine, shown: FreeLine, image: SliceImage) -> FreeLine:
+        """The user dragged the line from ``shown`` to ``line``: where it is now, inside ``image``."""
+        self._line = keep_free_line_inside(line, shown, image)
+        return self._line
 
 
 def row_or_column_path(image: SliceImage, mode: LineMode, lor: Lor) -> FreeLine:

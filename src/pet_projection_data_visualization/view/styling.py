@@ -109,6 +109,21 @@ def style_plot(plot_item: pg.PlotItem, palette: Palette) -> None:
         plot_item.titleLabel.setAttr("size", size)
 
 
+def curve_pen(colour: str, width: float = 2) -> QtGui.QPen:
+    """A pen for a curve drawn by ``draw_in_segments``: round ends, so that its segments join without gaps."""
+    pen = pg.mkPen(colour, width=width)
+    pen.setCapStyle(QtCore.Qt.PenCapStyle.RoundCap)
+    return pen
+
+
+def draw_in_segments(curve: pg.PlotDataItem) -> None:
+    """Have pyqtgraph draw ``curve`` as single lines, not as one path. Qt draws a smooth (antialiased) path
+    wider than a pixel many times slower when it is jagged, as a profile of counts is: 20 ms instead of 5 ms for
+    344 points. pyqtgraph only does this by itself for curves that are not smoothed. Only for an opaque pen
+    (``curve_pen``): where two segments of a see-through one meet, the colour would show twice."""
+    curve.curve.setSegmentedLineMode("on")
+
+
 def style_histogram(hist: pg.HistogramLUTItem, palette: Palette) -> None:
     hist.axis.setPen(pg.mkPen(palette.plot_axis))
     hist.axis.setTextPen(pg.mkPen(palette.plot_axis))
@@ -154,6 +169,13 @@ def style_line_roi(roi: HaloLineROI, palette: Palette) -> None:
 def style_graphics_widget(widget: pg.GraphicsView, palette: Palette) -> None:
     """The image lies on the sheet, not in a box of its own, so it shares the sheet's fill."""
     widget.setBackground(palette.sheet)
+
+
+def paints_all_of_itself(view: pg.GraphicsView) -> None:
+    """Tell Qt that ``view`` fills every pixel of its area, which a pyqtgraph view does with its background.
+    Otherwise Qt first has every widget under it (the card, the sheet with its shadows, the window) paint that
+    area for each new picture, only for the view to cover it."""
+    view.viewport().setAttribute(QtCore.Qt.WidgetAttribute.WA_OpaquePaintEvent)
 
 
 def let_title_shrink(plot_item: pg.PlotItem) -> None:

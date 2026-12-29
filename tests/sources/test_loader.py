@@ -28,7 +28,9 @@ def test_every_array_file_type_opens_without_stir(monkeypatch, tmp_path, suffix)
         else:
             np.save(f, segment)
     info = make_source(path).info
-    without = replace(info, extra={})  # then the view model describes the format by the file name, in the same words
+    # without it, the view model describes the format by the file name, in the same words
+    without = replace(info, data_format=None)
+    assert info.data_format is not None
     assert describe_format(info, str(path)).startswith(describe_format(without, str(path)))
 
 

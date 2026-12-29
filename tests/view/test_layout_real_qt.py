@@ -11,10 +11,12 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+import numpy as np
 from PySide6 import QtCore, QtWidgets
 
 from fakes import non_tof_source, small_demo
 from helpers import as_is, need
+from pet_projection_data_visualization.sources.array_source import ArraySource
 from pet_projection_data_visualization.view.pane import ProjectionDataPane
 from pet_projection_data_visualization.view.rail import IconRail
 from pet_projection_data_visualization.view.window import ViewerWindow
@@ -51,7 +53,7 @@ def test_rail_has_the_four_flyouts_all_closed_at_start(win: ViewerWindow):
     assert list(win.rail.buttons) == ["data", "info", "display", "settings"]
     assert win.rail.open_flyout is None and win.rail.flyouts.isHidden()
     for button in win.rail.buttons.values():
-        assert button.toolTip() and button.accessibleName() and button.focusPolicy() != 0
+        assert button.accessibleDescription() and button.accessibleName() and button.focusPolicy() != 0
 
 
 def test_clicking_a_rail_button_pins_its_flyout_and_clicking_again_closes_it(
@@ -168,6 +170,18 @@ def test_segment_buttons_leave_room_for_their_bold_checked_label(win: ViewerWind
             bold = QtGui.QFont(button.font())
             bold.setBold(True)
             assert button.width() >= QtGui.QFontMetrics(bold).horizontalAdvance(button.text()), button.text()
+
+
+def test_the_toolbar_stacks_before_the_sliders_get_too_short_to_aim_at(win: ViewerWindow, app: QtWidgets.QApplication):
+    for source in (small_demo(), non_tof_source()):
+        win.vm.load(source)
+        for width in range(960, 1400, 20):  # from half of a 1920 px screen
+            win.resize(width, 840)
+            for _ in range(4):
+                app.processEvents()
+            assert win.width() == width
+            lengths = [row._slider.width() for row in win.dim_controls.values() if row.isVisible()]
+            assert min(lengths) >= 150, f"{lengths} at {width} px"
 
 
 def test_non_tof_data_hides_the_tof_plot_and_no_plots_hide_the_column(win: ViewerWindow, app: QtWidgets.QApplication):
@@ -411,4 +425,25 @@ def test_the_first_window_fits_the_screen(app: QtWidgets.QApplication, monkeypat
     monkeypatch.setattr(ViewerWindow, "screen", lambda _window: small)
     window = ViewerWindow(ViewerViewModel(as_is))
     assert (window.width(), window.height()) == size
+    window.close()
+
+
+def test_the_picture_keeps_its_height_from_slice_to_slice_in_a_narrow_window(app: QtWidgets.QApplication):
+    """#457: long numbers under the picture took a second row, and short ones gave it back."""
+    scale = np.array([1, -1.23456e30, 0, 123.456], np.float32)  # one per axial position
+    counts = np.random.default_rng(1).poisson(3, (16, 4, 24)).astype(np.float32)
+    vm = ViewerViewModel(as_is)
+    window = ViewerWindow(vm)
+    assert vm.load(ArraySource({0: counts * scale[None, :, None]}))
+    window.show()
+    for width in range(560, 960, 40):
+        window.resize(width, 840)
+        app.processEvents()
+        heights = set()
+        for axial in range(len(scale)):
+            vm.pane.set_value("axial", axial)
+            for _ in range(3):
+                app.processEvents()
+            heights.add(window.pane.glw.height())
+        assert len(heights) == 1, width
     window.close()

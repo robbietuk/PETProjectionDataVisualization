@@ -39,7 +39,6 @@
     },
     "src/pet_projection_data_visualization/stir_interface/swig_gateway.py": {
       "attributes/no-dynamic-access": {
-        "SwigProjData.metadata: value = _try(lambda g=getter: getattr(scanner, g)())": 1,
         "_add_windows_dll_dirs: add = getattr(os, \"add_dll_directory\", None)": 1,
         "_module_dir: f = getattr(module, \"__file__\", None)": 1
       }

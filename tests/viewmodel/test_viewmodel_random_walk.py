@@ -44,6 +44,10 @@ def named_random_command(vm: ViewerViewModel, rng: random.Random):
             ("set_level_bounds", lambda: vm.pane.set_level_bounds(**{rng.choice(["low", "high"]): rng.uniform(-1, 3)})),
             ("set_collapse_tof", lambda: vm.pane.set_collapse_tof(rng.random() < 0.5)),
             ("toggle_collapse_tof", lambda: vm.pane.toggle_collapse_tof()),
+            (
+                "set_level_text",
+                lambda: vm.pane.set_level_text(rng.choice(["low", "high"]), rng.choice(["0.5", "2,5", "12abc", ""])),
+            ),
             ("toggle_level_lock", lambda: vm.pane.toggle_level_lock()),
             ("lock_global_range", lambda: lock_global_range(vm.pane)),
             ("start_global_range", lambda: vm.pane.lock_global_range()),
@@ -105,6 +109,7 @@ LEVEL_EDITS = (
     "advance_global_range",  # its last step locks
     "set_manual_levels",
     "set_level_bounds",
+    "set_level_text",
 )
 
 

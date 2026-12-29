@@ -64,3 +64,13 @@ def axis_rows(info: ProjDataInfo, sel: Selection, playing: str | None, collapse_
         tip = blocker if blocker is not None else f"Play through {DIM_NOUNS[dim]} {lo} to {hi}"
         rows.append(AxisRow(dim, DIM_LABELS[dim], lo, hi, sel.get(dim), enabled, blocker is None, tip, playing == dim))
     return tuple(rows)
+
+
+def play_target(info: ProjDataInfo, sel: Selection, collapse_tof: bool, last: str | None) -> str:
+    """The axis ``toggle_play`` plays: the one played ``last`` while it has a row, otherwise TOF if that has one; the
+    fixed axis of the image type instead of a TOF row that cannot play."""
+    axes = toolbar_axes(info, sel, collapse_tof)
+    target = last if last is not None and last in axes else axes[-1]
+    if target == "tof" and play_blocker(info, sel, target) is not None:
+        return sel.active_dimension
+    return target

@@ -184,8 +184,9 @@ resolved by STIR, not by the viewer.
 * use File > **Demo data** for the synthetic phantom.
 
 If loading fails, the reason is shown in a banner at the top of the window and the previously loaded data
-stays on screen. The most common message, *Could not import the 'stir' module*, means the viewer cannot see
-STIR's Python bindings: use the conda environment, or `--stir-path` / `STIR_PYTHON_PATH` as above.
+stays on screen. The most common message, *Couldn't open scan.hs because STIR isn't set up yet*, means the viewer
+cannot see STIR's Python bindings: choose where STIR is installed in the window that opens with it
+([below](#the-stir-setup-window)), or use the conda environment, or `--stir-path` / `STIR_PYTHON_PATH` as above.
 
 A file that opens but may be shown wrongly, for example because its header does not match its data file, brings
 up a pop-up; its *Open log* button shows the details. STIR's own warnings about a file are listed
@@ -258,13 +259,17 @@ prompt, it raises a `RuntimeError`, because Qt's windows only work in the main t
 viewer from a terminal.
 
 Ctrl-C closes the window and raises a `KeyboardInterrupt`, unless your program handles Ctrl-C itself, as `asyncio.run`
-does. While a file is being read, the window closes after that; press Ctrl-C again to stop sooner.
+does. While a file is being read, the window closes after that; press Ctrl-C again to stop sooner. If
+a program with a running Qt event loop has opened several viewers, one Ctrl-C closes them all.
 
 On Linux without a display, such as over SSH or in a notebook on a server, `launch` raises a `RuntimeError` too. It
 also raises one when the display does not answer, such as one left over from a closed SSH connection.
 
 An in-memory `stir.ProjData` is not shown from its own memory: the viewer copies the segments and slices that it shows
 into its cache, up to the `cache_bytes` limit.
+
+In a program that uses Qt without windows, create a `QApplication` instead of a `QCoreApplication` or `QGuiApplication`;
+with those, `launch` raises a `RuntimeError`.
 
 In a program with Qt windows of its own, `launch` changes neither their look nor pyqtgraph's settings.
 
@@ -338,9 +343,11 @@ bounce at the end of an axis, the keyboard shortcuts). The slice toolbar under t
 type tabs (Sinogram | Viewgram | Tangential) on the left and, on the right, one row for each axis the
 image does not show: the segment, the fixed axis (axial position for a sinogram, view for a viewgram,
 tangential position for a tangential slice) and, for TOF data, the TOF bin. Each row has ‹ › step
-buttons, a value box, a slider and its own play button; only one axis plays at a time, so pressing
-another row's play switches to it. The TOF row also chooses a single bin or Sum / Mean / Max over all
-bins; while the image shows one of these its play button is disabled, and its tooltip says why.
+buttons, a value box, a slider with the lowest and highest value at its ends, and its own play button.
+Click anywhere on the slider to go there, and keep the button down to drag on. Only one axis plays at a
+time, so pressing another row's play switches to it. The TOF row also chooses a single bin or Sum / Mean / Max over all
+bins; while the image shows one of these its play button is disabled, and its tooltip says why. A number typed in a value box
+counts at Enter, which also gives the keys below back to the slice; one out of range goes to the nearest end of it.
 
 For TOF data there is also the switch *Collapse TOF* (key T) under the image type tabs. It shows the data as if it were
 non-TOF: every image is the sum over all TOF bins, and the TOF row, the TOF profile and *per TOF bin* are hidden.
@@ -351,7 +358,9 @@ Beside the colour bar are the colour levels: Max at the top, Min at the bottom, 
 *Global range* (see below). Hovering shows a readout in a corner of the image (segment, view, axial and
 tangential position, TOF bin and value); when the cursor comes close to it, it moves to another corner.
 The plot column on the right has a fixed width, so what it shows never resizes the image (drag the edge
-between the plots to share its height). In a narrow window, such as
+between the plots to share its height). In a low window the wheel over a profile plot scrolls the column. Ctrl and
+the wheel zoom a profile plot and a drag moves it; a double-click on the TOF profile or the *A* in the corner of a
+plot fits it again. In a narrow window, such as
 half a screen, the column folds into a *Profiles* tab at the right edge, and the slice toolbar puts the image
 type tabs above the sliders. Click the tab to pop the plots out over the window; they stay open and keep
 following the cursor until you click the tab again or press Esc. The plots are:
@@ -378,13 +387,15 @@ following the cursor until you click the tab again or press Esc. The plots are:
   along the same line.
 
 A click on the image freezes both profiles at that LOR (marked with a cross) while you change slices or
-image type; another click, or Esc, releases them. The viewer remembers the window size, the heights of the plots, the
+image type; another click, or Esc, releases them. On another slice than the LOR's the TOF profile stays with the
+LOR and the line profile follows the slice: its caption then names both slices, and the cross is only an outline. The viewer remembers the window size, the heights of the plots, the
 theme, the recent files and the display, profile and animation settings for the next session.
 
-Keys: Space plays or pauses the axis played last (TOF at first for TOF data, otherwise the fixed axis;
+Keys: Space plays or pauses the axis played last (TOF at first for TOF data, otherwise, and while TOF is collapsed, the fixed axis;
 the toolbar says which), Left/Right step the fixed axis, PgUp/PgDn change segment, L lock/unlock the colour
-levels, T collapses TOF or shows it again, F freezes or releases the profiles (at the cursor, or the centre of the image), Esc closes the
-open flyout, or else releases frozen profiles, or else puts the popped-out plots away (*Settings* lists these keys). When a slider, spin box or
+levels, T collapses TOF or shows it again, F freezes or releases the profiles (at the cursor, or the centre of the image), Esc puts
+the old number back while you type one, or else closes the open flyout, or else releases frozen profiles, or else puts
+the popped-out plots away (*Settings* lists these keys). When a slider, spin box or
 text field has the keyboard focus, these keys go to it instead (e.g. Right on the segment slider moves
 the segment, L typed in the path box is just a letter). Space also presses a button or check box reached with
 Tab, and Left/Right choose another option of a switch such as *Sinogram | Viewgram* reached with Tab.
@@ -407,7 +418,8 @@ Locking freezes what is on screen, including the colour bar's axis (locking by d
 rescale it under the mouse; typed levels and *Global range* fit the axis to the new limits). While locked
 the header shows a chip such as *Levels locked 0 – 3.86*. A slice where every bin is shown with the same value,
 such as an empty one, has no range to lock, so the switch stays on *Adaptive* there: lock on a slice with counts, or
-use *Global range*.
+use *Global range*. Ctrl with the wheel or a drag zooms or moves the axis of the colour bar, and a double-click on it
+fits the axis again.
 
 ## Architecture (MVVM)
 
@@ -423,7 +435,7 @@ stir module ─▶ stir_interface ─▶ model ◀─ viewmodel ◀─ view (PyS
 | `model/` | numpy only | `ProjDataInfo`, `ScannerGeometry` (where each bin lies in the scanner, in mm), immutable `Selection`, `ProjDataset` (slices, TOF reduction, caches, stats), line profiles through a slice (`profiles.py`) |
 | `sources/` | model | numpy `.npy/.npz` source, synthetic TOF demo, `make_source` |
 | `stir_interface/` | model, `stir` | `StirGateway`/`StirProjDataHandle` protocols, `SwigStirGateway` (the only file importing `stir`), `StirProjDataSource` adapter |
-| `updater/` | stir_interface, Qt's network classes | `SelfUpdate` asks GitHub for the newest release and downloads its installer; `update_install.py` starts it |
+| `updater/` | stir_interface, Qt's network classes | `SelfUpdate` asks GitHub for the newest release and downloads its installer, or only the changed files (`parts.py`); `update_install.py` starts it |
 | `viewmodel/` | model | `ViewerViewModel` (files, title, status, errors) owning a `ProjectionPaneViewModel` (`vm.pane`: everything about the data set on screen): observable properties + command methods, formatting, playback steps (`playback.py`), what the profile plots read (`profiles.py`), the 3D scanner view's camera and shapes (`camera.py`, `scanner_*.py`), the settings remembered between sessions; shared `ChoiceOptions` and `BindingRegistry`; no Qt |
 | `view/` | viewmodel, Qt | `ViewerWindow` arranges the icon rail (`rail.py`), the self-contained `ProjectionDataPane` (`pane.py`: image, colour bar, readout, profile plots, and the 3D view in `scanner_view.py`) and the slice toolbar, built from reusable `components`; `theme` (colour scheme) and `readout` (the readout's corner) are Qt-free; knows nothing about sources or STIR |
 | `app.py` | everything | composition root: wires loader, demo data, the STIR probe, view model, window and the `QSettings` file |

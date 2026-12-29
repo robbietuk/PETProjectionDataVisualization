@@ -46,6 +46,10 @@ class Dummy(metaclass=_Meta):
     def __iter__(self):
         return iter(())
 
+    def __or__(self, other):
+        """Flags, such as those of an alignment, are combined."""
+        return Dummy()
+
     def setText(self, *a):
         """Defined, because ``super().setText`` does not look at ``__getattr__``."""
 
@@ -403,7 +407,7 @@ def test_the_play_hint_follows_the_play_target(window_module):
     h.win.play_hint.setText = texts.append
     h.win.play_hint.setEnabled = enabled.append
     h.vm.pane.set_tof_mode(TofDisplay.SUM)
-    assert texts[-1].endswith(" plays the TOF bin") and enabled[-1] is False
+    assert texts[-1].endswith(" plays the axial position") and enabled[-1] is True
     h.vm.pane.toggle_play_axis("axial")
     assert texts[-1].endswith(" pauses the axial position") and enabled[-1] is True
 

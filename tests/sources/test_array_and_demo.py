@@ -9,7 +9,7 @@ import pytest
 
 from fakes import non_tof_source, shifted_tof_source, small_demo
 from helpers import need
-from pet_projection_data_visualization.model import GeometryNote, ProjDataset, Selection
+from pet_projection_data_visualization.model import DataFormat, GeometryNote, ProjDataset, Selection
 from pet_projection_data_visualization.sources import ArraySource, make_demo_source
 
 
@@ -391,7 +391,7 @@ def _with_values(values, dtype):
 )
 def test_info_says_when_large_counts_are_rounded(values, dtype):
     info = ArraySource({0: np.zeros((2, 4, 3, 5)), 1: _with_values(values, dtype)}).info
-    assert info.extra["rounded"] == "some counts above 16,777,216"
+    assert info.found.rounded_counts
 
 
 @pytest.mark.parametrize(
@@ -406,7 +406,7 @@ def test_info_says_when_large_counts_are_rounded(values, dtype):
     ],
 )
 def test_info_says_nothing_when_no_large_count_is_rounded(values, dtype):
-    assert "rounded" not in ArraySource({0: _with_values(values, dtype)}).info.extra
+    assert not ArraySource({0: _with_values(values, dtype)}).info.found.rounded_counts
 
 
 def test_every_file_layout_says_when_counts_are_rounded(tmp_path):
@@ -414,16 +414,20 @@ def test_every_file_layout_says_when_counts_are_rounded(tmp_path):
     np.save(tmp_path / "a.npy", arr)
     np.savez(tmp_path / "b.npz", segment_0=arr)
     np.savez(tmp_path / "c.npz", as_array=arr, axial_counts=[4])
-    for name in ("a.npy", "b.npz", "c.npz"):
+    for name, data_format in (
+        ("a.npy", DataFormat.NUMPY_ARRAY),
+        ("b.npz", DataFormat.NUMPY_SEGMENTS),
+        ("c.npz", DataFormat.NUMPY_STIR_LAYOUT),
+    ):
         source = ArraySource.from_file(tmp_path / name)
         source.get_segment(0, source.info.min_tof)
-        assert "rounded" in source.info.extra, name
-        assert "format" in source.info.extra, name
+        assert source.info.found.rounded_counts, name
+        assert source.info.data_format is data_format, name
 
 
 def test_a_rounded_segment_is_reported_when_the_next_one_is_exact():
     segments = {0: np.full((4, 3, 5), 2**24 + 1), 1: np.zeros((4, 3, 5))}
-    assert "rounded" in ArraySource(segments).info.extra
+    assert ArraySource(segments).info.found.rounded_counts
 
 
 def _masked(dtype=np.float32, hidden=1e6):
@@ -439,7 +443,7 @@ def _assert_masked_bin_is_nan(source, tof_bin=1):
     expected[1, 3, 2, 4] = np.nan
     np.testing.assert_array_equal(source.get_segment(0, tof_bin - 1), expected[0])
     np.testing.assert_array_equal(source.get_segment(0, tof_bin), expected[1])
-    assert source.info.extra["masked"] == "1 bin, shown as NaN"
+    assert source.info.masked_bins == 1
 
 
 @pytest.mark.parametrize("copy", [True, False])
@@ -456,7 +460,7 @@ def test_masked_values_are_shown_as_nan(dtype, hidden, copy):
     arr = _masked(dtype, hidden)
     source = ArraySource({0: arr}, copy=copy)
     _assert_masked_bin_is_nan(source)
-    assert "rounded" not in source.info.extra
+    assert not source.info.found.rounded_counts
     assert arr.data[1, 3, 2, 4] == dtype(hidden)  # the caller's array is left alone
 
 
@@ -475,13 +479,13 @@ def test_masked_values_in_stirs_layout_are_shown_as_nan():
 
 def test_info_counts_the_masked_bins_of_all_segments():
     masked = np.ma.masked_equal(np.zeros((40, 3, 10)), 0)
-    assert ArraySource({0: masked, 1: masked}).info.extra["masked"] == "2,400 bins, shown as NaN"
+    assert ArraySource({0: masked, 1: masked}).info.masked_bins == 2400
 
 
 def test_an_array_that_masks_nothing_is_like_a_plain_one():
     values = np.ones((4, 3, 5), dtype=np.float32)
     source = ArraySource({0: np.ma.masked_array(values, mask=False)}, copy=False)
-    assert "masked" not in source.info.extra
+    assert source.info.masked_bins == 0
     assert type(source.get_segment(0, 0)) is np.ndarray
     assert np.shares_memory(source.get_segment(0, 0), values)
 
@@ -494,8 +498,8 @@ def test_a_masked_array_of_an_unsupported_type_is_refused():
 
 
 def test_lists_of_counts_are_checked_and_complex_ones_refused():
-    assert "rounded" in ArraySource({0: [[[2**24 + 1]]]}).info.extra
-    assert "rounded" in ArraySource.from_stir_as_array([[[2**24 + 1]]], [1]).info.extra
+    assert ArraySource({0: [[[2**24 + 1]]]}).info.found.rounded_counts
+    assert ArraySource.from_stir_as_array([[[2**24 + 1]]], [1]).info.found.rounded_counts
     with pytest.raises(TypeError, match="complex"):
         ArraySource({0: [[[1 + 2j]]]})
     with pytest.raises(TypeError, match="complex"):

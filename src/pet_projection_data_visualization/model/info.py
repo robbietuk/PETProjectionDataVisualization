@@ -8,6 +8,7 @@ The model never talks to STIR directly: it only needs a ``ProjDataSource``.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from enum import Enum, auto
 from typing import Protocol, runtime_checkable
 
 import numpy as np
@@ -16,6 +17,23 @@ import numpy.typing as npt
 from .geometry import GeometryNote, ScannerGeometry
 from .header import HeaderReport
 from .stir_setup import StirInUse
+
+
+class DataFormat(Enum):
+    """How data that did not come from STIR was stored or made, if known. The view model has the words for it."""
+
+    NUMPY_ARRAY = auto()  # .npy: one segment
+    NUMPY_SEGMENTS = auto()  # .npz with an array for each segment
+    NUMPY_STIR_LAYOUT = auto()  # .npz with what STIR's ``ProjData.as_array`` returns
+    DEMO = auto()  # the synthetic phantom of ``sources/demo.py``
+
+
+@dataclass
+class FoundWhileReading:
+    """What only shows when the values are read. Every copy of a ``ProjDataInfo`` keeps the same object, so all of
+    them know what the source finds later."""
+
+    rounded_counts: bool = False  # are there large counts that float32 cannot hold exactly?
 
 
 @dataclass(frozen=True)
@@ -38,7 +56,8 @@ class ProjDataInfo:
     min_tof: int = 0
     max_tof: int = 0
     tof_mash_factor: int = 0  # how many of the scanner's TOF bins were added into one, if known. 0 for non-TOF data
-    # free-form (label, value) pairs shown in the info panel, e.g. scanner name
+    # (label, value) pairs from the caller who made the data, shown in the info panel as they are. What this
+    # package knows about the data has a field of its own.
     extra: dict[str, str] = field(default_factory=dict)
     # where the bins lie in the scanner, if known; otherwise ``geometry_note`` says why not
     geometry: ScannerGeometry | None = None
@@ -47,6 +66,12 @@ class ProjDataInfo:
     stir: StirInUse | None = None  # for data that STIR read
     warnings: tuple[str, ...] = ()  # what the library that opened the file warned about, one line each
     path: str = ""  # of the file that STIR read; ``name`` is then the file's name without its folder
+    scanner: str = ""  # its name, if known
+    timing_resolution: float | None = None  # of the scanner, in ps, if known
+    data_format: DataFormat | None = None
+    masked_bins: int = 0  # how many bins the caller's masked arrays hide; their values are NaN
+    tof_mash_factor_known: bool = False  # did the source say it, also if it is 0? The info panel then shows it
+    found: FoundWhileReading = field(default_factory=FoundWhileReading)
 
     @property
     def segments(self) -> range:
