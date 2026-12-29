@@ -315,7 +315,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
             edit.setMinimumWidth(96)
             edit.setAccessibleName(label)
             edit.setToolTip(f"{label}: type a value and press Enter to lock the colour levels there")
-            edit.valueEdited.connect(self._level_bound_slot(key))
+            edit.textCommitted.connect(self._level_bound_slot(key))
             self.level_edits[key] = edit
         self.level_control = ui.SegmentedControl(LEVEL_MODE_OPTIONS)  # Adaptive | Locked
         self.level_control.setAccessibleName("Colour levels: adaptive or locked")
@@ -538,9 +538,9 @@ class ProjectionDataPane(QtWidgets.QWidget):
     def _on_level_mode(self, mode: LevelMode) -> None:
         self._run(self.vm.set_level_mode, mode)
 
-    def _level_bound_slot(self, key: str) -> Callable[[float], None]:
-        """A slot for one level box: ``key`` is ``low`` or ``high`` (the keyword of ``set_level_bounds``)."""
-        return lambda value: self._run(self.vm.set_level_bounds, **{key: value})
+    def _level_bound_slot(self, key: str) -> Callable[[str], None]:
+        """A slot for one level box: ``key`` is ``low`` or ``high``."""
+        return lambda text: self._run(self.vm.set_level_text, key, text)
 
     def _on_levels_dragged(self) -> None:
         """The image follows a level while it is dragged, so its copy in the 3D view does too."""

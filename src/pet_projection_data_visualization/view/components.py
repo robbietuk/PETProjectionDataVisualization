@@ -18,7 +18,7 @@ from typing import Generic, TypeVar
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from ..viewmodel.formatting import format_number, parse_number
+from ..viewmodel.formatting import format_number
 from ..viewmodel.options import ChoiceOptions
 from ._compat import override
 from .label_text import ZERO_WIDTH_SPACE, as_plain_text, breakable
@@ -917,13 +917,13 @@ class NumberEdit(QtWidgets.QLineEdit):
     """A floating-point field that accepts any magnitude, including scientific notation (``1e-8``).
 
     A ``QDoubleSpinBox`` has a fixed number of decimals, so small values (normalisation factors,
-    scatter estimates) would display as zero. ``valueEdited(float)`` fires when the user commits a
-    valid number (Enter or focus-out); invalid text is put back to the last shown value.
-    ``set_value`` updates the text without firing ``valueEdited``; while the user types, the text stays, and
-    the new value is what invalid text is put back to.
+    scatter estimates) would display as zero. ``textCommitted(str)`` fires when the user commits a
+    changed text (Enter or focus-out); the view model decides whether it is a number, and answers with the
+    value to show (``set_value``), also when that is the old one.
+    ``set_value`` updates the text without firing ``textCommitted``; while the user types, the text stays.
     """
 
-    valueEdited = QtCore.Signal(float)
+    textCommitted = QtCore.Signal(str)
 
     def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
         super().__init__(parent)
@@ -945,9 +945,8 @@ class NumberEdit(QtWidgets.QLineEdit):
 
     def _commit(self) -> None:
         text = self.text().strip()
-        value = parse_number(text)
-        if text == self._value_text or value is None:  # focus-out without an edit, or not a number
+        if text == self._value_text:  # focus-out without an edit
             self._show_value()
             return
-        self.setModified(False)  # typing is done: the answer to valueEdited is shown
-        self.valueEdited.emit(value)
+        self.setModified(False)  # typing is done: the answer to textCommitted is shown
+        self.textCommitted.emit(text)

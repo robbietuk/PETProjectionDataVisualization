@@ -616,6 +616,18 @@ class ProjectionPaneViewModel(ObservableObject):
         self.set_manual_levels(lo, hi)
 
     @_command
+    def set_level_text(self, key: str, text: str) -> None:
+        """What the user typed as the ``low`` or ``high`` limit. If it is not a number, a message says so and
+        ``levels`` is re-announced, so the view puts its box back. An emptied box only goes back."""
+        value = formatting.parse_number(text)
+        if value is not None:
+            self.set_level_bounds(**{key: value})
+            return
+        if text.strip():
+            self._on_status(formatting.level_not_a_number({"low": "Min", "high": "Max"}[key], text.strip()))
+        self._mark_changed("levels")
+
+    @_command
     def hover_at(self, x: float, y: float) -> None:
         """Cursor at axis coordinates (x = column axis, y = row axis) of the displayed image."""
         if self._slice is None or self._dataset is None:

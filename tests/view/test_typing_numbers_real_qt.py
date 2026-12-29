@@ -389,3 +389,16 @@ def test_space_plays_in_a_window_that_is_shown_again(win: ViewerWindow, app: QtW
     app.processEvents()
     QTest.keyClick(need(win.focusWidget()), Key.Key_Space)
     assert win.vm.pane.playing
+
+
+def test_a_level_that_is_not_a_number_is_put_back_with_a_message(win: ViewerWindow):
+    pane, high = win.vm.pane, win.level_edits["high"]
+    shown = high.text()
+    _start_typing(high, "12abc")
+    _enter(win, high)
+    assert high.text() == shown and pane.level_mode is LevelMode.ADAPTIVE
+    assert win.statusBar().currentMessage().startswith('Ignored Max level "12abc": type a number')
+    pane.release_freeze()  # another message
+    status = win.statusBar().currentMessage()
+    win.pages.setFocus()  # leaving the box again says nothing
+    assert win.statusBar().currentMessage() == status

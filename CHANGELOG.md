@@ -9,6 +9,11 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 
 ## [Unreleased]
 
+### Fixed
+
+- A colour level that is not a number, such as `12abc`, is no longer dropped without a word: the status line says what to
+  type.
+
 ## [2026.12.0] - 2026-12-29
 
 The first release: a desktop viewer for [STIR](https://github.com/UCL/STIR) projection data, for Windows, macOS and
