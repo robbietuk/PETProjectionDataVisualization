@@ -22,6 +22,7 @@ from pet_projection_data_visualization.view.reopening import KEY_OPENING, KEY_SE
 from pet_projection_data_visualization.view.start_page import ReopenSwitch
 from pet_projection_data_visualization.view.window import ViewerWindow
 from pet_projection_data_visualization.viewmodel import Camera, ImageType
+from round_trip import check_round_trip
 
 CAMERA = Camera(10.0, 20.0, 1.5)
 
@@ -219,3 +220,11 @@ def test_a_document_opened_first_is_not_replaced(scan, tmp_path: Path, monkeypat
     paths: list[str] = []
     _session(lambda window: paths.append(window.vm.source_path))
     assert paths == [str(other)]
+
+
+def test_the_program_started_again_shows_the_same_data_at_the_same_place(tmp_path: Path):
+    """In processes of their own, as a user does it. With STIR files: ``test_real_stir_integration.py``."""
+    data = np.random.default_rng(2).random((3, 12, 8, 10), dtype=np.float32)  # TOF bin, view, axial, tangential
+    path = tmp_path / "scan.npy"
+    np.save(path, data)
+    check_round_trip(str(path), tmp_path, lambda _segment, view, tof_bin: data[tof_bin, view])

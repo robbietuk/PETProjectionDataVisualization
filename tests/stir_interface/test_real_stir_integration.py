@@ -34,6 +34,7 @@ from pet_projection_data_visualization.stir_interface import open_stir_source  #
 from pet_projection_data_visualization.stir_interface.interfile_header import MAX_PATH_BYTES  # noqa: E402 - for stir
 from pet_projection_data_visualization.stir_interface.swig_gateway import SwigStirGateway  # noqa: E402
 from pet_projection_data_visualization.viewmodel import ViewerViewModel  # noqa: E402
+from round_trip import check_round_trip  # noqa: E402 - only where stir is there
 from test_fake_is_like_stir import check_reads_like_stir  # noqa: E402 - only where stir is there
 from test_gateway_contract import check_handle_contract  # noqa: E402
 
@@ -152,6 +153,17 @@ def test_view_model_loads_a_real_file(projdata: str):
 
     vm = ViewerViewModel(make_source)
     assert vm.load(projdata) and vm.pane.image is not None and vm.error is None
+
+
+def test_the_program_started_again_shows_the_same_data_at_the_same_place(projdata: str, tmp_path: pathlib.Path):
+    """Open, move, close and start again (#522). What is shown is compared with what STIR itself reads."""
+    pd = stir.ProjData.read_from_file(projdata)
+
+    def viewgram(segment: int, view: int, tof_bin: int) -> np.ndarray:
+        by_view = _stir_segment(pd, segment, tof_bin)
+        return by_view.as_array()[view - by_view.get_min_view_num()]
+
+    check_round_trip(projdata, tmp_path, viewgram)
 
 
 def test_a_comma_in_the_path_is_named_as_the_cause(tmp_path: pathlib.Path):
