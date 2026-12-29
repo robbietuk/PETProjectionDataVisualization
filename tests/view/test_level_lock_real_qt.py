@@ -98,6 +98,15 @@ def test_the_level_boxes_say_when_they_are_in_log_units(win: ViewerWindow):
     assert unit.text() == ""
 
 
+def test_the_log_display_does_not_widen_the_smallest_window(win: ViewerWindow):
+    level_row = win.pane.level_panel
+    QtWidgets.QApplication.processEvents()
+    before = level_row.minimumSizeHint().width()
+    win.vm.pane.set_log_display(True)
+    QtWidgets.QApplication.processEvents()
+    assert level_row.minimumSizeHint().width() <= before + 1
+
+
 def test_toggle_drives_the_view_model_and_follows_it(win: ViewerWindow):
     assert win.level_control.choice() is LevelMode.ADAPTIVE
     _button(win, LevelMode.LOCKED).click()

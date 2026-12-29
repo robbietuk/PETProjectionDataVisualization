@@ -108,15 +108,17 @@ def colormap(name: str) -> pg.ColorMap:
 
 class _PlotSplitter(ShadowedSplitter):
     """The cards of the plot column. While they scroll they would all sit at their minimum height, and the
-    handles between them would do nothing: with the scanner view, the column asks for some height to share."""
+    handles between them would do nothing: they then ask for some height to share."""
 
-    TO_SHARE = 20
+    TO_SHARE = 40
 
     @override
     def minimumSizeHint(self) -> QtCore.QSize:
-        view = self.findChild(ScannerView)
-        spare = self.TO_SHARE if view is not None and view.isVisibleTo(self) else 0
-        return super().minimumSizeHint() + QtCore.QSize(0, spare)
+        around, scrolls_in = self.contentsMargins(), self.parentWidget()
+        least = super().minimumSizeHint() + QtCore.QSize(0, around.top() + around.bottom())
+        if scrolls_in is None or least.height() <= scrolls_in.height():
+            return least  # they fit: more would only make them scroll
+        return least + QtCore.QSize(0, self.TO_SHARE)
 
 
 class _PlotCard(ui.Card):
@@ -325,6 +327,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
             caption.setObjectName("Muted")
         self.level_unit = ui.YieldingLabel("")  # gives way in a narrow window instead of widening it
         self.level_unit.setObjectName("Muted")
+        self.level_unit.setMinimumWidth(1)
         row.addWidget(self.level_control)
         for key, edit in self.level_edits.items():
             row.addWidget(self.level_captions[key])

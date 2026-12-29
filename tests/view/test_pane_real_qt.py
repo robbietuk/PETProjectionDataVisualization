@@ -577,8 +577,11 @@ def test_face_view_is_offered_only_with_a_view_to_face(win, app):
     assert not button.isEnabled() and win.focusWidget() is win.pages
 
 
-def test_the_handles_between_the_cards_work_at_the_default_window_size(win, app):
-    app.processEvents()
+@pytest.mark.parametrize("size", [(1320, 840), (1270, 690), (1320, 600)])  # the column scrolls in the lower ones
+def test_the_handles_between_the_cards_work(win, app, size):
+    win.resize(*size)
+    for _ in range(5):
+        app.processEvents()
     splitter = win.pane.plot_splitter
     before = splitter.sizes()
     splitter.moveSplitter(splitter.handle(2).y() - 30, 2)
@@ -897,8 +900,9 @@ def test_the_slice_title_is_only_on_the_saved_picture(win: ViewerWindow, app: Qt
     win.vm.pane.set_tof_mode(TofDisplay.MEAN)
     app.processEvents()
     least = pane.minimumSizeHint()
-    show_title(plot, "Tangential position segment 0, " * 5)
-    app.processEvents()
+    for length in range(40, 160, 3):
+        show_title(plot, ("Tangential position segment 0, " * 6)[:length])
+        assert plot.titleLabel.item.sceneBoundingRect().right() <= plot.sceneBoundingRect().right(), length
     assert plot.titleLabel.text.endswith("\u2026") and win.width() <= size.width() + 8
     assert plot.titleLabel.item.sceneBoundingRect().right() <= plot.sceneBoundingRect().right()
     hide_title(plot)
