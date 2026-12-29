@@ -26,6 +26,7 @@ from pet_projection_data_visualization.view.theme import (
     contrast_ratio,
 )
 from pet_projection_data_visualization.viewmodel import COLORMAP_OPTIONS, SLICE_MODE_OPTIONS, ImageType
+from pet_projection_data_visualization.viewmodel.formatting import LONGEST_METRICS
 
 
 @pytest.fixture(scope="module")
@@ -338,6 +339,30 @@ def test_metric_grid_reflows_into_balanced_rows_when_narrow(app: QtWidgets.QAppl
     grid.resize(1200, 80)
     app.processEvents()
     assert grid.column_count() == 6
+    holder.close()
+
+
+def test_metric_grid_keeps_its_rows_whatever_the_values(app: QtWidgets.QApplication):
+    """#457: the picture above it changed height from slice to slice."""
+    holder = QtWidgets.QWidget()
+    apply_theme(holder, DARK)
+    grid = ui.MetricGrid(columns=6, parent=holder, longest=LONGEST_METRICS)
+    names = ("Min", "Max", "Mean", "Std", "Sum", "Non-zero")
+    slices = [[(name, value) for name in names] for value in ("0", *LONGEST_METRICS, "12.5")]
+    grid.set_metrics(slices[0])
+    _settle(app, holder)
+    seen = set()
+    all_six = grid._row_width(6)
+    for width in range(all_six - 40, all_six + 20):
+        grid.resize(width, 200)
+        rows = set()
+        for pairs in slices:
+            grid.set_metrics(pairs)
+            app.processEvents()
+            rows.add((grid.column_count(), grid.sizeHint().height()))
+        assert len(rows) == 1, width
+        seen |= rows
+    assert {columns for columns, _ in seen} == {3, 6}
     holder.close()
 
 

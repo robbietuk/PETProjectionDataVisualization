@@ -554,16 +554,28 @@ class MetricTile(QtWidgets.QFrame):
         lay.addWidget(self.name)
         lay.addWidget(self.value)
 
+    def width_for(self, values: Iterable[str]) -> int:
+        """The width that the tile needs to show any of ``values``."""
+        text = self.value.fontMetrics()
+        around = self.minimumSizeHint().width() - max(
+            self.name.minimumSizeHint().width(), self.value.minimumSizeHint().width()
+        )
+        return around + max((text.size(0, v).width() for v in values), default=0)
+
 
 class MetricGrid(QtWidgets.QWidget):
     """Grid of label/value tiles filled from ``((label, value), ...)``.
 
     ``columns`` is the most tiles per row. When the grid is too narrow for that many, it reflows into
-    fewer columns (down to half of ``columns``) instead of squeezing the numbers."""
+    fewer columns (down to half of ``columns``) instead of squeezing the numbers.
 
-    def __init__(self, columns: int = 3, parent: QtWidgets.QWidget | None = None) -> None:
+    ``longest`` are the longest values to expect. Every tile keeps room for them, so that the number of rows, and with
+    it the height, depends on the width of the grid and not on the values it shows now."""
+
+    def __init__(self, columns: int = 3, parent: QtWidgets.QWidget | None = None, longest: Iterable[str] = ()) -> None:
         super().__init__(parent)
         self._columns = columns
+        self._longest = tuple(longest)
         self._min_columns = max(1, (columns + 1) // 2)
         self._shown_columns = columns
         self._grid = QtWidgets.QGridLayout(self)
@@ -597,7 +609,7 @@ class MetricGrid(QtWidgets.QWidget):
         self._reflow(self.width())
 
     def _tile_width(self) -> int:
-        return max((t.minimumSizeHint().width() for t in self._tiles), default=0)
+        return max((max(t.minimumSizeHint().width(), t.width_for(self._longest)) for t in self._tiles), default=0)
 
     def _row_width(self, columns: int) -> int:
         return columns * self._tile_width() + (columns - 1) * self._grid.horizontalSpacing()

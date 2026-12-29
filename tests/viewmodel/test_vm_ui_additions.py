@@ -80,6 +80,12 @@ def test_format_metrics_uses_four_significant_digits():
     assert pairs["Min"] == "0.1235" and pairs["Max"] == "1235" and pairs["Non-zero"] == "50.0 %"
 
 
+@pytest.mark.parametrize("value", [-3.4e38, -1.234e-45, -1.234e46, -0.0001234, -1234.5, 99999.0])
+def test_no_metric_is_longer_than_the_longest(value: float):
+    pairs = formatting.format_metrics(SliceStats(value, value, value, value, value, 1.0))
+    assert max(len(text) for _, text in pairs) <= min(len(text) for text in formatting.LONGEST_METRICS)
+
+
 def test_context_chips_without_tof():
     src = non_tof_source()
     ds = ProjDataset(src)

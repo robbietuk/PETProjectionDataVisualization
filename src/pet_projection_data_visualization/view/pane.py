@@ -34,6 +34,7 @@ from ..viewmodel import (
     facing_view,
     level_caption,
 )
+from ..viewmodel.formatting import LONGEST_METRICS
 from ..viewmodel.scanner_card import SCANNER_TITLE
 from ..viewmodel.scanner_picture import colour_image
 from . import components as ui
@@ -295,7 +296,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         image_row.addWidget(self.glw, 1)
         image_row.addWidget(self._build_level_panel())
         col.addLayout(image_row, 1)  # on the sheet itself, not in a box: the largest thing on the screen
-        self.metrics = ui.MetricGrid(columns=6)
+        self.metrics = ui.MetricGrid(columns=6, longest=LONGEST_METRICS)
         col.addWidget(self.metrics)
         return area
 
