@@ -25,13 +25,13 @@ def _heading_anchors() -> set[str]:
 def test_every_picture_in_the_readme_is_retaken_for_a_release():
     script = load_script("screenshots")
     shown = set(re.findall(r"docs/screenshots/([\w.-]+)", README))
-    assert shown == {*script.README_PICTURES, script.README_ANIMATION}
+    assert shown == script.README_FILES
 
 
 @needs_docs
 def test_the_stored_pictures_are_the_ones_the_script_takes():
     script = load_script("screenshots")
-    assert {p.name for p in SCREENSHOTS.iterdir()} == {*script.README_PICTURES, script.README_ANIMATION}
+    assert {p.name for p in SCREENSHOTS.iterdir()} == script.README_FILES
 
 
 def test_every_picture_has_an_alternative_text():
@@ -64,10 +64,30 @@ def test_the_script_takes_every_picture(tmp_path, capsys):
     image = pytest.importorskip("PIL.Image")
     script = load_script("screenshots")
     assert script.main(["--readme", "--out-dir", str(tmp_path)]) == 0, capsys.readouterr().err
-    assert {p.name for p in tmp_path.iterdir()} == {*script.README_PICTURES, script.README_ANIMATION}
+    assert {p.name for p in tmp_path.iterdir()} == script.README_FILES
     for name, (_, width, _) in script.README_PICTURES.items():
         with image.open(tmp_path / name) as picture:
-            assert picture.size == (width, script.README_HEIGHT), name
+            assert picture.width == width, name
+            assert picture.height >= script.README_HEIGHT, name
     with image.open(tmp_path / script.README_ANIMATION) as animation:
         assert animation.n_frames == 9  # the TOF bins of the demo data
     assert (tmp_path / script.README_ANIMATION).stat().st_size < 1_000_000  # it is downloaded with the README
+
+
+def test_no_plot_is_cut_off_in_a_picture(monkeypatch, tmp_path, capsys):
+    pytest.importorskip("PySide6")
+    pytest.importorskip("pyqtgraph")
+    script = load_script("screenshots")
+    hidden = []
+    take = script.grab_with_plots
+
+    def take_and_measure(app, window, width):
+        picture = take(app, window, width)
+        hidden.append(script.hidden_plot_height(window))
+        return picture
+
+    monkeypatch.setattr(script, "grab_with_plots", take_and_measure)
+    monkeypatch.setattr(script, "save_animation", lambda app, path: None)  # its frames have the size of the first
+    assert script.main(["--readme", "--out-dir", str(tmp_path)]) == 0, capsys.readouterr().err
+    assert len(hidden) >= len(script.README_PICTURES)
+    assert max(hidden) <= 0

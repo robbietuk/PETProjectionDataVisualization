@@ -7,7 +7,7 @@ dimension you can step through, play back or collapse.
 <!-- The pictures are retaken for every release: scripts/screenshots.py --readme -->
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/light.png">
-  <img src="docs/screenshots/dark.png" alt="The viewer with a sinogram of the demo data. The TOF profile and the line profile of a bright spot are plotted beside it.">
+  <img src="docs/screenshots/dark.png" alt="The viewer with a sinogram of the demo data. Beside it are the scanner in 3D with one line of response, and the TOF profile and the line profile of that line.">
 </picture>
 
 [![tests](https://github.com/robbietuk/PETProjectionDataVisualization/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/robbietuk/PETProjectionDataVisualization/actions/workflows/test.yml?query=branch%3Amain)
@@ -23,16 +23,36 @@ dimension you can step through, play back or collapse.
 [![commits since latest release](https://img.shields.io/github/commits-since/robbietuk/PETProjectionDataVisualization/latest/main)](https://github.com/robbietuk/PETProjectionDataVisualization/commits/main)
 [![license](https://img.shields.io/github/license/robbietuk/PETProjectionDataVisualization)](https://github.com/robbietuk/PETProjectionDataVisualization/blob/main/LICENSE)
 
-## See it move
+## A session, step by step
 
-Press Space to play through the TOF bins. Here the colour levels are locked to the range of the whole data set, and
-the profiles are frozen on one line of response:
+**1. Open your data.** Press *Open file...* for a STIR `.hs` file or a numpy array, or load the demo. Files that you
+opened before are listed under *Data*.
+
+![The window before data is loaded, with the buttons Open file and Load demo data](docs/screenshots/start.png)
+
+**2. Choose a slice.** Switch between *Sinogram*, *Viewgram* and *Tangential*, and step through the segments,
+positions and TOF bins with the sliders. The scanner view shows which lines of response the slice holds. Here is the same
+line, in orange, in a sinogram, a viewgram and a tangential slice:
+
+![The scanner view of a sinogram, a viewgram and a tangential slice, each with the same line of response](docs/screenshots/scanner.png)
+
+**3. Read a line of response.** Hover over the image for its value and profiles, and click to freeze them. This
+viewgram is summed over TOF; the TOF profile shows which bins the counts came from, and the line profile has a faint
+curve for each bin:
+
+![A viewgram in the inferno colour map, with the scanner view, the TOF profile and one line profile per TOF bin](docs/screenshots/viewgram.png)
+
+**4. Compare slices.** Press *Global range* to lock the colours to the range of the whole data set, then Space to play
+through the TOF bins. The profiles stay on the frozen line:
 
 ![Playing through the TOF bins of the demo data](docs/screenshots/tof.gif)
 
-| Viewgram, summed over TOF | Half a screen, with the profiles popped out |
-| --- | --- |
-| ![A viewgram in the inferno colour map, with one line profile per TOF bin](docs/screenshots/viewgram.png) | ![The light theme in a narrow window, with the profile plots in front of the image](docs/screenshots/narrow.png) |
+**Short of space?** In a narrow window, such as half a screen, the plots fold into the *Profiles* tab. Click it to pop
+them out over the image:
+
+<img src="docs/screenshots/narrow.png" width="480" alt="The light theme in a narrow window, with the scanner view and the profile plots in front of the image">
+
+[Using the window](#using-the-window) describes every control and key.
 
 ## What you can do
 
