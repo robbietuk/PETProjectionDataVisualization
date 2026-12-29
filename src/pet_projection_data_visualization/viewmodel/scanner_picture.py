@@ -193,7 +193,7 @@ def colour_image(data: npt.NDArray[np.float32], levels: tuple[float, float], tab
     np.clip(step, 0, colours - 1, out=step)
     # a pixel is looked up as one 32-bit number, not as four bytes: several times faster for a whole slice
     rgba = table if table.shape[1] == 4 else np.concatenate([table, np.full((colours, 1), 255, np.uint8)], axis=1)
-    packed = np.ascontiguousarray(rgba).view(np.uint32).ravel()
+    packed = np.ascontiguousarray(rgba, dtype=np.uint8).view(np.uint32).ravel()  # bytes, whatever the table holds
     pixels = packed[step.astype(np.intp)].view(np.uint8).reshape(*data.shape, 4)
     if not whole:
         pixels[~valid] = 0

@@ -11,11 +11,16 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 
 ### Changed
 
-- **Faster steps through the slices.** The window shows another slice in about half the time when you drag a slider,
-  hold a key, scroll or play: measured without file reading, 36 ms to 17 ms for a clinical non-TOF size and 30 ms to
-  18 ms for TOF data. What was tried, and what each change gained, is in
-  [docs/UPDATE_SPEED.md](docs/UPDATE_SPEED.md); `scripts/measure_update_time.py` measures it. In the 3D scanner view
-  the edges between lit and unlit detectors are drawn very slightly differently.
+- **Faster steps through the slices.** The window shows another slice sooner when you drag a slider, hold a key,
+  scroll or play: measured without file reading, in 17 ms instead of 36 ms for a clinical non-TOF size (2.2x) and in
+  18 ms instead of 30 ms for TOF data (1.7x). What was tried, and what each change gained, is in
+  [docs/UPDATE_SPEED.md](docs/UPDATE_SPEED.md); `scripts/measure_update_time.py` measures it. Two things look very
+  slightly different: the lit detectors in the 3D scanner view, and sharp peaks of the profile curves.
+
+### Fixed
+
+- The line that marks the profile on the image no longer stays behind when the mouse moves to another row or column.
+  The free line and the mark of a frozen LOR could leave traces in the same way.
 
 ## [2026.12.0] - 2026-12-29
 
