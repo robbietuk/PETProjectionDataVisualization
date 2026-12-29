@@ -50,8 +50,8 @@ def installer_name(version: str, system: str, machine: str) -> str:
     return f"{NAME}-{version.split('+')[0]}-{kind}"
 
 
-def linux_header(version: str, machine: str) -> str:
-    """linux/install.sh with its values filled in; the tar.gz starts on the line after it."""
+def linux_header(version: str, machine: str, payload: bool = True) -> str:
+    """linux/install.sh with its values filled in; the tar.gz starts on the line after it, if there is a ``payload``."""
     text = (HERE / "linux" / "install.sh").read_text(encoding="utf-8")
     values = {
         "NAME": NAME,
@@ -60,7 +60,7 @@ def linux_header(version: str, machine: str) -> str:
         "APP_ID": APP_ID,
         "COMMAND": COMMAND,
         "MACHINE": machine,
-        "PAYLOAD_LINE": str(text.count("\n") + 1),
+        "PAYLOAD_LINE": str(text.count("\n") + 1) if payload else "",
     }
     for key, value in values.items():
         text = text.replace(f"@{key}@", value)
@@ -83,12 +83,12 @@ def build_linux(bundle: Path, version: str, out: Path) -> None:
     out.chmod(0o755)
 
 
-def build_windows(bundle: Path, version: str, out: Path) -> None:
+def build_windows(bundle: Path | None, version: str, out: Path) -> None:
     makensis = shutil.which("makensis") or str(Path(sys.prefix) / "NSIS" / "makensis.exe")
     defines = {
         "VERSION": version,
         "NUMERIC_VERSION": numeric_version(version, 4),
-        "BUNDLE": str(bundle.resolve()),
+        **({"BUNDLE": str(bundle.resolve())} if bundle else {"CHANGES_ONLY": "1"}),
         "OUT": str(out.resolve()),
         "NAME": NAME,
         "TITLE": TITLE,
@@ -139,6 +139,17 @@ def build_macos(bundle: Path, version: str, out: Path) -> None:
         )
         (tmp / "distribution.xml").write_text(distribution_xml(version, platform.machine()), encoding="utf-8")
         run("/usr/bin/productbuild", "--distribution", tmp / "distribution.xml", "--package-path", tmp, out)
+
+
+def build_small(version: str, folder: Path) -> Path:
+    """The installer without the app in it, for an update of changed files only (updater/parts.py)."""
+    windows = sys.platform == "win32"
+    out = folder / f"{NAME}-{version.split('+')[0]}-update{'.exe' if windows else '.sh'}"
+    if windows:
+        build_windows(None, version, out)
+    else:
+        out.write_text(linux_header(version, platform.machine(), payload=False), encoding="utf-8")
+    return out
 
 
 def build(bundle: Path, version: str, dist: Path) -> Path:

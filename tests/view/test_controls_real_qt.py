@@ -31,6 +31,7 @@ from helpers import need
 from pet_projection_data_visualization.app import write_file
 from pet_projection_data_visualization.model import SliceMode
 from pet_projection_data_visualization.sources import ArraySource
+from pet_projection_data_visualization.view.slider import JumpSlider, LimitLabel
 from pet_projection_data_visualization.view.window import ViewerWindow
 from pet_projection_data_visualization.viewmodel import (
     EMPTY_PAGE_HINT,
@@ -144,16 +145,19 @@ def _type(box: QtWidgets.QWidget, text: str) -> None:
     QtWidgets.QApplication.processEvents()
 
 
+def _move_with_button_down(widget: QtWidgets.QWidget, pos: QtCore.QPointF) -> None:
+    none = QtCore.Qt.KeyboardModifier.NoModifier
+    move = QtCore.QEvent.Type.MouseMove
+    event = QtGui.QMouseEvent(move, pos, widget.mapToGlobal(pos), QtCore.Qt.MouseButton.NoButton, LEFT, none)
+    QtWidgets.QApplication.sendEvent(widget, event)
+
+
 def _drag(widget: QtWidgets.QWidget, start: QtCore.QPoint, stop: QtCore.QPoint) -> None:
     _reach(widget, start)
     QTest.mouseMove(widget, start)
     QTest.mousePress(widget, LEFT, pos=start)
     for i in range(1, 11):
-        pos = QtCore.QPointF(start + (stop - start) * i / 10)
-        move = QtCore.QEvent.Type.MouseMove
-        none = QtCore.Qt.KeyboardModifier.NoModifier
-        event = QtGui.QMouseEvent(move, pos, widget.mapToGlobal(pos), QtCore.Qt.MouseButton.NoButton, LEFT, none)
-        QtWidgets.QApplication.sendEvent(widget, event)
+        _move_with_button_down(widget, QtCore.QPointF(start + (stop - start) * i / 10))
         QTest.qWait(15)  # pyqtgraph drops moves that follow too soon
     QTest.mouseRelease(widget, LEFT, pos=stop)
     QtWidgets.QApplication.processEvents()
@@ -265,6 +269,107 @@ def test_dragging_a_slider_changes_the_value_and_the_slice(win: ViewerWindow, di
     _drag(slider, _knob(slider), QtCore.QPoint(0, middle))
     assert need(win.vm.pane._selection).get(dim) == row.lo
     _assert_shows_the_selected_slice(win)
+
+
+@DIMS
+def test_a_click_on_a_slider_jumps_there_in_one_change(win: ViewerWindow, dim):
+    _choose_image_with(win, dim)
+    slider, row = _slider(win, dim), win.vm.pane.dimension(dim)
+    seen: list[int] = []
+    win.dim_controls[dim].userChanged.connect(seen.append)
+    middle = slider.height() // 2
+    for x, expected in ((slider.width() - 1, row.hi), (0, row.lo)):
+        seen.clear()
+        _click(slider, QtCore.QPoint(x, middle))
+        assert seen == [expected]
+        assert need(win.vm.pane._selection).get(dim) == expected
+        _assert_shows_the_selected_slice(win)
+    x = slider.width() * 2 // 3
+    _click(slider, QtCore.QPoint(x, middle))
+    one_step = slider.width() / (row.hi - row.lo)
+    assert abs(_knob(slider).x() - x) <= one_step / 2 + 1, "the handle is not at the value nearest to the click"
+    assert not slider.isSliderDown()
+
+
+def test_a_click_is_one_change_also_when_the_mouse_reports_the_same_place_again(win: ViewerWindow):
+    """With more values than pixels, as in real data. A scaled screen reports moves of less than one pixel."""
+    slider = JumpSlider(win)  # in the window, for its style sheet
+    slider.setGeometry(0, 0, 200, 20)
+    slider.show()
+    slider.setRange(-172, 171)
+    seen: list[int] = []
+    slider.valueChanged.connect(seen.append)
+    for start in (slider.minimum(), slider.maximum()):
+        for x in range(slider.width()):
+            slider.setValue(start)
+            if slider._handle().contains(x, 10):
+                continue  # this drags the handle
+            seen.clear()
+            QTest.mousePress(slider, LEFT, pos=QtCore.QPoint(x, 10))
+            _move_with_button_down(slider, QtCore.QPointF(x, 10))
+            QTest.mouseRelease(slider, LEFT, pos=QtCore.QPoint(x, 10))
+            assert len(seen) == 1, f"a click at {x} went to {seen}"
+
+
+def test_a_left_press_while_another_button_is_down_does_nothing(win: ViewerWindow):
+    slider = _slider(win, "axial")
+    before = slider.value()
+    pos = QtCore.QPointF(2, slider.height() // 2)
+    both = LEFT | QtCore.Qt.MouseButton.RightButton
+    none = QtCore.Qt.KeyboardModifier.NoModifier
+    press = QtGui.QMouseEvent(QtCore.QEvent.Type.MouseButtonPress, pos, slider.mapToGlobal(pos), LEFT, both, none)
+    QtWidgets.QApplication.sendEvent(slider, press)
+    assert slider.value() == before and not slider.isSliderDown()
+
+
+def test_a_slider_can_be_dragged_on_from_where_it_was_clicked(win: ViewerWindow):
+    slider, row = _slider(win, "segment"), win.vm.pane.dimension("segment")
+    middle = slider.height() // 2
+    # few segments: between two of them, the handle does not reach the mouse
+    start = _knob(slider).x() + slider.width() // (row.hi - row.lo) * 2 // 5
+    _drag(slider, QtCore.QPoint(start, middle), QtCore.QPoint(slider.width() - 1, middle))
+    assert need(win.vm.pane._selection).segment == row.hi
+    _drag(slider, QtCore.QPoint(start, middle), QtCore.QPoint(0, middle))
+    assert need(win.vm.pane._selection).segment == row.lo
+
+
+@DIMS
+def test_while_the_button_stays_down_after_a_click_the_slider_follows_the_mouse(win: ViewerWindow, dim):
+    _choose_image_with(win, dim)
+    slider, row = _slider(win, dim), win.vm.pane.dimension(dim)
+    seen: list[int] = []
+    win.dim_controls[dim].userChanged.connect(seen.append)
+    middle, left, right = slider.height() // 2, slider.width() // 5, slider.width() - 1
+    QTest.mousePress(slider, LEFT, pos=QtCore.QPoint(left, middle))
+    assert len(seen) == 1 and row.lo <= seen[0] < row.value, "the press itself goes to the mouse"
+    pressed = seen[0]
+    for x in [*range(left, right, 5), right, *range(right, 0, -5), 0]:  # to the right end, and back to the left one
+        _move_with_button_down(slider, QtCore.QPointF(x, middle))
+    QTest.mouseRelease(slider, LEFT, pos=QtCore.QPoint(0, middle))
+    assert seen == [*range(pressed, row.hi + 1), *range(row.hi - 1, row.lo - 1, -1)], "a value was passed over"
+    assert not slider.isSliderDown()
+    _assert_shows_the_selected_slice(win)
+
+
+@DIMS
+def test_the_ends_of_a_slider_show_its_lowest_and_highest_value(win: ViewerWindow, dim):
+    _choose_image_with(win, dim)
+    control, row = win.dim_controls[dim], win.vm.pane.dimension(dim)
+    ends = control.findChildren(LimitLabel)
+    assert [end.text() for end in ends] == [str(row.lo), str(row.hi)]
+    assert all(end.isVisible() for end in ends)
+    assert ends[0].geometry().right() < _slider(win, dim).x() < ends[1].x()
+
+
+def test_the_limits_follow_the_segment_and_the_sliders_stay_in_line(win: ViewerWindow):
+    pane, axial = win.vm.pane, win.dim_controls["axial"]
+    before = pane.dimension("axial")
+    pane.set_value("segment", pane.dimension("segment").hi)
+    QtWidgets.QApplication.processEvents()
+    after = pane.dimension("axial")
+    assert (after.lo, after.hi) != (before.lo, before.hi)
+    assert [end.text() for end in axial.findChildren(LimitLabel)] == [str(after.lo), str(after.hi)]
+    assert len({_slider(win, dim).x() for dim in ("segment", "axial", "tof")}) == 1
 
 
 @DIMS
