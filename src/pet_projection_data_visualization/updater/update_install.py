@@ -22,6 +22,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from ..stir_interface.stir_config import is_frozen
+from . import parts
 
 _NAME = "PETProjectionDataVisualization"  # of the program, its folder and the installers
 PART = ".part"  # ends the name of a download that is not complete
@@ -42,6 +43,19 @@ def installer_name(version: str, system: str = sys.platform, machine: str = "") 
     arch = {"amd64": "x86_64"}.get(machine, machine)
     kind = {"win32": f"windows-{arch}-setup.exe", "darwin": f"macos-{arch}.pkg"}.get(system, f"linux-{arch}.run")
     return f"{_NAME}-{version}-{kind}"
+
+
+def parts_names(version: str, system: str = sys.platform) -> tuple[str, str]:
+    """The files of a release from which an update takes only what has changed (parts.py): the list and the pack."""
+    stem = installer_name(version, system).removesuffix("-setup.exe").removesuffix(".run")
+    return f"{stem}-files.json", f"{stem}-files.pack"
+
+
+def staging_folder(program: Path, system: str = sys.platform) -> Path:
+    """Where an update of changed files only puts the new version together. On the same disk as the app, and known to
+    the small installers (CHANGES_ONLY in installer.nsi and install.sh), which take it from there."""
+    folder = program.parent
+    return folder / ".update" if system == "win32" else folder.with_name(f".{_NAME}.update")
 
 
 def bundled_stir_version(program: Path) -> str:
@@ -65,13 +79,20 @@ def can_install(program: Path, system: str = sys.platform) -> bool:
     return folder.name == _NAME and folder.parent.name == "opt" and os.access(folder.parent, os.W_OK)
 
 
-def remove_old_downloads(folder: Path, version: str) -> None:
+def remove_old_downloads(folder: Path, version: str, program: Path) -> None:
     """Delete the installer of ``version``, which runs now, and what nobody has used for long. What was downloaded and
     not installed yet stays for a while: it need not be downloaded again."""
+    staging = staging_folder(program)
+    for left in (staging, *staging.parent.glob(f"{staging.name}-*")):  # with a dash: not completed
+        with contextlib.suppress(OSError):  # not there, or held by a virus scanner
+            if time.time() - left.stat().st_mtime > _PART_DAYS * 24 * 60 * 60:  # else another viewer may install it
+                parts.remove(left)
     for path in folder.glob(f"{_NAME}-*"):
         with contextlib.suppress(OSError):  # deleted by another viewer just now, or an installer that still runs
             days = (time.time() - path.stat().st_mtime) / (24 * 60 * 60)
-            if path.name == installer_name(version) or days > (_PART_DAYS if path.suffix == PART else _KEPT_DAYS):
+            if path.name.startswith(f"{_NAME}-{version}-") or days > (
+                _PART_DAYS if path.suffix == PART else _KEPT_DAYS
+            ):
                 path.unlink()
 
 
