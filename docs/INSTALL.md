@@ -32,7 +32,14 @@ The warnings appear because the installers are not signed. To remove the app: on
 macOS, drag it from Applications to the Bin; on Linux, run the installer again with `--uninstall`. Details are in
 [packaging/README.md](https://github.com/robbietuk/PETProjectionDataVisualization/blob/main/packaging/README.md#installers).
 
-Until the first release, the latest installers are the `PETProjectionDataVisualization-<system>` artifacts of
+**Updating.** The installed app asks GitHub at every start whether there is a newer version. If there is, a download icon
+appears in the top bar. Its panel downloads the new version while you go on working, and then asks whether to install it.
+On Windows and Linux the viewer closes, is replaced and opens again; on macOS, Apple's Installer opens and you click
+through it. Your settings stay. The check sends nothing about you or your data, and you can switch it off under
+*Settings > Version*. Version 2026.12.0 cannot do this yet: download the new installer and run it over the old version.
+This also works later, for example on a computer without internet.
+
+Installers of changes that are not released yet are the `PETProjectionDataVisualization-<system>` artifacts of
 the [app workflow](https://github.com/robbietuk/PETProjectionDataVisualization/actions/workflows/app.yml)
 (you need to be signed in to GitHub to download them).
 

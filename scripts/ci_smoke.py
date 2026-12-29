@@ -54,6 +54,14 @@ def wrong_values(vm: ViewerViewModel, path: str) -> list[str]:
     return wrong
 
 
+def check_secure_connections() -> None:
+    """Raises if this build cannot open https addresses, which the check for a new version needs. Sends nothing."""
+    from PySide6 import QtNetwork
+
+    if not QtNetwork.QSslSocket.supportsSsl():
+        raise RuntimeError("no secure connections: the check for a new version cannot work")
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser()
     p.add_argument("path", nargs="?")
@@ -97,6 +105,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     if args.path and (known := KNOWN_VALUES.get(Path(args.path).name)):
         print(f"{len(known)} known values are right in every slice mode")
+    check_secure_connections()
     print(f"ok: {vm.source_label} on {QtGui.QGuiApplication.platformName()}, screenshot in {args.out}")
     window.close()
     return 0
