@@ -17,17 +17,6 @@ def ctrl_held(event: QtGui.QWheelEvent | pg.MouseDragEvent) -> bool:
     return bool(event.modifiers() & QtCore.Qt.KeyboardModifier.ControlModifier)
 
 
-class ProfilePlot(pg.PlotWidget):
-    """A plot that zooms with Ctrl and the wheel, and otherwise leaves the wheel to what scrolls around it."""
-
-    @override
-    def wheelEvent(self, ev: QtGui.QWheelEvent) -> None:
-        if ctrl_held(ev):
-            super().wheelEvent(ev)
-        else:
-            ev.ignore()  # Qt then offers it to the parent
-
-
 class ImageArea(pg.GraphicsLayoutWidget):
     """The image and its colour bar; ``pressed`` announces a mouse press before the plot handles it.
 

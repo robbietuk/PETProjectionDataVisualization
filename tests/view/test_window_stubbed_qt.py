@@ -453,7 +453,9 @@ def test_theme_switch_applies_stylesheet_and_restyles_every_plot(window_module, 
     monkeypatch.setattr(pane_module, "style_histogram", lambda hist, pal: calls.append(("hist", pal.name)))
     monkeypatch.setattr(pane_module, "style_graphics_widget", lambda w, pal: calls.append(("glw", pal.name)))
     for plot in (h.win.pane.tof_plot, h.win.pane.line_plot):
-        plot.set_colours = lambda **colours: calls.append(("own plot", "light" * (colours["surface"] == window_module.LIGHT.surface)))
+        plot.set_colours = lambda **colours: calls.append(
+            ("own plot", "light" * (colours["surface"] == window_module.LIGHT.surface))
+        )
     h.win.set_palette(window_module.LIGHT)
     kinds = [k for k, name in calls if name == "light"]
     assert kinds.count("plot") == 1 and kinds.count("own plot") == 2  # the image; the TOF and line profiles

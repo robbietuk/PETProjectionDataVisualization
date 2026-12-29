@@ -10,12 +10,16 @@ its numbers in one paint, with no objects per axis, curve or tick that live from
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
 import numpy.typing as npt
 
 Range = tuple[float, float]
+Line = tuple[float, float, float, float]  # x0, y0, x1, y1 in the pixels of the widget
+Curve = tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]  # x and y
+NO_CURVE: Curve = (np.empty(0), np.empty(0))
 ZOOM_PER_NOTCH = 1.02**-15  # one notch of the wheel, as pyqtgraph zooms
 
 
@@ -39,6 +43,37 @@ class Box:
     top: float
     width: float
     height: float
+
+    @property
+    def right(self) -> float:
+        return self.left + self.width
+
+    @property
+    def bottom(self) -> float:
+        return self.top + self.height
+
+
+@dataclass(frozen=True)
+class Label:
+    """A number at a tick. ``x, y``: the middle of its top edge under an axis, the middle of its right edge
+    beside one."""
+
+    text: str
+    x: float
+    y: float
+
+
+@dataclass(frozen=True)
+class Marks:
+    """What is drawn along one axis."""
+
+    lines: tuple[Line, ...]  # the ticks
+    labels: tuple[Label, ...]
+    scale: str  # as in ``Axis``
+
+
+def curve(x: Sequence[float], y: Sequence[float]) -> Curve:
+    return np.asarray(x, dtype=np.float64), np.asarray(y, dtype=np.float64)
 
 
 def padding_for(pixels: float) -> float:
@@ -104,26 +139,31 @@ def _step(span: float, most: int) -> float:
     return 10.0 * power
 
 
-def axis(view: Range, pixels: float, per_label: float) -> Axis:
+def axis(view: Range, pixels: float, per_label: float, whole: bool = False) -> Axis:
     """The ticks of an axis that shows ``view`` over ``pixels``, with a number about every ``per_label`` pixels
     and four small ticks between two numbers. Large and small numbers are shown as a few digits, with their
-    common power of ten in ``scale``."""
+    common power of ten in ``scale``. ``whole``: the axis counts things, such as bins, so it has no ticks between
+    whole numbers."""
     lo, hi = view
     span = hi - lo
     if not (span > 0 and math.isfinite(span)) or pixels <= 0:
         return Axis((), "")
     step = _step(span, max(int(pixels // per_label), 1))
+    if whole and step <= 1:
+        numbers = range(math.ceil(lo), min(math.floor(hi), math.ceil(lo) + 400) + 1)
+        return Axis(tuple(Tick(float(n), str(n)) for n in numbers), "")
     largest = max(abs(lo), abs(hi))
     power = 3 * math.floor(math.log10(largest) / 3) if largest >= 1e4 or largest < 1e-2 else 0
     unit = 10.0**power
     decimals = max(0, -math.floor(math.log10(step / unit) + 1e-9))
-    small = step / 5
+    small = 1.0 if whole and step <= 5 else step / 5
+    between = round(step / small)
     first = math.ceil(lo / small - 1e-9)
     count = math.floor(hi / small + 1e-9) - first + 1
-    ticks = []
+    ticks: list[Tick] = []
     for n in range(first, first + min(count, 400)):
         value = n * small
-        text = f"{value / unit:.{decimals}f}" if n % 5 == 0 else ""
+        text = f"{value / unit:.{decimals}f}" if n % between == 0 else ""
         ticks.append(Tick(value, "0" if text and float(text) == 0 else text))
     return Axis(tuple(ticks), f"x1e{power:+03d}" if power else "")
 
@@ -161,3 +201,74 @@ def value_at(pixel: float, view: Range, start: float, length: float, upwards: bo
     """The opposite of ``pixel_of``."""
     share = (pixel - start) / length if length else 0.0
     return view[0] + (view[1] - view[0]) * ((1 - share) if upwards else share)
+
+
+def place(x: float, y: float, across: Range, up: Range, box: Box) -> tuple[float, float]:
+    """Where the value ``(x, y)`` is drawn in the widget."""
+    return pixel_of(x, across, box.left, box.width), pixel_of(y, up, box.top, box.height, upwards=True)
+
+
+def value_under(px: float, py: float, across: Range, up: Range, box: Box) -> tuple[float, float]:
+    """The opposite of ``place``."""
+    return value_at(px, across, box.left, box.width), value_at(py, up, box.top, box.height, upwards=True)
+
+
+def following(curves: Sequence[npt.NDArray[np.float64]], pixels: float, also: float | None = None) -> Range | None:
+    """The range that shows all of ``curves``, and the value ``also``, over ``pixels``. None: nothing to show."""
+    values = [*curves, np.array([also])] if also is not None else list(curves)
+    ends = bounds(values)
+    return None if ends is None else fitted(*ends, pixels)
+
+
+def dragged(view: Range, pixels: float, length: float, floor: float | None = None) -> Range:
+    """``view`` after a drag that moves what it shows by ``pixels`` towards its upper end, over an axis of
+    ``length`` pixels."""
+    return panned(view, -pixels * (view[1] - view[0]) / length if length else 0.0, floor)
+
+
+def frame_lines(box: Box) -> tuple[Line, Line]:
+    """The left and the bottom edge of ``box``, where the axes are."""
+    return (box.left, box.top, box.left, box.bottom), (box.left, box.bottom, box.right, box.bottom)
+
+
+def upright(value: float, across: Range, box: Box) -> Line:
+    """A line over the whole height of ``box`` at ``value`` on the horizontal axis."""
+    x = pixel_of(value, across, box.left, box.width)
+    return x, box.top, x, box.bottom
+
+
+def level(value: float, up: Range, box: Box) -> Line:
+    """A line over the whole width of ``box`` at ``value`` on the vertical axis."""
+    y = pixel_of(value, up, box.top, box.height, upwards=True)
+    return box.left, y, box.right, y
+
+
+def bottom_marks(
+    view: Range, box: Box, per_label: float, long: float, short: float, gap: float, whole: bool = False
+) -> Marks:
+    """Ticks below ``box``, ``long`` pixels at a number and ``short`` between, with the numbers ``gap`` under
+    them. Ticks lie on whole pixels, so they are sharp."""
+    shown = axis(view, box.width, per_label, whole)
+    base = round(box.bottom)
+    lines: list[Line] = []
+    labels: list[Label] = []
+    for tick in shown.ticks:
+        x = round(pixel_of(tick.value, view, box.left, box.width))
+        lines.append((x, base, x, base + (long if tick.text else short)))
+        if tick.text:
+            labels.append(Label(tick.text, x, base + long + gap))
+    return Marks(tuple(lines), tuple(labels), shown.scale)
+
+
+def left_marks(view: Range, box: Box, per_label: float, long: float, short: float, gap: float) -> Marks:
+    """As ``bottom_marks``, to the left of ``box``."""
+    shown = axis(view, box.height, per_label)
+    edge = round(box.left)
+    lines: list[Line] = []
+    labels: list[Label] = []
+    for tick in shown.ticks:
+        y = round(pixel_of(tick.value, view, box.top, box.height, upwards=True))
+        lines.append((edge - (long if tick.text else short), y, edge, y))
+        if tick.text:
+            labels.append(Label(tick.text, edge - long - gap, y))
+    return Marks(tuple(lines), tuple(labels), shown.scale)
