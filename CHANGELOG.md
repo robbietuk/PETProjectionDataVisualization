@@ -9,6 +9,15 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 
 ## [Unreleased]
 
+### Added
+
+- The sliders show the lowest and highest value of their axis at their ends.
+
+### Changed
+
+- A click on a slider moves it to the mouse, in one step, and you can drag on from there. It moved ten bins towards
+  the mouse instead.
+
 ## [2026.12.0] - 2026-12-29
 
 The first release: a desktop viewer for [STIR](https://github.com/UCL/STIR) projection data, for Windows, macOS and

@@ -31,6 +31,7 @@ from helpers import need
 from pet_projection_data_visualization.app import write_file
 from pet_projection_data_visualization.model import SliceMode
 from pet_projection_data_visualization.sources import ArraySource
+from pet_projection_data_visualization.view.slider import LimitLabel
 from pet_projection_data_visualization.view.window import ViewerWindow
 from pet_projection_data_visualization.viewmodel import (
     EMPTY_PAGE_HINT,
@@ -265,6 +266,58 @@ def test_dragging_a_slider_changes_the_value_and_the_slice(win: ViewerWindow, di
     _drag(slider, _knob(slider), QtCore.QPoint(0, middle))
     assert need(win.vm.pane._selection).get(dim) == row.lo
     _assert_shows_the_selected_slice(win)
+
+
+@DIMS
+def test_a_click_on_a_slider_jumps_there_in_one_change(win: ViewerWindow, dim):
+    _choose_image_with(win, dim)
+    slider, row = _slider(win, dim), win.vm.pane.dimension(dim)
+    seen: list[int] = []
+    win.dim_controls[dim].userChanged.connect(seen.append)
+    middle = slider.height() // 2
+    for x, expected in ((slider.width() - 1, row.hi), (0, row.lo)):
+        seen.clear()
+        _click(slider, QtCore.QPoint(x, middle))
+        assert seen == [expected]
+        assert need(win.vm.pane._selection).get(dim) == expected
+        _assert_shows_the_selected_slice(win)
+    x = slider.width() * 2 // 3
+    _click(slider, QtCore.QPoint(x, middle))
+    one_step = slider.width() / (row.hi - row.lo)
+    assert abs(_knob(slider).x() - x) <= one_step / 2 + 1, "the handle is not at the value nearest to the click"
+    assert not slider.isSliderDown()
+
+
+def test_a_slider_can_be_dragged_on_from_where_it_was_clicked(win: ViewerWindow):
+    slider, row = _slider(win, "segment"), win.vm.pane.dimension("segment")
+    middle = slider.height() // 2
+    # few segments: between two of them, the handle does not reach the mouse
+    start = _knob(slider).x() + slider.width() // (row.hi - row.lo) * 2 // 5
+    _drag(slider, QtCore.QPoint(start, middle), QtCore.QPoint(slider.width() - 1, middle))
+    assert need(win.vm.pane._selection).segment == row.hi
+    _drag(slider, QtCore.QPoint(start, middle), QtCore.QPoint(0, middle))
+    assert need(win.vm.pane._selection).segment == row.lo
+
+
+@DIMS
+def test_the_ends_of_a_slider_show_its_lowest_and_highest_value(win: ViewerWindow, dim):
+    _choose_image_with(win, dim)
+    control, row = win.dim_controls[dim], win.vm.pane.dimension(dim)
+    ends = control.findChildren(LimitLabel)
+    assert [end.text() for end in ends] == [str(row.lo), str(row.hi)]
+    assert all(end.isVisible() for end in ends)
+    assert ends[0].geometry().right() < _slider(win, dim).x() < ends[1].x()
+
+
+def test_the_limits_follow_the_segment_and_the_sliders_stay_in_line(win: ViewerWindow):
+    pane, axial = win.vm.pane, win.dim_controls["axial"]
+    before = pane.dimension("axial")
+    pane.set_value("segment", pane.dimension("segment").hi)
+    QtWidgets.QApplication.processEvents()
+    after = pane.dimension("axial")
+    assert (after.lo, after.hi) != (before.lo, before.hi)
+    assert [end.text() for end in axial.findChildren(LimitLabel)] == [str(after.lo), str(after.hi)]
+    assert len({_slider(win, dim).x() for dim in ("segment", "axial", "tof")}) == 1
 
 
 @DIMS
