@@ -179,6 +179,33 @@ def test_rejected_edit_while_locked_keeps_lock_and_values():
     assert vm.pane.level_mode is LevelMode.LOCKED and vm.pane.levels == locked
 
 
+@pytest.mark.parametrize(("key", "name"), [("low", "Min"), ("high", "Max")])
+@pytest.mark.parametrize("text", ["12abc", " 1,2,3 ", "inf", "nan", "1e999"])
+def test_a_typed_level_that_is_not_a_number_is_refused_with_a_message(key: str, name: str, text: str):
+    vm = make_vm()
+    before, announced = vm.pane.levels, []
+    vm.pane.subscribe(lambda names: announced.append("levels" in names))
+    vm.pane.set_level_text(key, text)
+    assert vm.status == f'Ignored {name} level "{text.strip()}": type a number, such as 1000, 2.5 or 1e-8'
+    assert vm.pane.levels == before and vm.pane.level_mode is LevelMode.ADAPTIVE
+    assert announced == [True]  # so the box is put back
+
+
+def test_an_emptied_level_goes_back_without_a_message():
+    vm = make_vm()
+    status, announced = vm.status, []
+    vm.pane.subscribe(lambda names: announced.append("levels" in names))
+    vm.pane.set_level_text("high", " ")
+    assert vm.status == status and vm.pane.level_mode is LevelMode.ADAPTIVE and announced == [True]
+
+
+def test_typed_levels_lock_the_scale():
+    vm = make_vm()
+    vm.pane.set_level_text("high", " 1,000 ")
+    vm.pane.set_level_text("low", "2,5")
+    assert vm.pane.levels == (2.5, 1000.0) and vm.pane.level_mode is LevelMode.LOCKED
+
+
 def test_lock_to_global_range_locks_and_stays_put_across_tof_modes():
     vm = make_vm()
     lock_global_range(vm.pane)

@@ -28,7 +28,7 @@ def factory(obj):
         if "missing" in obj:
             raise Unreadable(obj)
         src = small_demo()
-        src.info = dataclasses.replace(src.info, name=Path(obj).name, extra={})
+        src.info = dataclasses.replace(src.info, name=Path(obj).name, data_format=None)
         return src
     return obj
 
@@ -73,7 +73,7 @@ def test_a_failed_load_keeps_the_data_summary():
     ],
 )
 def test_describe_format(extra, path, expected):
-    info = dataclasses.replace(small_demo().info, extra=extra)
+    info = dataclasses.replace(non_tof_source().info, extra=extra)
     assert formatting.describe_format(info, path) == expected
 
 
@@ -190,7 +190,7 @@ def test_dataset_summary_names_scanner_dimensions_and_tof():
     pane = ProjectionPaneViewModel()
     assert pane.summary == ""
     src = small_demo()
-    src.info = dataclasses.replace(src.info, extra={"scanner": "Discovery MI"})
+    src.info = dataclasses.replace(src.info, scanner="Discovery MI")
     pane.show_dataset(ProjDataset(src))
     lines = pane.summary.splitlines()
     info = src.info

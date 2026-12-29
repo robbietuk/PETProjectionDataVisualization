@@ -333,6 +333,32 @@ def test_the_command_line_says_that_there_is_no_display():
     assert done.returncode == 1 and "no display" in done.stderr and "Traceback" not in done.stderr, done.stderr
 
 
+APPLICATION_SCRIPT = """
+import os, sys
+from PySide6 import QtCore, QtGui
+from pet_projection_data_visualization.app import launch
+
+kind = sys.argv[1]
+app = getattr(QtCore, kind, None) or getattr(QtGui, kind)
+app = app([])
+try:
+    launch(demo=True)
+except RuntimeError as error:
+    assert f"has a {kind}." in str(error) and "QtWidgets.QApplication" in str(error), error
+    print("Python goes on", flush=True)
+os._exit(0)  # as in THREAD_SCRIPT
+"""
+
+
+@pytest.mark.parametrize("kind", ["QCoreApplication", "QGuiApplication"])
+def test_launch_in_a_program_whose_application_has_no_windows_does_not_end_python(tmp_path: Path, kind: str):
+    """Qt aborted Python at the first widget (#447), hence the process of its own."""
+    script = tmp_path / "script.py"
+    script.write_text(APPLICATION_SCRIPT, encoding="utf-8")
+    done = subprocess.run([sys.executable, str(script), kind], capture_output=True, text=True, timeout=120, check=False)
+    assert done.returncode == 0 and "Python goes on" in done.stdout, done.stderr
+
+
 def test_launch_frees_everything_after_playback(opened):
     """The play timer must not go on reading slices for a window that is gone."""
     ticks = []
@@ -709,6 +735,134 @@ def test_a_second_ctrl_c_while_the_window_closes_does_not_keep_it_open(monkeypat
     assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
 
 
+@pytest.fixture
+def two_viewers(gave_up):
+    """Opens two viewers from a running event loop, the second while the first waits. ``launch`` calls the function
+    given to it once both are shown, and returns how each viewer ended, the second first."""
+
+    def launch(then, nested: bool = True) -> list[tuple[str, str]]:
+        ended: list[tuple[str, str]] = []
+        outer = QtCore.QEventLoop()
+
+        def run(name: str) -> None:
+            try:
+                app_module.launch(small_demo())
+                ended.append((name, "closed"))
+            except KeyboardInterrupt:
+                ended.append((name, "interrupted"))
+
+        def first() -> None:
+            QtCore.QTimer.singleShot(0, second)
+            run("first")
+            outer.quit()
+
+        def second() -> None:
+            QtCore.QTimer.singleShot(0, then)
+            run("second")
+
+        if nested:
+            QtCore.QTimer.singleShot(0, first)
+            outer.exec()
+        else:
+            first()
+        assert not gave_up
+        return ended
+
+    return launch
+
+
+@pytest.mark.parametrize("nested", [True, False])
+def test_ctrl_c_closes_all_viewers_of_a_running_program(monkeypatch, pythons_ctrl_c, two_viewers, nested: bool):
+    """The second one stayed open, and kept the first launch from returning (#446)."""
+    saved, errors = [], []
+    monkeypatch.setattr(ViewerWindow, "save_settings", lambda _self: saved.append(True))
+    monkeypatch.setattr(app_module.sys, "excepthook", lambda *error: errors.append(error))
+    ended = two_viewers(lambda: signal.raise_signal(signal.SIGINT), nested)
+    assert ended == [("second", "interrupted"), ("first", "interrupted")] and not errors
+    assert len(saved) == 2  # both closed as by hand
+    assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
+
+
+def test_ctrl_c_still_closes_the_first_viewer_after_the_second(monkeypatch, pythons_ctrl_c, two_viewers):
+    shown: list[weakref.ref] = []
+    show = ViewerWindow.show
+    monkeypatch.setattr(ViewerWindow, "show", lambda self: (shown.append(weakref.ref(self)), show(self)))
+
+    def close_second() -> None:
+        second = shown[1]()
+        assert second is not None
+        second.close()
+        QtCore.QTimer.singleShot(50, lambda: signal.raise_signal(signal.SIGINT))
+
+    assert two_viewers(close_second) == [("second", "closed"), ("first", "interrupted")]
+
+
+def test_ctrl_c_while_a_second_viewer_is_being_made_closes_it_too(monkeypatch, pythons_ctrl_c, two_viewers):
+    real_build, built = app_module.build, []
+
+    def build(*args, **kwargs):
+        built.append(True)
+        if len(built) == 2:
+            signal.raise_signal(signal.SIGINT)
+        return real_build(*args, **kwargs)
+
+    monkeypatch.setattr(app_module, "build", build)
+    assert two_viewers(lambda: None) == [("second", "interrupted"), ("first", "interrupted")]
+
+
+@pytest.mark.parametrize("ends_by", ["hand", "ctrl_c"])
+def test_a_viewer_opened_after_ctrl_c_stays_until_the_next_one(monkeypatch, pythons_ctrl_c, two_viewers, ends_by: str):
+    """The program can open one while the first launch, whose window has closed, has not returned yet."""
+    third: list[object] = []
+    errors: list[object] = []
+    monkeypatch.setattr(app_module.sys, "excepthook", lambda *error: errors.append(error))
+    real_launch = app_module.launch
+
+    def end_third() -> None:
+        third.append(_shown_window().isVisible())
+        if ends_by == "hand":
+            _shown_window().close()
+        else:
+            signal.raise_signal(signal.SIGINT)
+
+    def launch(*args, **kwargs):
+        try:
+            return real_launch(*args, **kwargs)
+        except KeyboardInterrupt:
+            if not third:
+                third.append(None)
+                QtCore.QTimer.singleShot(300, end_third)
+                try:
+                    third.append(real_launch(small_demo()))
+                except KeyboardInterrupt:
+                    third.append("interrupted")
+            raise
+
+    monkeypatch.setattr(app_module, "launch", launch)
+    assert two_viewers(lambda: signal.raise_signal(signal.SIGINT)) == [
+        ("second", "interrupted"),
+        ("first", "interrupted"),
+    ]
+    assert third == [None, True, 0 if ends_by == "hand" else "interrupted"] and not errors
+
+
+@pytest.mark.parametrize("handler", [signal.SIG_IGN, "own"])
+def test_two_viewers_leave_the_callers_ctrl_c_handler_alone(two_viewers, handler):
+    wanted = _own_handler if handler == "own" else handler
+    before = signal.signal(signal.SIGINT, wanted)
+    during: list[object] = []
+
+    def close() -> None:
+        during.append(signal.getsignal(signal.SIGINT))
+        QtWidgets.QApplication.closeAllWindows()
+
+    try:
+        assert two_viewers(close) == [("second", "closed"), ("first", "closed")]
+        assert during == [wanted] and signal.getsignal(signal.SIGINT) == wanted
+    finally:
+        signal.signal(signal.SIGINT, before)
+
+
 def _own_handler(_signal: int, _frame: object) -> None:
     """What a program may do at Ctrl-C."""
 
@@ -785,3 +939,26 @@ def test_launch_with_a_folder_says_that_it_is_one(opened_paths, tmp_path: Path):
     app_module.launch(str(tmp_path))
     ((shown, error),) = opened_paths
     assert shown == "" and error is not None and "is a folder" in error and "STIR" not in error
+
+
+def test_the_save_dialog_starts_where_the_viewer_can_save(app: QtWidgets.QApplication, tmp_path, monkeypatch):
+    """Without a data file: in the working folder, or at home if that is ``/`` (#461)."""
+    vm, window = app_module.build()
+    try:
+        home = tmp_path / "home"
+        home.mkdir()
+        monkeypatch.setenv("HOME", str(home))
+        monkeypatch.setenv("USERPROFILE", str(home))
+        monkeypatch.chdir(tmp_path)
+        assert vm.picture_start() == "slice.png"
+        monkeypatch.chdir(tmp_path.anchor)
+        assert vm.picture_start() == str(home / "slice.png")
+
+        def gone():
+            raise FileNotFoundError
+
+        monkeypatch.setattr(Path, "cwd", gone)
+        assert vm.picture_start() == "slice.png"
+    finally:
+        window.close()
+        window.deleteLater()

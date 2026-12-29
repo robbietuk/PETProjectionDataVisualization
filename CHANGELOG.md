@@ -34,6 +34,10 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
   [docs/UPDATE_SPEED.md](docs/UPDATE_SPEED.md); `scripts/measure_update_time.py` measures it. Two things look very
   slightly different: the lit detectors in the 3D scanner view, and sharp peaks of the profile curves.
   A second round made a step another 6 to 7 % faster (10 to 12 % in CPU time), with nothing that looks different.
+- **Breaking:** for Python code that reads or replaces `info.extra` of a source, or calls `metadata()` of the
+  viewer's own STIR data: `extra` now holds only what the caller passed as `extra`.
+  What the viewer finds out itself is in fields of `info`: `scanner`, `timing_resolution`, `tof_mash_factor`,
+  `data_format`, `masked_bins` and `found.rounded_counts`. The viewer shows the same text as before.
 
 ### Fixed
 
@@ -45,6 +49,31 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 - Space did nothing while TOF was shown as Sum, Mean or Max. It now plays the fixed axis.
 - With frozen profiles on another slice, the caption of the line profile names both slices and the cross is an outline.
 - Tooltips no longer cover the summaries of the rail on the left, and long ones have several lines.
+- On Windows, a header that is followed by its binary data in the same file is no longer refused because of bytes in the
+  data that look like an environment variable (`${...}`).
+- A header that names a pipe or a device, such as `/dev/zero`, as its data file is refused with a message. It could freeze
+  the window, or open as if it were data.
+- Ctrl-C now closes all viewers that a running Qt program has opened with `launch()`, such as two files side by side,
+  and ends each of those calls with a `KeyboardInterrupt`. It closed only the first one, and none of the calls returned.
+- `launch()` in a program that has a `QCoreApplication` or `QGuiApplication` ended Python. It now raises a `RuntimeError`
+  that says to create a `QApplication` instead.
+- The message that a slice or the global range could not be read goes away, from the banner and the status line, once
+  the same thing works again.
+- *Save image* starts in the folder of the data file, and after that in the folder where the last image was saved, not
+  always in the folder that the viewer was started from.
+- In a narrow window, the picture no longer jumps up and down from slice to slice: the numbers under it stay in one row
+  or in two, whatever their size.
+- The Data panel shows the whole STIR path when it is opened, instead of cutting off its last lines.
+- The hint text in the path boxes is easier to read, in the dark and in the light look.
+- A colour level that is not a number, such as `12abc`, is no longer dropped without a word: the status line says what to
+  type.
+- Esc while you type a number puts the old number back and does nothing else. It used to release the frozen profiles, and
+  the half-typed number was used at the next click.
+- Holding Space, L, F or Esc acts once. It used to switch back and forth until the key was released.
+- 3D scanner view: a narrow bright or dark line of a viewgram no longer comes and goes while the scanner turns. When
+  the viewgram is drawn small, neighbouring bins are averaged instead of left out, so such a line is always there but
+  paler than in the image itself.
+- 3D scanner view: the "y" of the small axes in the corner is no longer cut off at the bottom.
 
 ## [2026.12.0] - 2026-12-29
 

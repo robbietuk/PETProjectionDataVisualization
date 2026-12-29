@@ -8,14 +8,16 @@ import os
 import re
 import zipfile
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
+from typing import Self
 
 import numpy as np
 import numpy.typing as npt
 
 from ..model.file_types import ARRAY_FILE_TYPES, NUMPY_ARCHIVE, NUMPY_ARRAY
 from ..model.geometry import ScannerGeometry
-from ..model.info import ProjDataInfo
+from ..model.info import DataFormat, FoundWhileReading, ProjDataInfo
 from .stored_array import StoredArray, StoredSegment
 
 
@@ -126,7 +128,6 @@ def _rounds_large_counts(original: npt.NDArray[np.generic], converted: npt.NDArr
     return False
 
 
-_ROUNDED = f"some counts above {_MAX_EXACT_COUNT:,}"
 _AXES = ("TOF bins", "views", "axial positions", "tangential positions")
 
 
@@ -137,6 +138,9 @@ class ArraySource:
     (non-TOF) or ``(tof, views, axial, tangential)``. All segments must agree on
     views, tangential positions and number of TOF bins. ``min_tof`` is the number of the first TOF bin.
     The masked values of a numpy masked array are shown as NaN.
+
+    ``extra`` holds (label, value) pairs for the information panel. The values of ``scanner`` and ``format`` are
+    also shown where the program names the scanner and the format.
 
     The arrays are copied, so changing them later does not change the data shown. ``copy=False`` saves that
     memory for arrays that are float32 already, and leaves a memory-mapped one on disk; they must then not be
@@ -188,11 +192,6 @@ class ArraySource:
                     f"segment {seg} has shape {a.shape}, inconsistent with segment {keys[0]} {ref.shape} "
                     "(TOF bins, views and tangential positions must match)"
                 )
-        extra = dict(extra or {})
-        if rounded:
-            extra["rounded"] = _ROUNDED
-        if masked:
-            extra["masked"] = f"{masked:,} {'bin' if masked == 1 else 'bins'}, shown as NaN"
         n_tof, n_view, _, n_tang = (int(n) for n in ref.shape)
         self.info = ProjDataInfo(
             name=name,
@@ -206,8 +205,10 @@ class ArraySource:
             axial_ranges={s: (0, self._data[s].shape[2] - 1) for s in keys},
             min_tof=min_tof,
             max_tof=min_tof + n_tof - 1,
-            extra=extra,
+            extra=dict(extra or {}),
             geometry=geometry,
+            masked_bins=masked,
+            found=FoundWhileReading(rounded_counts=rounded),
         )
         if keys != list(range(keys[0], keys[-1] + 1)):
             raise ValueError(f"segment numbers must be contiguous, got {keys}")
@@ -226,9 +227,9 @@ class ArraySource:
             return data[tof, views, axials]
         original = data.read(tof, views, axials)[np.newaxis]
         converted = _to_float32(original, segment, copy=False)
-        if "rounded" not in self.info.extra and _rounds_large_counts(original, converted):
+        if not self.info.found.rounded_counts and _rounds_large_counts(original, converted):
             # only known now; the information panel has it from the next slice shown
-            self.info.extra["rounded"] = _ROUNDED
+            self.info.found.rounded_counts = True
         part: npt.NDArray[np.float32] = converted[0]
         return part
 
@@ -301,6 +302,10 @@ class ArraySource:
         return cls(segments, name=name, extra=extra, min_tof=-(arr.shape[0] // 2), copy=copy)
 
     # ---- file loading -------------------------------------------------
+    def _stored_as(self, data_format: DataFormat) -> Self:
+        self.info = replace(self.info, data_format=data_format)
+        return self
+
     @classmethod
     def from_file(cls, path: str | os.PathLike[str]) -> ArraySource:
         """Load ``.npy`` (one segment, 3D or 4D) or ``.npz`` (keys ``segment_<n>``).
@@ -312,12 +317,11 @@ class ArraySource:
         if suffix in ARRAY_FILE_TYPES:
             _refuse_other_file(path, suffix)
         if suffix == NUMPY_ARRAY:
-            extra = {"format": f"numpy {suffix} (treated as segment 0)"}
             with path.open("rb") as file:
                 stored = StoredArray.find(file, path)
                 file.seek(0)
                 values = np.load(file) if stored is None else StoredSegment(stored)
-            return cls({0: values}, name=path.name, extra=extra, copy=False)
+            return cls({0: values}, name=path.name, copy=False)._stored_as(DataFormat.NUMPY_ARRAY)
         if suffix == NUMPY_ARCHIVE:
             with path.open("rb") as file, np.load(file) as z:
                 if "as_array" in z.files:
@@ -335,9 +339,8 @@ class ArraySource:
                         z["axial_counts"],
                         z["segment_numbers"] if "segment_numbers" in z.files else None,
                         name=path.name,
-                        extra={"format": f"numpy {suffix} (STIR ProjData.as_array layout)"},
                         copy=False,
-                    )
+                    )._stored_as(DataFormat.NUMPY_STIR_LAYOUT)
                 segs: dict[int, npt.NDArray[np.generic] | StoredSegment] = {}
                 key_of: dict[int, str] = {}
                 for key in z.files:
@@ -353,5 +356,5 @@ class ArraySource:
                     key_of[seg] = key
                     stored = StoredArray.find_in_archive(file, path, z.zip, f"{key}.npy")
                     segs[seg] = z[key] if stored is None else StoredSegment(stored)
-            return cls(segs, name=path.name, extra={"format": f"numpy {suffix}"}, copy=False)
+            return cls(segs, name=path.name, copy=False)._stored_as(DataFormat.NUMPY_SEGMENTS)
         raise ValueError(f"unsupported array file type: {path.suffix}")

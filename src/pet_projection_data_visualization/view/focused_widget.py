@@ -15,7 +15,7 @@ def uses_key(widget: QtWidgets.QWidget, key: QtCore.Qt.Key) -> bool:
     text_entry = (QtWidgets.QLineEdit, QtWidgets.QAbstractSpinBox, QtWidgets.QPlainTextEdit, QtWidgets.QTextEdit)
     if key == Key.Key_Space:  # opens a list, and presses a button: only Tab gives a button the focus
         return isinstance(widget, (*text_entry, QtWidgets.QComboBox, QtWidgets.QAbstractButton))
-    if key == BACK_KEY:  # closes the flyout or releases the profiles, wherever the focus is
+    if key == BACK_KEY:  # has its own order of what it does, wherever the focus is
         return False
     if key in (Key.Key_L, Key.Key_F):  # a letter: typed into text fields, type-ahead in combo boxes
         return isinstance(widget, (QtWidgets.QComboBox, *text_entry))

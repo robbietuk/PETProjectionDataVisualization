@@ -7,13 +7,17 @@ import pytest
 from fakes import non_tof_source, small_demo
 from pet_projection_data_visualization.model import (
     FILE_TYPES,
+    DataFormat,
+    ProjDataInfo,
     ProjDataset,
     Selection,
     SliceMode,
     TofMode,
     compute_stats,
 )
+from pet_projection_data_visualization.sources import ArraySource
 from pet_projection_data_visualization.viewmodel import formatting
+from pet_projection_data_visualization.viewmodel.pane_viewmodel import ProjectionPaneViewModel
 
 
 def test_the_texts_about_opening_a_file():
@@ -45,20 +49,96 @@ def test_describe_dataset_tof():
         assert expected in text
 
 
-def test_describe_dataset_non_tof_and_extra_fields():
+def test_describe_dataset_non_tof():
     info = non_tof_source().info
     text = formatting.describe_dataset(info)
     assert "(non-TOF)" in text
     assert "format" not in text  # ArraySource without extra
-    from pet_projection_data_visualization.model import ProjDataInfo
 
-    with_extra = ProjDataInfo("n", 0, 0, 0, 1, 0, 1, {0: (0, 0)}, extra={"scanner": "Biograph"})
-    assert "scanner: Biograph" in formatting.describe_dataset(with_extra)
+
+def _details(info: ProjDataInfo) -> list[str]:
+    """The lines of the information panel between the source and the sizes."""
+    lines = formatting.describe_dataset(info).splitlines()
+    return lines[1 : next(n for n, line in enumerate(lines) if line.startswith("Segments:"))]
+
+
+@pytest.mark.parametrize(
+    ("data_format", "expected"),
+    [
+        (None, []),
+        (DataFormat.NUMPY_ARRAY, ["format: numpy .npy (treated as segment 0)"]),
+        (DataFormat.NUMPY_SEGMENTS, ["format: numpy .npz"]),
+        (DataFormat.NUMPY_STIR_LAYOUT, ["format: numpy .npz (STIR ProjData.as_array layout)"]),
+        (DataFormat.DEMO, ["format: synthetic", "note: 3 hot spots, Gaussian TOF kernel"]),
+    ],
+)
+def test_the_format_is_shown_in_words(data_format, expected):
+    info = replace(non_tof_source().info, data_format=data_format)
+    assert _details(info) == expected
+    said = formatting.describe_format(info)
+    assert said == (expected[0].removeprefix("format: ") if expected else "in-memory data")
+
+
+def test_what_stir_says_about_the_scanner_is_shown():
+    info = replace(small_demo().info, data_format=None, scanner="mMR", timing_resolution=550.0)
+    assert _details(replace(info, tof_mash_factor=11)) == _details(info)  # a source that does not ask for the line
+    assert _details(info) == ["scanner: mMR", "timing resolution (ps): 550.0"]
+    tof, non_tof = (replace(info, tof_mash_factor=n, tof_mash_factor_known=True) for n in (11, 0))
+    assert _details(tof) == [*_details(info), "TOF mashing factor: 11"]
+    assert _details(non_tof) == [*_details(info), "TOF mashing factor: 0"]
+
+
+@pytest.mark.parametrize(("bins", "expected"), [(1, "1 bin"), (2400, "2,400 bins")])
+def test_changed_values_are_listed_after_what_the_caller_says(bins, expected):
+    info = replace(non_tof_source().info, extra={"tracer": "FDG"}, masked_bins=bins)
+    info.found.rounded_counts = True
+    assert _details(info) == [
+        "tracer: FDG",
+        "rounded: some counts above 16,777,216",
+        f"masked: {expected}, shown as NaN",
+    ]
+
+
+def test_a_caller_can_name_the_scanner_and_the_format_in_extra():
+    extra = {"note": "test 3", "format": "list mode", "scanner": "Biograph"}
+    info = ArraySource({0: np.zeros((2, 3, 4))}, extra=extra).info
+    assert _details(info) == ["note: test 3", "format: list mode", "scanner: Biograph"]
+    assert formatting.describe_format(info, "scan.npy") == "list mode"
+    assert formatting.dataset_summary(info).startswith("Scanner: Biograph\n")
+
+
+def test_a_label_of_the_caller_that_the_viewer_uses_too_is_shown_once():
+    data = np.ma.masked_equal([[[1, 2**24 + 1]]], 1)
+    info = ArraySource({0: data}, extra={"rounded": "no", "tracer": "FDG", "masked": "no"}).info
+    assert _details(info) == [
+        "rounded: some counts above 16,777,216",
+        "tracer: FDG",
+        "masked: 1 bin, shown as NaN",
+    ]
+
+
+class _Renamed:
+    """A source of a caller around another one, with its own copy of what that says about the data."""
+
+    def __init__(self, inner: ArraySource) -> None:
+        self.info = replace(inner.info, name="mine")
+        self.get_segment, self.get_sinogram = inner.get_segment, inner.get_sinogram
+
+
+@pytest.mark.parametrize("wrap", [lambda source: source, _Renamed], ids=["file", "wrapped"])
+def test_rounded_counts_are_shown_with_the_slice_that_has_them(tmp_path, wrap):
+    """They are found when the slice is read, long after the file was opened."""
+    counts = np.zeros((2, 3, 4), np.int64)
+    counts[:, 2] = 2**24 + 1
+    np.save(tmp_path / "a.npy", counts)
+    pane = ProjectionPaneViewModel()
+    pane.show_dataset(ProjDataset(wrap(ArraySource.from_file(tmp_path / "a.npy"))))
+    assert "rounded:" not in pane.info_text
+    pane.set_value("axial", 2)
+    assert "rounded: some counts above 16,777,216\n" in pane.info_text
 
 
 def test_describe_dataset_gives_the_size_in_megabytes():
-    from pet_projection_data_visualization.model import ProjDataInfo
-
     info = ProjDataInfo("n", 0, 0, 0, 99, -50, 49, {0: (0, 24)}, min_tof=0, max_tof=9)  # 2.5 million bins of 4 bytes
     assert "Total bins:  2,500,000  (~10.0 MB as float32)" in formatting.describe_dataset(info)
 
