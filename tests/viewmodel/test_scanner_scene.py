@@ -10,6 +10,7 @@ import pytest
 
 from helpers import need
 from pet_projection_data_visualization.model import Selection, SliceMode, TofMode
+from pet_projection_data_visualization.viewmodel import scanner_scene
 from pet_projection_data_visualization.viewmodel.scanner_boxes import build_boxes
 from pet_projection_data_visualization.viewmodel.scanner_scene import RING_REACH, Role, build_scene
 from scanner_geometries import geometry, total_body
@@ -292,3 +293,70 @@ def test_a_tangential_slice_or_lor_outside_the_ring_is_empty():
     g = geometry(s=BEYOND)
     scene = scene_of(g, select(SliceMode.TANGENTIAL, tangential=-15), {**LOR, "tangential": 15})
     assert not scene.lines and not scene.lit.any()
+
+
+@pytest.mark.parametrize("mode", list(SliceMode))
+def test_the_lit_boxes_kept_for_one_scanner_are_not_used_for_another(mode, monkeypatch):
+    """The sectors at the ends of the LORs are kept from one slice to the next (docs/UPDATE_SPEED.md)."""
+    scanners = [(g, build_boxes(g)) for g in (geometry(), geometry(views=4, phi0=3.5 * np.pi / 32))]
+    selections = [select(mode, 0, view=0, axial=axial) for axial in (1, 2)]
+    worked_out = 0
+    sector_of = type(scanners[0][1]).sector_of
+
+    def counted(boxes, angles):
+        nonlocal worked_out
+        worked_out += 1
+        return sector_of(boxes, angles)
+
+    def lit():
+        return [build_scene(g, boxes, sel, None).lit.copy() for g, boxes in scanners for sel in selections]
+
+    def forget():
+        monkeypatch.setattr(scanner_scene._SectorsKept, "key", None)
+        monkeypatch.setattr(scanner_scene._SectorsKept, "sectors", None)
+
+    expected = []
+    for g, boxes in scanners:  # each answer worked out with nothing kept
+        for sel in selections:
+            forget()
+            expected.append(build_scene(g, boxes, sel, None).lit.copy())
+    forget()
+    for _ in range(2):  # the second time with the other scanner's answer kept
+        for got, wanted in zip(lit(), expected, strict=True):
+            np.testing.assert_array_equal(got, wanted)
+    monkeypatch.setattr(type(scanners[0][1]), "sector_of", counted)
+    g, boxes = scanners[0]
+    build_scene(g, boxes, selections[0], None)
+    before = worked_out
+    build_scene(g, boxes, selections[1 if mode is SliceMode.SINOGRAM else 0], None)
+    assert worked_out == before  # the same views and positions: kept
+
+
+def test_the_lit_boxes_kept_for_one_view_are_not_used_for_another(monkeypatch):
+    """A viewgram step asks with the same scanner and other angles."""
+    g = geometry()
+    boxes = build_boxes(g)
+    views = [select(SliceMode.VIEWGRAM, 0, view=view) for view in (0, 3, 0, 5)]
+    expected = []
+    for sel in views:
+        monkeypatch.setattr(scanner_scene._SectorsKept, "key", None)
+        monkeypatch.setattr(scanner_scene._SectorsKept, "sectors", None)
+        expected.append(build_scene(g, boxes, sel, None).lit.copy())
+    assert not np.array_equal(expected[0], expected[1])
+    for sel, wanted in zip(views, expected, strict=True):  # each with the answer of the one before kept
+        np.testing.assert_array_equal(build_scene(g, boxes, sel, None).lit, wanted)
+
+
+def test_the_lit_boxes_kept_for_some_positions_are_not_used_for_others(monkeypatch):
+    """A tangential step asks with the same scanner and views, and another position."""
+    g = geometry(crystals=(1, 2))  # a box per detector: with wider ones every position lights them all
+    boxes = build_boxes(g)
+    slices = [select(SliceMode.TANGENTIAL, 0, tangential=tangential) for tangential in (-6, -3, -6, 0)]
+    expected = []
+    for sel in slices:
+        monkeypatch.setattr(scanner_scene._SectorsKept, "key", None)
+        monkeypatch.setattr(scanner_scene._SectorsKept, "sectors", None)
+        expected.append(build_scene(g, boxes, sel, None).lit.copy())
+    assert not np.array_equal(expected[0], expected[1])
+    for sel, wanted in zip(slices, expected, strict=True):
+        np.testing.assert_array_equal(build_scene(g, boxes, sel, None).lit, wanted)
