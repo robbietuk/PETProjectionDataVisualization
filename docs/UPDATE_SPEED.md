@@ -1,8 +1,9 @@
 # How fast the window shows another slice
 
-A research log for [#494](https://github.com/robbietuk/PETProjectionDataVisualization/issues/494): what was tried
-to make a step through the slices faster, what each change did, and why. Every attempt is here, also those that
-did nothing.
+A research log for [#494](https://github.com/robbietuk/PETProjectionDataVisualization/issues/494) and
+[#547](https://github.com/robbietuk/PETProjectionDataVisualization/issues/547): what was tried to make a step
+through the slices faster, what each change did, and why. Every attempt is here, also those that did nothing.
+The first round is first; "Second round: how a game would do it" follows it.
 
 ## The result
 
@@ -207,6 +208,158 @@ The next real gain is probably not a faster step but fewer of them: while a slid
 draw the image at once and the profiles, the statistics and the 3D view only for the step the user stops on.
 That changes what the user sees during fast scrolling, so it is a decision, not an optimisation.
 
+## Second round: how a game would do it
+
+For [#547](https://github.com/robbietuk/PETProjectionDataVisualization/issues/547). The goal was another 2x,
+with everything still updating together on every step. **It reached 1.07x in wall-clock time (1.11x in CPU time),
+not 2x.** The small fixes are used up; the last section says what 2x takes.
+
+| Size | Before (ms) | After (ms) | Faster | CPU before | CPU after | Faster |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `clinical` | 15.3 | 14.2 | 1.07x | 13.9 | 12.6 | 1.10x |
+| `tof` | 15.7 | 14.8 | 1.06x | 14.5 | 13.0 | 1.12x |
+
+"Before" is the first round as merged, measured again on the day (the machine was faster than when the table at
+the top was made). A step without the mouse on the image now takes about 10 ms, one with the profiles following
+18 to 21 ms. A game's frame at 60 pictures per second has 16.7 ms.
+
+### How this round was measured
+
+The wall-clock number of the first round drifted by up to 25 % over an afternoon on this machine, more than any
+change of this round. So each change was also judged by:
+
+- **CPU time** (`time.thread_time`) per step, the mean of the faster half of 150 steps, per way of stepping;
+- **side by side**: the version before and the version after run in turn, three times each, and the best run of
+  each counts. The same code against itself gave 14.11 and 14.18 ms;
+- **a timer on the part** for changes under 3 %, which the whole step cannot show.
+
+### What a game does, and what that means here
+
+| A game | Here |
+| --- | --- |
+| Updates all state, then draws once per frame | Three pyqtgraph scenes each repaint the window by themselves. Measured: 0.3 ms per extra pass, and the image area is painted a second time in part (0.9 ms) in 7 of 10 steps with the mouse on it. Qt has no public way to join the passes |
+| Keeps what has not changed as a picture and only copies it | Done in the first round for the unlit detector boxes. Tried for the axes in this round (attempt 14) |
+| Does no layout and creates no objects per frame | Qt lays out every layout from a label up to the window when the label gets another text. Attempts 17 to 19 |
+| Draws straight from the numbers, in one function | pyqtgraph keeps an item per curve, axis, label and region, each with its own Python paint call, bounds and range logic. This is the largest cost that is left: see the trial at the end |
+| Moves loading off the main thread | Reading is not in this number at all (the data is in memory). See "Threads" |
+
+### Is it Qt, or is it Python?
+
+Both, and no single part. A sinogram step under the profiler, without and with the mouse on the image:
+
+| Where | Share |
+| --- | ---: |
+| Qt's own code (C++): filling, images, lines, text, the scenes | 43 to 48 % |
+| pyqtgraph's Python code | 19 to 25 % |
+| The viewer's own Python code (view and view model) | 15 to 18 % |
+| numpy | 9 to 10 % |
+| Other Python | 6 to 7 % |
+
+### The attempts of this round
+
+Times are CPU ms per step at the `tof` size unless a part is named.
+
+#### 12. Work out the camera's directions once, and project a scanner picture's shapes together: kept, 14.66 to 14.35
+
+The 3D view's camera worked out its three directions (two cross products and a norm) for every group of shapes
+it projected, five times per picture. They are now kept per pair of angles, and all shapes of a picture are
+projected in one call. A small gain, at the edge of what the whole step can show.
+
+#### 13. Leave out a card's shadow when the card hides all of what is painted: kept, 0.7 ms per step
+
+A text that changes on a card (a statistic, a chip, a number box) is see-through, so Qt asks the widget under
+the card to paint that spot, and that widget painted the shadows of all its cards there: nine stretched images
+each, 3.4 times per step, 0.77 ms, for pixels that the card covers. A shadow is now left out when the painted
+area lies on its card, away from the rounded corners. The first round's attempt 7 skipped the shadows in the
+wrong way (by region) and was reverted; this one asks only whether the card covers the area.
+
+#### 14. Keep the axes as pictures between paints: no gain, reverted
+
+Qt can keep a scene item as a picture (`DeviceCoordinateCache`). On a window that does not change, the image
+area's repaint went from 2.2 to 1.3 ms with all its still parts kept. In real steps it gave nothing (15.01 to
+15.05): the axes that cost the time are the ones that change with every step, and for those the picture is made
+and then copied, which is more work. It also moved the smoothing of the tick labels by a fraction of a pixel.
+
+#### 15. Work out a slice's statistics without looking for values that are not numbers first: kept, 0.75 to 0.25-0.42 ms for the statistics
+
+The statistics looked for NaN and infinity first and copied the finite values, on every slice. If the sum of a
+slice is finite, none of its values can be NaN or infinite, so the search now runs only when the sum is not
+finite. The sum is used again for the mean and the standard deviation, in the same order of operations as numpy,
+so every number is the same to the last digit (600 random slices compared, with and without NaN, infinity,
+overflow and slices that are not in one piece). The whole step cannot show it (1.04x at `tof`, 0.98x at
+`clinical`, both within the noise); the function alone does. The first round's attempt 10 tried less and was
+measured on the whole step only.
+
+#### 16. Hide the mark of a frozen LOR while there is none: kept, 0.27 ms per paint of the image area
+
+The mark is a pyqtgraph scatter item. With no point it still took part in every paint of the image area: 0.27 ms
+to draw nothing. It is now hidden while nothing is frozen.
+
+#### 17. Leave a slider row's texts and range alone when they have not changed: kept, about 0.3 ms per step
+
+Each step set the label, three tooltips, four accessible names and the range of all three slider rows again: 22
+tooltip calls per step, and Qt laid the toolbar out again for each range it was given, even the same one. A row
+now takes them only when its name or range changes.
+
+#### 18. A stop for the layout around texts that change: no gain, reverted
+
+A label that gets another text has Qt work out its layout again, then the layout around that, up to the window:
+about ten layouts, 1.3 times per step. A box without a layout between the label and its surroundings stops
+that; it passes on only a size hint that changed. Built for the statistics tiles and the title, and the chip row
+told its layout only of changed sizes. Looked the same pixel for pixel, and gave nothing (13.13 to 13.55, within
+the noise): the box's own Python code costs what it saves, and the window was still laid out on every step,
+because the chips really do change size (see 19).
+
+#### 19. Digits of equal width on the chips and tiles: no measurable gain, not kept
+
+"axial 41" is narrower than "axial 48" in the Inter font, so a chip changes its width by 1 to 3 pixels on every
+step and the header is laid out again. With the font's equal-width digits (`tnum`) the window was laid out 0.5
+times per step instead of 1.35. The time did not change measurably (13.13 to 13.04). It would stop the chips
+from twitching while you scroll, which is a question of looks, not of speed.
+
+#### 20. Axes that stay on round numbers: 4 % in a trial, not adopted
+
+pyqtgraph works the ticks of an axis out again when its range changes: 0.9 ms each, 2.1 times per step with the
+mouse on the image (11 % of such a step). With automatic ranges rounded outwards to round numbers, the ticks
+were worked out 1.5 times per step and the step took 15.0 instead of 15.7 ms. Not adopted: every plot would
+look different (the curve no longer fills its plot), for 4 %.
+
+#### 21. One repaint pass per step: not possible from outside Qt
+
+See the table above. The scenes send the window's repaint themselves, one after the other.
+
+### Threads, reading in the background, free-threaded Python
+
+- **Free-threaded Python cannot run the viewer today.** PySide6 6.12 only has wheels for the ordinary build
+  (`abi3`); `pip` finds nothing to install on Python 3.14t. It would not help a step either: a step is one chain
+  on the one thread that may touch Qt's widgets.
+- **Threads in ordinary Python** can run the number work of a step side by side, because numpy lets go of the
+  interpreter lock: statistics, histogram, profile and colours took 2.1 ms in a row and 1.4 ms on three threads.
+  That is 0.7 ms of a 13 ms step at best, before the cost of handing the results back in the right order. Not
+  done.
+- **Reading in the background** does not change this number, which has no reading in it. It would remove a
+  different wait: the first step to another slice of a segment reads the whole segment (0.6 to 1.2 s for a
+  large file, measured for #108). That is worth its own issue.
+
+### What 2x takes: draw the plots ourselves
+
+A trial outside the viewer: the same 357-point curve with axes and tick labels, a new curve every frame, 254 x
+180 pixels.
+
+| Drawn by | ms per frame |
+| --- | ---: |
+| pyqtgraph `PlotWidget` (auto-range, axis items, curve item) | 4.1 |
+| One paint event that draws axis lines, ticks, labels and the curve straight from the numbers | 1.8 |
+
+In the viewer that is two profile plots and the colour bar (3 ms per step, the largest single part). Replacing
+them would take a step with the mouse on the image from about 17 to about 11 ms and one without from about 8.5 to
+about 6 ms: about 1.5x, and with it the second round would stand near 1.7x. It costs what pyqtgraph gives those
+plots for free: zoom and pan with the mouse, the right-click menu with its export, the draggable region of the
+colour bar. Those would have to be built again or given up, so it is a decision.
+
+Beyond that the time is Qt's software painter itself. The step after would be to paint with the graphics card
+(an OpenGL viewport), which could not be measured here: this machine has none.
+
 ## Things learned about Qt and pyqtgraph
 
 - `QGraphicsScene` repaints its views from a queued call, and that call also sends the window's pending repaint
@@ -218,3 +371,8 @@ That changes what the user sees during fast scrolling, so it is a decision, not 
   next pass.
 - Antialiased strokes wider than one pixel are the slow path of Qt's software painter; thin lines, and separate
   segments, are not.
+- A label that gets another text has every layout around it worked out again, up to the window, even when the new
+  text is as large as the old one. A widget with a fixed size, or one whose parent has no layout, stops that.
+- An empty pyqtgraph item is not free: it is asked to paint as long as it is visible.
+- The whole step drifts more over an hour than a small change gains. CPU time, runs side by side, and a timer on
+  the part are the three ways around that.

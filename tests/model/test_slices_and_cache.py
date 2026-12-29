@@ -44,7 +44,9 @@ def test_compute_stats_are_numpys_own_to_the_last_digit_with_and_without_values_
     rng = np.random.default_rng(7)
     for case in range(200):
         scale = 10.0 ** rng.integers(-5, 8)
-        data = rng.normal(0, scale, (rng.integers(1, 40), rng.integers(1, 40))).astype(rng.choice([np.float32, np.float64]))
+        data = rng.normal(0, scale, (rng.integers(1, 40), rng.integers(1, 40))).astype(
+            (np.float32, np.float64)[case % 2]
+        )
         if case % 4 == 0:
             data[rng.integers(data.shape[0]), rng.integers(data.shape[1])] = rng.choice([np.nan, np.inf, -np.inf])
         if case % 5 == 0:

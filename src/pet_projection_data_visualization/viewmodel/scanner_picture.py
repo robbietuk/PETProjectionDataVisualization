@@ -73,9 +73,7 @@ def _flat(points: Points) -> Polygon:
     return [(x, y) for x, y in points[..., :2].tolist()]
 
 
-def _flat_all(
-    groups: list[list[Points]], camera: Camera, size: tuple[int, int], extent: float
-) -> list[list[Polygon]]:
+def _flat_all(groups: list[list[Points]], camera: Camera, size: tuple[int, int], extent: float) -> list[list[Polygon]]:
     """Each array of points on the screen, in the same groups. All are projected together: a tangential slice has
     dozens of lines, and most of the time went into numpy calls."""
     shapes = [points for group in groups for points in group]

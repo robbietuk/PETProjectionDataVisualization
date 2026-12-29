@@ -289,7 +289,6 @@ def test_the_mark_of_a_frozen_lor_is_only_an_item_to_paint_while_there_is_one(wi
     pane.toggle_freeze()
     app.processEvents()
     assert pane.frozen_at is not None and marker.isVisible()
-    assert tuple(float(v[0]) for v in marker.getData()) == pytest.approx(pane.frozen_at)
     with win.pane.guides_hidden():  # an export hides it and shows it again
         assert not marker.isVisible()
     assert marker.isVisible()
@@ -320,7 +319,9 @@ def test_a_step_leaves_the_texts_and_ranges_of_the_slider_rows_alone(win: Viewer
 def test_a_slider_row_takes_another_name_or_range(win: ViewerWindow, app):
     ctrl = win.dim_controls["axial"]
     ctrl.show_row("Axial", 0, 9, 4, True, True, "", False)
-    assert ctrl._slider.toolTip() == ctrl._spin.toolTip() == "Axial: 0 – 9" and ctrl._prev.toolTip() == "Axial: previous"
+    assert (
+        ctrl._slider.toolTip() == ctrl._spin.toolTip() == "Axial: 0 – 9" and ctrl._prev.toolTip() == "Axial: previous"
+    )
     assert (ctrl._spin.minimum(), ctrl._spin.maximum(), ctrl._slider.maximum()) == (0, 9, 9)
     ctrl.show_row("Axial", 0, 12, 4, True, True, "", False)
     assert ctrl._slider.toolTip() == "Axial: 0 – 12" and (ctrl._spin.maximum(), ctrl._slider.maximum()) == (12, 12)

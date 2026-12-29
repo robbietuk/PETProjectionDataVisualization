@@ -248,11 +248,13 @@ def test_a_deleted_window_gets_no_delayed_calls(app: QtWidgets.QApplication, mon
     assert calls == []
 
 
-def test_a_shadow_is_left_out_only_where_its_surface_hides_all_that_is_painted(app: QtWidgets.QApplication, monkeypatch):
+def test_a_shadow_is_left_out_only_where_its_surface_hides_all_that_is_painted(
+    app: QtWidgets.QApplication, monkeypatch
+):
     """A text that changes on a card asks its host to paint under the card, many times a second: the shadow
     there cannot be seen, so it is not drawn (docs/UPDATE_SPEED.md). Anything that reaches the card's rounded
     corners or its edge still gets the shadow."""
-    host, card = _card_on_white(app)  # the card is at 60, 40 and 180 x 100
+    host, _card = _card_on_white(app)  # the card is at 60, 40 and 180 x 100
     drawn: list[QtCore.QRect] = []
     monkeypatch.setattr(host.shadows, "_paint_one", lambda painter, place, *rest: drawn.append(place))
     r = CARD.radius
