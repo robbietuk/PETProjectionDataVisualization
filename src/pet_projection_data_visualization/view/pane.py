@@ -212,6 +212,9 @@ class ProjectionDataPane(QtWidgets.QWidget):
         col.setSpacing(8)
         self.glw = ImageArea()
         self.glw.setFocusPolicy(QtCore.Qt.FocusPolicy.ClickFocus)  # no keys of its own, so Tab skips it
+        # Repaint all of it for every change. Qt otherwise repaints only where an item was last painted, and takes the
+        # new place of a moved line for that when the readout over the image repaints first: the old line then stays
+        self.glw.setViewportUpdateMode(QtWidgets.QGraphicsView.ViewportUpdateMode.FullViewportUpdate)
         self.plot = self.glw.addPlot(row=0, col=0)
         self.plot.setAspectLocked(False)
         let_title_shrink(self.plot)
@@ -876,10 +879,12 @@ class ProjectionDataPane(QtWidgets.QWidget):
             curve.setData(list(x), list(y))
 
     def _style_freeze_marker(self) -> None:
-        """The cross is filled on the slice of the frozen LOR, and only an outline on another one."""
-        p, elsewhere = self.palette_tokens, self.vm.frozen_elsewhere
-        self.freeze_marker.setBrush(pg.mkBrush(None if elsewhere else p.marker))
-        self.freeze_marker.setPen(pg.mkPen(p.marker if elsewhere else p.halo, width=2))
+        """The cross is filled on the slice of the frozen LOR, and only an outline on another one (around the halo's
+        colour, or it would be hard to see on a dark image in the light theme)."""
+        p = self.palette_tokens
+        fill, edge = (p.halo, p.marker) if self.vm.frozen_elsewhere else (p.marker, p.halo)
+        self.freeze_marker.setBrush(pg.mkBrush(fill))
+        self.freeze_marker.setPen(pg.mkPen(edge, width=2))
 
     def _paint_frozen(self) -> None:
         at = self.vm.frozen_at

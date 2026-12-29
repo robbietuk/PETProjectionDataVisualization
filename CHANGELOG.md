@@ -16,6 +16,8 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 ### Fixed
 
 - Scrolling the plots in a low window squashed the plot that came under the mouse, and it stayed squashed.
+- The line that marks the profile on the image no longer stays behind when the mouse moves to another row or column.
+  The free line and the mark of a frozen LOR could leave traces in the same way.
 - After Enter in a number box the arrow keys and Space did nothing on the slice.
 - A slice number above the last one, such as 99, lost a digit or was ignored. It now goes to the last one.
 - Space did nothing while TOF was shown as Sum, Mean or Max. It now plays the fixed axis.

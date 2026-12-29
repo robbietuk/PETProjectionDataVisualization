@@ -18,7 +18,7 @@ from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 from fakes import small_demo
 from helpers import as_is
 from pet_projection_data_visualization.view.label_text import HINT_WIDTH, hint
-from pet_projection_data_visualization.view.theme import LIGHT
+from pet_projection_data_visualization.view.theme import DARK, LIGHT
 from pet_projection_data_visualization.view.window import ViewerWindow
 from pet_projection_data_visualization.viewmodel import LevelMode, TofDisplay, ViewerViewModel
 
@@ -74,9 +74,9 @@ def _scroll_to(win: ViewerWindow, plot: QtWidgets.QWidget) -> QtWidgets.QScrollB
     return bar
 
 
-@pytest.mark.parametrize("name", ["tof_plot", "line_plot"])
-def test_the_wheel_over_a_profile_plot_scrolls_the_column(win: ViewerWindow, name: str):
-    plot = getattr(win.pane, name)
+@pytest.mark.parametrize("tof", [True, False])
+def test_the_wheel_over_a_profile_plot_scrolls_the_column(win: ViewerWindow, tof: bool):
+    plot = win.pane.tof_plot if tof else win.pane.line_plot
     box, bar = plot.getPlotItem().vb, _scroll_to(win, plot)
     start = bar.value()
     before = _ranges(box)
@@ -86,9 +86,9 @@ def test_the_wheel_over_a_profile_plot_scrolls_the_column(win: ViewerWindow, nam
     assert any(box.autoRangeEnabled())  # the next profile is fitted too
 
 
-@pytest.mark.parametrize("name", ["tof_plot", "line_plot"])
-def test_ctrl_and_the_wheel_zoom_a_profile_plot(win: ViewerWindow, name: str):
-    plot = getattr(win.pane, name)
+@pytest.mark.parametrize("tof", [True, False])
+def test_ctrl_and_the_wheel_zoom_a_profile_plot(win: ViewerWindow, tof: bool):
+    plot = win.pane.tof_plot if tof else win.pane.line_plot
     box, bar = plot.getPlotItem().vb, _scroll_to(win, plot)
     start = bar.value()
     before = _ranges(box)
@@ -154,21 +154,25 @@ def test_a_hint_keeps_its_own_lines_and_words():
 
 
 # ---- frozen profiles ----
-def test_the_cross_is_hollow_while_the_frozen_lor_is_in_another_slice(win: ViewerWindow, app: QtWidgets.QApplication):
+def test_the_cross_is_an_outline_while_the_frozen_lor_is_in_another_slice(
+    win: ViewerWindow, app: QtWidgets.QApplication
+):
     vm, marker = win.vm.pane, win.pane.freeze_marker
 
-    def filled() -> bool:
+    def colours() -> tuple[str, str]:
         app.processEvents()
         assert len(marker.points()) == 1
-        return marker.opts["brush"].style() != QtCore.Qt.BrushStyle.NoBrush
+        return marker.opts["brush"].color().name(), marker.opts["pen"].color().name()
 
+    win.pane.set_palette(LIGHT)
+    cross, outline = (LIGHT.marker.lower(), LIGHT.halo.lower()), (LIGHT.halo.lower(), LIGHT.marker.lower())
     vm.set_value("axial", 3)
     vm.click_at(-3.0, 4.0)
-    assert filled()
+    assert colours() == cross
     vm.set_value("axial", 4)
-    assert not filled()
-    win.pane.set_palette(LIGHT)  # a new theme keeps it hollow
-    assert not filled()
-    assert marker.opts["pen"].color().name() == LIGHT.marker
+    assert colours() == outline
+    win.pane.set_palette(DARK)  # a new theme keeps it
+    assert colours() == (DARK.halo.lower(), DARK.marker.lower())
+    win.pane.set_palette(LIGHT)
     vm.set_value("axial", 3)
-    assert filled()
+    assert colours() == cross
