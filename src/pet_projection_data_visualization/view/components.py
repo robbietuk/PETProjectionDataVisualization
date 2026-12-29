@@ -19,7 +19,6 @@ from typing import Generic, TypeVar
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from ..viewmodel.formatting import format_number, parse_number
 from ..viewmodel.options import ChoiceOptions
 from ._compat import override
 from .label_text import ZERO_WIDTH_SPACE, as_plain_text, breakable, hint
@@ -315,6 +314,15 @@ class SpinBox(QtWidgets.QSpinBox):
     def _typing_done(self) -> None:
         self.lineEdit().setModified(False)
 
+    def is_typing(self) -> bool:
+        return self.hasFocus() and self.lineEdit().isModified()
+
+    def cancel_typing(self) -> None:
+        """Put the value back in place of what was typed."""
+        self.setValue(self.value())  # the typed number is not the value yet, so this changes only the text
+        self._typing_done()
+        self.lineEdit().selectAll()  # the next key replaces the number
+
     def _digits(self, text: str) -> str:
         return text.removeprefix(self.prefix()).removesuffix(self.suffix()).strip()
 
@@ -333,7 +341,7 @@ class SpinBox(QtWidgets.QSpinBox):
     def show_value(self, lo: int, hi: int, value: int) -> None:
         """Set the range and the value, but leave a number that is being typed in the box."""
         line = self.lineEdit()
-        typing = self.hasFocus() and line.isModified()
+        typing = self.is_typing()
         if typing and (lo, hi, value) == (self.minimum(), self.maximum(), self.value()):
             return
         text, cursor = line.text(), line.cursorPosition()
@@ -851,46 +859,6 @@ class SidePanel(QtWidgets.QScrollArea):
     @override
     def sizeHint(self) -> QtCore.QSize:
         return QtCore.QSize(self.maximumWidth(), super().sizeHint().height())
-
-
-class NumberEdit(QtWidgets.QLineEdit):
-    """A floating-point field that accepts any magnitude, including scientific notation (``1e-8``).
-
-    A ``QDoubleSpinBox`` has a fixed number of decimals, so small values (normalisation factors,
-    scatter estimates) would display as zero. ``valueEdited(float)`` fires when the user commits a
-    valid number (Enter or focus-out); invalid text is put back to the last shown value.
-    ``set_value`` updates the text without firing ``valueEdited``; while the user types, the text stays, and
-    the new value is what invalid text is put back to.
-    """
-
-    valueEdited = QtCore.Signal(float)
-
-    def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
-        super().__init__(parent)
-        self._value_text = ""  # the last value set
-        self.editingFinished.connect(self._commit)
-
-    def set_value(self, value: float) -> None:
-        self._value_text = format_number(value)
-        if not (self.hasFocus() and self.isModified()):
-            self._show_value()
-
-    def _show_value(self) -> None:
-        self.setModified(False)
-        if self.text() == self._value_text:
-            return
-        silently(self, lambda: self.setText(self._value_text))
-        if self.hasFocus():
-            self.selectAll()  # the next key replaces the number, instead of adding to one that has just changed
-
-    def _commit(self) -> None:
-        text = self.text().strip()
-        value = parse_number(text)
-        if text == self._value_text or value is None:  # focus-out without an edit, or not a number
-            self._show_value()
-            return
-        self.setModified(False)  # typing is done: the answer to valueEdited is shown
-        self.valueEdited.emit(value)
 
 
 def section_label(title: str) -> QtWidgets.QLabel:

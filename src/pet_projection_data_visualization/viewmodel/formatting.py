@@ -334,6 +334,11 @@ def level_caption(name: str, log_display: bool) -> str:
     return f"{name}, {LOG_CHIP}" if log_display else name
 
 
+def level_not_a_number(name: str, text: str) -> str:
+    """Why the text typed as a level (``name`` is Max or Min) was not used."""
+    return f'Ignored {name} level "{text}": type a number, such as 1000, 2.5 or 1e-8'
+
+
 def level_too_large(lo: float, hi: float, largest: float, log_display: bool) -> str:
     """Why a level range was not used. ``largest`` is the highest level in the displayed scale."""
     if log_display:

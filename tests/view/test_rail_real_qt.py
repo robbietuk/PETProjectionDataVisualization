@@ -421,7 +421,8 @@ def test_settings_flyout_lists_the_keyboard_shortcuts(win: ViewerWindow):
         "Page Up / Page Down": "Next or previous segment",
         "L": "Lock or unlock the colour levels",
         "F": "Freeze the profiles at the cursor, or release them (like a click on the image)",
-        "Esc": "Close the open flyout; otherwise release frozen profiles; otherwise close the profile pop-out",
+        "Esc": "Give up a number being typed; otherwise close the open flyout; otherwise release frozen profiles; "
+        "otherwise close the profile pop-out",
         "Arrows, + / -, Home": "Rotate, zoom or reset the scanner view, once it is clicked",
     }
     assert win.rail.pages["settings"].isAncestorOf(win.shortcut_list)

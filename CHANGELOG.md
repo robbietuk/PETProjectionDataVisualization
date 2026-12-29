@@ -60,6 +60,11 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
   or in two, whatever their size.
 - The Data panel shows the whole STIR path when it is opened, instead of cutting off its last lines.
 - The hint text in the path boxes is easier to read, in the dark and in the light look.
+- A colour level that is not a number, such as `12abc`, is no longer dropped without a word: the status line says what to
+  type.
+- Esc while you type a number puts the old number back and does nothing else. It used to release the frozen profiles, and
+  the half-typed number was used at the next click.
+- Holding Space, L, F or Esc acts once. It used to switch back and forth until the key was released.
 
 ## [2026.12.0] - 2026-12-29
 

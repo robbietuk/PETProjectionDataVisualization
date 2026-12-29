@@ -17,7 +17,7 @@ logic, no data access, no formatting; colours come from the active ``Palette``.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from typing import NamedTuple, ParamSpec, TypeVar, cast
@@ -43,9 +43,10 @@ from ._compat import override
 from .application_filter import install_application_filter
 from .elevation import ShadowedWidget
 from .focused_widget import uses_key
-from .keys import BACK_KEY, LOCK_KEY, PLAY_KEY, key_name, keys_text
+from .keys import BACK_KEY, LOCK_KEY, PLAY_KEY, KeyRow, key_name, keys_text
 from .label_text import as_plain_text, breakable, hint
 from .load_message_dialog import LoadMessageDialog
+from .number_edit import NumberEdit
 from .pane import ProjectionDataPane
 from .rail import IconRail
 from .scanner_view import KEY_HELP as SCANNER_KEY_HELP
@@ -115,13 +116,6 @@ class _Waiting(NamedTuple):
     dim: str | None
     n: int
     is_value: bool = False
-
-
-class _KeyRow(NamedTuple):
-    """One line of the keyboard help: what its keys do, and what each of them runs."""
-
-    what: str
-    commands: Mapping[QtCore.Qt.Key, Callable[[], None]]
 
 
 class ViewerWindow(QtWidgets.QMainWindow):
@@ -484,30 +478,33 @@ class ViewerWindow(QtWidgets.QMainWindow):
         """A slot for a row's ``stepRequested(delta)``: ``command()(dim, delta)``."""
         return lambda n: self._run(command(), dim, n)
 
-    def _list_window_keys(self) -> tuple[_KeyRow, ...]:
+    def _list_window_keys(self) -> tuple[KeyRow, ...]:
         """The window-wide keys, in the order of the help. Both the shortcuts and the help are made from this."""
         Key = QtCore.Qt.Key
         pane = self.vm.pane
         return (
-            _KeyRow("Play or pause the axis played last", {PLAY_KEY: lambda: self._run(pane.toggle_play)}),
-            _KeyRow(
+            KeyRow("Play or pause the axis played last", {PLAY_KEY: lambda: self._run(pane.toggle_play)}),
+            KeyRow(
                 "Step the fixed axis (axial, view or tangential)",
                 {Key.Key_Left: lambda: self._step_later(None, -1), Key.Key_Right: lambda: self._step_later(None, +1)},
+                repeats=True,
             ),
-            _KeyRow(
+            KeyRow(
                 "Next or previous segment",
                 {
                     Key.Key_PageUp: lambda: self._step_later("segment", +1),
                     Key.Key_PageDown: lambda: self._step_later("segment", -1),
                 },
+                repeats=True,
             ),
-            _KeyRow("Lock or unlock the colour levels", {LOCK_KEY: lambda: self._run(pane.toggle_level_lock)}),
-            _KeyRow(
+            KeyRow("Lock or unlock the colour levels", {LOCK_KEY: lambda: self._run(pane.toggle_level_lock)}),
+            KeyRow(
                 "Freeze the profiles at the cursor, or release them (like a click on the image)",
                 {Key.Key_F: lambda: self._run(pane.toggle_freeze)},
             ),
-            _KeyRow(
-                "Close the open flyout; otherwise release frozen profiles; otherwise close the profile pop-out",
+            KeyRow(
+                "Give up a number being typed; otherwise close the open flyout; otherwise release frozen profiles; "
+                "otherwise close the profile pop-out",
                 {BACK_KEY: self._on_escape},
             ),
         )
@@ -519,10 +516,12 @@ class ViewerWindow(QtWidgets.QMainWindow):
         moves the segment, not the axial position."""
         self._shortcut_commands = {key: command for row in self._window_keys for key, command in row.commands.items()}
         self._shortcuts: dict[QtCore.Qt.Key, QtGui.QShortcut] = {}
-        for key in self._shortcut_commands:
-            sc = QtGui.QShortcut(QtGui.QKeySequence(key), self)
-            sc.activated.connect(lambda k=key: self._on_shortcut(k))
-            self._shortcuts[key] = sc
+        for row in self._window_keys:
+            for key in row.commands:
+                sc = QtGui.QShortcut(QtGui.QKeySequence(key), self)
+                sc.setAutoRepeat(row.repeats)
+                sc.activated.connect(lambda k=key: self._on_shortcut(k))
+                self._shortcuts[key] = sc
 
     def _step_later(self, dim: str | None, delta: int) -> None:
         """A press of a step key: step ``dim`` (None: the active dimension) by ``delta``, +1 or -1. The presses of
@@ -579,9 +578,13 @@ class ViewerWindow(QtWidgets.QMainWindow):
             self._run(self.vm.pane.step, waiting.dim, waiting.n)
 
     def _on_escape(self) -> None:
-        """Esc closes the open flyout (giving the focus back to its rail button); otherwise it releases
-        frozen profiles; otherwise it puts the popped-out profile plots away."""
-        if self.updates.close_panel():
+        """Esc puts the old number back while one is typed; otherwise it closes the update panel; otherwise the open
+        flyout (giving the focus back to its rail button); otherwise it releases frozen profiles; otherwise it puts
+        the popped-out profile plots away."""
+        focus = self.focusWidget()
+        if isinstance(focus, (NumberEdit, ui.SpinBox)) and focus.is_typing():
+            focus.cancel_typing()
+        elif self.updates.close_panel():
             pass  # that was all
         elif self.rail.open_flyout is not None:
             self.rail.open(None)
