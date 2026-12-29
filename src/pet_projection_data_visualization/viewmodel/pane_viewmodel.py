@@ -53,7 +53,7 @@ from .profiles import (
 )
 from .scanner_boxes import DetectorBoxes
 from .scanner_card import NO_CARD, SCANNER_TITLE, scanner_card, view_angle
-from .scanner_scene import ScannerScene, SectorCache, build_slice, with_lor
+from .scanner_scene import ScannerScene, build_slice, with_lor
 from .toolbar_axes import DIM_LABELS, DIM_NOUNS, AxisRow, play_blocker, toolbar_axes
 
 _log = logging.getLogger(__name__)
@@ -155,7 +155,6 @@ class ProjectionPaneViewModel(ObservableObject):
         self._free_line_axes: tuple[str, str] | None = None  # the image axes the free line was drawn on
         self._free_line_drawn: FreeLine | None = None  # the free line as drawn, before a smaller image cut it
         self._scanner_slice: tuple[Selection, ScannerScene] | None = None  # the slice's shapes, without an LOR
-        self._sector_cache = SectorCache()
         self._free_line_extent: tuple[int, int, int, int] | None = None  # the image extent it was fitted to
         self._last_play_axis: str | None = None  # the axis whose play button was pressed last
         self._wanted_axial: int | None = None  # the axial position to go back to after a shorter segment
@@ -878,7 +877,7 @@ class ProjectionPaneViewModel(ObservableObject):
         key = replace(sel, tof=0, tof_mode=TofMode.BIN)
         try:
             if self._scanner_slice is None or self._scanner_slice[0] != key:
-                self._scanner_slice = key, build_slice(geometry, boxes, sel, self._sector_cache)
+                self._scanner_slice = key, build_slice(geometry, boxes, sel)
             self.scanner_scene = with_lor(self._scanner_slice[1], geometry, sel, self._profile_lor)
         except Exception:  # noqa: BLE001 - as in _load_scanner; not an error banner for every slice
             _log.warning("%s: no 3D view", dataset.info.path or dataset.info.name, exc_info=True)

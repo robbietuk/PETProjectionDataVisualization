@@ -3,7 +3,7 @@
 
 The app cannot replace itself while it runs. So it starts another program that waits for its end:
 
-    Windows  the installer itself, with /UPDATE (packaging/windows/installer.nsi). It opens the new version
+    Windows  the installer itself, with /UPDATE (packaging/windows/installer.nsi). It opens the viewer again
     Linux    a shell that runs the installer (packaging/linux/install.sh) and opens the viewer again
     macOS    Apple's Installer, in which the user goes on
 """
