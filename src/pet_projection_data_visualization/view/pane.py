@@ -46,7 +46,9 @@ from .readout import DEFAULT_CORNER, near_for, readout_corner
 from .scanner_view import ScannerView
 from .styling import (
     HaloLineROI,
+    curve_pen,
     disable_gradient_menu,
+    draw_in_segments,
     fit_graphics_width,
     let_title_shrink,
     set_elided_title,
@@ -438,6 +440,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.tof_context = self._caption("")  # while TOF is collapsed: the plot is context
         self.tof_context.setVisible(False)
         self.tof_curve = self.tof_plot.plot([], [], antialias=True, symbol="o", symbolSize=7)
+        draw_in_segments(self.tof_curve)
         self.tof_marker_line = pg.InfiniteLine(angle=90, movable=False)
         self.tof_plot.addItem(self.tof_marker_line)
         self.tof_reference_line = pg.InfiniteLine(angle=0, movable=False)  # the Sum/Mean/Max the image shows
@@ -477,6 +480,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.line_plot.setMinimumHeight(150)
         self.line_curve = self.line_plot.plot([], [], antialias=True, connect="finite")
         self.line_curve.setZValue(5)  # above the per-TOF-bin curves
+        draw_in_segments(self.line_curve)
         self.overlay_curves: list[pg.PlotDataItem] = []
         self.line_dock.body.addWidget(self.line_plot, 1)
         return self.line_dock
@@ -493,14 +497,14 @@ class ProjectionDataPane(QtWidgets.QWidget):
         style_histogram(self.hist, p)
         style_plot(self.tof_plot.getPlotItem(), p)
         self.tof_plot.setBackground(p.surface)
-        self.tof_curve.setPen(pg.mkPen(p.curve, width=2))
+        self.tof_curve.setPen(curve_pen(p.curve))
         self.tof_curve.setSymbolBrush(p.curve)
         self.tof_curve.setSymbolPen(p.curve)
         self.tof_marker_line.setPen(pg.mkPen(p.marker, width=2))
         self.tof_reference_line.setPen(pg.mkPen(p.marker, width=2, style=QtCore.Qt.PenStyle.DashLine))
         style_plot(self.line_plot.getPlotItem(), p)
         self.line_plot.setBackground(p.surface)
-        self.line_curve.setPen(pg.mkPen(p.curve, width=2))
+        self.line_curve.setPen(curve_pen(p.curve))
         for curve in self.overlay_curves:
             curve.setPen(self._overlay_pen())
         self.scanner_view.set_palette(p)
