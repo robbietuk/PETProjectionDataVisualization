@@ -926,6 +926,9 @@ class ProjectionDataPane(QtWidgets.QWidget):
                     self.hist.setHistogramRange(*levels)
             else:
                 self.hist.autoHistogramRange()
+                # now, not when pyqtgraph gets to it in the middle of the next paint: the new range would ask for
+                # a second paint of the colour bar right after the first
+                self.hist.vb.prepareForPaint()
         finally:
             self._applying_levels = False
         self._painted_levels = levels
@@ -980,12 +983,13 @@ class ProjectionDataPane(QtWidgets.QWidget):
         if im is None:
             return
         self.img.setImage(np.ascontiguousarray(im.data), autoLevels=False)
-        self.img.setRect(QtCore.QRectF(im.x0, im.y0, im.width, im.height))
-        self.plot.setLabel("bottom", im.col_label)
-        self.plot.setLabel("left", im.row_label)
         self._paint_title()
-        fit_graphics_width(self.glw)  # the plot title or the axes may have changed
         key = (im.data.shape, im.row_label, im.col_label, im.x0, im.y0, im.width, im.height)
         if key != self._geometry_key:
+            # only then: each of these makes pyqtgraph lay out and draw the axes again, also for the values they have
             self._geometry_key = key
+            self.img.setRect(QtCore.QRectF(im.x0, im.y0, im.width, im.height))
+            self.plot.setLabel("bottom", im.col_label)
+            self.plot.setLabel("left", im.row_label)
+            fit_graphics_width(self.glw)  # the axes may have changed; the title sets no minimum width
             self.plot.setRange(xRange=(im.x0, im.x1), yRange=(im.y0, im.y1), padding=0)
