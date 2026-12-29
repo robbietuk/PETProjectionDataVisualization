@@ -42,6 +42,9 @@ class StirProjDataSource:
             geometry=geometry if isinstance(geometry, ScannerGeometry) else None,
             geometry_note=geometry if isinstance(geometry, GeometryNote) else GeometryNote.MISSING,
             warnings=handle.warnings,
+            scanner=lay.scanner,
+            timing_resolution=lay.timing_resolution,
+            tof_mash_factor_known=lay.tof_mash_factor_known,
         )
 
     def get_segment(self, segment: int, tof_bin: int) -> npt.NDArray[np.float32]:

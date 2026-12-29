@@ -33,6 +33,10 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
   18 ms instead of 30 ms for TOF data (1.7x). What was tried, and what each change gained, is in
   [docs/UPDATE_SPEED.md](docs/UPDATE_SPEED.md); `scripts/measure_update_time.py` measures it. Two things look very
   slightly different: the lit detectors in the 3D scanner view, and sharp peaks of the profile curves.
+- **Breaking:** for Python code that reads or replaces `info.extra` of a source, or calls `metadata()` of the
+  viewer's own STIR data: `extra` now holds only what the caller passed as `extra`.
+  What the viewer finds out itself is in fields of `info`: `scanner`, `timing_resolution`, `tof_mash_factor`,
+  `data_format`, `masked_bins` and `found.rounded_counts`. The viewer shows the same text as before.
 
 ### Fixed
 
