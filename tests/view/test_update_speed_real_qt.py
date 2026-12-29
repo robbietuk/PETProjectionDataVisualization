@@ -95,6 +95,20 @@ def test_a_plot_that_says_it_paints_all_of_itself_leaves_no_pixel_out(win: Viewe
     assert not (_painted_over_magenta(viewport) == MAGENTA).all(axis=2).any()
 
 
+def test_the_theme_does_not_take_away_that_a_widget_paints_all_of_itself(win: ViewerWindow, app):
+    """A style sheet takes the mark from every widget that it gives a see-through background."""
+    win.vm.pane.set_show_line_profile(True)
+    win.vm.pane.set_show_scanner_view(True)
+    app.processEvents()
+    opaque = QtCore.Qt.WidgetAttribute.WA_OpaquePaintEvent
+    widgets = (win.pane.scanner_view, win.pane.tof_plot, win.pane.line_plot)
+    assert all(widget.isVisible() and widget.testAttribute(opaque) for widget in widgets)
+    for palette in (LIGHT, DARK):
+        win.set_palette(palette)
+        app.processEvents()
+        assert all(widget.testAttribute(opaque) for widget in widgets)
+
+
 @pytest.mark.parametrize("palette", [DARK, LIGHT], ids=["dark", "light"])
 def test_the_scanner_view_paints_all_of_itself_in_the_colour_of_its_card(vm, palette):
     view = _scanner_view(vm, palette)

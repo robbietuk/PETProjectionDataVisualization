@@ -409,10 +409,13 @@ around a `PlotCurveItem`, an `InfiniteLine` or two, and Qt's scene index over al
 each costs Python calls on every new curve. Here it is one function that knows what it draws.
 
 **What changed for the user.** The plots look almost the same (pictures in the pull request). The numbers on the
-axes can differ: the TOF axis has a tick for every bin and no ticks between bins, and small numbers are written
+axes can differ: the TOF axis has its ticks at the bins and none between them, and small numbers are written
 as they are (0.5) where pyqtgraph wrote 500 with "(x0.001)" beside the name of the axis. With the mouse: Ctrl and
 the wheel zoom around the cursor, a drag moves the curve, a double click or the "A" button fits it again, and
-the TOF bins stay fixed, all as before; the double click is new for the line profile. What is gone is pyqtgraph's zoom by a drag with the right button. The
+the TOF bins stay fixed, all as before; the double click is new for the line profile. As in pyqtgraph, the margin beside
+the upright axis grows with the longest number in it, a click that slips a pixel is not a drag (or the plot would
+stop following the curve), and the wheel over an axis zooms that axis alone. What is gone is pyqtgraph's zoom by
+a drag with the right button. The
 right-click menu was switched off before this.
 
 ### 23. Keep the mark "paints all of itself" under the style sheet: kept, nothing measurable

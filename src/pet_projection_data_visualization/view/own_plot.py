@@ -55,7 +55,9 @@ class OwnPlot(QtWidgets.QWidget):
         self._marker: float | None = None
         self._reference: float | None = None
         self._reference_fits = False
-        self._drag: QtCore.QPointF | None = None
+        self._drag: QtCore.QPointF | None = None  # where the left button was pressed, or the drag last was
+        self._dragging = False  # the mouse moved far enough from there to mean a drag and not a click
+        self._least_numbers = self.fontMetrics().horizontalAdvance("000")
         self._lines = pg.Qt.internals.PrimitiveArray(QtCore.QLineF, 4)
         self._colours = {name: QtGui.QColor() for name in ("surface", "axis", "curve", "overlay", "marker")}
         self._fit_button = QtWidgets.QToolButton(self)
@@ -166,23 +168,23 @@ class OwnPlot(QtWidgets.QWidget):
         self.update()
 
     # ---- geometry ------------------------------------------------------------------------------------
-    def _box(self) -> frame.Box:
+    def _settle(self) -> frame.Box:
+        """Fit the axes that follow the curves, and say where the curves are drawn. The margin on the left is as
+        wide as the longest number beside the axis needs, up to nearly half the widget."""
         metrics = self.fontMetrics()
         line = metrics.height()
-        left = line + _GAP + metrics.horizontalAdvance("000") + _GAP + _TICK
         bottom = _TICK + _GAP + line + (line + _GAP if self._labels[0] else 0)
-        return frame.Box(left, 6, max(self.width() - left - 8, 1), max(self.height() - 6 - bottom, 1))
-
-    def _settle(self) -> frame.Box:
-        """Fit the axes that follow the curves, and say where the curves are drawn."""
-        box = self._box()
+        height = max(self.height() - 6 - bottom, 1)
         across, up = self._view
-        if self._auto[0]:
-            across = frame.following([self._curve[0]], box.width) or across
         if self._auto[1]:
             heights = [self._curve[1], *(y for _, y in self._overlay)]
-            fitted = frame.following(heights, box.height, self._reference if self._reference_fits else None)
+            fitted = frame.following(heights, height, self._reference if self._reference_fits else None)
             up = frame.held(fitted, self._floor) if fitted is not None else up
+        numbers = max(metrics.horizontalAdvance(frame.widest_number(up, height, _Y_PER_LABEL)), self._least_numbers)
+        left = min(line + _GAP + numbers + _GAP + _TICK, self.width() * 9 // 20)
+        box = frame.Box(left, 6, max(self.width() - left - 8, 1), height)
+        if self._auto[0]:
+            across = frame.following([self._curve[0]], box.width) or across
         self._view = (across, up)
         return box
 
@@ -237,10 +239,7 @@ class OwnPlot(QtWidgets.QWidget):
                 painter.drawLine(QtCore.QLineF(*tick))
             for label in marks.labels:
                 painter.drawText(QtCore.QRectF(label.x, label.y, 0, 0), int(how | loose), label.text)
-        bottom, left = (
-            f"{name} ({marks.scale})" if marks.scale else name
-            for name, marks in zip(self._labels, (below, beside), strict=True)
-        )
+        bottom, left = self._names(below.scale, beside.scale)
         if bottom:
             place = QtCore.QRectF(box.left, self.height() - line - 2, box.width, line)
             painter.drawText(place, int(flags.AlignHCenter | flags.AlignVCenter), bottom)
@@ -250,6 +249,22 @@ class OwnPlot(QtWidgets.QWidget):
             painter.rotate(-90)
             painter.drawText(QtCore.QRectF(0, 0, box.height, line), int(flags.AlignHCenter | flags.AlignVCenter), left)
             painter.restore()
+
+    def _names(self, *scales: str) -> tuple[str, ...]:
+        """The names of the bottom and the left axis with the power of ten of their numbers, as they are drawn."""
+        return tuple(
+            f"{name} ({scale})".strip() if scale else name for name, scale in zip(self._labels, scales, strict=True)
+        )
+
+    def axis_names(self) -> tuple[str, ...]:
+        """What is written along the bottom and the left axis."""
+        box = self._settle()
+        across, up = self._view
+        per_label = _WHOLE_PER_LABEL if self._fixed_x else _X_PER_LABEL
+        return self._names(
+            frame.axis(across, box.width, per_label, self._fixed_x).scale,
+            frame.axis(up, box.height, _Y_PER_LABEL).scale,
+        )
 
     def _paint_curve(
         self,
@@ -320,8 +335,7 @@ class OwnPlot(QtWidgets.QWidget):
         """Zoom around the place ``at`` in the widget, as Ctrl and the wheel do."""
         box = self._settle()
         across, up = self._view
-        x, y = frame.value_under(at.x(), at.y(), across, up, box)
-        self.zoom_to(frame.zoomed(across, x, notches), frame.zoomed(up, y, notches, self._floor))
+        self.zoom_to(*frame.zoomed_at(across, up, at.x(), at.y(), notches, box, self._floor))
 
     def pan(self, dx: float, dy: float) -> None:
         """Move the curves by ``dx``, ``dy`` pixels, as a drag does."""
@@ -340,20 +354,24 @@ class OwnPlot(QtWidgets.QWidget):
     @override
     def mousePressEvent(self, event: QtGui.QMouseEvent) -> None:
         if event.button() == QtCore.Qt.MouseButton.LeftButton:
-            self._drag = event.position()
+            self._drag, self._dragging = event.position(), False
         super().mousePressEvent(event)
 
     @override
     def mouseMoveEvent(self, event: QtGui.QMouseEvent) -> None:
         if self._drag is not None and event.buttons() & QtCore.Qt.MouseButton.LeftButton:
             step = event.position() - self._drag
-            self._drag = event.position()
-            self.pan(step.x(), step.y())
+            # a click that slips a pixel is still a click: it must not stop the axes from following the curve
+            far = step.manhattanLength() >= QtWidgets.QApplication.startDragDistance()
+            if self._dragging or far:
+                self._drag, self._dragging = event.position(), True
+                self.pan(step.x(), step.y())
         super().mouseMoveEvent(event)
 
     @override
     def mouseReleaseEvent(self, event: QtGui.QMouseEvent) -> None:
-        self._drag = None
+        if event.button() == QtCore.Qt.MouseButton.LeftButton:
+            self._drag, self._dragging = None, False
         super().mouseReleaseEvent(event)
 
     @override

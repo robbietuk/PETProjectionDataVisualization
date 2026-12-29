@@ -14,8 +14,11 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
+from pet_projection_data_visualization.view.own_plot import _X_PER_LABEL as X_PER_LABEL
+from pet_projection_data_visualization.view.own_plot import _Y_PER_LABEL as Y_PER_LABEL
 from pet_projection_data_visualization.view.own_plot import OwnPlot
 from pet_projection_data_visualization.view.theme import DARK, LIGHT, Palette
+from pet_projection_data_visualization.viewmodel import plot_frame as frame
 
 LEFT, CTRL = QtCore.Qt.MouseButton.LeftButton, QtCore.Qt.KeyboardModifier.ControlModifier
 OPAQUE = QtCore.Qt.WidgetAttribute.WA_OpaquePaintEvent
@@ -114,11 +117,11 @@ def test_it_paints_all_of_itself_in_the_colours_it_was_given(app, plot: OwnPlot,
 def test_a_style_sheet_does_not_take_away_that_it_paints_all_of_itself(app):
     card = QtWidgets.QFrame()
     plot = OwnPlot(parent=card)
-    card.setStyleSheet("QWidget { color: #123456; background: #202020; }")
+    card.setStyleSheet("QWidget { background-color: transparent; }")  # as the theme has it: that takes the mark away
     card.show()
     app.processEvents()
     assert plot.testAttribute(OPAQUE)
-    card.setStyleSheet("QWidget { color: #654321; background: #f0f0f0; }")  # as a change of theme
+    card.setStyleSheet("QWidget { background-color: transparent; color: #654321; }")  # as a change of theme
     app.processEvents()
     assert plot.testAttribute(OPAQUE)
     card.close()
@@ -188,10 +191,74 @@ def test_a_reference_line_makes_room_for_itself_only_when_told_to(tof: OwnPlot):
 
 def test_the_names_of_the_axes_take_the_power_of_ten_of_their_numbers(plot: OwnPlot):
     plot.set_labels("tangential", "value")
-    assert plot.labels == ("tangential", "value")
-    before = _rgb(plot)
+    assert plot.labels == ("tangential", "value") and plot.axis_names() == ("tangential", "value")
     plot.set_curves([0, 1], [0, 5e6])
-    assert not np.array_equal(before, _rgb(plot))
+    assert plot.axis_names() == ("tangential", "value (x1e+06)")
+    plot.set_curves([0, 5e6], [0, 1])
+    assert plot.axis_names() == ("tangential (x1e+06)", "value")
+
+
+def _axis_pixels(plot: OwnPlot) -> np.ndarray:
+    return _has(_rgb(plot), DARK.plot_axis, 150)
+
+
+def test_the_names_of_the_axes_are_written_at_the_left_and_the_bottom_edge(plot: OwnPlot):
+    line = plot.fontMetrics().height()
+    plot.set_labels("", "")
+    bare, without = _axis_pixels(plot), plot.curve_area()
+    assert not bare[:, :line].any()
+    plot.set_labels("tangential", "value")
+    named = _axis_pixels(plot)
+    assert named[:, :line].sum() > 20 and named[-line - 2 :, :].sum() > 20
+    assert plot.curve_area().bottom() <= without.bottom() - line  # the name under the numbers has its own line
+
+
+def test_every_number_stands_beside_its_tick(plot: OwnPlot):
+    plot.set_labels("", "")
+    plot.set_curves([0, 1, 2, 3], [0.0, 0.5, 1.0, 0.25])
+    area, line = plot.curve_area().toAlignedRect(), plot.fontMetrics().height()
+    text = _axis_pixels(plot)[:, : area.left() - 8]  # left of the ticks: only the numbers
+    rows = {int(row) for row in np.flatnonzero(text.any(axis=1))}
+    numbered = [tick.value for tick in frame.axis(plot.view_range()[1], area.height(), Y_PER_LABEL).ticks if tick.text]
+    assert len(numbered) >= 3
+    ticks = [plot.place_of(0, value).toPoint().y() for value in numbered]
+    assert rows and all(any(abs(row - tick) <= line // 2 + 1 for tick in ticks) for row in rows)
+    assert all(any(abs(row - tick) <= 2 for row in rows) for tick in ticks)
+    under = _axis_pixels(plot)[area.bottom() + 9 :, :]  # under the ticks
+    columns = {int(column) for column in np.flatnonzero(under.any(axis=0))}
+    numbered = [tick.value for tick in frame.axis(plot.view_range()[0], area.width(), X_PER_LABEL).ticks if tick.text]
+    marks = [plot.place_of(value, 0).toPoint().x() for value in numbered]
+    assert columns and all(any(abs(column - mark) <= 12 for mark in marks) for column in columns)
+    assert all(any(abs(column - mark) <= 2 for column in columns) for mark in marks)
+
+
+@pytest.mark.parametrize(
+    "values", [[1000001.0, 1000014.0], [-0.25, 0.75], [0.0, 0.025], [100.2, 100.9], [0.0, 62000.0]], ids=str
+)
+def test_long_numbers_get_the_room_they_need_beside_the_axis(app, plot: OwnPlot, values):
+    plot.set_labels("tangential", "value")
+    narrow = plot.curve_area().toAlignedRect().left()
+    plot.set_curves([0, 1], values)
+    line, area = plot.fontMetrics().height(), plot.curve_area().toAlignedRect()
+    pixels = _axis_pixels(plot)
+    between = pixels[: area.bottom() - 30, line + 1 : line + 4]  # between the name of the axis and its numbers
+    assert not pixels[:, 0].any() and not between.any()  # nothing is cut off at the edge or runs into the name
+    assert area.left() <= plot.width() // 2
+    if values[0] == 1000001.0:
+        assert area.left() > narrow + 20
+    plot.set_curves([0, 1], [0, 1])
+    assert plot.curve_area().toAlignedRect().left() == narrow  # and gives the room back
+
+
+def test_the_curves_are_cut_off_at_the_axes(plot: OwnPlot):
+    plot.set_labels("", "")
+    plot.set_colours(curve="#ff0000", axis="#888888")
+    plot.set_curves([0, 1, 2, 3, 4], [0, 100, -100, 100, 0])
+    plot.zoom_to(across=(1.0, 3.0), up=(-1.0, 1.0))  # the curve runs out of the plot on all sides
+    red, area = _has(_rgb(plot), "#ff0000", 120), plot.curve_area().toAlignedRect()
+    assert red[area.top() + 1 : area.bottom(), area.left() + 1 : area.right()].any()
+    red[area.top() : area.bottom() + 1, area.left() : area.right() + 1] = False
+    assert not red.any()
 
 
 def test_an_empty_plot_paints_its_axes_and_nothing_else(app):
@@ -202,29 +269,54 @@ def test_an_empty_plot_paints_its_axes_and_nothing_else(app):
     plot.close()
 
 
+class _Paints(QtCore.QObject):
+    """Counts the paint events of what it is installed on."""
+
+    count = 0
+
+    def eventFilter(self, watched, event):
+        self.count += event.type() == QtCore.QEvent.Type.Paint
+        return False
+
+
 def test_it_asks_for_a_new_picture_only_when_something_changed(app, plot: OwnPlot):
-    class Counting(QtCore.QObject):
-        paints = 0
-
-        def eventFilter(self, watched, event):
-            self.paints += event.type() == QtCore.QEvent.Type.Paint
-            return False
-
-    watch = Counting()
+    watch = _Paints()
     plot.installEventFilter(watch)
     plot.set_curves((), ())
     app.processEvents()
-    watch.paints = 0
+    watch.count = 0
     for _ in range(3):  # a step without a profile
         plot.set_curves((), ())
         plot.set_marker(None)
         plot.set_reference(None)
         plot.set_labels(*plot.labels)
         app.processEvents()
-    assert watch.paints == 0
-    plot.set_marker(1.0)
+    assert watch.count == 0
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda plot: plot.set_curves([0, 1], [2, 3]),
+        lambda plot: plot.set_curves([0, 1], [2, 3], overlay=[[1, 1]]),
+        lambda plot: plot.set_marker(1.0),
+        lambda plot: plot.set_reference(2.0),
+        lambda plot: plot.set_reference(2.0, fits=True),
+        lambda plot: plot.set_x_range(0.0, 9.0),
+        lambda plot: plot.set_labels("a", "b"),
+        lambda plot: plot.set_colours(curve="#010203"),
+        lambda plot: plot.zoom_to(up=(0.0, 2.0)),
+        lambda plot: plot.fit(),
+    ],
+    ids=["curve", "overlay", "marker", "reference", "reference fits", "x range", "labels", "colours", "zoom", "fit"],
+)
+def test_every_change_asks_for_a_new_picture(app, plot: OwnPlot, change):
     app.processEvents()
-    assert watch.paints == 1
+    watch = _Paints()
+    plot.installEventFilter(watch)
+    change(plot)
+    app.processEvents()
+    assert watch.count >= 1
 
 
 # ---- the mouse ----------------------------------------------------------------------------------------------
@@ -320,3 +412,84 @@ def test_the_curves_keep_inside_the_axes_at_any_size(app, plot: OwnPlot):
         assert area.width() >= 1 and area.height() >= 1
         _rgb(plot)  # paints without an error
     assert plot.sizeHint().isValid()
+
+
+def test_a_click_that_slips_a_pixel_is_not_a_drag(plot: OwnPlot):
+    fitted, at = plot.view_range(), plot.curve_area().center().toPoint()
+    QtTest.QTest.mousePress(plot, LEFT, pos=at)
+    QtTest.QTest.mouseMove(plot, at + QtCore.QPoint(1, 1))
+    QtTest.QTest.mouseRelease(plot, LEFT, pos=at + QtCore.QPoint(1, 1))
+    assert plot.view_range() == fitted and plot.fits() == (True, True) and not plot.fit_button.isVisible()
+    plot.set_curves([0, 1], [0, 400])  # so the next curve is still followed
+    assert plot.view_range()[1][1] > 400
+
+
+def test_a_drag_goes_on_in_small_steps_and_ends_only_with_the_left_button(plot: OwnPlot):
+    at, far = plot.curve_area().center().toPoint(), QtWidgets.QApplication.startDragDistance() + 5
+    before = plot.place_of(2, 1)
+    QtTest.QTest.mousePress(plot, LEFT, pos=at)
+    QtTest.QTest.mouseMove(plot, at + QtCore.QPoint(far, 0))
+    QtTest.QTest.mouseMove(plot, at + QtCore.QPoint(far + 1, 0))  # one pixel on: still the drag
+    assert plot.place_of(2, 1).x() == pytest.approx(before.x() + far + 1, abs=0.01)
+    release = QtGui.QMouseEvent(
+        QtCore.QEvent.Type.MouseButtonRelease,
+        QtCore.QPointF(at),
+        QtCore.QPointF(plot.mapToGlobal(at)),
+        QtCore.Qt.MouseButton.RightButton,
+        LEFT,
+        QtCore.Qt.KeyboardModifier.NoModifier,
+    )
+    QtWidgets.QApplication.sendEvent(plot, release)  # the other button, pressed and released on the way
+    move = QtGui.QMouseEvent(
+        QtCore.QEvent.Type.MouseMove,
+        QtCore.QPointF(at + QtCore.QPoint(far + 11, 0)),
+        QtCore.QPointF(plot.mapToGlobal(at + QtCore.QPoint(far + 11, 0))),
+        QtCore.Qt.MouseButton.NoButton,
+        LEFT,
+        QtCore.Qt.KeyboardModifier.NoModifier,
+    )
+    QtWidgets.QApplication.sendEvent(plot, move)
+    assert plot.place_of(2, 1).x() == pytest.approx(before.x() + far + 11, abs=0.01)
+    QtTest.QTest.mouseRelease(plot, LEFT, pos=at)
+
+
+def test_ctrl_and_the_wheel_over_an_axis_zoom_that_axis_only(plot: OwnPlot):
+    area, before = plot.curve_area(), plot.view_range()
+    _wheel(plot, QtCore.QPointF(area.left() - 10, area.center().y()))
+    assert plot.view_range()[0] == before[0] and plot.view_range()[1] != before[1]
+    plot.fit()
+    _wheel(plot, QtCore.QPointF(area.center().x(), area.bottom() + 10))
+    assert plot.view_range()[0] != before[0] and plot.view_range()[1] == before[1]
+
+
+@pytest.mark.parametrize(
+    "spoil",
+    [
+        lambda plot: plot.set_x_range(3.0, 3.0),
+        lambda plot: plot.zoom_to(up=(1.0, 1.0)),
+        lambda plot: plot.set_curves([0, 1, 2], [0, 5e-324, 1e-323]),
+        lambda plot: plot.set_curves([0, 1, 2], [1.7e308, -1.7e308, 0]),
+        lambda plot: plot.zoom(-5000, plot.curve_area().center()),
+        lambda plot: plot.zoom(5000, plot.curve_area().center()),
+        lambda plot: [plot.zoom(50, plot.curve_area().bottomLeft()) for _ in range(40)],
+        lambda plot: plot.resize(0, 0),
+    ],
+    ids=["no x range", "no y range", "tiny values", "huge values", "far out", "far in", "in at 0", "no size"],
+)
+def test_it_paints_whatever_it_is_given(app, tof: OwnPlot, spoil):
+    tof.set_marker(2)
+    tof.set_reference(1.0)
+    spoil(tof)
+    tof.repaint()  # an error in paintEvent would be raised here by pytest's Qt hook, and is printed otherwise
+    app.processEvents()
+    (x0, x1), (y0, y1) = tof.view_range()
+    assert x0 <= x1 and y0 <= y1
+    tof.place_of(1, 1)
+    tof.axis_names()
+
+
+def test_a_curve_needs_as_many_x_as_y_values(plot: OwnPlot):
+    with pytest.raises(ValueError, match="as many"):
+        plot.set_curves([0, 1, 2], [1, 2])
+    with pytest.raises(ValueError, match="as many"):
+        plot.set_curves([0, 1], [1, 2], overlay=[[1, 2, 3]])

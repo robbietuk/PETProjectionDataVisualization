@@ -175,3 +175,52 @@ def test_the_marks_under_and_beside_the_box_point_away_from_it():
     counted = frame.bottom_marks((-0.5, 8.5), BOX, 24, 6, 3, 4, whole=True)
     assert len(counted.lines) == 9
     assert frame.left_marks((0.0, 62000.0), BOX, 34, 6, 3, 4).scale == "x1e+03"
+
+
+# ---- what must not raise --------------------------------------------------------------------------------
+def test_a_range_without_length_puts_everything_in_the_middle():
+    assert frame.pixel_of(3.0, (3.0, 3.0), 50, 200) == 150
+    assert frame.upright(3.0, (3.0, 3.0), BOX) == (150.0, 10, 150.0, 110)
+    assert frame.level(1.0, (1.0, 1.0), BOX) == (50, 60.0, 250, 60.0)
+    px, py = frame.pixels_of(np.array([1.0]), np.array([1.0]), (1.0, 1.0), (1.0, 1.0), BOX)
+    assert np.isfinite(px).all() and np.isfinite(py).all()
+
+
+def test_values_too_small_or_too_far_apart_for_a_float_give_a_range_and_no_error():
+    tiny = frame.following([np.array([0.0, 5e-324, 1e-323])], 100)
+    assert tiny is not None and frame.axis(tiny, 100, 34) == frame.Axis((), "")
+    huge = frame.following([np.array([1.7e308, -1.7e308, 0.0])], 100)
+    assert huge == (-1.7e308, 1.7e308)
+    assert frame.axis((-1.7e308, 1.7e308), 100, 34) == frame.Axis((), "")  # its length is no number
+
+
+def test_the_wheel_cannot_zoom_past_what_a_float_holds():
+    assert math.isfinite(frame.zoomed((0.0, 1.0), 0.5, -1e6)[1])
+    assert frame.zoomed((0.0, 1.0), 0.5, -1e6) == frame.zoomed((0.0, 1.0), 0.5, -200)
+    view = (0.0, 1.0)
+    for _ in range(100):
+        view = frame.zoomed(view, 0.0, 200)  # at 0, where no digits run out
+    assert view[1] > 1e-300
+
+
+def test_the_wheel_beside_an_axis_zooms_that_axis_only():
+    across, up = (0.0, 10.0), (0.0, 4.0)
+    both = frame.zoomed_at(across, up, 150, 60, 1, BOX)
+    assert both[0] != across and both[1] != up
+    assert frame.zoomed_at(across, up, 20, 60, 1, BOX) == (across, both[1])  # left of the box
+    assert frame.zoomed_at(across, up, 150, 120, 1, BOX) == (both[0], up)  # under it
+    assert frame.zoomed_at(across, up, 150, 60, -30, BOX, floor=0.0)[1][0] == 0.0
+
+
+def test_the_widest_number_of_an_axis_is_known_before_it_is_drawn():
+    assert frame.widest_number((1000001.0, 1000014.0), 100, 22) == max(
+        (tick.text for tick in frame.axis((1000001.0, 1000014.0), 100, 22).ticks), key=len
+    )
+    assert len(frame.widest_number((1000001.0, 1000014.0), 100, 22)) >= 8
+    assert frame.widest_number((0.0, 1.0), 100, 22) in ("0.5", "1.0")
+    assert frame.widest_number((1.0, 1.0), 100, 22) == ""
+
+
+def test_a_curve_with_unequal_rows_is_refused():
+    with pytest.raises(ValueError, match="as many"):
+        frame.curve([0, 1, 2], [1, 2])

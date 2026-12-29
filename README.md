@@ -353,8 +353,8 @@ Beside the colour bar are the colour levels: Max at the top, Min at the bottom, 
 tangential position, TOF bin and value); when the cursor comes close to it, it moves to another corner.
 The plot column on the right has a fixed width, so what it shows never resizes the image (drag the edge
 between the plots to share its height). In a low window the wheel over a profile plot scrolls the column. Ctrl and
-the wheel zoom a profile plot and a drag moves it; a double-click on the TOF profile or the *A* in the corner of a
-plot fits it again. In a narrow window, such as
+the wheel zoom a profile plot and a drag moves it; a double-click on a plot or the *A* in its corner
+fits it again. In a narrow window, such as
 half a screen, the column folds into a *Profiles* tab at the right edge, and the slice toolbar puts the image
 type tabs above the sliders. Click the tab to pop the plots out over the window; they stay open and keep
 following the cursor until you click the tab again or press Esc. The plots are:

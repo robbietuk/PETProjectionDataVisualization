@@ -36,7 +36,7 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
   A second round made a step another 6 to 7 % faster (10 to 12 % in CPU time), with nothing that looks different.
 - **The profile plots are drawn by the viewer itself**, not by pyqtgraph, which makes a step with the mouse on the
   image 1.2 to 1.4 times faster again (about 14 ms instead of 19 ms). They look almost the same. The TOF axis has
-  a tick for every bin, and small counts are written as they are (0.5, not 500 with "x0.001" beside the axis). Ctrl
+  its ticks at the bins and none between them, and small counts are written as they are (0.5, not 500 with "x0.001" beside the axis). Ctrl
   and the wheel, a drag, a double click and the "A" button work as before, and a double click now fits the line
   profile too. Zooming by a drag with the right mouse button is gone.
 - **Breaking:** for Python code that reads or replaces `info.extra` of a source, or calls `metadata()` of the

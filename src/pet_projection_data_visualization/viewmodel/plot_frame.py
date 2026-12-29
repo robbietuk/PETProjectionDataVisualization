@@ -21,6 +21,8 @@ Line = tuple[float, float, float, float]  # x0, y0, x1, y1 in the pixels of the 
 Curve = tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]  # x and y
 NO_CURVE: Curve = (np.empty(0), np.empty(0))
 ZOOM_PER_NOTCH = 1.02**-15  # one notch of the wheel, as pyqtgraph zooms
+_MOST_NOTCHES = 200.0  # in one turn of the wheel; more would overflow a float
+_SMALLEST_SPAN = 1e-290  # of an axis; below it the steps between ticks are no numbers any more
 
 
 @dataclass(frozen=True)
@@ -73,7 +75,11 @@ class Marks:
 
 
 def curve(x: Sequence[float], y: Sequence[float]) -> Curve:
-    return np.asarray(x, dtype=np.float64), np.asarray(y, dtype=np.float64)
+    """``y`` over ``x`` as numbers to compute with. They must be equally many."""
+    xs, ys = np.asarray(x, dtype=np.float64), np.asarray(y, dtype=np.float64)
+    if xs.shape != ys.shape or xs.ndim != 1:
+        raise ValueError(f"a curve needs as many x as y values, in one row each: {xs.shape} and {ys.shape}")
+    return xs, ys
 
 
 def padding_for(pixels: float) -> float:
@@ -89,6 +95,8 @@ def fitted(lo: float, hi: float, pixels: float) -> Range:
         room = abs(lo) * 0.5 if lo else 0.5
         return lo - room, lo + room
     room = (hi - lo) * padding_for(pixels)
+    if not math.isfinite(room):  # the ends are too far apart for a float
+        return lo, hi
     return lo - room, hi + room
 
 
@@ -117,9 +125,12 @@ def held(view: Range, floor: float | None) -> Range:
 
 def zoomed(view: Range, about: float, notches: float, floor: float | None = None) -> Range:
     """``view`` after the wheel was turned by ``notches`` (positive: closer), around the value ``about``."""
-    factor = ZOOM_PER_NOTCH**notches
+    factor = ZOOM_PER_NOTCH ** min(max(notches, -_MOST_NOTCHES), _MOST_NOTCHES)
     lo, hi = about + (view[0] - about) * factor, about + (view[1] - about) * factor
-    if not (math.isfinite(lo) and math.isfinite(hi)) or hi - lo <= abs(about) * 1e-12:
+    smallest = (
+        max(abs(lo), abs(hi), abs(about), _SMALLEST_SPAN) * 1e-12
+    )  # closer, and floats cannot tell the ticks apart
+    if not (math.isfinite(lo) and math.isfinite(hi)) or hi - lo <= smallest:
         return view
     return held((lo, hi), floor)
 
@@ -146,7 +157,7 @@ def axis(view: Range, pixels: float, per_label: float, whole: bool = False) -> A
     whole numbers."""
     lo, hi = view
     span = hi - lo
-    if not (span > 0 and math.isfinite(span)) or pixels <= 0:
+    if not (span > _SMALLEST_SPAN and math.isfinite(span)) or pixels <= 0:
         return Axis((), "")
     step = _step(span, max(int(pixels // per_label), 1))
     if whole and step <= 1:
@@ -186,14 +197,16 @@ def pixels_of(
     x: npt.NDArray[np.float64], y: npt.NDArray[np.float64], across: Range, up: Range, box: Box
 ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
     """Where the points ``(x, y)`` lie in the widget: y grows upwards in the plot and downwards on the screen."""
-    sx = box.width / (across[1] - across[0])
-    sy = box.height / (up[1] - up[0])
-    return box.left + (x - across[0]) * sx, box.top + box.height - (y - up[0]) * sy
+    sx = box.width / ((across[1] - across[0]) or 1.0)
+    sy = box.height / ((up[1] - up[0]) or 1.0)
+    with np.errstate(invalid="ignore", over="ignore"):  # values near the largest float: no place, so not drawn
+        return box.left + (x - across[0]) * sx, box.top + box.height - (y - up[0]) * sy
 
 
 def pixel_of(value: float, view: Range, start: float, length: float, upwards: bool = False) -> float:
     """Where ``value`` lies along an axis that shows ``view`` from pixel ``start`` over ``length`` pixels."""
-    share = (value - view[0]) / (view[1] - view[0])
+    span = view[1] - view[0]
+    share = (value - view[0]) / span if span else 0.5
     return start + length * (1 - share) if upwards else start + length * share
 
 
@@ -272,3 +285,21 @@ def left_marks(view: Range, box: Box, per_label: float, long: float, short: floa
         if tick.text:
             labels.append(Label(tick.text, edge - long - gap, y))
     return Marks(tuple(lines), tuple(labels), shown.scale)
+
+
+def widest_number(view: Range, pixels: float, per_label: float) -> str:
+    """The longest of the numbers at the ticks of ``axis(view, pixels, per_label)``: the margin beside an upright
+    axis must have room for it."""
+    return max((tick.text for tick in axis(view, pixels, per_label).ticks), key=len, default="")
+
+
+def zoomed_at(
+    across: Range, up: Range, px: float, py: float, notches: float, box: Box, floor: float | None = None
+) -> tuple[Range, Range]:
+    """Both ranges after the wheel was turned at the pixel ``(px, py)``. Beside the upright axis only that axis
+    zooms, under the level one only that one, as a user who points at an axis means."""
+    x, y = value_under(px, py, across, up, box)
+    return (
+        across if px < box.left else zoomed(across, x, notches),
+        up if py > box.bottom else zoomed(up, y, notches, floor),
+    )
