@@ -19,6 +19,7 @@ from PySide6 import QtCore, QtWidgets
 from fakes import small_demo
 from helpers import as_is
 from pet_projection_data_visualization.stir_interface.stir_config import StirSetupActions
+from pet_projection_data_visualization.view.scanner_view import MIN_HEIGHT
 from pet_projection_data_visualization.view.theme import DARK, LIGHT
 from pet_projection_data_visualization.view.window import KEY_PLOT_COLUMN, KEY_STATE, ViewerWindow, saved_theme
 from pet_projection_data_visualization.viewmodel import LineMode, ViewerViewModel
@@ -168,7 +169,7 @@ def test_plot_heights_saved_before_the_scanner_view_are_ignored(app, ini):
     win = _window(ini)
     win.resize(1320, 840)  # wide enough for the plot column, whatever the screen
     QtWidgets.QApplication.processEvents()
-    assert win.pane.scanner_view.isVisible() and win.pane.scanner_view.height() >= 200
+    assert win.pane.scanner_view.isVisible() and win.pane.scanner_view.height() >= MIN_HEIGHT
     _dispose(win)
 
 

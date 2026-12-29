@@ -19,6 +19,8 @@ from helpers import as_is, lock_global_range, need
 from pet_projection_data_visualization.app import write_file
 from pet_projection_data_visualization.model import GeometryNote
 from pet_projection_data_visualization.view.pane import colormap
+from pet_projection_data_visualization.view.scanner_view import MIN_HEIGHT
+from pet_projection_data_visualization.view.styling import show_title
 from pet_projection_data_visualization.view.theme import DARK, LIGHT, Palette, contrast_ratio
 from pet_projection_data_visualization.view.window import ViewerWindow
 from pet_projection_data_visualization.viewmodel import (
@@ -27,6 +29,7 @@ from pet_projection_data_visualization.viewmodel import (
     ImageType,
     LevelMode,
     LineMode,
+    TofDisplay,
     ViewerViewModel,
     formatting,
 )
@@ -58,19 +61,17 @@ def _rect_in(widget, ancestor):
     return top_left.x(), top_left.y(), widget.width(), widget.height()
 
 
-def test_the_level_controls_sit_beside_the_colour_bar(win: ViewerWindow):
+def test_the_level_controls_are_in_one_row_under_the_image(win: ViewerWindow):
     pane = win.pane
     glw_x, glw_y, glw_w, glw_h = _rect_in(pane.glw, win)
-    panel_x, panel_y, _, panel_h = _rect_in(pane.level_panel, win)
-    assert panel_x >= glw_x + glw_w  # right of the image and its colour bar
-    assert panel_y < glw_y + glw_h and panel_y + panel_h > glw_y
+    _, panel_y, panel_w, panel_h = _rect_in(pane.level_panel, win)
+    assert panel_y >= glw_y + glw_h and panel_w == glw_w and panel_h < 40
     hist_right = pane.glw.mapFromScene(pane.hist.sceneBoundingRect()).boundingRect().right()
     assert hist_right >= 0.8 * pane.glw.width()  # the colour bar is the right edge of the plot area
-    _, high_y, _, _ = _rect_in(pane.level_edits["high"], win)
-    _, low_y, _, _ = _rect_in(pane.level_edits["low"], win)
-    assert high_y < low_y  # Max at the top, Min at the bottom, like the bar
-    for w in (pane.level_control, pane.global_button, *pane.level_edits.values()):
-        assert w.isVisible()
+    row = (pane.level_control, pane.level_edits["low"], pane.level_edits["high"], pane.global_button)
+    lefts = [_rect_in(w, win)[0] for w in row]
+    assert lefts == sorted(lefts) and lefts[0] == glw_x
+    assert all(w.isVisible() for w in row)
 
 
 def test_the_level_controls_drive_the_pane(win: ViewerWindow, app: QtWidgets.QApplication):
@@ -515,7 +516,7 @@ def test_demo_card_says_the_scanner_is_invented_and_a_note_replaces_the_view(win
     assert dock.height() < 120  # the plots get the room
     win.vm.load(small_demo())
     app.processEvents()
-    assert win.pane.scanner_view.isVisible() and win.pane.scanner_view.height() >= 200
+    assert win.pane.scanner_view.isVisible() and win.pane.scanner_view.height() >= MIN_HEIGHT
 
 
 def test_arrow_keys_rotate_the_focused_view_and_do_not_step_the_slice(win, app):
@@ -631,7 +632,6 @@ def test_colours_that_are_no_colour_map_reach_the_scanner_view_and_do_not_stop_t
     vm.step("view", 1)
     app.processEvents()
     np.testing.assert_array_equal(win.pane.img.image, need(vm.image).data)
-    assert win.pane.plot.titleLabel.text == need(vm.image).title
 
 
 def test_the_scanner_view_has_exactly_the_images_colours(win, app):
@@ -876,40 +876,28 @@ def test_dragging_the_free_line_keeps_it_where_the_profile_reads(
     assert [c for p in ends for c in (p.x(), p.y())] == pytest.approx(vm.free_line)
 
 
-def test_a_long_slice_title_is_shortened_and_never_widens_the_window(win: ViewerWindow, app: QtWidgets.QApplication):
+def test_the_slice_title_is_only_on_the_saved_picture(win: ViewerWindow, app: QtWidgets.QApplication):
+    """On the screen the chips say it. A title too long for the picture is shortened, and never widens the window."""
+    pane, plot = win.pane, win.pane.plot
+    win.resize(1320, 840)
+    app.processEvents()
+    size, room = win.size(), plot.vb.size()
+    assert not plot.titleLabel.isVisible()
+    with pane.guides_hidden():
+        assert plot.titleLabel.isVisible() and plot.titleLabel.text == need(pane.vm.image).title
+        assert plot.vb.size().height() < room.height()  # above the image, not over it
+    assert not plot.titleLabel.isVisible() and plot.vb.size() == room
     win.resize(100, 700)  # as narrow as it gets
     for _ in range(5):
         app.processEvents()
-    width, pane, label = win.width(), win.pane, win.pane.plot.titleLabel
-    for mode in ImageType:
-        for tof_button in win.tof_mode_control._buttons:
-            win.vm.pane.set_slice_mode(mode)
-            tof_button.click()
-            for _ in range(3):
-                app.processEvents()
-            assert win.width() <= width + 8  # tick labels may differ, the title does not count
-            assert label.item.boundingRect().width() <= label.size().width() + 1
-    assert label.text.endswith("\u2026")
-    win.resize(1600, 840)
-    for _ in range(5):
-        app.processEvents()
-    assert label.text == need(pane.vm.image).title
-
-
-def test_the_slice_title_is_shortened_again_when_the_axis_takes_more_room(
-    win: ViewerWindow, app: QtWidgets.QApplication
-):
-    win.resize(100, 700)  # as narrow as it gets
-    win.vm.pane.set_slice_mode(ImageType.SINOGRAM)
-    for _ in range(5):
-        app.processEvents()
-    label = win.pane.plot.titleLabel
-    before = label.size().width()
-    win.pane.plot.getAxis("left").setWidth(win.pane.plot.getAxis("left").width() + 30)  # wider tick labels
-    for _ in range(5):
-        app.processEvents()
-    assert label.size().width() < before
-    assert label.item.boundingRect().width() <= label.size().width() + 1
+    size = win.size()
+    win.vm.pane.set_slice_mode(ImageType.TANGENTIAL)
+    win.vm.pane.set_tof_mode(TofDisplay.MEAN)
+    app.processEvents()
+    show_title(plot, "Tangential position segment 0, " * 5)
+    app.processEvents()
+    assert plot.titleLabel.text.endswith("\u2026") and win.width() <= size.width() + 8
+    assert plot.titleLabel.item.boundingRect().width() <= plot.size().width()
 
 
 def test_the_scanner_view_follows_a_level_while_it_is_dragged(win, app):

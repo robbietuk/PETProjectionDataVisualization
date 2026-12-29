@@ -134,10 +134,9 @@ MONO_FAMILY = '"JetBrains Mono", "Cascadia Mono", "SF Mono", Menlo, Consolas, mo
 # type scale (px)
 FONT_SIZE_SMALL = 11  # captions: card titles, tile labels
 FONT_SIZE = 13  # body
-FONT_SIZE_LARGE = 15  # tile values
 FONT_SIZE_TITLE = 17  # the data set title
 FONT_SIZE_DISPLAY = 22  # empty-state heading
-TYPE_SCALE = (FONT_SIZE_SMALL, FONT_SIZE, FONT_SIZE_LARGE, FONT_SIZE_TITLE, FONT_SIZE_DISPLAY)
+TYPE_SCALE = (FONT_SIZE_SMALL, FONT_SIZE, FONT_SIZE_TITLE, FONT_SIZE_DISPLAY)
 
 # (foreground, background) pairs that must stay readable; checked by the tests
 TEXT_PAIRS = (
@@ -237,7 +236,7 @@ QFrame#Chip QLabel {{ background: transparent; color: {p.text}; font-size: {FONT
 QFrame#Tile {{ background: transparent; border: none; border-left: 2px solid {p.border_subtle}; }}
 QFrame#Tile QLabel {{ background: transparent; }}
 QLabel#TileLabel {{ color: {p.text_muted}; font-size: {FONT_SIZE_SMALL}px; }}
-QLabel#TileValue {{ font-size: {FONT_SIZE_LARGE}px; font-weight: 600; }}
+QLabel#TileValue {{ font-weight: 600; }}
 
 QFrame#Banner {{ background: {p.danger}; border-radius: {RADIUS_SMALL + 2}px; }}
 QFrame#Banner QLabel {{ background: transparent; color: {p.on_danger}; font-weight: 600; }}

@@ -11,6 +11,9 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 
 ### Changed
 
+- The picture is larger, and the scanner view and both profiles fit beside it in the first window size. The colour
+  levels are in one row under the picture, the statistics on one line, and the name of the slice is only in the chips
+  at the top right and on saved pictures.
 - The mouse wheel over a profile plot or the colour bar no longer zooms it. It scrolls the plots; hold Ctrl to zoom.
 
 ### Fixed

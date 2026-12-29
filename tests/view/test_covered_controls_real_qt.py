@@ -84,7 +84,10 @@ def test_tab_skips_the_level_controls_under_the_popped_out_profiles(window: View
     panel.set_open(True)
     out = _tab_stops(window, key)
     assert not _under(window.pane.plot_column, out)
-    assert [s for s in out if not window.pane.plot_column.isAncestorOf(s)] == [s for s in before if s not in levels]
+    column = window.pane.plot_column
+    covered = [s for s in before if s in levels and s not in out]
+    assert covered and {s.accessibleName() for s in covered} == set(_under(column, before))
+    assert [s for s in out if not column.isAncestorOf(s)] == [s for s in before if s not in covered]
     assert panel.popped_out  # it stays while the rest of the window is used
     assert any(window.pane.plot_column.isAncestorOf(s) for s in out)
     panel.set_open(False)

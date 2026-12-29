@@ -15,7 +15,7 @@ from PySide6 import QtCore, QtWidgets
 
 from fakes import non_tof_source, small_demo
 from helpers import as_is, need
-from pet_projection_data_visualization.view.pane import ProjectionDataPane
+from pet_projection_data_visualization.view.pane import PROFILE_HEIGHT, ProjectionDataPane
 from pet_projection_data_visualization.view.rail import IconRail
 from pet_projection_data_visualization.view.window import ViewerWindow
 from pet_projection_data_visualization.viewmodel import ImageType, ProjectionPaneViewModel, ViewerViewModel
@@ -411,3 +411,32 @@ def test_the_first_window_fits_the_screen(app: QtWidgets.QApplication, monkeypat
     window = ViewerWindow(ViewerViewModel(as_is))
     assert (window.width(), window.height()) == size
     window.close()
+
+
+@pytest.mark.parametrize("frozen", [False, True])
+def test_the_first_window_size_shows_a_large_image_and_every_plot(
+    win: ViewerWindow, app: QtWidgets.QApplication, frozen
+):
+    """The image had a fifth of the window, and the line profile was out of sight (#516)."""
+    pane = win.pane
+    win.resize(1320, 840)
+    if frozen:
+        win.vm.pane.click_at(0.0, 3.0)
+        win.vm.pane.step("axial", 1)
+    for _ in range(5):
+        app.processEvents()
+    image = pane.plot.vb.sceneBoundingRect()
+    assert image.width() * image.height() > 0.26 * win.width() * win.height()
+    scroll = pane.plot_column.findChild(QtWidgets.QScrollArea)
+    assert isinstance(scroll, QtWidgets.QScrollArea) and scroll.verticalScrollBar().maximum() == 0
+    assert all(plot.height() >= PROFILE_HEIGHT for plot in (pane.tof_plot, pane.line_plot))
+
+
+def test_the_line_profile_controls_are_not_cut_off_beside_a_scroll_bar(win: ViewerWindow, app: QtWidgets.QApplication):
+    win.resize(1320, 640)
+    for _ in range(5):
+        app.processEvents()
+    scroll = win.pane.plot_column.findChild(QtWidgets.QScrollArea)
+    assert isinstance(scroll, QtWidgets.QScrollArea) and scroll.verticalScrollBar().maximum() > 0
+    for control in (win.pane.overlay_switch, *win.pane.line_mode_control._buttons):
+        assert control.width() >= control.sizeHint().width() - 1

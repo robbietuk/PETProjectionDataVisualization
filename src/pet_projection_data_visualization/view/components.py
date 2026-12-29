@@ -257,6 +257,12 @@ class Card(QtWidgets.QFrame):
         """Less padding above and below the content, for a slim card such as the slice toolbar."""
         self._outer.setContentsMargins(PAD, pad, PAD, pad)
 
+    def set_tight(self) -> None:
+        """Less room around and between the content, for the plots beside the image."""
+        self._outer.setContentsMargins(12, 8, 12, 6)
+        self._outer.setSpacing(3)
+        self.body.setSpacing(4)
+
     def set_title(self, title: str) -> None:
         self.title_label.setText(title.upper())
         self.title_label.setVisible(bool(title))
@@ -557,18 +563,20 @@ class CopyableLabel(QtWidgets.QLabel):
 
 
 class MetricTile(QtWidgets.QFrame):
+    """A name and its value on one line."""
+
     def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("Tile")
-        lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(10, 4, 4, 4)  # no box, only a line on its left
-        lay.setSpacing(2)
+        lay = QtWidgets.QHBoxLayout(self)
+        lay.setContentsMargins(8, 0, 4, 0)  # no box, only a line on its left
+        lay.setSpacing(6)
         self.name = QtWidgets.QLabel("")
         self.name.setObjectName("TileLabel")
         self.value = QtWidgets.QLabel("")
         self.value.setObjectName("TileValue")
         lay.addWidget(self.name)
-        lay.addWidget(self.value)
+        lay.addWidget(self.value, 1)
 
 
 class MetricGrid(QtWidgets.QWidget):
