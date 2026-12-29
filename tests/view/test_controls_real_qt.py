@@ -300,6 +300,28 @@ def test_a_slider_can_be_dragged_on_from_where_it_was_clicked(win: ViewerWindow)
 
 
 @DIMS
+def test_while_the_button_stays_down_after_a_click_the_slider_follows_the_mouse(win: ViewerWindow, dim):
+    _choose_image_with(win, dim)
+    slider, row = _slider(win, dim), win.vm.pane.dimension(dim)
+    seen: list[int] = []
+    win.dim_controls[dim].userChanged.connect(seen.append)
+    middle, left, right = slider.height() // 2, slider.width() // 5, slider.width() - 1
+    QTest.mousePress(slider, LEFT, pos=QtCore.QPoint(left, middle))
+    assert len(seen) == 1 and row.lo <= seen[0] < row.value, "the press itself goes to the mouse"
+    pressed = seen[0]
+    for x in [*range(left, right, 5), right, *range(right, 0, -5), 0]:  # to the right end, and back to the left one
+        pos = QtCore.QPointF(x, middle)
+        none = QtCore.Qt.KeyboardModifier.NoModifier
+        move = QtCore.QEvent.Type.MouseMove
+        event = QtGui.QMouseEvent(move, pos, slider.mapToGlobal(pos), QtCore.Qt.MouseButton.NoButton, LEFT, none)
+        QtWidgets.QApplication.sendEvent(slider, event)
+    QTest.mouseRelease(slider, LEFT, pos=QtCore.QPoint(0, middle))
+    assert seen == [*range(pressed, row.hi + 1), *range(row.hi - 1, row.lo - 1, -1)], "a value was passed over"
+    assert not slider.isSliderDown()
+    _assert_shows_the_selected_slice(win)
+
+
+@DIMS
 def test_the_ends_of_a_slider_show_its_lowest_and_highest_value(win: ViewerWindow, dim):
     _choose_image_with(win, dim)
     control, row = win.dim_controls[dim], win.vm.pane.dimension(dim)
