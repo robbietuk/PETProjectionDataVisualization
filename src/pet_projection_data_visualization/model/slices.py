@@ -57,7 +57,8 @@ def compute_stats(data: npt.ArrayLike) -> SliceStats:
     if d.size == 0:
         raise ValueError("cannot compute statistics of an empty slice")
     finite = d.reshape(-1)
-    total = float(finite.sum())
+    with np.errstate(invalid="ignore"):  # +inf and -inf together: the sum is NaN, which is all that is asked here
+        total = float(finite.sum())
     if not math.isfinite(total):  # only then can a value be NaN or infinite: the search for them is half the work
         finite = finite[np.isfinite(finite)]
         if finite.size == 0:

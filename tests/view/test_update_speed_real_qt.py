@@ -280,3 +280,50 @@ def test_a_segment_with_other_bin_numbers_is_drawn_at_its_own_place(win: ViewerW
         assert sorted(pane.plot.getViewBox().viewRange()[1]) == pytest.approx(sorted((image.y0, image.y1)))
         places.add((image.data.shape, image.y0))
     assert len({shape for shape, _ in places}) < len(places)  # the same shape at more than one place
+
+
+def test_the_mark_of_a_frozen_lor_is_only_an_item_to_paint_while_there_is_one(win: ViewerWindow, app):
+    pane = win.vm.pane
+    marker = win.pane.freeze_marker
+    assert pane.frozen_at is None and not marker.isVisible()
+    pane.toggle_freeze()
+    app.processEvents()
+    assert pane.frozen_at is not None and marker.isVisible()
+    assert tuple(float(v[0]) for v in marker.getData()) == pytest.approx(pane.frozen_at)
+    with win.pane.guides_hidden():  # an export hides it and shows it again
+        assert not marker.isVisible()
+    assert marker.isVisible()
+    pane.release_freeze()
+    app.processEvents()
+    assert not marker.isVisible()
+
+
+def test_a_step_leaves_the_texts_and_ranges_of_the_slider_rows_alone(win: ViewerWindow, app, monkeypatch):
+    """Two of the three rows stay as they are when a slice is stepped, and the third only gets another value:
+    no tooltip or name is set again, and no range, for which Qt would lay the window out again."""
+    pane = win.vm.pane
+    row = need(pane.dimension("axial"))
+    told: list[str] = []
+    for ctrl in win.dim_controls.values():
+        for part in (ctrl._label, ctrl._spin, ctrl._slider, ctrl._prev, ctrl._next):
+            monkeypatch.setattr(part, "setToolTip", lambda text, told=told: told.append(text))
+            monkeypatch.setattr(part, "setAccessibleName", lambda text, told=told: told.append(text))
+        monkeypatch.setattr(ctrl._spin, "setRange", lambda lo, hi, told=told: told.append(f"range {lo} {hi}"))
+    for value in (row.lo + 1, row.lo + 2, row.lo + 1):
+        pane.set_value("axial", value)
+        app.processEvents()
+        ctrl = win.dim_controls["axial"]
+        assert (ctrl._slider.value(), ctrl._spin.value()) == (value, value)
+    assert told == []
+
+
+def test_a_slider_row_takes_another_name_or_range(win: ViewerWindow, app):
+    ctrl = win.dim_controls["axial"]
+    ctrl.show_row("Axial", 0, 9, 4, True, True, "", False)
+    assert ctrl._slider.toolTip() == ctrl._spin.toolTip() == "Axial: 0 – 9" and ctrl._prev.toolTip() == "Axial: previous"
+    assert (ctrl._spin.minimum(), ctrl._spin.maximum(), ctrl._slider.maximum()) == (0, 9, 9)
+    ctrl.show_row("Axial", 0, 12, 4, True, True, "", False)
+    assert ctrl._slider.toolTip() == "Axial: 0 – 12" and (ctrl._spin.maximum(), ctrl._slider.maximum()) == (12, 12)
+    ctrl.show_row("View", 0, 12, 4, True, True, "", False)
+    assert ctrl._label.text() == "View" and ctrl._next.accessibleName() == "View: next"
+    assert ctrl._spin.accessibleName() == ctrl._slider.accessibleName() == "View"

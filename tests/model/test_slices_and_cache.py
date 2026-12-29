@@ -24,6 +24,48 @@ def test_compute_stats_rejects_empty_and_uses_float64():
     assert compute_stats(big).total == pytest.approx(big.size * float(big[0, 0]))
 
 
+def _stats_the_long_way(data: np.ndarray) -> tuple[float, ...]:
+    finite = np.asarray(data, dtype=np.float64)
+    finite = finite[np.isfinite(finite)]
+    return (
+        float(finite.min()),
+        float(finite.max()),
+        float(finite.mean()),
+        float(finite.std()),
+        float(finite.sum()),
+        float(np.count_nonzero(finite)) / finite.size,
+        data.size - finite.size,
+    )
+
+
+def test_compute_stats_are_numpys_own_to_the_last_digit_with_and_without_values_that_are_not_numbers():
+    """The fast way (no search for NaN and infinity when the sum is finite, the sum used again for the mean and
+    the standard deviation) must give exactly what the plain numpy calls give (docs/UPDATE_SPEED.md)."""
+    rng = np.random.default_rng(7)
+    for case in range(200):
+        scale = 10.0 ** rng.integers(-5, 8)
+        data = rng.normal(0, scale, (rng.integers(1, 40), rng.integers(1, 40))).astype(rng.choice([np.float32, np.float64]))
+        if case % 4 == 0:
+            data[rng.integers(data.shape[0]), rng.integers(data.shape[1])] = rng.choice([np.nan, np.inf, -np.inf])
+        if case % 5 == 0:
+            data = data.T  # not laid out row by row in memory
+        if case % 7 == 0:
+            data = data[::2, ::3]  # not in one piece
+        s = compute_stats(data)
+        got = (s.minimum, s.maximum, s.mean, s.std, s.total, s.nonzero_fraction, s.nonfinite)
+        assert got == _stats_the_long_way(data), case
+
+
+def test_compute_stats_of_finite_values_whose_sum_is_not_finite():
+    huge = np.full((4, 4), 1e308)  # every value is finite, their sum is not
+    with np.errstate(over="ignore", invalid="ignore"):
+        s = compute_stats(huge)
+        assert (s.minimum, s.maximum, s.nonfinite, s.total) == (1e308, 1e308, 0, float("inf"))
+        assert (s.mean, s.nonzero_fraction) == (float("inf"), 1.0)
+    nothing = compute_stats(np.array([[np.nan, np.inf]]))
+    assert nothing.nonfinite == 2 and nothing.total == 0.0 and np.isnan(nothing.mean)
+
+
 def test_value_at_bounds():
     img = image()
     assert img.value_at(0, 0) == 0.0 and img.value_at(3, 5) == 23.0
