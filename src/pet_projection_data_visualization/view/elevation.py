@@ -75,7 +75,10 @@ class Shadows:
             return QtCore.QRect()
         return QtCore.QRect(host.mapFromGlobal(surface.mapToGlobal(QtCore.QPoint(0, 0))), surface.size())
 
-    def paint(self, host: QtWidgets.QWidget) -> None:
+    def paint(self, host: QtWidgets.QWidget, exposed: QtCore.QRect | None = None) -> None:
+        """Paint the shadows. ``exposed`` is the part of the host that is being painted, from its paint event:
+        a shadow whose surface covers all of that part is left out, because none of it would be seen. A text
+        that changes on a card asks for such a paint many times a second."""
         places = [self._place_of(host, surface) for surface, _ in self._surfaces]
         if places != self._painted:
             # Qt repaints only the area that a moved, resized or hidden surface covers or uncovers, not the
@@ -85,10 +88,18 @@ class Shadows:
         painter = QtGui.QPainter(host)
         try:
             for place, (_, level) in zip(places, self._surfaces, strict=True):
-                if not place.isEmpty():
+                if not place.isEmpty() and not self._covers(place, level, exposed):
                     self._paint_one(painter, place, level, self._tile(host, level), host.devicePixelRatioF())
         finally:
             painter.end()
+
+    @staticmethod
+    def _covers(surface: QtCore.QRect, level: Elevation, exposed: QtCore.QRect | None) -> bool:
+        """Whether ``exposed`` lies on the surface, away from its rounded corners, where the surface hides its
+        own shadow."""
+        if exposed is None or exposed.isEmpty():
+            return False
+        return surface.adjusted(level.radius, level.radius, -level.radius, -level.radius).contains(exposed)
 
     def _tile(self, host: QtWidgets.QWidget, level: Elevation) -> QtGui.QImage:
         colour = theme_colours(host).color(QtGui.QPalette.ColorRole.Shadow)
@@ -133,7 +144,7 @@ class ShadowedWidget(QtWidgets.QWidget):
 
     @override
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:
-        self.shadows.paint(self)
+        self.shadows.paint(self, event.rect())
 
 
 class ShadowedSplitter(QtWidgets.QSplitter):
@@ -145,7 +156,7 @@ class ShadowedSplitter(QtWidgets.QSplitter):
 
     @override
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:
-        self.shadows.paint(self)
+        self.shadows.paint(self, event.rect())
 
 
 class FloatingShadow(QtWidgets.QWidget):
@@ -177,4 +188,4 @@ class FloatingShadow(QtWidgets.QWidget):
 
     @override
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:
-        self._shadows.paint(self)
+        self._shadows.paint(self, event.rect())
