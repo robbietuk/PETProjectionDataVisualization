@@ -202,6 +202,13 @@ SectionEnd
 
 Function .onInstFailed  ; such as a full disk while unpacking
   RMDir /r "${NEW}"
+  ${If} $Update == 1  ; open the old version again, unless it is still open
+  ${AndIf} ${FileExists} "$INSTDIR\${NAME}.exe"
+    !insertmacro TryProgram
+    ${If} $Done == 1
+      Exec '"$INSTDIR\${NAME}.exe"'
+    ${EndIf}
+  ${EndIf}
 FunctionEnd
 
 ; Only what the installer wrote: never the whole folder, which might hold the user's files.
