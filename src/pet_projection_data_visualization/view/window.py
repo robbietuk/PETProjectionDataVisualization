@@ -664,6 +664,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         sizes, self._pending_plot_sizes = self._pending_plot_sizes, None
         if sizes is not None:
             self.pane.plot_splitter.restoreState(sizes)
+            self.pane.plot_splitter.setHandleWidth(GAP)  # not the one that an older version saved
 
     def save_settings(self, for_restart: bool = False) -> None:
         """Write what the next session restores (done when the window closes). Another viewer may have saved its

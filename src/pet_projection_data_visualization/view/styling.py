@@ -185,9 +185,9 @@ def _lay_out(plot_item: pg.PlotItem) -> None:
 
 
 def show_title(plot_item: pg.PlotItem, title: str) -> None:
-    """Put ``title`` above the plot at once, shortened with ``…`` to the width the plot has for it."""
+    """Put ``title`` above the plot at once, shortened with ``…`` to the width of the picture under it."""
     label, text = plot_item.titleLabel, title
-    room = plot_item.size().width()
+    room = plot_item.vb.size().width()
     plot_item.setTitle(title)
     while label.item.boundingRect().width() > room and len(text) > 1:
         text = text[: min(len(text) - 1, int(len(text) * room / label.item.boundingRect().width()))].rstrip()
@@ -198,6 +198,7 @@ def show_title(plot_item: pg.PlotItem, title: str) -> None:
 def hide_title(plot_item: pg.PlotItem) -> None:
     """Take the title off the plot again; the plot gets its room at once."""
     plot_item.setTitle(None)
+    plot_item.titleLabel.setMinimumWidth(0)  # pyqtgraph's label keeps the width of its last text
     _lay_out(plot_item)
 
 
@@ -207,7 +208,7 @@ def fit_graphics_width(widget: pg.GraphicsLayoutWidget) -> None:
     A QGraphicsView does not pass its scene's minimum size on to the widget layout, so in a narrow window
     the plots were cut off instead of the window refusing to get narrower. The first call also makes the
     minimum follow every later change of the scene's layout (tick-label widths after a resize or a range
-    change, fonts after polishing); call it again whenever a title or an axis label changes."""
+    change, fonts after polishing); call it again whenever an axis label changes."""
     # drop the cached hint; pyqtgraph shadows layout() with an attribute, so call the QGraphicsWidget method
     grid = QtWidgets.QGraphicsWidget.layout(widget.ci)
     if grid is not None:

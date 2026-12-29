@@ -91,7 +91,7 @@ def test_the_level_boxes_say_when_they_are_in_log_units(win: ViewerWindow):
     assert unit.text() == "" and win.level_edits["high"].accessibleDescription() == "Max"
     win.vm.pane.set_log_display(True)
     QtWidgets.QApplication.processEvents()
-    assert unit.text() == "Min and Max in log(1 + x)" and not unit.is_elided()
+    assert unit.text() == "in log(1 + x)" and not unit.is_elided()
     assert win.level_edits["high"].accessibleDescription() == "Max, log(1 + x)"
     assert win.pane.glw.size() == image  # the image does not move
     win.vm.pane.set_log_display(False)

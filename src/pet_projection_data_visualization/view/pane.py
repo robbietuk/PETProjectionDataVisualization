@@ -43,6 +43,7 @@ from .elevation import ShadowedSplitter
 from .folding import TAB_WIDTH, FoldingPanel
 from .keys import BACK_KEY, LOCK_KEY, key_name
 from .label_text import hint
+from .number_edit import NumberEdit
 from .plot_mouse import ImageArea, ProfilePlot, drag_axis_with_ctrl_only
 from .readout import DEFAULT_CORNER, near_for, readout_corner
 from .scanner_view import ScannerView
@@ -68,7 +69,7 @@ PLOT_COLUMN_WIDTH = (
     300 + 2 * GUTTER
 )  # fixed width of the profile plot column, with room for the shadows of its cards: what the plots show never resizes the image
 FOLD_BELOW = 1000  # a pane narrower than this folds the plot column away, so that the image keeps its room
-LEVEL_BOX_WIDTH = 92  # for a number such as -1.23457e+08
+IMAGE_HEIGHT = 160  # the least of the image with its axes, in the lowest window
 PROFILE_HEIGHT = 76  # the least of a profile plot: all three plots fit beside the image in the first window size
 LAST_MOVE_MS = 10  # a mouse move that pyqtgraph dropped is read this long after it, unless another one comes
 NO_PROFILE = "hover over the image"
@@ -109,7 +110,7 @@ class _PlotSplitter(ShadowedSplitter):
     """The cards of the plot column. While they scroll they would all sit at their minimum height, and the
     handles between them would do nothing: with the scanner view, the column asks for some height to share."""
 
-    TO_SHARE = 40
+    TO_SHARE = 20
 
     @override
     def minimumSizeHint(self) -> QtCore.QSize:
@@ -130,8 +131,10 @@ class _PlotCard(ui.Card):
     def minimumSizeHint(self) -> QtCore.QSize:
         hint = super().minimumSizeHint()
         layout = self.layout()
-        needed = layout.minimumHeightForWidth(self.width()) if layout is not None else 0
-        return QtCore.QSize(hint.width(), max(hint.height(), needed))
+        frame = self.contentsMargins()  # the card's border, which the layout does not count
+        inner = self.width() - frame.left() - frame.right()
+        needed = layout.minimumHeightForWidth(inner) if layout is not None else 0
+        return QtCore.QSize(hint.width(), max(hint.height(), needed + frame.top() + frame.bottom()))
 
     @override
     def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
@@ -226,6 +229,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         col.setSpacing(8)
         self.glw = ImageArea()
         self.glw.setFocusPolicy(QtCore.Qt.FocusPolicy.ClickFocus)  # no keys of its own, so Tab skips it
+        self.glw.setMinimumHeight(IMAGE_HEIGHT)
         # Repaint all of it for every change. Qt otherwise repaints only where an item was last painted, and takes the
         # new place of a moved line for that when the readout over the image repaints first: the old line then stays
         self.glw.setViewportUpdateMode(QtWidgets.QGraphicsView.ViewportUpdateMode.FullViewportUpdate)
@@ -281,7 +285,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
             QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents
         )  # the image still gets the mouse
         self.readout.setVisible(False)
-        self.plot.vb.installEventFilter(self)  # the readout and the title follow the size of the image
+        self.plot.vb.installEventFilter(self)  # the readout follows the size of the image
         self.glw.pressed.connect(self._on_image_pressed)
         col.addWidget(self.glw, 1)  # on the sheet itself, not in a box: the largest thing on the screen
         col.addWidget(self._build_level_panel())
@@ -297,11 +301,9 @@ class ProjectionDataPane(QtWidgets.QWidget):
         row = QtWidgets.QHBoxLayout(self.level_panel)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(8)
-        self.level_edits: dict[str, ui.NumberEdit] = {}
+        self.level_edits: dict[str, NumberEdit] = {}
         for key, label in (("low", "Min level"), ("high", "Max level")):
-            edit = ui.NumberEdit()  # any magnitude, e.g. 1e-8; commits on Enter/focus-out
-            edit.setMinimumWidth(LEVEL_BOX_WIDTH - 12)  # in the narrowest window
-            edit.setMaximumWidth(LEVEL_BOX_WIDTH)
+            edit = NumberEdit()  # any magnitude, e.g. 1e-8; commits on Enter/focus-out
             edit.setAccessibleName(label)
             edit.setToolTip(hint(f"{label}: type a value and press Enter to lock the colour levels there"))
             edit.valueEdited.connect(self._level_bound_slot(key))
@@ -311,7 +313,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.level_control.setToolTip(LEVEL_LOCK_TIP)
         self.level_control.choiceChanged.connect(self._on_level_mode)
         self.global_button = QtWidgets.QPushButton()  # its text: _paint_global_button
-        self.global_button.setMinimumWidth(120)  # the same while it says Cancel (100%)
+        self.global_button.setMinimumWidth(126)  # the same while it says Cancel (100%)
         self.global_button.clicked.connect(lambda _=False: self._on_global_button())
         self._press_cancels = False  # see global_button_pressed
         # let go: the press counts for its own click only, which comes first
@@ -707,7 +709,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
             self._global_range_timer.start(0)
 
     def _paint_level_captions(self) -> None:
-        self.level_unit.set_text_and_details("Min and Max in log(1 + x)" if self.vm.log_display else "", "")
+        self.level_unit.set_text_and_details("in log(1 + x)" if self.vm.log_display else "", "")
         for key, name in (("high", "Max"), ("low", "Min")):
             caption = level_caption(name, self.vm.log_display)
             self.level_edits[key].setAccessibleDescription(caption)  # for screen readers

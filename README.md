@@ -343,8 +343,9 @@ bins; while TOF is collapsed its play button is disabled, and its tooltip says w
 counts at Enter, which also gives the keys below back to the slice; one out of range goes to the nearest end of it.
 
 Under the image are the colour levels in one row: *Adaptive | Locked*, Min, Max and *Global range* (see below), and
-the statistics of the slice. The chips at the top right name the slice; a saved picture has its name above the image. Hovering shows a readout in a corner of the image (segment, view, axial and
-tangential position, TOF bin and value); when the cursor comes close to it, it moves to another corner.
+the statistics of the slice. The chips at the top right name the slice; a saved picture has its name above the image.
+Hovering shows a readout in a corner of the image (segment, view, axial and tangential position, TOF bin and value);
+when the cursor comes close to it, it moves to another corner.
 The plot column on the right has a fixed width, so what it shows never resizes the image (drag the edge
 between the plots to share its height). In a low window the wheel over a profile plot scrolls the column. Ctrl and
 the wheel zoom a profile plot and a drag moves it; a double-click on the TOF profile or the *A* in the corner of a

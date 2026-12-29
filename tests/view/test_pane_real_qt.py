@@ -20,7 +20,7 @@ from pet_projection_data_visualization.app import write_file
 from pet_projection_data_visualization.model import GeometryNote
 from pet_projection_data_visualization.view.pane import colormap
 from pet_projection_data_visualization.view.scanner_view import MIN_HEIGHT
-from pet_projection_data_visualization.view.styling import show_title
+from pet_projection_data_visualization.view.styling import hide_title, show_title
 from pet_projection_data_visualization.view.theme import DARK, LIGHT, Palette, contrast_ratio
 from pet_projection_data_visualization.view.window import ViewerWindow
 from pet_projection_data_visualization.viewmodel import (
@@ -896,10 +896,14 @@ def test_the_slice_title_is_only_on_the_saved_picture(win: ViewerWindow, app: Qt
     win.vm.pane.set_slice_mode(ImageType.TANGENTIAL)
     win.vm.pane.set_tof_mode(TofDisplay.MEAN)
     app.processEvents()
+    least = pane.minimumSizeHint()
     show_title(plot, "Tangential position segment 0, " * 5)
     app.processEvents()
     assert plot.titleLabel.text.endswith("\u2026") and win.width() <= size.width() + 8
-    assert plot.titleLabel.item.boundingRect().width() <= plot.size().width()
+    assert plot.titleLabel.item.sceneBoundingRect().right() <= plot.sceneBoundingRect().right()
+    hide_title(plot)
+    app.processEvents()
+    assert pane.minimumSizeHint() == least  # the title leaves no width behind
 
 
 def test_the_scanner_view_follows_a_level_while_it_is_dragged(win, app):

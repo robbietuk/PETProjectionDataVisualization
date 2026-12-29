@@ -192,7 +192,7 @@ def tof_profile(dataset: ProjDataset, sel: Selection, lor: Lor) -> TofProfile:
         if all(lor[axis] == sel.get(axis) for axis in fixed):
             context = f"TOF bins at this LOR (the image shows their {how}: {formatting.format_count(reference)})"
         else:  # frozen, and the image has moved on to another slice
-            context = f"TOF bins at the frozen LOR, which is on another slice (their {how}: {formatting.format_count(reference)})"
+            context = f"on another slice ({how} of bins: {formatting.format_count(reference)})"
     if reference is not None and not math.isfinite(reference):
         reference = None  # there is no place for NaN or infinity in a plot
     return TofProfile(tuple(dataset.info.tof_bins), tuple(float(v) for v in values), title, context, reference)
