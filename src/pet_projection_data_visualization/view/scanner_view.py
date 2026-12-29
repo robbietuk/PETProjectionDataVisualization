@@ -120,6 +120,8 @@ class ScannerView(QtWidgets.QWidget):
         self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Expanding)
         self.setFocusPolicy(QtCore.Qt.FocusPolicy.StrongFocus)  # by click or Tab
         self.setAccessibleName(ACCESSIBLE_NAME)
+        # it fills its area itself (paintEvent), so Qt need not have the widgets under it paint there first
+        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_OpaquePaintEvent)
         self.setToolTip(TIP)
 
     # ------------------------------------------------------------------ what to draw
@@ -209,6 +211,7 @@ class ScannerView(QtWidgets.QWidget):
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:
         painter = QtGui.QPainter(self)
         try:
+            painter.fillRect(self.rect(), QtGui.QColor(self._palette.surface))  # the card it lies on
             painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
             if self._boxes is not None:
                 shapes = self._shapes_of_walls(self._boxes)

@@ -51,6 +51,7 @@ from .styling import (
     draw_in_segments,
     fit_graphics_width,
     let_title_shrink,
+    paints_all_of_itself,
     set_elided_title,
     style_graphics_widget,
     style_histogram,
@@ -182,6 +183,8 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self._ignore_click = False  # ... so the click it starts is not a freeze or a release
         self._mouse: QtCore.QPointF | None = None  # where the mouse is on the screen (None: not over the image area)
         self._build()
+        for view in (self.glw, self.tof_plot, self.line_plot):
+            paints_all_of_itself(view)
         self._restyle_plots()
         self.bindings = BindingRegistry(vm)
         self._declare_bindings()

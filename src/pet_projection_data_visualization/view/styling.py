@@ -171,6 +171,13 @@ def style_graphics_widget(widget: pg.GraphicsView, palette: Palette) -> None:
     widget.setBackground(palette.sheet)
 
 
+def paints_all_of_itself(view: pg.GraphicsView) -> None:
+    """Tell Qt that ``view`` fills every pixel of its area, which a pyqtgraph view does with its background.
+    Otherwise Qt first has every widget under it (the card, the sheet with its shadows, the window) paint that
+    area for each new picture, only for the view to cover it."""
+    view.viewport().setAttribute(QtCore.Qt.WidgetAttribute.WA_OpaquePaintEvent)
+
+
 def let_title_shrink(plot_item: pg.PlotItem) -> None:
     """Do not let the width of the plot's title set the minimum width of the plot, and so of the window.
     pyqtgraph's label claims its whole text every time it is measured; use ``set_elided_title`` with this."""
