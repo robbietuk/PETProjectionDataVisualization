@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from fakes import small_demo
-from helpers import need
+from helpers import ROOT, need
 from pet_projection_data_visualization.model import StirCheck, StirNotFoundError
 from pet_projection_data_visualization.sources import make_demo_source
 from pet_projection_data_visualization.sources.loader import make_source
@@ -228,6 +228,18 @@ def test_opening_a_hs_file_without_stir_asks_for_setup(tmp_path, no_stir):
     assert "stir_setup_file" in notes[-1]
     setup = need(vm.open_stir_setup())
     assert setup.file == str(tmp_path / "scan.hs") and vm.open_stir_setup() is setup
+
+
+@pytest.mark.parametrize("guide", ["README.md", "docs/INSTALL.md"])
+def test_the_guides_quote_the_message_shown_without_stir(tmp_path, no_stir, guide):
+    path = ROOT / guide
+    if not path.is_file():
+        pytest.skip("the sdist does not ship docs/")
+    (tmp_path / "scan.hs").write_text("!INTERFILE :=\n", encoding="utf-8")
+    vm = real_loader_vm(FakeService())
+    assert not vm.load(str(tmp_path / "scan.hs"))
+    first_sentence = need(vm.error).split(". ")[0]
+    assert f"*{first_sentence}*" in " ".join(path.read_text(encoding="utf-8").split())
 
 
 def test_numpy_files_and_the_demo_never_ask_for_setup(tmp_path, no_stir):

@@ -12,7 +12,7 @@ The slice toolbar has one row (``axis_rows``) per axis not shown in the image: t
 axis of the image type and, for TOF data, the TOF bin. Each row can play its axis; only one plays at a
 time (``play_axis``), and ``toggle_play`` plays or pauses the axis played last. It knows nothing about
 files or the window; the window-level view model hands it a ``ProjDataset`` with ``show_dataset`` and
-receives its status and error messages through the ``on_status``/``on_error`` callbacks. Several panes
+receives its status and error messages through the ``on_status``/``on_error``/``on_recovered`` callbacks. Several panes
 can later share one window (#20).
 """
 
@@ -59,6 +59,10 @@ from .toolbar_axes import DIM_LABELS, DIM_NOUNS, AxisRow, play_blocker, toolbar_
 _log = logging.getLogger(__name__)
 
 MIN_FPS, MAX_FPS = 1, 30
+
+# how these errors start (as ``TOF_PROFILE_ERROR``)
+SLICE_ERROR = "Could not read the slice"
+GLOBAL_RANGE_ERROR = "Could not compute the global range"
 
 MessageSink = Callable[[str], None]
 
@@ -132,12 +136,19 @@ class ProjectionPaneViewModel(ObservableObject):
     metrics: Observed[tuple[tuple[str, str], ...]] = Observed(())  # (label, value) for the current slice
     context: Observed[tuple[str, ...]] = Observed(())  # chips describing the current selection
 
-    def __init__(self, on_status: MessageSink | None = None, on_error: MessageSink | None = None) -> None:
+    def __init__(
+        self,
+        on_status: MessageSink | None = None,
+        on_error: MessageSink | None = None,
+        on_recovered: MessageSink | None = None,
+    ) -> None:
         """``on_status`` receives status-bar messages, ``on_error`` failures to show to the user (once per
-        failure, also when the text repeats). Both default to doing nothing."""
+        failure, also when the text repeats). ``on_recovered`` receives the start of the errors that are over, each
+        time that something which can fail with them has worked. All default to doing nothing."""
         super().__init__()
         self._on_status: MessageSink = on_status or (lambda _message: None)
         self._on_error: MessageSink = on_error or (lambda _message: None)
+        self._on_recovered: MessageSink = on_recovered or (lambda _error: None)
         self._dataset: ProjDataset | None = None
         self._selection: Selection | None = None
         self._slice: SliceImage | None = None
@@ -550,13 +561,14 @@ class ProjectionPaneViewModel(ObservableObject):
             lock = self._global_range.advance(go_on)
         except Exception as exc:  # noqa: BLE001 - keep the current levels, tell the user why
             self._end_global_range()
-            self._report_error(f"Could not compute the global range: {exc}", exc)
+            self._report_error(f"{GLOBAL_RANGE_ERROR}: {exc}", exc)
             self._mark_changed("level_mode", "levels")  # snap the widgets back
             return
         if lock is None:
             self.global_range_progress = self._global_range.progress
             return
         self._end_global_range()
+        self._on_recovered(GLOBAL_RANGE_ERROR)
         self._lock_at(lock)
 
     @_command
@@ -710,10 +722,11 @@ class ProjectionPaneViewModel(ObservableObject):
             rendered = self._render(dataset, selection, self._lock)
         except Exception as exc:  # noqa: BLE001 - keep the previous picture, tell the user why
             self._set_play_axis(None)  # never keep playing into a stream of identical errors
-            self._report_error(f"Could not read the slice: {exc}", exc)
+            self._report_error(f"{SLICE_ERROR}: {exc}", exc)
             self._mark_changed("axis_rows", "slice_mode", "tof_mode", "level_mode", "log_display")  # snap back
             return False
         self._commit(dataset, selection, rendered)
+        self._on_recovered(SLICE_ERROR)
         return True
 
     def _commit(self, dataset: ProjDataset, sel: Selection, rendered: _Rendered) -> None:
@@ -869,6 +882,7 @@ class ProjectionPaneViewModel(ObservableObject):
             try:
                 self.tof_profile = tof_profile(dataset, sel, lor)
                 self._tof_profile_of = shows
+                self._on_recovered(TOF_PROFILE_ERROR)
             except Exception as exc:  # noqa: BLE001 - the image stays, tell the user why
                 self.tof_profile = None  # not the previous LOR's counts
                 self._tof_profile_failed = True

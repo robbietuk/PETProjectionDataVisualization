@@ -18,10 +18,10 @@ from typing import Generic, TypeVar
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from ..viewmodel.formatting import format_number
 from ..viewmodel.options import ChoiceOptions
 from ._compat import override
 from .label_text import ZERO_WIDTH_SPACE, as_plain_text, breakable
+from .slider import JumpSlider, LimitLabel
 from .styling import draw_focus_line, theme_colours
 from .theme import GAP, PAD
 from .wheel import wheel_needs_focus
@@ -563,16 +563,28 @@ class MetricTile(QtWidgets.QFrame):
         lay.addWidget(self.name)
         lay.addWidget(self.value)
 
+    def width_around(self) -> int:
+        """How much wider the tile is than its texts."""
+        return self.minimumSizeHint().width() - max(
+            self.name.minimumSizeHint().width(), self.value.minimumSizeHint().width()
+        )
+
 
 class MetricGrid(QtWidgets.QWidget):
     """Grid of label/value tiles filled from ``((label, value), ...)``.
 
     ``columns`` is the most tiles per row. When the grid is too narrow for that many, it reflows into
-    fewer columns (down to half of ``columns``) instead of squeezing the numbers."""
+    fewer columns (down to half of ``columns``) instead of squeezing the numbers.
 
-    def __init__(self, columns: int = 3, parent: QtWidgets.QWidget | None = None) -> None:
+    ``longest`` are the longest values to expect. Every tile keeps room for them, so that the number of rows, and with
+    it the height, depends on the width of the grid and not on the values it shows now."""
+
+    def __init__(self, columns: int = 3, parent: QtWidgets.QWidget | None = None, longest: Iterable[str] = ()) -> None:
         super().__init__(parent)
         self._columns = columns
+        self._longest = tuple(longest)
+        self._longest_width = 0  # in the font and on the screen of ``_measured_for``
+        self._measured_for: tuple[object, ...] | None = None
         self._min_columns = max(1, (columns + 1) // 2)
         self._shown_columns = columns
         self._grid = QtWidgets.QGridLayout(self)
@@ -605,8 +617,23 @@ class MetricGrid(QtWidgets.QWidget):
     def _reflow_to_width(self) -> None:
         self._reflow(self.width())
 
+    def _room_for_longest(self) -> int:
+        """The width of the widest of ``longest``. Measuring takes long for something done at every slice, so it is
+        done again only when the font (also through the stylesheet) or the scale of the screen has changed."""
+        value = self._tiles[0].value  # they all have the same font
+        now = (value.font().key(), value.logicalDpiX(), value.devicePixelRatioF())
+        if now != self._measured_for:
+            text = value.fontMetrics()
+            widest = max((text.size(0, v).width() for v in self._longest), default=0)
+            self._longest_width = widest + 1  # unlike digits next to each other can take a little more room
+            self._measured_for = now
+        return self._longest_width
+
     def _tile_width(self) -> int:
-        return max((t.minimumSizeHint().width() for t in self._tiles), default=0)
+        if not self._tiles:
+            return 0
+        reserved = self._tiles[0].width_around() + self._room_for_longest()
+        return max(reserved, *(t.minimumSizeHint().width() for t in self._tiles))
 
     def _row_width(self, columns: int) -> int:
         return columns * self._tile_width() + (columns - 1) * self._grid.horizontalSpacing()
@@ -716,8 +743,8 @@ class _AxisLabel(QtWidgets.QLabel):
 
 
 class AxisRowControl(QtWidgets.QWidget):
-    """One compact row of the slice toolbar: name, ‹ value box ›, slider, play button and, optionally, an
-    extra control on the right (the TOF row's Bin | Sum | Mean | Max).
+    """One compact row of the slice toolbar: name, ‹ value box ›, slider between its lowest and highest value, play
+    button and, optionally, an extra control on the right (the TOF row's Bin | Sum | Mean | Max).
 
     ``userChanged(value)``, ``stepRequested(±1)`` and ``playClicked()`` fire for user input only;
     ``show_row`` updates every widget without firing them."""
@@ -736,9 +763,11 @@ class AxisRowControl(QtWidgets.QWidget):
         self._spin.setProperty("compact", "true")  # less padding: three rows must not eat the image
         self._spin.setButtonSymbols(QtWidgets.QAbstractSpinBox.ButtonSymbols.NoButtons)  # ‹ and › are beside it
         self._spin.setMinimumWidth(64)
-        self._slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
+        self._slider = JumpSlider()
         self._slider.setMinimumWidth(80)
         self._slider.installEventFilter(self)
+        self._lowest = LimitLabel(QtCore.Qt.AlignmentFlag.AlignRight)
+        self._highest = LimitLabel(QtCore.Qt.AlignmentFlag.AlignLeft)
         self._play = CompactButton(PLAY_TEXT)
         self._play.setCheckable(True)
         self._play.setProperty("compact", "true")
@@ -750,7 +779,9 @@ class AxisRowControl(QtWidgets.QWidget):
         row.addWidget(self._prev)
         row.addWidget(self._spin)
         row.addWidget(self._next)
+        row.addWidget(self._lowest)
         row.addWidget(self._slider, 1)
+        row.addWidget(self._highest)
         row.addWidget(self._play)
         self.extra = extra
         if extra is not None:
@@ -792,7 +823,9 @@ class AxisRowControl(QtWidgets.QWidget):
 
         silently(self._slider, lambda: silently(self._spin, apply))
         self._label.setText(label)
-        for w in (self._label, self._spin, self._slider):
+        self._lowest.setText(str(lo))
+        self._highest.setText(str(hi))
+        for w in (self._label, self._spin, self._lowest, self._slider, self._highest):
             w.setToolTip(f"{label}: {lo} – {hi}")
             w.setEnabled(enabled)
         self._spin.setAccessibleName(label)
@@ -814,17 +847,20 @@ class AxisRowControl(QtWidgets.QWidget):
 
 class StackingRow(QtWidgets.QWidget):
     """Two groups of controls side by side, or, where there is no room for that, the first above the second.
-    ``first`` is a layout whose own items turn from a column into a row when it is on top, to save height."""
+    ``first`` is a layout whose own items turn from a column into a row when it is on top, to save height.
+    Side by side, ``second`` keeps ``spare`` pixels more than its least width, for sliders that can be aimed at."""
 
     def __init__(
         self,
         first: QtWidgets.QBoxLayout,
         second: QtWidgets.QLayout,
         spacing: int,
+        spare: int = 0,
         parent: QtWidgets.QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self._first = first
+        self._spare = spare
         self._side_by_side, self._stacked_spacing = spacing, 6
         self._row = QtWidgets.QHBoxLayout(self)
         self._row.setContentsMargins(0, 0, 0, 0)
@@ -839,7 +875,7 @@ class StackingRow(QtWidgets.QWidget):
 
     def _needed(self) -> int:
         """The least width for the two groups side by side."""
-        return self._first_width() + self._side_by_side + self._second.minimumSize().width()
+        return self._first_width() + self._side_by_side + self._second.minimumSize().width() + self._spare
 
     def _first_width(self) -> int:
         """The least width of the first group as a column."""
@@ -920,53 +956,6 @@ class SidePanel(QtWidgets.QScrollArea):
     @override
     def sizeHint(self) -> QtCore.QSize:
         return QtCore.QSize(self.maximumWidth(), super().sizeHint().height())
-
-
-class NumberEdit(QtWidgets.QLineEdit):
-    """A floating-point field that accepts any magnitude, including scientific notation (``1e-8``).
-
-    A ``QDoubleSpinBox`` has a fixed number of decimals, so small values (normalisation factors,
-    scatter estimates) would display as zero. ``textCommitted(str)`` fires when the user commits a
-    changed text (Enter or focus-out); the view model decides whether it is a number, and answers with the
-    value to show (``set_value``), also when that is the old one.
-    ``set_value`` updates the text without firing ``textCommitted``; while the user types, the text stays, and
-    the new value is what ``cancel_typing`` puts back.
-    """
-
-    textCommitted = QtCore.Signal(str)
-
-    def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
-        super().__init__(parent)
-        self._value_text = ""  # the last value set
-        self.editingFinished.connect(self._commit)
-
-    def set_value(self, value: float) -> None:
-        self._value_text = format_number(value)
-        if not self.is_typing():
-            self._show_value()
-
-    def is_typing(self) -> bool:
-        return self.hasFocus() and self.isModified()
-
-    def cancel_typing(self) -> None:
-        """Put the value back in place of what was typed."""
-        self._show_value()
-
-    def _show_value(self) -> None:
-        self.setModified(False)
-        if self.text() == self._value_text:
-            return
-        silently(self, lambda: self.setText(self._value_text))
-        if self.hasFocus():
-            self.selectAll()  # the next key replaces the number, instead of adding to one that has just changed
-
-    def _commit(self) -> None:
-        text = self.text().strip()
-        if text == self._value_text:  # focus-out without an edit
-            self._show_value()
-            return
-        self.setModified(False)  # typing is done: the answer to textCommitted is shown
-        self.textCommitted.emit(text)
 
 
 def section_label(title: str) -> QtWidgets.QLabel:

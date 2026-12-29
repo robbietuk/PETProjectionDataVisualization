@@ -27,7 +27,8 @@ def test_a_header_that_never_ends_is_refused(tmp_path: Path, end: str):
 
 
 @pytest.mark.parametrize(
-    "end", ["", "\n", "\\\n", "\\\\\n", "\n!END OF INTERFILE :=\n\\", "\n!end of interfile:=\nx\\"]
+    "end",
+    ["", "\n", "\\\n", "\\\\\n", "\n!END OF INTERFILE :=\n\\", "\n!end of interfile:=\nx\\", "\nEND OF INTERFILE:\n\\"],
 )
 def test_a_header_that_stir_can_finish_is_left_to_it(tmp_path: Path, end: str):
     path = write(tmp_path, START + end)

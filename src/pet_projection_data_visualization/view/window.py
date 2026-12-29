@@ -45,6 +45,7 @@ from .elevation import ShadowedWidget
 from .keys import BACK_KEY, LOCK_KEY, PLAY_KEY, KeyRow, key_name, keys_text
 from .label_text import as_plain_text, breakable
 from .load_message_dialog import LoadMessageDialog
+from .number_edit import NumberEdit
 from .pane import ProjectionDataPane
 from .rail import IconRail
 from .scanner_view import KEY_HELP as SCANNER_KEY_HELP
@@ -476,7 +477,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
             ctrl.setVisible(False)
             self.dim_controls[dim] = ctrl
             rows.addWidget(ctrl)
-        self.toolbar_row = ui.StackingRow(left, rows, spacing=2 * GAP)  # stacked in a narrow window
+        self.toolbar_row = ui.StackingRow(left, rows, spacing=2 * GAP, spare=80)  # stacked in a narrow window
         self.toolbar.body.addWidget(self.toolbar_row)
         return self.toolbar
 
@@ -588,7 +589,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         flyout (giving the focus back to its rail button); otherwise it releases frozen profiles; otherwise it puts
         the popped-out profile plots away."""
         focus = self.focusWidget()
-        if isinstance(focus, (ui.NumberEdit, ui.SpinBox)) and focus.is_typing():
+        if isinstance(focus, (NumberEdit, ui.SpinBox)) and focus.is_typing():
             focus.cancel_typing()
         elif self.updates.close_panel():
             pass  # that was all
@@ -785,7 +786,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
             with self.pane.guides_hidden():  # before the dialog opens: playback goes on behind it
                 picture = ImageExporter(self.pane.plot).export(toBytes=True)
             chosen, _ = QtWidgets.QFileDialog.getSaveFileName(
-                self, "Save image", "slice.png", "PNG image (*.png);;All files (*)"
+                self, "Save image", self.vm.picture_start(), "PNG image (*.png);;All files (*)"
             )
             if not chosen:
                 return
@@ -955,7 +956,6 @@ class ViewerWindow(QtWidgets.QMainWindow):
 
     def _status_text(self) -> str:
         how = f" (click again or press {key_name(BACK_KEY)} to release)" if self.vm.status_says_frozen else ""
-        # guardlint: ignore[python/no-data-maths-in-view] joins two texts; only the view knows the key
         return self.vm.status + how
 
     def _paint_stir_available(self) -> None:

@@ -43,6 +43,9 @@ _MAX_VARIABLES = 1000  # in one line; more means a variable that contains itself
 _DATA_FILE = "name of data file"
 _CRYSTAL_MAP = "name of crystal map"  # STIR reads this file too
 _END = "end of interfile"
+# As STIR's ``get_keyword`` and ``standardise_interfile_keyword`` find it, in any language: where a small i is another
+# letter than a capital one (Turkish on Linux), STIR takes no file for an Interfile header.
+_SURE_END = re.compile(rb"[ \t_!]*END[\s_!]+OF[\s_!]+INTERFILE[ \t_!]*(:=|\[|:?\Z)", re.IGNORECASE)
 _NUMBER_FORMAT = "number format"
 _BYTES_PER_VALUE = "number of bytes per pixel"
 _OFFSET = "data offset in bytes"
@@ -110,10 +113,10 @@ def _expand(line: bytes) -> bytes:
     raise HeaderMismatchError("a header line has an environment variable (${...}) whose replacement never ends")
 
 
-def _lines(data: bytes) -> list[bytes]:
-    """As STIR's ``read_line``: only a newline ends a line (``bytes.splitlines`` knows others), a backslash
-    continues it, and ``${NAME}`` is an environment variable (empty when not set). Not decoded yet: in some encodings
-    a letter can end in the byte of a backslash or a brace, which STIR takes for one."""
+def _split(data: bytes) -> list[bytes]:
+    """As STIR's ``read_line``: only a newline ends a line (``bytes.splitlines`` knows others), and a backslash
+    continues it. Not decoded yet: in some encodings a letter can end in the byte of a backslash or a brace, which STIR
+    takes for one."""
     lines: list[bytes] = []
     continued = b""
     for part in data.split(b"\n"):
@@ -124,16 +127,30 @@ def _lines(data: bytes) -> list[bytes]:
         continued = b""
         lines.append(line)
     lines.append(continued)  # the file ends in a continued line
-    return [_expand(line) for line in lines]
+    return lines
 
 
-def _never_ends(data: bytes, lines: list[str]) -> bool:
+def _is_sure_end(line: bytes) -> bool:
+    """Does STIR surely stop reading after this line? If in doubt, no: the lines after it are
+    then checked like the others."""
+    return _SURE_END.match(line) is not None
+
+
+def _lines(data: bytes) -> list[bytes]:
+    """The lines with ``${NAME}`` replaced by the environment variable (empty when not set). What follows the end of
+    the header can be the data, which only looks like text by chance: STIR does not read it, so it is left as it is."""
+    lines = _split(data)
+    end = next((number for number, line in enumerate(lines) if _is_sure_end(line)), len(lines))
+    return [_expand(line) for line in lines[:end]] + lines[end:]
+
+
+def _never_ends(data: bytes, lines: list[bytes]) -> bool:
     """Does STIR's ``read_line`` go on for ever? It does if the file ends in a backslash, without a newline after it:
     it then adds the last line again and again. STIR does not read beyond the end of the header.
     (Built with Microsoft's compiler it stops, but such a header is probably cut off there too.)"""
     if not data.rpartition(b"\n")[2].removesuffix(b"\r").endswith(b"\\"):
         return False
-    return all(_keyword(line) != _END for line in lines[1:-1])  # the last one is the endless line
+    return not any(map(_is_sure_end, lines[1:-1]))  # the last one is the endless line
 
 
 def _parse(lines: list[str]) -> dict[str, str]:
@@ -190,8 +207,8 @@ def _refuse_unchecked(data: bytes, is_whole: bool, filename: str) -> None:
     if is_whole and zero < 0:
         return
     checked = data if zero < 0 else data[:zero]
-    *finished, _ = _lines(checked.rpartition(b"\n")[0])  # the last one is empty, or goes on in the next line
-    if all(_keyword(_text(line)) != _END for line in finished):
+    *finished, _ = _split(checked.rpartition(b"\n")[0])  # the last one is empty, or goes on in the next line
+    if not any(map(_is_sure_end, finished)):
         what = f"is longer than {_MAX_HEADER_BYTES:,} bytes" if zero < 0 else "contains a zero byte"
         raise HeaderMismatchError(f"the header {_shown(Path(filename).name)} {what}, so it cannot be checked")
 
@@ -220,6 +237,16 @@ def _refuse_other_computer(lines: list[bytes], filename: str) -> None:
                     "a drive and use its letter there",
                     "The header names a file on another computer.",
                 )
+
+
+def _is_pipe_or_device(path: Path) -> bool:
+    """Is there something at ``path`` that is neither a file nor a folder? Does not open it: that alone can wait."""
+    try:
+        mode = path.stat().st_mode
+    # guardlint: ignore[exceptions/no-silent-fallback] then there is nothing to wait for, and STIR reports it
+    except OSError:
+        return False
+    return not stat.S_ISREG(mode) and not stat.S_ISDIR(mode)
 
 
 def _int(text: str | None) -> int | None:
@@ -350,7 +377,7 @@ class InterfileHeader:
             _missing_matrix_sizes(lines),
             _skipped_offset(lines),
             _scaling_factors(lines),
-            _never_ends(data, lines),
+            _never_ends(data, raw),
         )
 
     @property
@@ -436,9 +463,14 @@ class InterfileHeader:
                 "differences, where STIR needs it. Add the number of bins along each axis to the header"
             )
 
-    def refuse_folder(self) -> None:
-        """Raises ``HeaderMismatchError`` if the data file is a folder, as it is when the header names none: on Linux
-        STIR opens a folder too, and only reading the data fails."""
+    def refuse_no_file(self) -> None:
+        """Raises ``HeaderMismatchError`` if the data file is a pipe or a device, where STIR can wait or read without
+        end, or a folder, as it is when the header names none: on Linux STIR opens a folder too, and only reading the
+        data fails."""
+        for name in self.data_file_names:  # all of them: STIR may read a line that this reader does not
+            path = self.path.parent / name.partition("\0")[0]  # STIR opens what is before a zero byte
+            if _is_pipe_or_device(path):
+                raise self._not_opened(path, "is not a file", "is not a file")
         if _DATA_FILE not in self.values and any(self.data_file_names):
             return  # STIR may read a line that this reader does not, such as one with the index [0]
         is_folder = os.path.isdir(self.data_path)  # noqa: PTH112 - Path raises for a name that is too long
@@ -469,8 +501,11 @@ class InterfileHeader:
                 problem, why = "is missing", "does not exist"
             else:
                 problem, why = "cannot be read", f"cannot be read ({exc.strerror})"
+        return self._not_opened(data, problem, why)
+
+    def _not_opened(self, data: Path, problem: str, why: str) -> UnreadableDataFileError:
         return UnreadableDataFileError(
-            f"the header {header} names the data file '{_shown(data)}', which {why}",
+            f"the header {_shown(self.path.name)} names the data file '{_shown(data)}', which {why}",
             f"The data file {_short(_shown(data.name))} {problem}.",
         )
 

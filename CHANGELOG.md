@@ -11,20 +11,47 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 
 ### Added
 
+- The sliders show the lowest and highest value of their axis at their ends.
 - **Updates from inside the app.** When a newer version is out, the installed app shows a download icon in the top bar.
   It downloads the new version in the background and asks before it installs it. It asks GitHub at every start; *Settings*
-  can switch that off.
+  can switch that off. If the update fails on Windows or Linux, the old version opens again.
+- **Small updates** on Windows and Linux. An update downloads only the files that have changed: about 6 MB when that is
+  the viewer alone, and any library, such as Qt or numpy, only when it is a new one. A new STIR brings the whole
+  installer. The panel says how much it will be before the download starts.
 
 ### Changed
 
 - The installed app stays with STIR 6.5 until a later version of the viewer says otherwise. Until now each release took
   the newest STIR.
 - **Windows installer.** An installation that is interrupted, or that finds a full disk, leaves the old version as it was.
+- A click on a slider moves it to the mouse, in one step, and you can drag on from there. It moved ten bins towards
+  the mouse instead.
+- **Faster steps through the slices.** The window shows another slice sooner when you drag a slider, hold a key,
+  scroll or play: measured without file reading, in 17 ms instead of 36 ms for a clinical non-TOF size (2.2x) and in
+  18 ms instead of 30 ms for TOF data (1.7x). What was tried, and what each change gained, is in
+  [docs/UPDATE_SPEED.md](docs/UPDATE_SPEED.md); `scripts/measure_update_time.py` measures it. Two things look very
+  slightly different: the lit detectors in the 3D scanner view, and sharp peaks of the profile curves.
 
 ### Fixed
 
+- On Windows, a header that is followed by its binary data in the same file is no longer refused because of bytes in the
+  data that look like an environment variable (`${...}`).
+- A header that names a pipe or a device, such as `/dev/zero`, as its data file is refused with a message. It could freeze
+  the window, or open as if it were data.
 - The line that marks the profile on the image no longer stays behind when the mouse moves to another row or column.
   The free line and the mark of a frozen LOR could leave traces in the same way.
+- Ctrl-C now closes all viewers that a running Qt program has opened with `launch()`, such as two files side by side,
+  and ends each of those calls with a `KeyboardInterrupt`. It closed only the first one, and none of the calls returned.
+- `launch()` in a program that has a `QCoreApplication` or `QGuiApplication` ended Python. It now raises a `RuntimeError`
+  that says to create a `QApplication` instead.
+- The message that a slice or the global range could not be read goes away, from the banner and the status line, once
+  the same thing works again.
+- *Save image* starts in the folder of the data file, and after that in the folder where the last image was saved, not
+  always in the folder that the viewer was started from.
+- In a narrow window, the picture no longer jumps up and down from slice to slice: the numbers under it stay in one row
+  or in two, whatever their size.
+- The Data panel shows the whole STIR path when it is opened, instead of cutting off its last lines.
+- The hint text in the path boxes is easier to read, in the dark and in the light look.
 - A colour level that is not a number, such as `12abc`, is no longer dropped without a word: the status line says what to
   type.
 - Esc while you type a number puts the old number back and does nothing else. It used to release the frozen profiles, and
