@@ -131,7 +131,7 @@ def _split(data: bytes) -> list[bytes]:
 
 
 def _is_sure_end(line: bytes) -> bool:
-    """Does STIR surely stop reading after this line (as ``_split`` gives it)? If in doubt, no: the lines after it are
+    """Does STIR surely stop reading after this line? If in doubt, no: the lines after it are
     then checked like the others."""
     return _SURE_END.match(line) is not None
 
@@ -144,13 +144,13 @@ def _lines(data: bytes) -> list[bytes]:
     return [_expand(line) for line in lines[:end]] + lines[end:]
 
 
-def _never_ends(data: bytes, lines: list[str]) -> bool:
+def _never_ends(data: bytes, lines: list[bytes]) -> bool:
     """Does STIR's ``read_line`` go on for ever? It does if the file ends in a backslash, without a newline after it:
     it then adds the last line again and again. STIR does not read beyond the end of the header.
     (Built with Microsoft's compiler it stops, but such a header is probably cut off there too.)"""
     if not data.rpartition(b"\n")[2].removesuffix(b"\r").endswith(b"\\"):
         return False
-    return all(_keyword(line) != _END for line in lines[1:-1])  # the last one is the endless line
+    return not any(map(_is_sure_end, lines[1:-1]))  # the last one is the endless line
 
 
 def _parse(lines: list[str]) -> dict[str, str]:
@@ -244,7 +244,7 @@ def _is_pipe_or_device(path: Path) -> bool:
     try:
         mode = path.stat().st_mode
     # guardlint: ignore[exceptions/no-silent-fallback] then there is nothing to wait for, and STIR reports it
-    except (OSError, ValueError):  # ValueError: a zero byte in the name
+    except OSError:
         return False
     return not stat.S_ISREG(mode) and not stat.S_ISDIR(mode)
 
@@ -377,7 +377,7 @@ class InterfileHeader:
             _missing_matrix_sizes(lines),
             _skipped_offset(lines),
             _scaling_factors(lines),
-            _never_ends(data, lines),
+            _never_ends(data, raw),
         )
 
     @property
@@ -468,7 +468,7 @@ class InterfileHeader:
         end, or a folder, as it is when the header names none: on Linux STIR opens a folder too, and only reading the
         data fails."""
         for name in self.data_file_names:  # all of them: STIR may read a line that this reader does not
-            path = self.path.parent / name
+            path = self.path.parent / name.partition("\0")[0]  # STIR opens what is before a zero byte
             if _is_pipe_or_device(path):
                 raise self._not_opened(path, "is not a file", "is not a file")
         if _DATA_FILE not in self.values and any(self.data_file_names):

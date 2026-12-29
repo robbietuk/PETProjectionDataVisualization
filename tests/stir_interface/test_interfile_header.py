@@ -246,7 +246,7 @@ def test_a_header_that_leads_to_a_folder_is_refused_before_stir_opens_it(
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no such files")
 @pytest.mark.parametrize("keyword", ["name of data file", "name of data file[0]"])
-@pytest.mark.parametrize("name", ["pipe", "/dev/zero"])
+@pytest.mark.parametrize("name", ["pipe", "/dev/zero", "pipe\0x", "/dev/zero\0"])
 def test_a_pipe_or_device_is_refused_before_stir_opens_it(tmp_path: Path, keyword: str, name: str):
     """STIR waits for ever for the other end of a pipe, and the window with it."""
     if sys.platform != "win32":  # Pyrefly checks this file for Windows too
@@ -256,7 +256,10 @@ def test_a_pipe_or_device_is_refused_before_stir_opens_it(tmp_path: Path, keywor
     path = write(tmp_path, **changes)
     with pytest.raises(UnreadableDataFileError, match=r"names the data file .* is not a file") as refused:
         open_stir_source(path, gateway=gateway)
-    assert refused.value.short == f"The data file {Path(name).name} is not a file." and gateway.opened == []
+    assert (
+        refused.value.short == f"The data file {Path(name.partition(chr(0))[0]).name} is not a file."
+        and gateway.opened == []
+    )
 
 
 def test_a_data_file_name_that_is_too_long_is_still_named(tmp_path: Path):
