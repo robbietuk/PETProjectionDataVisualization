@@ -13,6 +13,7 @@ Shared behaviour is written once:
 from __future__ import annotations
 
 import contextlib
+import re
 from collections.abc import Callable, Generator, Hashable, Iterable
 from typing import Generic, TypeVar
 
@@ -21,7 +22,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from ..viewmodel.formatting import format_number, parse_number
 from ..viewmodel.options import ChoiceOptions
 from ._compat import override
-from .label_text import ZERO_WIDTH_SPACE, as_plain_text, breakable
+from .label_text import ZERO_WIDTH_SPACE, as_plain_text, breakable, hint
 from .styling import draw_focus_line, theme_colours
 from .theme import GAP, PAD
 from .wheel import wheel_needs_focus
@@ -299,7 +300,8 @@ class SpinBox(QtWidgets.QSpinBox):
     without buttons 1 px wide, so the box looks empty.
 
     A typed number counts at Enter or when the focus leaves, not at every digit; buttons, arrow keys and the
-    wheel count at once."""
+    wheel count at once. Any whole number can be typed; one out of range goes to the nearest end of it. Qt itself
+    drops the digits that lead out of the range, so 99 of 23 became 9."""
 
     _EDGE = 7  # the border and padding of a compact box in the stylesheet
 
@@ -311,6 +313,20 @@ class SpinBox(QtWidgets.QSpinBox):
 
     def _typing_done(self) -> None:
         self.lineEdit().setModified(False)
+
+    def _digits(self, text: str) -> str:
+        return text.removeprefix(self.prefix()).removesuffix(self.suffix()).strip()
+
+    @override
+    def validate(self, text: str, pos: int) -> tuple[QtGui.QValidator.State, str, int]:
+        state, digits = QtGui.QValidator.State, self._digits(text)
+        if re.fullmatch(r"[+-]?[0-9]+", digits):
+            return state.Acceptable, text, pos
+        return (state.Intermediate if digits in ("", "+", "-") else state.Invalid), text, pos
+
+    @override
+    def valueFromText(self, text: str) -> int:
+        return min(max(int(self._digits(text)), self.minimum()), self.maximum())
 
     def show_value(self, lo: int, hi: int, value: int) -> None:
         """Set the range and the value, but leave a number that is being typed in the box."""
@@ -770,6 +786,10 @@ class AxisRowControl(QtWidgets.QWidget):
         return super().eventFilter(watched, event)
 
     @property
+    def value_box(self) -> SpinBox:
+        return self._spin
+
+    @property
     def play_button(self) -> QtWidgets.QPushButton:
         return self._play
 
@@ -799,7 +819,7 @@ class AxisRowControl(QtWidgets.QWidget):
         silently(self._play, lambda: self._play.setChecked(playing))
         self._play.setText(PAUSE_TEXT if playing else PLAY_TEXT)
         self._play.setEnabled(can_play or playing)
-        self._play.setToolTip(play_tip)
+        self._play.setToolTip(hint(play_tip))
         self._play.setAccessibleName(f"{label}: {'pause' if playing else 'play'}")
 
 

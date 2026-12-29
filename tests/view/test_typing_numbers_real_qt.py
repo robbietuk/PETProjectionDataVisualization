@@ -173,8 +173,8 @@ def test_a_level_box_follows_again_after_enter(win: ViewerWindow):
     _start_typing(high, "250")
     _enter(win, high)
     pane.set_level_mode(LevelMode.ADAPTIVE)
-    assert high.hasFocus() and float(high.text()) == pytest.approx(need(pane.levels)[1], rel=1e-5)
-    QTest.keyClicks(high, "50")  # Enter selected the text
+    assert float(high.text()) == pytest.approx(need(pane.levels)[1], rel=1e-5)
+    _start_typing(high, "50")
     _enter(win, high)
     assert need(pane.levels)[1] == 50
 
@@ -389,3 +389,46 @@ def test_space_plays_in_a_window_that_is_shown_again(win: ViewerWindow, app: QtW
     app.processEvents()
     QTest.keyClick(need(win.focusWidget()), Key.Key_Space)
     assert win.vm.pane.playing
+
+
+@pytest.mark.parametrize("box", ["level", "axial", "tof"])
+def test_enter_gives_the_keys_back_to_the_slice(win: ViewerWindow, app: QtWidgets.QApplication, box: str):
+    """Right did nothing after a number was typed: it moved the cursor in the box (#513)."""
+    line = win.level_edits["high"] if box == "level" else win.dim_controls[box]._spin
+    _start_typing(line, "3")
+    _enter(win, line)
+    app.processEvents()
+    assert not line.hasFocus()
+    if box == "axial":
+        assert _selected(win, "axial") == 3
+    before = _selected(win, "axial")
+    QTest.keyClick(need(win.focusWidget()), Key.Key_Right)
+    win._run_waiting_steps()
+    assert _selected(win, "axial") == before + 1
+
+
+@pytest.mark.parametrize(("typed", "shown"), [("99", 7), ("-5", 0), ("12345678901234567890", 7), ("-", 4), ("", 4)])
+def test_a_slice_number_out_of_range_goes_to_the_nearest_one(win: ViewerWindow, typed: str, shown: int):
+    box = win.dim_controls["axial"]._spin
+    assert (box.minimum(), box.maximum()) == (0, 7)
+    win.vm.pane.set_value("axial", 4)
+    _start_typing(box, typed)
+    if typed:
+        assert box.text() == typed  # every key counts: "99" used to end as 9, or as nothing
+    _enter(win, box)
+    assert _selected(win, "axial") == shown and box.value() == shown and box.text() == str(shown)
+
+
+def test_a_slice_box_takes_only_whole_numbers(win: ViewerWindow):
+    box = win.dim_controls["axial"]._spin
+    _start_typing(box, "a1.x2")
+    assert box.text() == "12"
+
+
+def test_a_number_with_a_unit_goes_to_the_nearest_one_too(win: ViewerWindow):
+    box = win.fps_spin
+    for typed, value in (("9999", box.maximum()), ("6", 6)):
+        win.rail.open("settings")
+        _start_typing(box, typed)
+        QTest.keyClick(box, Key.Key_Return)
+        assert box.value() == value and win.vm.pane.fps == value

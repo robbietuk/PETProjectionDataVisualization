@@ -1,0 +1,174 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The mouse wheel over the plots, and the hints that show under a resting mouse (PySide6, offscreen; #512, #515),
+and the cross of frozen profiles (#514)."""
+
+from __future__ import annotations
+
+import os
+
+import pytest
+
+pytest.importorskip("PySide6")
+pytest.importorskip("pyqtgraph")
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import pyqtgraph as pg
+from PySide6 import QtCore, QtGui, QtTest, QtWidgets
+
+from fakes import small_demo
+from helpers import as_is
+from pet_projection_data_visualization.view.label_text import HINT_WIDTH, hint
+from pet_projection_data_visualization.view.theme import LIGHT
+from pet_projection_data_visualization.view.window import ViewerWindow
+from pet_projection_data_visualization.viewmodel import LevelMode, TofDisplay, ViewerViewModel
+
+pytestmark = pytest.mark.skipif(
+    QtCore.QLibraryInfo.version() < QtCore.QVersionNumber(6, 8), reason="QTest.wheelEvent came with 6.8"
+)
+NONE, CTRL = QtCore.Qt.KeyboardModifier.NoModifier, QtCore.Qt.KeyboardModifier.ControlModifier
+
+
+@pytest.fixture(scope="module")
+def app():
+    return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+
+
+@pytest.fixture
+def win(app: QtWidgets.QApplication):
+    w = ViewerWindow(ViewerViewModel(as_is))
+    w.resize(1320, 640)  # low: the plots do not all fit in their column
+    w.show()
+    assert w.vm.load(small_demo())
+    w.vm.pane.hover_at(0, 3)
+    app.processEvents()
+    yield w
+    w._timer.stop()
+    w.close()
+    w.deleteLater()  # gone now, not at some later test's processEvents()
+    QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+
+
+def _wheel(plot: pg.GraphicsView, box: pg.ViewBox, modifiers: QtCore.Qt.KeyboardModifier = NONE) -> None:
+    """One notch away from the user in the middle of ``box``, sent to the window like a real one: Qt offers it to the
+    widgets around the plot too."""
+    window = plot.window()
+    middle = plot.mapFromScene(box.sceneBoundingRect().center())
+    at = QtCore.QPointF(plot.viewport().mapTo(window, middle))
+    QtTest.QTest.wheelEvent(window.windowHandle(), at, QtCore.QPoint(0, 120), stateKey=modifiers)
+    QtWidgets.QApplication.processEvents()
+
+
+def _ranges(box: pg.ViewBox) -> list[float]:
+    box.updateAutoRange()
+    return [end for axis in box.viewRange() for end in axis]
+
+
+def _scroll_to(win: ViewerWindow, plot: QtWidgets.QWidget) -> QtWidgets.QScrollBar:
+    """Bring ``plot`` into view; the scroll bar of its column, which can then go back up."""
+    area = win.pane.plot_column.findChild(QtWidgets.QScrollArea)
+    assert isinstance(area, QtWidgets.QScrollArea)
+    bar, port = area.verticalScrollBar(), area.viewport()
+    bar.setValue(bar.value() + plot.mapTo(port, plot.rect().center()).y() - port.rect().center().y())
+    QtWidgets.QApplication.processEvents()
+    assert bar.value() > 0
+    return bar
+
+
+@pytest.mark.parametrize("name", ["tof_plot", "line_plot"])
+def test_the_wheel_over_a_profile_plot_scrolls_the_column(win: ViewerWindow, name: str):
+    plot = getattr(win.pane, name)
+    box, bar = plot.getPlotItem().vb, _scroll_to(win, plot)
+    start = bar.value()
+    before = _ranges(box)
+    _wheel(plot, box)
+    assert bar.value() < start
+    assert _ranges(box) == pytest.approx(before)
+    assert any(box.autoRangeEnabled())  # the next profile is fitted too
+
+
+@pytest.mark.parametrize("name", ["tof_plot", "line_plot"])
+def test_ctrl_and_the_wheel_zoom_a_profile_plot(win: ViewerWindow, name: str):
+    plot = getattr(win.pane, name)
+    box, bar = plot.getPlotItem().vb, _scroll_to(win, plot)
+    start = bar.value()
+    before = _ranges(box)
+    _wheel(plot, box, CTRL)
+    assert _ranges(box) != pytest.approx(before) and bar.value() == start
+
+
+def test_the_wheel_over_the_colour_bar_zooms_its_axis_only_with_ctrl(win: ViewerWindow):
+    pane = win.pane
+    before = _ranges(pane.hist.vb)
+    _wheel(pane.glw, pane.hist.vb)
+    assert _ranges(pane.hist.vb) == pytest.approx(before)
+    _wheel(pane.glw, pane.hist.vb, CTRL)
+    assert _ranges(pane.hist.vb) != pytest.approx(before)
+
+
+@pytest.mark.parametrize("modifiers", [NONE, CTRL])
+def test_a_drag_beside_the_levels_moves_the_axis_of_the_colour_bar_only_with_ctrl(
+    win: ViewerWindow, monkeypatch: pytest.MonkeyPatch, modifiers: QtCore.Qt.KeyboardModifier
+):
+    monkeypatch.setitem(pg.CONFIG_OPTIONS, "mouseRateLimit", -1)  # else pyqtgraph drops moves that come quickly
+    pane, left = win.pane, QtCore.Qt.MouseButton.LeftButton
+    win.vm.pane.set_manual_levels(2.0, 4.0)
+    pane.hist.setHistogramRange(0.0, 20.0)
+    QtWidgets.QApplication.processEvents()
+    before, port = _ranges(pane.hist.vb), pane.glw.viewport()
+    middle = pane.hist.vb.viewRect().center().x()
+    start = pane.glw.mapFromScene(pane.hist.vb.mapViewToScene(QtCore.QPointF(middle, 15.0)))
+    QtTest.QTest.mouseMove(port, start)
+    QtTest.QTest.mousePress(port, left, modifiers, start)
+    for step in range(1, 7):
+        at = QtCore.QPointF(start + QtCore.QPoint(0, 10 * step))
+        kind, no_button = QtCore.QEvent.Type.MouseMove, QtCore.Qt.MouseButton.NoButton
+        move = QtGui.QMouseEvent(kind, at, port.mapToGlobal(at), no_button, left, modifiers)
+        QtWidgets.QApplication.sendEvent(port, move)
+    QtTest.QTest.mouseRelease(port, left, modifiers, start + QtCore.QPoint(0, 60))
+    QtWidgets.QApplication.processEvents()
+    assert (_ranges(pane.hist.vb) == pytest.approx(before)) is (modifiers == NONE)
+    assert win.vm.pane.levels == (2.0, 4.0) and win.vm.pane.level_mode is LevelMode.LOCKED
+
+
+# ---- hints ----
+def test_a_rail_button_with_a_summary_has_no_tooltip_over_it(win: ViewerWindow):
+    for key, button in win.rail.buttons.items():
+        win.rail.show_peek(key)
+        assert win.rail.peeking == key and win.rail.peek.text()
+        assert button.toolTip() == "" and button.accessibleDescription()
+
+
+def test_no_hint_is_one_very_long_line(win: ViewerWindow):
+    win.vm.pane.set_tof_mode(TofDisplay.SUM)  # the play button now says why it cannot play
+    tips = {w.toolTip() for w in win.findChildren(QtWidgets.QWidget) if w.toolTip()}
+    assert any("\n" in tip for tip in tips)
+    assert [tip for tip in tips if max(map(len, tip.split("\n"))) > HINT_WIDTH] == []
+
+
+def test_a_hint_keeps_its_own_lines_and_words():
+    text = "one two three " * 12 + "\nDrag: rotate."
+    lines = hint(text).split("\n")
+    assert max(map(len, lines)) <= HINT_WIDTH and lines[-1] == "Drag: rotate."
+    assert " ".join(lines).split() == text.split()
+    assert hint("short") == "short"
+
+
+# ---- frozen profiles ----
+def test_the_cross_is_hollow_while_the_frozen_lor_is_in_another_slice(win: ViewerWindow, app: QtWidgets.QApplication):
+    vm, marker = win.vm.pane, win.pane.freeze_marker
+
+    def filled() -> bool:
+        app.processEvents()
+        assert len(marker.points()) == 1
+        return marker.opts["brush"].style() != QtCore.Qt.BrushStyle.NoBrush
+
+    vm.set_value("axial", 3)
+    vm.click_at(-3.0, 4.0)
+    assert filled()
+    vm.set_value("axial", 4)
+    assert not filled()
+    win.pane.set_palette(LIGHT)  # a new theme keeps it hollow
+    assert not filled()
+    assert marker.opts["pen"].color().name() == LIGHT.marker
+    vm.set_value("axial", 3)
+    assert filled()

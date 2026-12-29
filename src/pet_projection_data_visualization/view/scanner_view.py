@@ -27,6 +27,7 @@ from ..viewmodel.scanner_picture import (
 )
 from ._compat import override
 from .keys import keys_text
+from .label_text import hint
 from .theme import FONT_SIZE_SMALL, Palette
 
 ACCESSIBLE_NAME = "3D view of the scanner and the current slice"
@@ -103,7 +104,7 @@ class ScannerView(QtWidgets.QWidget):
         self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Expanding)
         self.setFocusPolicy(QtCore.Qt.FocusPolicy.StrongFocus)  # by click or Tab
         self.setAccessibleName(ACCESSIBLE_NAME)
-        self.setToolTip(TIP)
+        self.setToolTip(hint(TIP))
 
     # ------------------------------------------------------------------ what to draw
     def set_palette(self, palette: Palette) -> None:

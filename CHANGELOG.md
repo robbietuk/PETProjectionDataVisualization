@@ -9,6 +9,19 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 
 ## [Unreleased]
 
+### Changed
+
+- The mouse wheel over a profile plot or the colour bar no longer zooms it. It scrolls the plots; hold Ctrl to zoom.
+
+### Fixed
+
+- Scrolling the plots in a low window squashed the plot that came under the mouse, and it stayed squashed.
+- After Enter in a number box the arrow keys and Space did nothing on the slice.
+- A slice number above the last one, such as 99, lost a digit or was ignored. It now goes to the last one.
+- Space did nothing while TOF was shown as Sum, Mean or Max. It now plays the fixed axis.
+- With frozen profiles on another slice, the caption of the line profile names both slices and the cross is an outline.
+- Tooltips no longer cover the summaries of the rail on the left, and long ones have several lines.
+
 ## [2026.12.0] - 2026-12-29
 
 The first release: a desktop viewer for [STIR](https://github.com/UCL/STIR) projection data, for Windows, macOS and

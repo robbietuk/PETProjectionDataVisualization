@@ -43,7 +43,7 @@ from ._compat import override
 from .application_filter import install_application_filter
 from .elevation import ShadowedWidget
 from .keys import BACK_KEY, LOCK_KEY, PLAY_KEY, key_name, keys_text
-from .label_text import as_plain_text, breakable
+from .label_text import as_plain_text, breakable, hint
 from .load_message_dialog import LoadMessageDialog
 from .pane import ProjectionDataPane
 from .rail import IconRail
@@ -253,6 +253,10 @@ class ViewerWindow(QtWidgets.QMainWindow):
         row.addLayout(main, 1)
         self.setCentralWidget(root)
         self._buttons_focus_by_tab_only(root)
+        spins = (self.fps_spin, *(row.value_box for row in self.dim_controls.values()))
+        for box in (*self.level_edits.values(), *(spin.lineEdit() for spin in spins)):
+            # a number was entered: Space and the arrow keys are the slice's again
+            box.returnPressed.connect(lambda: ui.soon(self, self.pages.setFocus))
         self.pages.setFocus()  # not the first rail button: Space plays from the start, and no peek opens
 
     def _buttons_focus_by_tab_only(self, parent: QtWidgets.QWidget) -> None:
@@ -377,7 +381,9 @@ class ViewerWindow(QtWidgets.QMainWindow):
     def _build_settings_flyout(self, card: ui.Card) -> None:
         card.body.addWidget(_section("Beside the image"))
         self.scanner_view_switch = ui.Switch("Scanner view")
-        self.scanner_view_switch.setToolTip("Show the scanner in 3D, with the lines of response of the current slice")
+        self.scanner_view_switch.setToolTip(
+            hint("Show the scanner in 3D, with the lines of response of the current slice")
+        )
         self.scanner_view_switch.toggled.connect(self._slot(lambda: self.vm.pane.set_show_scanner_view))
         card.body.addWidget(self.scanner_view_switch)
         self.tof_profile_switch = ui.Switch("TOF profile")
@@ -386,7 +392,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         card.body.addWidget(self.tof_profile_switch)
         self.line_profile_switch = ui.Switch("Line profile")
         self.line_profile_switch.setToolTip(
-            "Show the line profile: the row or column through the cursor, or a free line"
+            hint("Show the line profile: the row or column through the cursor, or a free line")
         )
         self.line_profile_switch.toggled.connect(self._slot(lambda: self.vm.pane.set_show_line_profile))
         card.body.addWidget(self.line_profile_switch)
@@ -401,7 +407,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.play_mode_control = ui.SegmentedControl(PLAY_MODE_OPTIONS)
         self.play_mode_control.setAccessibleName("At the end of an axis: loop round or bounce back")
         self.play_mode_control.setToolTip(
-            "At the end of the axis, Loop starts again from the other end; Bounce turns round and plays back"
+            hint("At the end of the axis, Loop starts again from the other end; Bounce turns round and plays back")
         )
         self.play_mode_control.choiceChanged.connect(self._slot(lambda: self.vm.pane.set_play_mode))
         card.body.addWidget(ui.LabeledRow("At the end", self.play_mode_control))
