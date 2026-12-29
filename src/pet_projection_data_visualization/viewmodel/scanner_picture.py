@@ -73,13 +73,26 @@ def _flat(points: Points) -> Polygon:
     return [(x, y) for x, y in points[..., :2].tolist()]
 
 
-def _flat_lines(lines: list[SceneLine], camera: Camera, size: tuple[int, int], extent: float) -> list[FlatLine]:
-    if not lines:
-        return []
-    # projected together: a tangential slice has dozens of lines, and most of the time went into numpy calls
-    ends = np.cumsum([len(line.points) for line in lines])[:-1]
-    together = camera.project(np.concatenate([line.points for line in lines]), *size, extent)
-    return [FlatLine(_flat(part), line.role) for line, part in zip(lines, np.split(together, ends), strict=True)]
+def _flat_all(
+    groups: list[list[Points]], camera: Camera, size: tuple[int, int], extent: float
+) -> list[list[Polygon]]:
+    """Each array of points on the screen, in the same groups. All are projected together: a tangential slice has
+    dozens of lines, and most of the time went into numpy calls."""
+    shapes = [points for group in groups for points in group]
+    if not shapes:
+        return [[] for _ in groups]
+    flat: list[tuple[float, float]] = _flat(camera.project(np.concatenate(shapes), *size, extent))
+    polygons: list[Polygon] = []
+    start = 0
+    for points in shapes:
+        polygons.append(flat[start : start + len(points)])
+        start += len(points)
+    done: list[list[Polygon]] = []
+    start = 0
+    for group in groups:
+        done.append(polygons[start : start + len(group)])
+        start += len(group)
+    return done
 
 
 def _end(
@@ -144,14 +157,30 @@ def draw_scanner(
             marks.append(line)
         else:
             (in_front if panel is not None and line.side == front else lines).append(line)
+    fills, behind, on_panel, before, marked = _flat_all(
+        [
+            [] if scene is None else list(scene.fills),
+            [line.points for line in lines],
+            [] if panel is None else [panel.corners],
+            [line.points for line in in_front],
+            [line.points for line in marks],
+        ],
+        camera,
+        size,
+        extent,
+    )
+
+    def flat_lines(scene_lines: list[SceneLine], polygons: list[Polygon]) -> list[FlatLine]:
+        return [FlatLine(points, line.role) for line, points in zip(scene_lines, polygons, strict=True)]
+
     return ScannerPicture(
         walls=walls if walls is not None else draw_walls(boxes, camera, width, height),
         lit=lit,
-        fills=[] if scene is None else [_flat(camera.project(points, *size, extent)) for points in scene.fills],
-        lines=_flat_lines(lines, camera, size, extent),
-        panel=None if panel is None else _flat(camera.project(panel.corners, *size, extent)),
-        lines_in_front=_flat_lines(in_front, camera, size, extent),
-        marks=_flat_lines(marks, camera, size, extent),
+        fills=fills,
+        lines=flat_lines(lines, behind),
+        panel=on_panel[0] if on_panel else None,
+        lines_in_front=flat_lines(in_front, before),
+        marks=flat_lines(marks, marked),
     )
 
 
