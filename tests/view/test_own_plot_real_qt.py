@@ -550,7 +550,7 @@ def test_a_new_floor_holds_at_once(app, plot: OwnPlot):
 
 
 def test_the_keys_of_a_plot_that_was_clicked_go_on_to_the_window(app):
-    """The arrow keys step through the slices also after a click on a plot: it takes the focus and none of them."""
+    """A plot that was clicked has the focus and keeps no key for itself."""
     holder = QtWidgets.QWidget()
     plot = OwnPlot(parent=holder)
     plot.setFocusPolicy(QtCore.Qt.FocusPolicy.ClickFocus)

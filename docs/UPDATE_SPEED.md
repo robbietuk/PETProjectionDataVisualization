@@ -414,10 +414,11 @@ as they are (0.5) where pyqtgraph wrote 500 with "(x0.001)" beside the name of t
 the wheel zoom around the cursor, a drag moves the curve, a double click or the "A" button fits it again, and
 the TOF bins stay fixed, all as before; the double click is new for the line profile. As in pyqtgraph, the margin beside
 the upright axis grows with the longest number in it, a click that slips a pixel is not a drag (or the plot would
-stop following the curve), and the wheel over an axis zooms that axis alone. A plot that was clicked no longer takes the arrow keys, so they
-go on stepping through the slices. What is gone is pyqtgraph's zoom by a drag with the right button. Numbers so
-long that they would take more than 45 % of the plot's width are cut at the left edge (values near 1e15 that
-differ by less than 100); pyqtgraph gave such numbers the whole plot. The
+stop following the curve), and the wheel over an axis zooms that axis alone. After a click on a plot the arrow keys go on
+stepping through the slices, as before. What is gone is pyqtgraph's zoom by a drag with the right button. Numbers
+so long that they would take more than 45 % of the plot's width are cut at the left edge. That starts at about 13
+characters: values that differ by less than about 1e-10 of their size, such as 1e9 and 1e9 + 0.1, which only
+64-bit data can hold. The
 right-click menu was switched off before this.
 
 ### 23. Keep the mark "paints all of itself" under the style sheet: kept, nothing measurable
