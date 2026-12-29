@@ -14,6 +14,9 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 - **Updates from inside the app.** When a newer version is out, the installed app shows a download icon in the top bar.
   It downloads the new version in the background and asks before it installs it. It asks GitHub at every start; *Settings*
   can switch that off.
+- **Small updates** on Windows and Linux. An update downloads only the files that have changed: about 6 MB when that is
+  the viewer alone, and any library, such as Qt or numpy, only when it is a new one. A new STIR brings the whole
+  installer. The panel says how much it will be before the download starts.
 
 ### Changed
 

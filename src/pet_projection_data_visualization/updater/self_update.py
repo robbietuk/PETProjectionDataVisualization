@@ -8,6 +8,8 @@ Only this file sends anything to the internet. The requests say nothing about th
   behind one address only 60 times an hour.
 - *The installer* is downloaded once the user asks for it. Its size and SHA-256 come from the API, and a file that
   differs is not run. The installers are not signed, so this trusts GitHub, and whoever can publish a release there.
+- *Only what has changed* is downloaded instead where that works (``parts.py``). The whole installer is for a new STIR,
+  for a release without the list of files, for macOS, and for when the small way fails.
 """
 
 from __future__ import annotations
@@ -18,15 +20,18 @@ import json
 import logging
 import os
 import subprocess
+import threading
 import urllib.request
 from collections.abc import Callable
+from concurrent.futures import Future
+from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, TypeVar, cast
 from urllib.parse import unquote, urlsplit
 
 from PySide6 import QtCore
 
-from . import update_install
+from . import parts, update_install
 
 if TYPE_CHECKING:
     from PySide6 import QtNetwork
@@ -35,10 +40,12 @@ GITHUB = "https://github.com"
 REPOSITORY = "robbietuk/PETProjectionDataVisualization"
 _TAG_PAGE = "/releases/tag/"
 _TIMEOUT_MS = 20_000  # without any data
-_MAX_ANSWER = 5_000_000  # bytes of the description of a release
+_MAX_ANSWER = 5_000_000  # bytes of the description of a release, and of its list of files
+_PARTIAL = 206  # the status of an answer with a part of a file
 
 _log = logging.getLogger(__name__)
 
+T = TypeVar("T")
 Failed = Callable[[str], None]  # called with the reason
 
 
@@ -66,15 +73,31 @@ def asset_in(answer: bytes, name: str) -> tuple[int, str] | None:
     return None
 
 
-def _sha256(path: Path) -> str:
-    with path.open("rb") as file:
-        return hashlib.file_digest(file, "sha256").hexdigest()
+@dataclass(frozen=True)
+class _Changes:
+    """What to download instead of the installer."""
+
+    wanted: parts.FileList
+    missing: list[parts.AppFile]
+    spans: list[parts.Span]
+
+    @property
+    def size(self) -> int:
+        return sum(span.end - span.start for span in self.spans)
+
+
+@dataclass(frozen=True)
+class _Release:
+    version: str
+    installer: tuple[int, str]  # its size and SHA-256
+    changes: _Changes | None  # None: only the installer will do
 
 
 class _Download:
     """One installer on its way to the disk. It gets its name once it is complete and checked."""
 
-    def __init__(self, path: Path, size: int, sha256: str) -> None:
+    def __init__(self, path: Path, size: int, sha256: str = "") -> None:
+        """Without a ``sha256``, the content is checked later."""
         self.path, self.size, self._sha256 = path, size, sha256
         self.received = 0
         self._part = path.with_name(f"{path.name}.{os.getpid()}{update_install.PART}")
@@ -85,7 +108,7 @@ class _Download:
     def is_there(self) -> bool:
         """Whether an earlier session has downloaded this file."""
         try:
-            return self.path.stat().st_size == self.size and _sha256(self.path) == self._sha256
+            return self.path.stat().st_size == self.size and parts.sha256(self.path) == self._sha256
         except OSError:  # guardlint: ignore[exceptions/no-silent-fallback] then it is downloaded
             return False
 
@@ -98,7 +121,7 @@ class _Download:
 
     def finish(self) -> None:
         self._file.close()
-        if self.received != self.size or self._hash.hexdigest() != self._sha256:
+        if self.received != self.size or self._sha256 not in ("", self._hash.hexdigest()):
             raise OSError("the downloaded file is damaged")
         self._part.replace(self.path)
 
@@ -129,7 +152,10 @@ class SelfUpdate(QtCore.QObject):
         self._manager: QtNetwork.QNetworkAccessManager | None = None
         self._reply: QtNetwork.QNetworkReply | None = None  # of the download that runs
         self._download: _Download | None = None
+        self._stop = threading.Event()  # of the work in the background that belongs to the download
+        self._release: _Release | None = None  # the last one looked at
         self._installer: Path | None = None  # complete and checked
+        self._staged = False  # the installer is a small one, for the new version in the staging folder
 
     # ---- the UpdateService -----------------------------------------------------------
     @property
@@ -150,74 +176,160 @@ class SelfUpdate(QtCore.QObject):
 
         self._send(f"{self._web}/{REPOSITORY}/releases/latest", answered, failed, head=True)
 
-    def download(self, version: str, progress: Callable[[int, int], None], done: Callable[[str | None], None]) -> None:
+    def look_at(self, version: str, answer: Callable[[int, int, bool], None]) -> None:
+        def found(release: _Release) -> None:
+            changes = release.changes
+            if changes is None:
+                answer(release.installer[0], 0, True)
+            else:
+                new = parts.libraries(changes.missing, self._program_name)
+                answer(changes.size, sum(file.length for file in new), False)
+
+        self._describe(version, found, lambda reason: _log.warning("Could not look at %s: %s", version, reason))
+
+    def download(
+        self,
+        version: str,
+        progress: Callable[[int, int], None],
+        done: Callable[[str | None], None],
+        whole: bool = False,
+    ) -> None:
         self.cancel_download()
-        name = update_install.installer_name(version)
+        stop = self._stop = threading.Event()
 
         def failed(reason: str) -> None:
-            _log.warning("Could not download %s: %s", name, reason)
+            if stop.is_set():
+                return
+            _log.warning("Could not download version %s: %s", version, reason)
             self.cancel_download()
             done(reason)
 
-        def described(reply: QtNetwork.QNetworkReply) -> None:
-            asset = asset_in(bytes(reply.read(_MAX_ANSWER).data()), name)
-            if asset is None:
-                failed("the release has no installer for this computer")
-                return
-            try:
-                self._download = _Download(self._folder / name, *asset)
-            except OSError as exc:
-                failed(str(exc))
-                return
-            if self._download.is_there():
-                complete()
-                return
-            address = f"{self._web}/{REPOSITORY}/releases/download/v{version}/{name}"
-            self._reply = self._send(address, downloaded, failed, arrived=arrived)
-
-        def complete() -> None:
-            if self._download is not None:
-                self._installer = self._download.path
-                self._download.drop()  # its part, if it was not needed
+        def ready(installer: Path, staged: bool) -> None:
+            self._installer, self._staged = installer, staged
             self._reply = self._download = None
             done(None)
 
-        def arrived(reply: QtNetwork.QNetworkReply) -> None:
-            if self._download is None or reply is not self._reply:
+        def found(release: _Release) -> None:
+            if stop.is_set():
                 return
+            if release.changes is None or whole:
+                self._download_installer(release, progress, ready, failed)
+                return
+
+            def all_of_it(reason: str) -> None:
+                if stop.is_set():
+                    return
+                _log.warning("Could not download only what has changed, so all of it: %s", reason)
+                if self._download is not None:
+                    self._download.drop()
+                self._download_installer(release, progress, ready, failed)
+
+            self._download_changes(release, release.changes, progress, ready, all_of_it)
+
+        if self._release is not None and self._release.version == version:
+            found(self._release)
+        else:
+            self._describe(version, found, failed)
+
+    def _download_installer(
+        self,
+        release: _Release,
+        progress: Callable[[int, int], None],
+        ready: Callable[[Path, bool], None],
+        failed: Failed,
+    ) -> None:
+        name = update_install.installer_name(release.version)
+        try:
+            download = self._download = _Download(self._folder / name, *release.installer)
+        except OSError as exc:
+            failed(str(exc))
+            return
+        if download.is_there():
+            download.drop()  # its part, which was not needed
+            ready(download.path, False)
+            return
+
+        def downloaded() -> None:
             try:
-                self._download.add(bytes(reply.readAll().data()))
+                download.finish()
             except OSError as exc:
                 failed(str(exc))
                 return
-            progress(self._download.received, self._download.size)
+            ready(download.path, False)
 
-        def downloaded(reply: QtNetwork.QNetworkReply) -> None:
-            if self._download is None:
+        self._fetch(release.version, name, None, download, progress, downloaded, failed)
+
+    def _download_changes(
+        self,
+        release: _Release,
+        changes: _Changes,
+        progress: Callable[[int, int], None],
+        ready: Callable[[Path, bool], None],
+        failed: Failed,
+    ) -> None:
+        """Fetch the pieces of the pack one after the other, and then put the new version together."""
+        program, stop = self._program, self._stop
+        _, pack = update_install.parts_names(release.version)
+        if program is None:
+            failed("this is not an installed app")
+            return
+        try:
+            download = self._download = _Download(self._folder / pack, changes.size)
+        except OSError as exc:
+            failed(str(exc))
+            return
+        left = list(changes.spans)
+
+        def fetch_next() -> None:
+            if left:
+                self._fetch(release.version, pack, left.pop(0), download, progress, fetch_next, failed)
                 return
             try:
-                self._download.add(bytes(reply.readAll().data()))
-                self._download.finish()
+                download.finish()
             except OSError as exc:
                 failed(str(exc))
                 return
-            complete()
+            self._in_background(put_together, lambda installer: ready(installer, True), failed)
 
-        self._reply = self._send(f"{self._api}/repos/{REPOSITORY}/releases/tags/v{version}", described, failed)
+        def put_together() -> Path:
+            installer = self._folder / changes.wanted.installer.path
+            try:
+                parts.extract(changes.wanted.installer, download.path, changes.spans, installer)
+                parts.assemble(
+                    changes.wanted,
+                    changes.missing,
+                    program.parent,
+                    update_install.staging_folder(program),
+                    program.name,
+                    lambda file, target: parts.extract(file, download.path, changes.spans, target),
+                    stop.is_set,
+                )
+            finally:
+                with contextlib.suppress(OSError):  # held by a virus scanner: deleted at a later start
+                    download.path.unlink()
+            return installer
+
+        fetch_next()
 
     def cancel_download(self) -> None:
         """End the download that runs, if any, without an answer, and delete what has arrived."""
-        reply, self._reply = self._reply, None
+        self._stop.set()
+        self._drop_reply()
         download, self._download = self._download, None
+        if download is not None:
+            download.drop()
+
+    def _drop_reply(self) -> None:
+        reply, self._reply = self._reply, None
         if reply is not None:
             reply.setProperty("dropped", True)
             reply.abort()
-        if download is not None:
-            download.drop()
 
     def start_installer(self) -> None:
         if self._installer is None or self._program is None:
             raise OSError("no installer was downloaded")
+        if self._staged and not (update_install.staging_folder(self._program) / self._program.name).is_file():
+            raise OSError("the downloaded files are gone")
         try:
             update_install.start(self._installer, self._program, self._folder / "update.log")
         except subprocess.SubprocessError as exc:
@@ -227,9 +339,126 @@ class SelfUpdate(QtCore.QObject):
     def remove_old_downloads(self, version: str) -> None:
         """At the start: delete the installer of this ``version``, and others that were never used."""
         if self._program is not None:
-            update_install.remove_old_downloads(self._folder, version)
+            update_install.remove_old_downloads(self._folder, version, self._program)
+
+    # ---- the release -----------------------------------------------------------------
+    @property
+    def _program_name(self) -> str:
+        return self._program.name if self._program is not None else ""
+
+    def _describe(self, version: str, found: Callable[[_Release], None], failed: Failed) -> None:
+        """Ask GitHub what the release of ``version`` has, and find what of it the app lacks."""
+        listed, pack = update_install.parts_names(version)
+
+        def described(reply: QtNetwork.QNetworkReply) -> None:
+            answer = bytes(reply.read(_MAX_ANSWER).data())
+            installer = asset_in(answer, update_install.installer_name(version))
+            if installer is None:
+                failed("the release has no installer for this computer")
+                return
+
+            size = installer[0]
+
+            def known(changes: _Changes | None) -> None:
+                self._release = _Release(version, installer, changes)
+                found(self._release)
+
+            def only_the_installer(reason: str) -> None:
+                _log.warning("Could not find out what has changed in version %s: %s", version, reason)
+                known(None)
+
+            files = asset_in(answer, listed)
+            if files is None or asset_in(answer, pack) is None or not self.can_install:
+                known(None)
+                return
+
+            def list_arrived(reply: QtNetwork.QNetworkReply) -> None:
+                text = bytes(reply.read(_MAX_ANSWER).data())
+                if hashlib.sha256(text).hexdigest() != files[1]:
+                    only_the_installer("the list of files is damaged")
+                    return
+                self._in_background(lambda: self._compare(text, size), known, only_the_installer)
+
+            self._send(self._address(version, listed), list_arrived, only_the_installer)
+
+        self._send(f"{self._api}/repos/{REPOSITORY}/releases/tags/v{version}", described, failed)
+
+    def _compare(self, text: bytes, installer_size: int) -> _Changes | None:
+        """Runs in the background. None when the whole installer has to be downloaded."""
+        if self._program is None:
+            return None
+        wanted = parts.read_list(text)
+        missing = parts.changed(wanted, self._program.parent)
+        if parts.changes_stir(missing):  # Robert's rule: with a new STIR, everything is new
+            return None
+        changes = _Changes(wanted, missing, parts.spans([*missing, wanted.installer]))
+        return changes if changes.size < installer_size else None
+
+    def _in_background(self, work: Callable[[], T], done: Callable[[T], None], failed: Failed) -> None:
+        """``work`` in a thread. One of the others is called later on this one, unless this object is gone by then."""
+        future: Future[T] = Future()
+
+        def run() -> None:
+            try:
+                future.set_result(work())
+            except BaseException as exc:  # noqa: BLE001 - raised again on the main thread
+                future.set_exception(exc)
+
+        timer = QtCore.QTimer(self)
+
+        def look() -> None:
+            if not future.done():
+                return
+            timer.stop()
+            timer.deleteLater()
+            problem = future.exception()
+            if problem is None:
+                done(future.result())
+            elif isinstance(problem, OSError):
+                failed(str(problem))
+            elif not isinstance(problem, parts.Stopped):
+                raise problem
+
+        timer.timeout.connect(look)
+        timer.start(50)
+        threading.Thread(target=run, daemon=True).start()
 
     # ---- the network -----------------------------------------------------------------
+    def _address(self, version: str, name: str) -> str:
+        return f"{self._web}/{REPOSITORY}/releases/download/v{version}/{name}"
+
+    def _fetch(
+        self,
+        version: str,
+        name: str,
+        span: parts.Span | None,
+        download: _Download,
+        progress: Callable[[int, int], None],
+        done: Callable[[], None],
+        failed: Failed,
+    ) -> None:
+        """Add the file ``name`` of the release, or a ``span`` of it, to ``download``."""
+
+        def arrived(reply: QtNetwork.QNetworkReply) -> bool:
+            if self._download is not download or reply is not self._reply:
+                return False
+            try:
+                if span is not None and reply.attribute(_status()) not in (None, _PARTIAL):
+                    raise OSError("the server does not send a part of a file")
+                download.add(bytes(reply.readAll().data()))
+            except OSError as exc:
+                self._drop_reply()
+                failed(str(exc))
+                return False
+            progress(download.received, download.size)
+            return True
+
+        def finished(reply: QtNetwork.QNetworkReply) -> None:
+            if arrived(reply):
+                done()
+
+        self._reply = self._send(self._address(version, name), finished, failed, arrived=arrived, span=span)
+
     def _send(
         self,
         address: str,
@@ -237,7 +466,8 @@ class SelfUpdate(QtCore.QObject):
         failed: Failed,
         *,
         head: bool = False,
-        arrived: Callable[[QtNetwork.QNetworkReply], None] | None = None,
+        arrived: Callable[[QtNetwork.QNetworkReply], object] | None = None,
+        span: parts.Span | None = None,
     ) -> QtNetwork.QNetworkReply | None:
         """Ask for ``address``. One of ``succeeded`` and ``failed`` is called later, once, unless the reply is dropped."""
         try:
@@ -254,6 +484,8 @@ class SelfUpdate(QtCore.QObject):
         request = QtNetwork.QNetworkRequest(QtCore.QUrl(address))
         request.setHeader(QtNetwork.QNetworkRequest.KnownHeaders.UserAgentHeader, "PETProjectionDataVisualization")
         request.setTransferTimeout(_TIMEOUT_MS)
+        if span is not None:
+            request.setRawHeader(b"Range", f"bytes={span.start}-{span.end - 1}".encode())
         # redirects are followed, but never from https to http (Qt's default)
         reply = self._manager.head(request) if head else self._manager.get(request)
 
@@ -270,6 +502,12 @@ class SelfUpdate(QtCore.QObject):
         if arrived is not None:
             reply.readyRead.connect(lambda: arrived(reply))
         return reply
+
+
+def _status() -> QtNetwork.QNetworkRequest.Attribute:
+    from PySide6 import QtNetwork
+
+    return QtNetwork.QNetworkRequest.Attribute.HttpStatusCodeAttribute
 
 
 def _proxy() -> QtNetwork.QNetworkProxy:

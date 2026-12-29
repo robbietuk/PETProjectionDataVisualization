@@ -37,6 +37,9 @@ class Site:
         self.size = len(INSTALLER)
         self.slow = False  # only a part of the installer arrives, until ``end``
         self.end = threading.Event()
+        self.files: dict[str, bytes] = {}  # besides the installer
+        self.asked: list[str] = []
+        self.pieces = True  # sends a part of a file when asked to
         self.address = ""
 
 
@@ -56,18 +59,36 @@ def site(monkeypatch: pytest.MonkeyPatch) -> Iterator[Site]:
                     answers.end.wait(30)
                 self.wfile.write(body[half:])
 
+        def _answer_file(self, content: bytes) -> None:
+            piece = self.headers.get("Range")
+            if piece and answers.pieces:
+                first, last = map(int, piece.removeprefix("bytes=").split("-"))
+                content = content[first : last + 1]
+            self.send_response(206 if piece and answers.pieces else 200)
+            self.send_header("Content-Length", str(len(content)))
+            self.end_headers()
+            self.wfile.write(content)
+
         def do_HEAD(self) -> None:
             self.do_GET()
 
         def do_GET(self) -> None:
+            name = self.path.rpartition("/")[2]
+            answers.asked.append(name)
+            if name in answers.files:
+                self._answer_file(answers.files[name])
+                return
             if self.path == f"/{REPOSITORY}/releases/latest":
                 self.send_response(302)
                 self.send_header("Location", answers.latest)
                 self.send_header("Content-Length", "0")
                 self.end_headers()
             elif self.path == f"/repos/{REPOSITORY}/releases/tags/v2027.1.0":
-                asset = {"name": NAME, "size": answers.size, "digest": answers.digest}
-                self._answer(json.dumps({"assets": [asset]}).encode())
+                assets = [{"name": NAME, "size": answers.size, "digest": answers.digest}]
+                for file, content in answers.files.items():
+                    digest = f"sha256:{hashlib.sha256(content).hexdigest()}"
+                    assets.append({"name": file, "size": len(content), "digest": digest})
+                self._answer(json.dumps({"assets": assets}).encode())
             elif self.path == f"/{REPOSITORY}/releases/download/v2027.1.0/{NAME}":
                 self._answer(INSTALLER, answers.slow)
             elif "/tag/" in self.path or self.path.endswith("/releases"):
@@ -182,6 +203,102 @@ def test_a_cancelled_download_leaves_nothing_and_does_not_answer(site: Site, upd
     assert not answers
 
 
+# ---- only what has changed ---------------------------------------------------------------------------------------
+LISTED, PACK = update_install.parts_names("2027.1.0")
+
+
+@pytest.fixture
+def installed(site: Site, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[SelfUpdate]:
+    """An installed app, and a release in which only its program and one library differ."""
+    monkeypatch.syspath_prepend("packaging")
+    monkeypatch.setattr(SelfUpdate, "can_install", True)
+    name = "PETProjectionDataVisualization"
+    apps = [tmp_path / "opt" / name, tmp_path / "new" / name]
+    for app, version in zip(apps, (b"old", b"new"), strict=True):
+        contents = {
+            name: version,
+            "_internal/a.so": b"same" * 9,
+            "_internal/z.so": version * 5,
+            "_internal/stir/s": b"s",
+        }
+        for file, content in contents.items():
+            (app / file).parent.mkdir(parents=True, exist_ok=True)
+            (app / file).write_bytes(content)
+    small = tmp_path / "small.sh"
+    small.write_text("the small installer", encoding="utf-8")
+    for path in load_script("make_parts", "packaging").build(apps[1], small, "2027.1.0", tmp_path):
+        site.files[path.name] = path.read_bytes()
+    QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    made = SelfUpdate(apps[0] / name, tmp_path / "update", web=site.address, api=site.address)
+    yield made
+    made.cancel_download()
+    made.deleteLater()
+
+
+def _look(update: SelfUpdate) -> tuple[int, int, bool]:
+    found: list[tuple[int, int, bool]] = []
+    update.look_at("2027.1.0", lambda size, libraries, whole: found.append((size, libraries, whole)))
+    _until(lambda: found)
+    return found[0]
+
+
+def test_only_what_has_changed_is_downloaded(
+    site: Site, installed: SelfUpdate, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    size, libraries, whole = _look(installed)
+    assert not whole and 0 < libraries < size < len(INSTALLER)
+    problem, seen = _downloaded(installed)
+    assert problem is None and seen[-1] == (size, size)
+    assert NAME not in site.asked and site.asked.count(LISTED) == 1  # it is not looked at twice
+    started: list[Path] = []
+    monkeypatch.setattr(self_update.update_install, "start", lambda path, *_: started.append(path))
+    installed.start_installer()
+    assert started[0].read_text(encoding="utf-8") == "the small installer"
+    program = tmp_path / "opt" / "PETProjectionDataVisualization" / "PETProjectionDataVisualization"
+    staging = update_install.staging_folder(program)
+    assert (staging / program.name).read_bytes() == b"new" and program.read_bytes() == b"old"
+    assert (staging / "_internal/a.so").read_bytes() == b"same" * 9
+    assert not list((tmp_path / "update").glob("*.p*"))  # the pack is not kept
+    (staging / program.name).unlink()
+    with pytest.raises(OSError, match="gone"):
+        installed.start_installer()
+
+
+@pytest.mark.parametrize("trouble", ["no pieces", "damaged pack", "damaged list", "new STIR", "no list", "asked for"])
+def test_the_whole_installer_is_the_way_out(site: Site, installed: SelfUpdate, trouble: str, tmp_path: Path):
+    if trouble == "no pieces":
+        site.pieces = False
+    elif trouble == "damaged pack":
+        site.files[PACK] = bytes(len(site.files[PACK]))
+    elif trouble == "damaged list":
+        site.files[LISTED] = b"{}"
+    elif trouble == "new STIR":
+        (tmp_path / "opt/PETProjectionDataVisualization/_internal/stir/s").write_bytes(b"older")
+    elif trouble == "no list":
+        site.files.clear()
+    if trouble in {"damaged list", "new STIR", "no list"}:
+        assert _look(installed) == (len(INSTALLER), 0, True)
+    seen: list[tuple[int, int]] = []
+    answers: list[str | None] = []
+    installed.download(
+        "2027.1.0", lambda got, size: seen.append((got, size)), answers.append, whole=trouble == "asked for"
+    )
+    _until(lambda: answers)
+    assert answers == [None] and seen[-1] == (len(INSTALLER), len(INSTALLER))
+    assert (tmp_path / "update" / NAME).read_bytes() == INSTALLER
+    assert not (tmp_path / "opt/.PETProjectionDataVisualization.update").exists()
+
+
+def test_a_cancelled_small_download_leaves_nothing(installed: SelfUpdate, tmp_path: Path):
+    answers: list[str | None] = []
+    installed.download("2027.1.0", lambda *_: installed.cancel_download(), answers.append)
+    end = time.monotonic() + 1
+    while time.monotonic() < end:
+        QtCore.QCoreApplication.processEvents()
+        time.sleep(0.002)
+    assert not answers and not list((tmp_path / "update").iterdir())
+
+
 def test_descriptions_that_make_no_sense():
     for answer in (b"", b"[]", b"{}", b'{"assets": 3}', b'{"assets": [3, {"name": "x"}]}'):
         assert asset_in(answer, "x") is None
@@ -239,10 +356,18 @@ def test_downloads_that_are_no_longer_needed_are_deleted(tmp_path: Path):
         (tmp_path / file).touch()
         then = time.time() - days * 24 * 60 * 60
         os.utime(tmp_path / file, (then, then))
-    update_install.remove_old_downloads(tmp_path, "2026.12.0")
+    app = tmp_path / "opt" / "app" / "app"
+    staging = update_install.staging_folder(app)
+    staging.mkdir(parents=True)
+    update_install.remove_old_downloads(tmp_path, "2026.12.0", app)
+    assert staging.exists()  # another viewer may be about to install it
+    os.utime(staging, (0, 0))
+    update_install.remove_old_downloads(tmp_path, "2026.12.0", app)
+    assert not staging.exists()
+    (tmp_path / "opt").rmdir()
     left = {p.name for p in tmp_path.iterdir()}
     assert left == {name("2027.1.0"), f"{name('2027.1.0')}.1.part", "update.log"}
-    update_install.remove_old_downloads(tmp_path / "none", "2026.12.0")
+    update_install.remove_old_downloads(tmp_path / "none", "2026.12.0", app)
 
 
 @pytest.mark.parametrize("licences", ["_internal/licenses", "../Resources/licenses"])
