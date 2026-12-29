@@ -985,8 +985,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
             self.tof_marker_line.setValue(marker)
 
     def _draw_image(self) -> None:
-        im = self.vm.image
-        if im is None:
+        if (im := self.vm.image) is None:
             return
         self.img.setImage(np.ascontiguousarray(im.data), autoLevels=False)
         self._paint_title()

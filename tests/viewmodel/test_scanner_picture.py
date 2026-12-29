@@ -63,6 +63,22 @@ def test_walls_worked_out_before_are_used_again(vm):
     assert (fresh.lines, fresh.marks, fresh.lit.tolist()) == (drawn.lines, drawn.marks, drawn.lit.tolist())
 
 
+def test_the_view_cannot_change_which_boxes_are_lit(vm):
+    empty = draw_scanner(need(vm.scanner_boxes), None, Camera(), 300, 260)  # no scene: an array of its own
+    for lit in (picture(vm, Camera()).lit, empty.lit):
+        assert not lit.flags.writeable
+        with pytest.raises(ValueError, match="read-only"):
+            lit[0] = True
+
+
+@pytest.mark.parametrize("kind", [np.int64, np.float64])
+def test_a_colour_table_of_other_numbers_gives_the_same_colours(kind):
+    data = np.array([[0, 1, 2, np.nan]], np.float32)
+    np.testing.assert_array_equal(
+        colour_image(data, (0.0, 2.0), GREY[::64].astype(kind)), colour_image(data, (0.0, 2.0), GREY[::64])
+    )
+
+
 def test_from_inside_the_ends_planes_no_end_is_seen(vm):
     assert not picture(vm, SIDE).walls.far_end and not picture(vm, SIDE).walls.near_end
     assert picture(vm, ALONG_AXIS).walls.far_end

@@ -94,6 +94,10 @@ corners.
 With the mouse on the image a step became 1.3x faster. Nothing changed for the TOF size's total: its curves have
 7 points.
 
+What looks different: at a sharp peak of a noisy profile the corner is now two round ends, not a pointed join. In
+a picture of the clinical size that is about a thousand pixels of the line plot, some by more than 60 of 255
+levels. On smooth data no pixel differs.
+
 ### 3. Keep the scanner's projected detector boxes: kept, 32.3 / 30.7 to 27.5 / 26.3 ms
 
 `viewmodel/scanner_picture.py` `draw_walls`, `Walls`; `view/scanner_view.py` `_shapes_of_walls`.
@@ -109,7 +113,8 @@ A step changes only which boxes are lit. The projection now happens once per cam
 To light the detectors at the ends of a sinogram's lines of response, the scene looked up the sector of each end:
 252 views x 344 positions x 2 ends, about 170 000 angles, for every step. The sectors depend on the views and the
 positions, not on the axial position, so the answer is the same for every sinogram of a data set. The last answer
-is kept. Sinogram steps became 1.24x faster, the others stayed.
+is kept. Sinogram steps became 1.24x faster, the others stayed. The kept answer is one small array per end for the
+whole program; it holds on to the last scanner's geometry until another one is asked for.
 
 ### 5. Paint the image area once, and leave its axes alone: kept, 25.4 / 24.9 to 20.4 / 20.1 ms
 
@@ -153,9 +158,10 @@ dozen. The unlit far wall and the unlit near wall are now two pictures (`QPixmap
 camera, the size, the scanner or the theme changes. A paint copies the two pictures and draws the lit boxes over
 them. The scanner view's paint went from 4.6 to 2.2 ms.
 
-The picture is not the same to the pixel: where a lit box meets an unlit one, the edge pixels differ by up to 36
-of 255 levels, because the lit box is drawn over its unlit self and not in its place. Side by side the two cannot
-be told apart.
+The picture is not the same to the pixel. A lit box of the near wall, which is see-through, is drawn over its unlit
+self and not in its place: its whole face differs by 4 to 6 of 255 levels, and edge pixels by up to 37. Side by side
+the two cannot be told apart. At a display scale of 150 % the kept pictures can also lie half a screen pixel beside
+where direct drawing would put them (edge pixels differ by up to 74 levels there); at 100 % and 200 % they do not.
 
 ### 10. Do not copy an all-finite slice for its statistics: no gain, reverted
 

@@ -204,3 +204,62 @@ def test_the_profile_curves_are_drawn_line_by_line_and_still_show_every_value(wi
     np.testing.assert_array_equal(pane.line_curve.yData, np.asarray(profile.y, dtype=float))
     pixels = _rgb(pane.line_plot.grab().toImage()).astype(int)
     assert (np.abs(pixels - pixels[2, 2]).sum(axis=2) > 60).any()  # a curve is there
+    for curve in (pane.line_curve, pane.tof_curve):  # round ends, or the segments would leave gaps at the corners
+        assert curve.opts["pen"].capStyle() == QtCore.Qt.PenCapStyle.RoundCap
+
+
+def test_the_kept_walls_are_drawn_again_for_another_display_scale(vm, monkeypatch):
+    view = _scanner_view(vm)
+    _painted_over_magenta(view)
+    kept = need(view._wall_shapes)
+    assert (kept.far_unlit.width(), kept.far_unlit.height()) == (300, 260)
+    monkeypatch.setattr(view, "devicePixelRatioF", lambda: 2.0)
+    _painted_over_magenta(view)
+    again = need(view._wall_shapes)
+    assert again is not kept and again.ratio == 2.0
+    assert (again.far_unlit.width(), again.far_unlit.height()) == (600, 520)
+    assert again.near_unlit.devicePixelRatio() == 2.0
+
+
+def test_slice_types_of_the_same_shape_still_get_their_own_axis_names(win: ViewerWindow, app):
+    """A sinogram and a viewgram of this data set have as many rows and columns: only the names tell them apart."""
+    win.vm.load(small_demo(num_views=8, axial_base=8))
+    vm, pane = win.vm.pane, win.pane
+    seen = {}
+    for mode in (ImageType.SINOGRAM, ImageType.VIEWGRAM, ImageType.SINOGRAM):
+        vm.set_slice_mode(mode)
+        vm.set_value("segment", 0)
+        app.processEvents()
+        image = need(vm.image)
+        seen[mode] = (image.data.shape, image.x0, image.y0, image.row_label)
+        assert pane.plot.getAxis("left").labelText == image.row_label
+        assert pane.plot.getAxis("bottom").labelText == image.col_label
+    (shape, x0, y0, rows), (other_shape, other_x0, other_y0, other_rows) = seen.values()
+    assert (shape, x0, y0) == (other_shape, other_x0, other_y0) and rows != other_rows  # what the test is about
+
+
+def test_the_image_area_is_not_painted_twice_for_every_step_with_adaptive_levels(win: ViewerWindow, app):
+    """The colour bar's range follows the slice. Settled only inside the paint, it asks for a second paint."""
+    paints = []
+
+    class Counter(QtCore.QObject):
+        def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
+            if event.type() == QtCore.QEvent.Type.Paint:
+                paints.append(watched)
+            return False
+
+    counter = Counter()
+    viewport = win.pane.glw.viewport()
+    viewport.installEventFilter(counter)
+    vm = win.vm.pane
+    row = vm.dimension("axial")
+    steps = [value for value in range(row.lo, row.hi + 1) if value != row.value][:6]
+    levels = set()
+    for value in steps:
+        vm.set_value("axial", value)
+        levels.add(vm.levels)
+        app.processEvents()
+    viewport.removeEventFilter(counter)
+    assert len(levels) > 3  # the levels did follow the slices
+    # once per step, and now and then a second time for a wider number on the colour bar; it was twice and more
+    assert len(steps) <= len(paints) <= 1.5 * len(steps)

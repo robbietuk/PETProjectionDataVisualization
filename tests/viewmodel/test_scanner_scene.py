@@ -330,3 +330,31 @@ def test_the_lit_boxes_kept_for_one_scanner_are_not_used_for_another(mode, monke
     before = worked_out
     build_scene(g, boxes, selections[1 if mode is SliceMode.SINOGRAM else 0], None)
     assert worked_out == before  # the same views and positions: kept
+
+
+def test_the_lit_boxes_kept_for_one_view_are_not_used_for_another(monkeypatch):
+    """A viewgram step asks with the same scanner and other angles."""
+    g = geometry()
+    boxes = build_boxes(g)
+    views = [select(SliceMode.VIEWGRAM, 0, view=view) for view in (0, 3, 0, 5)]
+    expected = []
+    for sel in views:
+        monkeypatch.setattr(scanner_scene._SectorsKept, "key", None)
+        expected.append(build_scene(g, boxes, sel, None).lit.copy())
+    assert not np.array_equal(expected[0], expected[1])
+    for sel, wanted in zip(views, expected, strict=True):  # each with the answer of the one before kept
+        np.testing.assert_array_equal(build_scene(g, boxes, sel, None).lit, wanted)
+
+
+def test_the_lit_boxes_kept_for_some_positions_are_not_used_for_others(monkeypatch):
+    """A tangential step asks with the same scanner and views, and another position."""
+    g = geometry(crystals=(1, 2))  # a box per detector: with wider ones every position lights them all
+    boxes = build_boxes(g)
+    slices = [select(SliceMode.TANGENTIAL, 0, tangential=tangential) for tangential in (-6, -3, -6, 0)]
+    expected = []
+    for sel in slices:
+        monkeypatch.setattr(scanner_scene._SectorsKept, "key", None)
+        expected.append(build_scene(g, boxes, sel, None).lit.copy())
+    assert not np.array_equal(expected[0], expected[1])
+    for sel, wanted in zip(slices, expected, strict=True):
+        np.testing.assert_array_equal(build_scene(g, boxes, sel, None).lit, wanted)
