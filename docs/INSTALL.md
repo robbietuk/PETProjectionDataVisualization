@@ -354,9 +354,10 @@ python -P -c "import stir; print('STIR found:', stir.__file__)"
 
 On the conda route this prints a path inside the `petpdv` environment. On the pip route it normally fails
 with `ModuleNotFoundError: No module named 'stir'`; that is expected. In the viewer, opening a `.hs` file
-without STIR shows a banner starting *Could not import the 'stir' module*. If STIR is a source build, pass
-`--stir-path <STIR install>/python` (or set `STIR_PYTHON_PATH`), as described in the
-[README](https://github.com/robbietuk/PETProjectionDataVisualization/blob/main/README.md#1-from-the-command-line).
+without STIR shows a banner such as *Couldn't open scan.hs because STIR isn't set up yet* and opens the **Set up STIR**
+window. If you have STIR, for example as a source build, choose its folder there, as described in the
+[README](https://github.com/robbietuk/PETProjectionDataVisualization/blob/main/README.md#the-stir-setup-window), or
+pass `--stir-path <STIR install>/python` (or set `STIR_PYTHON_PATH`).
 
 ## Common problems
 

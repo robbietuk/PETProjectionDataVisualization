@@ -175,10 +175,10 @@ def test_without_an_open_flyout_esc_and_clicks_do_nothing_to_the_rail(win: Viewe
 
 
 # ---- keyboard ----
-def test_every_rail_button_takes_keyboard_focus_and_has_a_tooltip(win: ViewerWindow):
+def test_every_rail_button_takes_keyboard_focus_and_has_a_description(win: ViewerWindow):
     for button in win.rail.buttons.values():
         assert button.focusPolicy() & QtCore.Qt.FocusPolicy.TabFocus
-        assert button.toolTip() and button.accessibleName() and button.accessibleDescription()
+        assert button.accessibleName() and button.accessibleDescription()
 
 
 def test_focusing_a_rail_button_peeks(win: ViewerWindow):
@@ -421,7 +421,8 @@ def test_settings_flyout_lists_the_keyboard_shortcuts(win: ViewerWindow):
         "Page Up / Page Down": "Next or previous segment",
         "L": "Lock or unlock the colour levels",
         "F": "Freeze the profiles at the cursor, or release them (like a click on the image)",
-        "Esc": "Close the open flyout; otherwise release frozen profiles; otherwise close the profile pop-out",
+        "Esc": "Give up a number being typed; otherwise close the open flyout; otherwise release frozen profiles; "
+        "otherwise close the profile pop-out",
         "Arrows, + / -, Home": "Rotate, zoom or reset the scanner view, once it is clicked",
     }
     assert win.rail.pages["settings"].isAncestorOf(win.shortcut_list)
@@ -574,6 +575,21 @@ def test_a_long_stir_text_leaves_no_empty_space_in_its_flyout(win: ViewerWindow,
     title = page.title_label
     assert title.height() <= title.heightForWidth(title.width()) + 2
     assert win.stir_label.height() >= win.stir_label.heightForWidth(win.stir_label.width())  # nothing cut off
+
+
+@pytest.mark.parametrize("path", STIR_PATHS.values(), ids=STIR_PATHS)
+def test_a_long_stir_text_is_whole_when_its_flyout_is_first_opened(win: ViewerWindow, path: str):
+    """#458: the page kept the places worked out before its controls had their stylesheet."""
+    win.stir_label.set_message(f"STIR 6.5.0 found in {path}")
+    QtWidgets.QApplication.processEvents()
+    page = win.rail.pages["data"]
+    for _ in range(2):  # the first time, and again
+        win.rail.open("data")
+        height = win.rail.flyouts.height()
+        QtWidgets.QApplication.processEvents()
+        assert win.rail.flyouts.height() == height == page.heightForWidth(page.width()) + 2
+        assert win.stir_label.height() >= win.stir_label.heightForWidth(win.stir_label.width())
+        win.rail.open(None)
 
 
 def test_a_flyout_whose_height_does_not_depend_on_its_width_gets_its_size_hint(win: ViewerWindow, monkeypatch):

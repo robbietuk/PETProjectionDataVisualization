@@ -15,6 +15,9 @@ from ..model import (
     ARRAY_FILE_TYPES,
     FILE_TYPES,
     INTERFILE,
+    NUMPY_ARCHIVE,
+    NUMPY_ARRAY,
+    DataFormat,
     GeometryNote,
     HeaderReport,
     ProjDataInfo,
@@ -42,9 +45,41 @@ def _tof_bins(info: ProjDataInfo) -> str:
     return f"{info.num_tof_bins}  ({'TOF, all in one bin' if info.is_single_tof_bin else 'non-TOF'})"
 
 
+# labels that ``_details`` and the hover peeks share. Callers of ``ArraySource`` may use them in ``extra`` too
+_FORMAT, _SCANNER = "format", "scanner"
+_DATA_FORMATS = {
+    DataFormat.NUMPY_ARRAY: f"numpy {NUMPY_ARRAY} (treated as segment 0)",
+    DataFormat.NUMPY_SEGMENTS: f"numpy {NUMPY_ARCHIVE}",
+    DataFormat.NUMPY_STIR_LAYOUT: f"numpy {NUMPY_ARCHIVE} (STIR ProjData.as_array layout)",
+    DataFormat.DEMO: "synthetic",
+}
+
+
+def _details(info: ProjDataInfo) -> dict[str, str]:
+    """What is known about the data besides its size, by label. Each label is there once: an ``extra`` of the caller
+    takes the place of what the source says, but not of a warning that the values shown are not those of the data."""
+    details: dict[str, str] = {}
+    if info.scanner:
+        details[_SCANNER] = info.scanner
+    if info.timing_resolution is not None:
+        details["timing resolution (ps)"] = str(info.timing_resolution)
+    if info.tof_mash_factor_known:
+        details["TOF mashing factor"] = str(info.tof_mash_factor)
+    if info.data_format is not None:
+        details[_FORMAT] = _DATA_FORMATS[info.data_format]
+    if info.data_format is DataFormat.DEMO:
+        details["note"] = "3 hot spots, Gaussian TOF kernel"
+    details.update(info.extra)
+    if info.found.rounded_counts:
+        details["rounded"] = f"some counts above {_EXACT_PIXEL:,.0f}"
+    if info.masked_bins:
+        details["masked"] = f"{info.masked_bins:,} {'bin' if info.masked_bins == 1 else 'bins'}, shown as NaN"
+    return details
+
+
 def describe_dataset(info: ProjDataInfo) -> str:
     lines = [f"Source:      {info.path or info.name}"]
-    lines += [f"{k}: {v}" for k, v in info.extra.items()]
+    lines += [f"{k}: {v}" for k, v in _details(info).items()]
     lines += [
         f"Segments:    {info.num_segments}  ({info.min_segment} .. {info.max_segment})",
         f"Views:       {info.num_views}  ({info.min_view} .. {info.max_view})",
@@ -169,8 +204,8 @@ _FORMAT_BY_SUFFIX = {
 
 def describe_format(info: ProjDataInfo, path: str = "") -> str:
     """The data format: what the source says, else what the file name suggests, else what it is."""
-    if info.extra.get("format"):
-        return info.extra["format"]
+    if said := _details(info).get(_FORMAT):
+        return said
     suffix = Path(path).suffix.lower()
     if suffix in _FORMAT_BY_SUFFIX:
         return _FORMAT_BY_SUFFIX[suffix]
@@ -191,7 +226,7 @@ def dataset_summary(info: ProjDataInfo) -> str:
     tof = f"yes, {info.num_tof_bins} bins" if info.is_tof else "yes, 1 bin" if info.is_single_tof_bin else "no"
     return "\n".join(
         [
-            f"Scanner: {info.extra.get('scanner') or 'not recorded'}",
+            f"Scanner: {_details(info).get(_SCANNER) or 'not recorded'}",
             (
                 f"Segments {info.num_segments}, views {info.num_views}, axial {axial_text}, "
                 f"tangential {info.num_tangential}"
@@ -282,6 +317,18 @@ def _short(value: float) -> str:
     return "n/a" if value != value else f"{value:.4g}"
 
 
+# The longest texts that ``format_metrics`` gives. Which one is the widest depends on the font, also from digit to
+# digit. The pixels are float32, so an exponent has two digits.
+LONGEST_METRICS = (
+    "100.0 %",
+    *(
+        text
+        for d in range(10)
+        for text in (f"-{d}.{d}{d}{d}e+{d}{d}", f"-{d}.{d}{d}{d}e-{d}{d}", f"-0.000{d}{d}{d}{d}", f"{d}{d}.{d} %")
+    ),
+)
+
+
 def format_metrics(stats: SliceStats) -> tuple[tuple[str, str], ...]:
     """(label, value) pairs for the metric tiles under the image."""
     return (
@@ -322,6 +369,11 @@ def level_caption(name: str, log_display: bool) -> str:
     return f"{name}, {LOG_CHIP}" if log_display else name
 
 
+def level_not_a_number(name: str, text: str) -> str:
+    """Why the text typed as a level (``name`` is Max or Min) was not used."""
+    return f'Ignored {name} level "{text}": type a number, such as 1000, 2.5 or 1e-8'
+
+
 def level_too_large(lo: float, hi: float, largest: float, log_display: bool) -> str:
     """Why a level range was not used. ``largest`` is the highest level in the displayed scale."""
     if log_display:
@@ -337,6 +389,13 @@ def format_level_lock(lo: float, hi: float, log_display: bool = False) -> str:
     span = max(abs(lo), abs(hi))
     lo, hi = (0.0 if abs(v) < 1e-6 * span else v for v in (lo, hi))
     return f"Levels locked {lo:.4g} – {hi:.4g}" + ("  (log)" if log_display else "")
+
+
+def level_chips(locked: tuple[float, float] | None, log_display: bool) -> tuple[str, ...]:
+    """The chip about the colour levels: the limits if they are ``locked``, else only that the display is log."""
+    if locked is not None:
+        return (format_level_lock(*locked, log_display),)
+    return (LOG_CHIP,) if log_display else ()
 
 
 def format_number(value: float) -> str:

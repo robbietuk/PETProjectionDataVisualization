@@ -205,12 +205,12 @@ def test_slice_modes_change_shape_and_labels():
     assert need(vm.pane.image).data.shape == (12, 8) and need(vm.pane.image).col_label == "axial"
 
 
-def test_tof_collapse_disables_play_and_marker():
+def test_tof_collapse_disables_tof_play_and_marker():
     vm, _ = make_vm()
     vm.pane.set_playing(True)
     assert vm.pane.playing
     vm.pane.set_tof_mode(TofDisplay.SUM)
-    assert not vm.pane.playing and not vm.pane.can_play and vm.pane.tof_marker is None
+    assert not vm.pane.playing and vm.pane.tof_marker is None
     tof = vm.pane.dimension("tof")
     assert not tof.enabled and not tof.can_play and "sum over" in need(vm.pane.image).title.lower()
     assert "Sum" in tof.play_tip and "Bin" in tof.play_tip  # the tooltip says why, and what to do
@@ -738,3 +738,63 @@ def test_the_path_follows_when_a_file_of_the_same_name_is_opened():
     vm = ViewerViewModel(source_factory=lambda obj: open_stir_source(obj, gateway=FakeGateway()))
     assert vm.load("/patient_1/scan.hs") and vm.load("/patient_2/scan.hs")
     assert vm.pane.title == "scan.hs" and vm.pane.title_path == "/patient_2/scan.hs"
+
+
+# ---- the banner about a slice or a global range that could not be read (#444) ----------------------------------
+def _vm_whose_slice_failed() -> ViewerViewModel:
+    src = CountingSource(small_demo())
+    vm, _ = make_vm(src)
+    src.fail = True
+    vm.pane.set_value("segment", 1)
+    assert vm.error == vm.status == "Could not read the slice: disk went away"
+    vm.pane.set_value("segment", 1)  # fails again
+    assert vm.error is not None
+    src.fail = False
+    return vm
+
+
+def test_the_error_about_a_slice_goes_once_one_is_read():
+    vm = _vm_whose_slice_failed()
+    vm.pane.set_value("segment", 1)
+    assert vm.error is None and vm.status == f"Loaded {vm.source_label}"
+
+
+def test_a_dismissed_error_about_a_slice_leaves_the_status_too():
+    vm = _vm_whose_slice_failed()
+    vm.clear_error()
+    vm.pane.set_value("segment", 1)
+    assert vm.error is None and vm.status == f"Loaded {vm.source_label}"
+
+
+def test_a_slice_that_is_read_leaves_other_messages():
+    vm = _vm_whose_slice_failed()
+    vm.report_error("Could not save the image")
+    vm.pane.set_value("segment", 1)
+    assert vm.error == vm.status == "Could not save the image"
+
+
+def test_a_slice_whose_tof_profile_fails_shows_that_error_instead(monkeypatch):
+    vm = _vm_whose_slice_failed()
+    vm.pane.hover_at(0, 5)
+
+    def fail(*_args):
+        raise OSError("disk went away")
+
+    monkeypatch.setattr(ProjDataset, "tof_profile", fail)
+    vm.pane.set_value("segment", 1)
+    assert vm.error == vm.status == "TOF profile unavailable: disk went away"
+
+
+def test_the_error_about_the_global_range_goes_once_it_is_read():
+    src = CountingSource(small_demo())
+    vm, _ = make_vm(src)
+    src.fail = True
+    lock_global_range(vm.pane)
+    assert vm.error == vm.status == "Could not compute the global range: disk went away"
+    src.fail = False
+    vm.pane.step("view", 1)
+    vm.pane.lock_global_range()
+    vm.pane.cancel_global_range()
+    assert "global range" in need(vm.error)  # neither has shown that the whole data set can be read
+    lock_global_range(vm.pane)
+    assert vm.error is None and vm.status.startswith("Colour levels locked at")

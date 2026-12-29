@@ -8,7 +8,7 @@ Nothing above this layer ever sees a ``stir`` object.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol, runtime_checkable
 
 import numpy as np
@@ -22,7 +22,8 @@ __all__ = ["ProjDataLayout", "StirGateway", "StirNotFoundError", "StirProjDataHa
 
 @dataclass(frozen=True)
 class ProjDataLayout:
-    """Index ranges (inclusive) as reported by STIR."""
+    """Index ranges (inclusive) as reported by STIR, and what it says about the scanner, which does not count when
+    two layouts are compared."""
 
     min_segment: int
     max_segment: int
@@ -34,6 +35,9 @@ class ProjDataLayout:
     max_tof: int
     axial_ranges: dict[int, tuple[int, int]]
     tof_mash_factor: int = 0  # 0: non-TOF data, or not known
+    tof_mash_factor_known: bool = field(default=False, compare=False)
+    scanner: str = field(default="", compare=False)  # its name, if known
+    timing_resolution: float | None = field(default=None, compare=False)  # of the scanner, in ps, if known
 
 
 @runtime_checkable
@@ -46,7 +50,7 @@ class StirProjDataHandle(Protocol):
     def layout(self) -> ProjDataLayout: ...
 
     def metadata(self) -> dict[str, str]:
-        """Best-effort descriptive (label, value) pairs; may be empty."""
+        """More (label, value) pairs to show, for what ``layout`` has no field for; may be empty."""
         ...
 
     def geometry(self) -> ScannerGeometry | GeometryNote:

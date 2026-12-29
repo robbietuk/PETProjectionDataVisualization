@@ -11,12 +11,12 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from fakes import non_tof_source
-from helpers import as_is
+from fakes import non_tof_source, small_demo
+from helpers import as_is, need
 from pet_projection_data_visualization.view.keys import key_name, keys_text
 from pet_projection_data_visualization.view.scanner_view import TIP
 from pet_projection_data_visualization.view.window import ViewerWindow
-from pet_projection_data_visualization.viewmodel import ViewerViewModel
+from pet_projection_data_visualization.viewmodel import LevelMode, ViewerViewModel
 
 Key = QtCore.Qt.Key
 
@@ -73,3 +73,58 @@ def test_the_status_line_says_how_to_release_frozen_profiles(win: ViewerWindow):
     pane.toggle_freeze()
     win.vm.load(non_tof_source())
     assert win.statusBar().currentMessage() == win.vm.status and "release" not in win.vm.status
+
+
+def _hold(widget: QtWidgets.QWidget, key: QtCore.Qt.Key, text: str = "", events: int = 4) -> None:
+    """A press, and its repeats while the key stays down (QTest cannot send those)."""
+    none = QtCore.Qt.KeyboardModifier.NoModifier
+    for i in range(events):
+        press = QtGui.QKeyEvent(QtCore.QEvent.Type.KeyPress, key, none, text, i > 0)
+        QtWidgets.QApplication.sendEvent(widget, press)
+    QtWidgets.QApplication.sendEvent(widget, QtGui.QKeyEvent(QtCore.QEvent.Type.KeyRelease, key, none, text))
+
+
+@pytest.fixture
+def shown(win: ViewerWindow):
+    win.show()
+    assert win.vm.load(small_demo())
+    win.activateWindow()
+    QtWidgets.QApplication.processEvents()
+    win.pages.setFocus()
+    yield win
+    win._timer.stop()
+
+
+def test_holding_a_key_that_switches_acts_once(shown: ViewerWindow):
+    pane = shown.vm.pane
+    _hold(shown.pages, Key.Key_Space, " ")
+    assert pane.playing
+    shown._timer.stop()
+    _hold(shown.pages, Key.Key_L, "l")
+    assert pane.level_mode is LevelMode.LOCKED
+    _hold(shown.pages, Key.Key_F, "f")
+    assert pane.frozen_at is not None
+    shown.rail.open("display")
+    _hold(shown.pages, Key.Key_Escape)
+    assert shown.rail.open_flyout is None and pane.frozen_at is not None  # only the first of what Esc does
+
+
+def test_holding_a_step_key_goes_on(shown: ViewerWindow):
+    pane = shown.vm.pane
+    pane.set_value("axial", 0)
+    _hold(shown.pages, Key.Key_Right, events=3)
+    shown._run_waiting_steps()
+    assert need(pane._selection).get("axial") == 3
+    pane.set_value("segment", -1)
+    _hold(shown.pages, Key.Key_PageUp, events=2)
+    shown._run_waiting_steps()
+    assert need(pane._selection).get("segment") == 1
+
+
+@pytest.mark.parametrize(("key", "text"), [(Key.Key_Space, " "), (Key.Key_L, "l"), (Key.Key_F, "f")])
+def test_a_key_held_in_a_text_field_is_typed_again_and_again(shown: ViewerWindow, key: QtCore.Qt.Key, text: str):
+    shown.rail.open("data")
+    shown.path_edit.setFocus()
+    shown.path_edit.clear()
+    _hold(shown.path_edit, key, text)
+    assert shown.path_edit.text() == 4 * text

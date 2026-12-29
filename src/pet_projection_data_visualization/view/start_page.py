@@ -9,7 +9,7 @@ from PySide6 import QtCore
 
 from ..viewmodel import BindingRegistry, ViewerViewModel
 from .components import EmptyState, Switch, silently
-from .label_text import breakable
+from .label_text import breakable, hint
 
 
 class StartPage(EmptyState):
@@ -40,7 +40,7 @@ class ReopenSwitch(Switch):
     def __init__(self, vm: ViewerViewModel) -> None:
         super().__init__("Reopen the last data")
         self._vm = vm
-        self.setToolTip("Start with the data that was open when the viewer was closed, at the same place")
+        self.setToolTip(hint("Start with the data that was open when the viewer was closed, at the same place"))
         self.toggled.connect(self._choose)
         self._bindings = BindingRegistry(vm)
         self._bindings.bind("reopen_at_start", self._paint)

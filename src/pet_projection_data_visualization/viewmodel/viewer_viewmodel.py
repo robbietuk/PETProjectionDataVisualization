@@ -40,7 +40,6 @@ from .last_session import LastSession
 from .observable import ObservableObject, Observed
 from .options import PLAY_MODE_OPTIONS
 from .pane_viewmodel import ProjectionPaneViewModel
-from .profiles import TOF_PROFILE_ERROR
 from .stir_setup import StirSetupService, StirSetupViewModel
 from .updates import UpdatesViewModel
 
@@ -48,6 +47,7 @@ DEFAULT_STATUS = "Open a file or load the demo data"
 DEFAULT_TITLE = "STIR projection data viewer"
 NO_STIR_PROBE = "STIR status not checked in this configuration"
 MAX_RECENT_FILES = 8
+PICTURE_NAME = "slice.png"  # suggested in the save dialog
 
 _log = logging.getLogger(__name__)
 
@@ -180,6 +180,7 @@ class ViewerViewModel(ObservableObject):
         expand_home: Callable[[str], str] = str,
         file_exists: Callable[[str], bool] = lambda _path: False,
         write_file: Callable[[str, bytes], None] = _cannot_write,
+        working_folder: Callable[[], str] = lambda: "",
         updates: UpdatesViewModel | None = None,
     ) -> None:
         """``stir_probe`` reports whether STIR can be used and where it is (see ``refresh_stir_status``);
@@ -187,9 +188,10 @@ class ViewerViewModel(ObservableObject):
         the memory budget of each loaded data set's caches (None: unlimited). ``log_path`` is the file that
         this package's log messages go to, for pointing the user to it ("": there is none).
         ``expand_home`` replaces a ``~`` at the start of a typed path (the default keeps it).
-        ``file_exists`` tells whether a typed path exists as it is (see ``load_path``), and whether saving the
-        image would replace a file (see ``picture_file``),
+        ``file_exists`` tells whether a typed path exists as it is (see ``load_path``), whether saving the
+        image would replace a file (see ``picture_file``), and whether a folder is still there (see ``picture_start``),
         and ``write_file`` writes the image, or raises ``OSError`` with the reason (the default always does).
+        ``working_folder`` returns the folder the viewer was started from ("": not known).
         ``updates`` tells when a new version is out (the default never does)."""
         super().__init__()
         if cache_bytes is not None and cache_bytes < 0:
@@ -200,7 +202,10 @@ class ViewerViewModel(ObservableObject):
         self._expand_home = expand_home
         self._file_exists = file_exists
         self._write_file = write_file
+        self._working_folder = working_folder
         self._save_error: str | None = None  # what the last failed save of the image reported
+        self._data_folder = ""  # of the loaded file; "" for in-memory or demo data
+        self._picture_folder = ""  # where the last image was saved in this session
         self._demo_factory = demo_factory
         self._stir_probe = stir_probe
         self._stir_service = stir_setup
@@ -209,7 +214,9 @@ class ViewerViewModel(ObservableObject):
         self._stir_not_used: tuple[str, ...] = ()  # what the user has been told about another STIR being used
         self.updates = updates or UpdatesViewModel()
         # the pane logs its errors itself
-        self.pane = ProjectionPaneViewModel(on_status=self._set_status, on_error=self._show_error)
+        self.pane = ProjectionPaneViewModel(
+            on_status=self._set_status, on_error=self._show_error, on_recovered=self._end_error
+        )
         self._opened: tuple[str, ...] = ()  # the files opened since the settings were last saved, latest first
         self._pane_as_saved = self.pane.settings()  # to tell what the user has changed since then
         self._reopen_as_saved = self.reopen_at_start  # the same
@@ -217,7 +224,6 @@ class ViewerViewModel(ObservableObject):
         self._other_asked = False  # to open something, since the last session was found
         self._shows_demo = False
         self._restarting = False
-        self.pane.subscribe(self._after_pane_change)
         self.refresh_stir_status()
 
     # ---- read access ------------------------------------------------------------------
@@ -408,6 +414,7 @@ class ViewerViewModel(ObservableObject):
         self.window_title = f"{DEFAULT_TITLE} - {dataset.info.name}"
         self.source_label = dataset.info.name
         self.source_path = os.fspath(obj) if isinstance(obj, (str, os.PathLike)) else ""
+        self._data_folder = str(Path(path).parent) if path else ""
         self._mark_changed("source_path")  # the path box may hold a path that failed to load
         self.data_summary = formatting.data_summary(dataset.info, self.source_path)
         if self.source_path:
@@ -546,6 +553,17 @@ class ViewerViewModel(ObservableObject):
         self.error = f"{self.error} {message}" if self.error else message
         self._mark_changed("error")
 
+    def picture_start(self) -> str:
+        """The path that the save dialog starts with: in the folder of the last image saved, else in that of the data
+        file. Without either, or if it has gone, a bare name, which means the working folder. That is no use if it is
+        ``/``, as for a macOS app that was opened from the Finder: then in the home folder."""
+        here = Path(self._working_folder())
+        home = self._expand_home("~") if here.anchor and here == here.parent else ""
+        for folder in (self._picture_folder, self._data_folder, home):
+            if folder and self._file_exists(folder):
+                return str(Path(folder) / PICTURE_NAME)
+        return PICTURE_NAME
+
     def picture_file(self, chosen: str, endings: Collection[str]) -> PictureFile:
         """The file to save the image in, for the name ``chosen`` in the save dialog. It gets ``.png`` unless it
         ends in one of ``endings``, the picture formats that can be written (``"png"``)."""
@@ -567,6 +585,7 @@ class ViewerViewModel(ObservableObject):
         except OSError as exc:
             self.report_error(f"Could not save the image to {file.name}: {exc}", exc)
             return False
+        self._picture_folder = str(Path(file.path).absolute().parent)
         if self.error == self._save_error:
             self.error = None
         self.status = f"Saved {file.path}"
@@ -600,14 +619,12 @@ class ViewerViewModel(ObservableObject):
         self.recent_files = _recent((path, *self.recent_files))
         self._opened = _recent((path, *self._opened))
 
-    def _after_pane_change(self, changed: frozenset[str]) -> None:
-        """A TOF profile that is shown ends the error about an earlier one that could not be read."""
-        if "tof_profile" not in changed or self.pane.tof_profile is None:
-            return
+    def _end_error(self, start: str) -> None:
+        """What failed with an error that starts with ``start`` works again. Any other error stays."""
         with self.transaction():
-            if (self.error or "").startswith(TOF_PROFILE_ERROR):
+            if (self.error or "").startswith(start):
                 self.error = None
-            if self.status.startswith(TOF_PROFILE_ERROR):  # also after the user dismissed the banner
+            if self.status.startswith(start):  # also after the user dismissed the banner
                 self.status = f"Loaded {self.source_label}"
 
     def _set_status(self, message: str) -> None:
