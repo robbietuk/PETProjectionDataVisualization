@@ -19,6 +19,7 @@ from .scanner_boxes import DetectorBoxes
 from .scanner_scene import ImagePanel, Role, ScannerScene, SceneLine
 
 SHADES = 8  # the far wall's boxes come in 0 to ``SHADES``, by how squarely they face the eye
+LETTER_GAP = 7.0  # px from the tip of a small axis to the centre of its letter
 
 Points = npt.NDArray[np.float64]  # shape (n, 3)
 Rgba = npt.NDArray[np.uint8]  # shape (rows, columns, 4)
@@ -139,7 +140,7 @@ def draw_axes(camera: Camera, origin: tuple[float, float], length: float) -> lis
     axes: list[FlatAxis] = []
     for name, right, up in zip("xyz", *camera.screen_axes(), strict=True):
         dx, dy = length * float(right), -length * float(up)
-        away = 1 + 7 / max(math.hypot(dx, dy), 7.0)
+        away = 1 + LETTER_GAP / max(math.hypot(dx, dy), LETTER_GAP)
         axes.append(FlatAxis(name, (ox + dx, oy + dy), (ox + away * dx, oy + away * dy)))
     return axes
 

@@ -15,6 +15,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..viewmodel import Camera, DetectorBoxes, Role, ScannerScene
 from ..viewmodel.scanner_picture import (
+    LETTER_GAP,
     SHADES,
     FlatBox,
     FlatLine,
@@ -36,6 +37,9 @@ KEY_STEP = 5.0  # degrees
 KEY_ZOOM = 1.2
 WHEEL_ZOOM = 1.0015  # per 1/8 degree of the wheel
 AXES_LENGTH = 18  # px: the x, y, z axes in the corner
+LETTER_BOX = 16  # px: the square that each of their letters is centred in
+# px from the left and bottom edges to where the axes meet: whichever way they point, the letters stay clear of the edge
+AXES_MARGIN = AXES_LENGTH + LETTER_GAP + LETTER_BOX / 2 + 2
 
 # what each key makes of the camera; the help is made from these
 _Key = QtCore.Qt.Key
@@ -303,7 +307,7 @@ class ScannerView(QtWidgets.QWidget):
     def _draw_axes(self, painter: QtGui.QPainter) -> None:
         """Small x, y and z axes in the bottom left corner, turned like the scanner."""
         p = self._palette
-        ox, oy = 1.6 * AXES_LENGTH, self.height() - 1.6 * AXES_LENGTH
+        ox, oy = AXES_MARGIN, self.height() - AXES_MARGIN
         font = painter.font()
         font.setPixelSize(FONT_SIZE_SMALL)
         painter.setFont(font)
@@ -311,6 +315,6 @@ class ScannerView(QtWidgets.QWidget):
             painter.setPen(QtGui.QPen(QtGui.QColor(p.text_muted), 1.5))
             painter.drawLine(QtCore.QPointF(ox, oy), QtCore.QPointF(*axis.tip))
             painter.setPen(QtGui.QColor(p.text))
-            box = QtCore.QRectF(0, 0, 16, 16)
+            box = QtCore.QRectF(0, 0, LETTER_BOX, LETTER_BOX)
             box.moveCenter(QtCore.QPointF(*axis.letter))
             painter.drawText(box, QtCore.Qt.AlignmentFlag.AlignCenter, axis.name)

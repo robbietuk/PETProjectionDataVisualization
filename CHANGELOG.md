@@ -13,6 +13,10 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 
 - 3D scanner view: playing or stepping through sinograms takes less processor time.
 
+### Fixed
+
+- 3D scanner view: the "y" of the small axes in the corner is no longer cut off at the bottom.
+
 ## [2026.12.0] - 2026-12-29
 
 The first release: a desktop viewer for [STIR](https://github.com/UCL/STIR) projection data, for Windows, macOS and

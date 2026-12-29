@@ -421,6 +421,24 @@ def test_the_axes_in_the_corner_are_named_and_turned_like_the_scanner(vm):
     assert texts["y"][1] > texts["z"][1] + 10 and texts["y"][0] == pytest.approx(texts["z"][0])
 
 
+@pytest.mark.parametrize(
+    "camera", [ALONG_AXIS, SIDE, Camera(), Camera(90, 0), Camera(180, 0), Camera(-52, -89), Camera(135, 45)]
+)
+def test_the_letters_of_the_axes_are_drawn_whole(vm, camera):
+    view, boxes = view_of(vm), []
+
+    class Recorder:
+        def __getattr__(self, name):
+            return lambda *args: QtGui.QFont() if name == "font" else None
+
+        def drawText(self, where, _flags, _text):
+            boxes.append(where)
+
+    view.set_camera(camera)
+    view._draw_axes(cast(QtGui.QPainter, Recorder()))
+    assert len(boxes) == 3 and all(QtCore.QRectF(view.rect()).contains(box) for box in boxes)
+
+
 def test_enlarged_bins_keep_their_edges(vm):
     vm.set_slice_mode(ImageType.VIEWGRAM)
     view = view_of(vm)
