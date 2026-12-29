@@ -34,6 +34,11 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
   [docs/UPDATE_SPEED.md](docs/UPDATE_SPEED.md); `scripts/measure_update_time.py` measures it. Two things look very
   slightly different: the lit detectors in the 3D scanner view, and sharp peaks of the profile curves.
   A second round made a step another 6 to 7 % faster (10 to 12 % in CPU time), with nothing that looks different.
+- **The profile plots are drawn by the viewer itself**, not by pyqtgraph, which makes a step with the mouse on the
+  image 1.2 to 1.4 times faster again (about 14 ms instead of 19 ms). They look almost the same. The TOF axis has
+  a tick for every bin, and small counts are written as they are (0.5, not 500 with "x0.001" beside the axis). Ctrl
+  and the wheel, a drag, a double click and the "A" button work as before, and a double click now fits the line
+  profile too. Zooming by a drag with the right mouse button is gone.
 - **Breaking:** for Python code that reads or replaces `info.extra` of a source, or calls `metadata()` of the
   viewer's own STIR data: `extra` now holds only what the caller passed as `extra`.
   What the viewer finds out itself is in fields of `info`: `scanner`, `timing_resolution`, `tof_mash_factor`,

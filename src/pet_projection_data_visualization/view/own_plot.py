@@ -22,11 +22,10 @@ from ..viewmodel import plot_frame as frame
 from ._compat import override
 from .plot_mouse import ctrl_held
 from .styling import keep_paints_all_of_itself
-from .theme import FONT_SIZE
 
 Curve = frame.Curve
 _TICK, _SMALL_TICK, _GAP = 6, 3, 4
-_X_PER_LABEL, _Y_PER_LABEL, _WHOLE_PER_LABEL = 56, 34, 24  # pixels for one numbered tick
+_X_PER_LABEL, _Y_PER_LABEL, _WHOLE_PER_LABEL = 34, 22, 24  # pixels for one numbered tick
 _SYMBOL = 3.5  # radius of the dot of a value
 
 
@@ -35,11 +34,18 @@ class OwnPlot(QtWidgets.QWidget):
     counts whole things (the TOF bins); ``symbols`` draws a dot at every value of the main curve."""
 
     def __init__(
-        self, *, fixed_x: bool = False, symbols: bool = False, parent: QtWidgets.QWidget | None = None
+        self,
+        *,
+        fixed_x: bool = False,
+        symbols: bool = False,
+        preferred_height: int = 150,
+        parent: QtWidgets.QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_OpaquePaintEvent)  # paints all of itself
-        self._fixed_x, self._symbols = fixed_x, symbols
+        policy = QtWidgets.QSizePolicy.Policy.Expanding  # takes the room of its card, as the 3D view does
+        self.setSizePolicy(policy, policy)
+        self._fixed_x, self._symbols, self._preferred_height = fixed_x, symbols, preferred_height
         self._curve: Curve = frame.NO_CURVE
         self._overlay: tuple[Curve, ...] = ()
         self._labels = ("", "")  # bottom, left
@@ -365,4 +371,8 @@ class OwnPlot(QtWidgets.QWidget):
 
     @override
     def sizeHint(self) -> QtCore.QSize:
-        return QtCore.QSize(320, 12 * FONT_SIZE)
+        return QtCore.QSize(254, self._preferred_height)
+
+    @override
+    def minimumSizeHint(self) -> QtCore.QSize:
+        return QtCore.QSize(66, 66)

@@ -3,7 +3,8 @@
 A research log for [#494](https://github.com/robbietuk/PETProjectionDataVisualization/issues/494) and
 [#547](https://github.com/robbietuk/PETProjectionDataVisualization/issues/547): what was tried to make a step
 through the slices faster, what each change did, and why. Every attempt is here, also those that did nothing.
-The first round is first; "Second round: how a game would do it" follows it.
+The first round is first; "Second round: how a game would do it" and "Third round: the profile plots, drawn by
+the viewer" follow it.
 
 ## The result
 
@@ -360,6 +361,77 @@ colour bar. Those would have to be built again or given up, so it is a decision.
 Beyond that the time is Qt's software painter itself. The step after would be to paint with the graphics card
 (an OpenGL viewport), which could not be measured here: this machine has none.
 
+## Third round: the profile plots, drawn by the viewer
+
+The second round ended with the one thing that could still give much: draw the plots straight from their numbers
+in one paint, as a game draws its frame, with no objects per axis, tick and curve that live from one picture to
+the next. This round does that for the two profile plots. The colour bar still is pyqtgraph's.
+
+### The result of this round
+
+CPU time of one step, milliseconds, best of three runs taken in turn with the code of the second round:
+
+| Way of stepping | clinical before | after | faster | tof before | after | faster |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| sinogram, axial position | 9.5 | 9.4 | 1.01x | 9.2 | 9.1 | 1.00x |
+| the same, mouse on the image | 18.2 | 12.8 | 1.42x | 17.4 | 13.6 | 1.28x |
+| viewgram, view | 12.8 | 12.0 | 1.07x | 11.1 | 11.4 | 0.97x |
+| the same, mouse on the image | 19.3 | 15.1 | 1.27x | 18.6 | 14.4 | 1.29x |
+| sinogram, TOF bin, mouse on the image | | | | 12.7 | 10.6 | 1.20x |
+| sinogram, axial, mouse, a curve per TOF bin | | | | 18.9 | 14.2 | 1.33x |
+| all of them (geometric mean) | 14.4 | 12.2 | 1.18x | 14.1 | 12.1 | 1.17x |
+
+Wall clock (`scripts/measure_update_time.py`, median, two runs each taken in turn): 1.09x and 1.16x for
+`clinical`, 1.19x and 1.22x for `tof`; with the mouse on the image 1.17x to 1.41x.
+
+A step without the mouse on the image has no profile to draw, so it did not change. A step with it lost 4 to
+5 ms of its 18 to 19 ms. The trial of the second round said 4.1 against 1.8 ms per plot, so 4.6 ms for two: the
+viewer gave what the trial promised.
+
+### 22. One widget that paints a plot from its numbers: kept, about 5 ms of a step with a profile
+
+**What.** `view/own_plot.py` `OwnPlot` replaces pyqtgraph's `PlotWidget` for the TOF profile and the line
+profile. It is a plain `QWidget`. Its `paintEvent` fills the background, draws two axis lines, the ticks and
+their numbers, the curves, the dots of the TOF profile, the marker and the reference line. Nothing is kept
+between paints except the numbers of the curves and what the axes show.
+
+**How.** All arithmetic is in `viewmodel/plot_frame.py`, without Qt, so it is tested without a window: the range
+that fits a curve (with pyqtgraph's own padding, so the curves sit where they sat), ticks at 1, 2 or 5 times a
+power of ten, the common power of ten of large numbers, the pixels of every point, zoom about the cursor, pan,
+and the floor that keeps counts from going below 0. The main curve is drawn as it was since attempt 2: single
+lines with round ends, filled into one Qt array by numpy (pyqtgraph's `PrimitiveArray`) and drawn with one
+`drawLines` call. The see-through curves of *per TOF bin* are one pixel wide and drawn as one path, since single
+lines of a see-through colour show twice where they meet, and Qt draws a path that thin fast.
+
+**Why it is faster.** pyqtgraph does the same work through a `QGraphicsScene`: a `ViewBox` that settles its
+range inside the paint, two `AxisItem`s that work out their ticks and keep a picture of them, a `PlotDataItem`
+around a `PlotCurveItem`, an `InfiniteLine` or two, and Qt's scene index over all of them. Each is general and
+each costs Python calls on every new curve. Here it is one function that knows what it draws.
+
+**What changed for the user.** The plots look almost the same (pictures in the pull request). The numbers on the
+axes can differ: the TOF axis has a tick for every bin and no ticks between bins, and small numbers are written
+as they are (0.5) where pyqtgraph wrote 500 with "(x0.001)" beside the name of the axis. With the mouse: Ctrl and
+the wheel zoom around the cursor, a drag moves the curve, a double click or the "A" button fits it again, and
+the TOF bins stay fixed, all as before; the double click is new for the line profile. What is gone is pyqtgraph's zoom by a drag with the right button. The
+right-click menu was switched off before this.
+
+### 23. Keep the mark "paints all of itself" under the style sheet: kept, nothing measurable
+
+While testing the new plot, its mark `WA_OpaquePaintEvent` (attempt 8) turned out to be gone in the real window,
+and that of the 3D scanner view with it. A style sheet takes it away from every widget that it styles, when it
+is first applied and at every change of theme. The tests of attempt 8 looked at a scanner view outside a window,
+where no style sheet reaches it. Both widgets now set the mark again after Qt's `Polish` and `StyleChange` events
+(`view/styling.py` `keep_paints_all_of_itself`), and a test looks at them in the styled window. Measured by
+switching it off and on, twice each, at the TOF size: 12.91 and 12.24 ms without, 12.28 and 12.43 ms with. That
+is noise: the card under such a widget is cheap to paint offscreen. It is kept because it is what attempt 8
+meant to do, and a real screen may gain from it.
+
+### What is left after this round
+
+The colour bar (pyqtgraph's `HistogramLUTItem`) is now the largest single part of a step: about 3 ms of 9 to 12,
+in every step. It can be drawn the same way, for an estimated 9.3 instead of 12.1 ms. It has more to rebuild
+than the plots had: the two handles that set the levels, the histogram, the gradient, and the drag of its axis.
+
 ## Things learned about Qt and pyqtgraph
 
 - `QGraphicsScene` repaints its views from a queued call, and that call also sends the window's pending repaint
@@ -371,6 +443,8 @@ Beyond that the time is Qt's software painter itself. The step after would be to
   next pass.
 - Antialiased strokes wider than one pixel are the slow path of Qt's software painter; thin lines, and separate
   segments, are not.
+- A style sheet takes `WA_OpaquePaintEvent` away from the widgets it styles. Set it again after `Polish` and
+  `StyleChange`, and test it in the styled window.
 - A label that gets another text has every layout around it worked out again, up to the window, even when the new
   text is as large as the old one. A widget with a fixed size, or one whose parent has no layout, stops that.
 - An empty pyqtgraph item is not free: it is asked to paint as long as it is visible.
