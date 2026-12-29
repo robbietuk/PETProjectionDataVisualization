@@ -171,7 +171,8 @@ def test_the_version_is_written_before_the_app_is_frozen(build_app, tmp_path, mo
     monkeypatch.setattr(build_app, "freeze", lambda dist, work: done.append("freeze") or tmp_path)
     monkeypatch.setattr(build_app, "self_test", lambda *args: None)
     monkeypatch.setattr(build_app, "check_installed", lambda *args, **kwargs: None)
-    monkeypatch.setattr(build_app, "check_refused_while_open", lambda *args: None)  # Windows runs it too
+    for check in ("check_refused_while_open", "check_interrupted", "check_update"):
+        monkeypatch.setattr(build_app.update_test, check, lambda *args: None)
     installer = tmp_path / "installer"
     installer.touch()
     monkeypatch.setattr(
