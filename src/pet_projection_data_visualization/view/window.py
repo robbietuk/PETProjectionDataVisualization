@@ -42,17 +42,18 @@ from . import components as ui
 from ._compat import override
 from .application_filter import install_application_filter
 from .elevation import ShadowedWidget
+from .focused_widget import uses_key
 from .keys import BACK_KEY, LOCK_KEY, PLAY_KEY, key_name, keys_text
 from .label_text import as_plain_text, breakable, hint
 from .load_message_dialog import LoadMessageDialog
 from .pane import ProjectionDataPane
 from .rail import IconRail
 from .scanner_view import KEY_HELP as SCANNER_KEY_HELP
-from .scanner_view import ScannerView
 from .stir_setup_dialog import StirSetupDialog
 from .styling import apply_theme
 from .theme import DARK, DEFAULT_PALETTE, GAP, GUTTER, LIGHT, PALETTES, SHEET, TOOLBAR, Palette
 from .theme_switch import ThemeSwitch
+from .update_controls import UpdateControls
 from .wheel import wheel_needs_focus
 
 FIRST_SIZE = QtCore.QSize(1320, 840)
@@ -81,36 +82,10 @@ def _encoded(picture: QtGui.QImage, file_format: str) -> bytes:
     return bytes(buffer.data().data())
 
 
-def _uses_key(widget: QtWidgets.QWidget, key: QtCore.Qt.Key) -> bool:
-    """Does ``widget`` (the focused one) have its own meaning for ``key``?"""
-    Key = QtCore.Qt.Key
-    text_entry = (QtWidgets.QLineEdit, QtWidgets.QAbstractSpinBox, QtWidgets.QPlainTextEdit, QtWidgets.QTextEdit)
-    if key == Key.Key_Space:  # opens a list, and presses a button reached with Tab (see _buttons_focus_by_tab_only)
-        return isinstance(widget, (*text_entry, QtWidgets.QComboBox, QtWidgets.QAbstractButton))
-    if key == BACK_KEY:  # closes the flyout or releases the profiles, wherever the focus is
-        return False
-    if key in (Key.Key_L, Key.Key_F):  # a letter: typed into text fields, type-ahead in combo boxes
-        return isinstance(widget, (QtWidgets.QComboBox, *text_entry))
-    if key in (Key.Key_PageUp, Key.Key_PageDown) and isinstance(widget, QtWidgets.QScrollArea):
-        return True  # scrolls the flyout
-    if key in (Key.Key_Left, Key.Key_Right) and isinstance(widget, ScannerView):
-        return True  # turns the scanner
-    if key in (Key.Key_Left, Key.Key_Right) and isinstance(widget, QtWidgets.QAbstractButton):
-        return widget.group() is not None  # Tab reaches only the chosen segment; the arrows choose another
-    return isinstance(widget, (QtWidgets.QAbstractSlider, QtWidgets.QComboBox, *text_entry))
-
-
 def saved_theme(settings: QtCore.QSettings) -> str | None:
     """The theme saved by the last session, or None (never saved, or not a theme of this version)."""
     name = settings.value(KEY_THEME)
     return name if isinstance(name, str) and name in PALETTES else None
-
-
-def _section(title: str) -> QtWidgets.QLabel:
-    """A small heading inside a flyout."""
-    label = QtWidgets.QLabel(title)
-    label.setObjectName("Section")
-    return label
 
 
 class _PressWatcher(QtCore.QObject):
@@ -183,6 +158,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self._declare_bindings()
         self.bindings.start()
         self.pane_bindings.start()
+        self.updates.start()
         self._restore_settings()
 
     # ------------------------------------------------------------------ construction
@@ -204,8 +180,12 @@ class ViewerWindow(QtWidgets.QMainWindow):
         row.addWidget(self.menu_bar, 1)
         self.theme_switch = ThemeSwitch(self.palette_tokens)
         self.theme_switch.themeChosen.connect(self._on_theme_chosen)
-        self._focus_by_tab_only(self.theme_switch)
+        self.updates = UpdateControls(self.vm.updates, self, self.palette_tokens)
+        self.updates.focusFreed.connect(lambda: self.pages.setFocus())
+        row.addWidget(self.updates.icon)
+        row.addSpacing(GAP)
         row.addWidget(self.theme_switch)
+        self._buttons_focus_by_tab_only(bar)
         self.setMenuWidget(bar)
         menu = self.menu_bar.addMenu("&File")
         act_open = menu.addAction("&Open...")
@@ -254,10 +234,16 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.setCentralWidget(root)
         self._buttons_focus_by_tab_only(root)
         spins = (self.fps_spin, *(row.value_box for row in self.dim_controls.values()))
-        for box in (*self.level_edits.values(), *(spin.lineEdit() for spin in spins)):
-            # a number was entered: Space and the arrow keys are the slice's again
-            box.returnPressed.connect(lambda: ui.soon(self, self.pages.setFocus))
+        for box in self.level_edits.values():
+            box.returnPressed.connect(lambda box=box: ui.soon(self, lambda: self._number_entered(box)))
+        for spin in spins:
+            spin.lineEdit().returnPressed.connect(lambda box=spin: ui.soon(self, lambda: self._number_entered(box)))
         self.pages.setFocus()  # not the first rail button: Space plays from the start, and no peek opens
+
+    def _number_entered(self, box: QtWidgets.QWidget) -> None:
+        """After Enter in ``box`` Space and the arrow keys are the slice's again, unless the user is elsewhere by now."""
+        if box.hasFocus():
+            self.pages.setFocus()
 
     def _buttons_focus_by_tab_only(self, parent: QtWidgets.QWidget) -> None:
         """Space presses the focused button, so a mouse click must not focus one: after a click on
@@ -345,7 +331,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         card.body.addWidget(self.path_edit)
         card.body.addLayout(buttons)
         card.body.addWidget(demo)
-        card.body.addWidget(_section("Recent files"))
+        card.body.addWidget(ui.section_label("Recent files"))
         self.recent_list = QtWidgets.QVBoxLayout()  # one button per file, rebuilt when the list changes
         self.recent_list.setSpacing(2)
         self.recent_buttons: list[ui.ElidedButton] = []
@@ -353,7 +339,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.no_recent_label.setObjectName("Muted")
         self.recent_list.addWidget(self.no_recent_label)
         card.body.addLayout(self.recent_list)
-        card.body.addWidget(_section("STIR"))
+        card.body.addWidget(ui.section_label("STIR"))
         self.stir_state = QtWidgets.QLabel("")
         self.stir_state.setObjectName("StirState")
         card.body.addWidget(self.stir_state)
@@ -379,7 +365,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         display.body.addWidget(self.log_switch)
 
     def _build_settings_flyout(self, card: ui.Card) -> None:
-        card.body.addWidget(_section("Beside the image"))
+        card.body.addWidget(ui.section_label("Beside the image"))
         self.scanner_view_switch = ui.Switch("Scanner view")
         self.scanner_view_switch.setToolTip(
             hint("Show the scanner in 3D, with the lines of response of the current slice")
@@ -396,7 +382,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         )
         self.line_profile_switch.toggled.connect(self._slot(lambda: self.vm.pane.set_show_line_profile))
         card.body.addWidget(self.line_profile_switch)
-        card.body.addWidget(_section("Animation"))
+        card.body.addWidget(ui.section_label("Animation"))
         self.fps_spin = ui.SpinBox()
         wheel_needs_focus(self.fps_spin)  # the flyout scrolls in a low window
         self.fps_spin.setRange(MIN_FPS, MAX_FPS)
@@ -411,7 +397,8 @@ class ViewerWindow(QtWidgets.QMainWindow):
         )
         self.play_mode_control.choiceChanged.connect(self._slot(lambda: self.vm.pane.set_play_mode))
         card.body.addWidget(ui.LabeledRow("At the end", self.play_mode_control))
-        card.body.addWidget(_section("Keyboard shortcuts"))
+        self.updates.add_section(card.body)
+        card.body.addWidget(ui.section_label("Keyboard shortcuts"))
         self.shortcut_list = QtWidgets.QWidget()
         grid = QtWidgets.QGridLayout(self.shortcut_list)
         grid.setContentsMargins(0, 0, 0, 0)
@@ -594,7 +581,9 @@ class ViewerWindow(QtWidgets.QMainWindow):
     def _on_escape(self) -> None:
         """Esc closes the open flyout (giving the focus back to its rail button); otherwise it releases
         frozen profiles; otherwise it puts the popped-out profile plots away."""
-        if self.rail.open_flyout is not None:
+        if self.updates.close_panel():
+            pass  # that was all
+        elif self.rail.open_flyout is not None:
             self.rail.open(None)
         elif self.vm.pane.frozen_at is None and self.pane.plot_panel.popped_out:
             self.pane.plot_panel.set_open(False)
@@ -603,7 +592,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
 
     def _on_shortcut(self, key: QtCore.Qt.Key) -> None:
         focus = self.focusWidget()  # this window's focus child (also right when the window is not active)
-        if focus is not None and _uses_key(focus, key):
+        if focus is not None and uses_key(focus, key):
             if not any(self._waits_for_row(dim) and row.isAncestorOf(focus) for dim, row in self.dim_controls.items()):
                 self._run_waiting_steps()  # keys pressed before this one; a repeat on the same row replaces its value
             sc = self._shortcuts[key]
@@ -650,7 +639,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         shown = self.childAt(control.mapTo(self, control.rect().center()))
         if shown is None:
             return False
-        floating: list[QtWidgets.QWidget] = [self.rail.flyouts]
+        floating: list[QtWidgets.QWidget] = [self.rail.flyouts, self.updates.panel]
         if self.pane.plot_panel.popped_out:
             floating.append(self.pane.plot_column)
         return any((f is shown or f.isAncestorOf(shown)) and not f.isAncestorOf(control) for f in floating)
@@ -663,6 +652,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         state = settings.value(KEY_STATE)
         if isinstance(state, str):
             self.vm.restore_settings_text(state)
+        self.updates.restore(settings)
         geometry = settings.value(KEY_GEOMETRY)
         if isinstance(geometry, QtCore.QByteArray):
             self.restoreGeometry(geometry)
@@ -686,6 +676,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         stored = settings.value(KEY_STATE)
         stored = stored if isinstance(stored, str) else ""
         settings.setValue(KEY_STATE, self.vm.settings_text_to_save(stored, for_restart))
+        self.updates.save(settings)
         theme = self.palette_tokens.name
         if for_restart or theme != self._theme_as_saved or saved_theme(settings) is None:
             settings.setValue(KEY_THEME, theme)
@@ -723,6 +714,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
             self.load_message_dialog.close()
         if self._stir_setup_dialog is not None:
             self._stir_setup_dialog.reject()
+        self.vm.updates.stop()
         self.save_settings()
         super().closeEvent(event)
 
@@ -736,6 +728,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.act_light.setChecked(palette.name == LIGHT.name)
         self.act_light.blockSignals(was)
         self.theme_switch.set_palette(palette)
+        self.updates.set_palette(palette)
 
     # ------------------------------------------------------------------ user input -> commands
     def _run(self, command: Callable[_P, object], *args: _P.args, **kwargs: _P.kwargs) -> None:

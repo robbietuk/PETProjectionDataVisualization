@@ -337,7 +337,8 @@ class SpinBox(QtWidgets.QSpinBox):
 
     @override
     def valueFromText(self, text: str) -> int:
-        return min(max(int(self._digits(text)), self.minimum()), self.maximum())
+        number = float(self._digits(text))  # not int(), which refuses thousands of digits; float() gives infinity
+        return int(min(max(number, self.minimum()), self.maximum()))
 
     def show_value(self, lo: int, hi: int, value: int) -> None:
         """Set the range and the value, but leave a number that is being typed in the box."""
@@ -984,3 +985,10 @@ class NumberEdit(QtWidgets.QLineEdit):
             return
         self.setModified(False)  # typing is done: the answer to valueEdited is shown
         self.valueEdited.emit(value)
+
+
+def section_label(title: str) -> QtWidgets.QLabel:
+    """A small heading inside a flyout."""
+    label = QtWidgets.QLabel(title)
+    label.setObjectName("Section")
+    return label

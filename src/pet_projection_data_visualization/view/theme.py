@@ -217,6 +217,11 @@ QStatusBar QLabel {{ color: {p.text_muted}; padding: 0 8px; }}
 QStatusBar::item {{ border: none; }}
 
 QFrame#Card, QFrame#Toolbar {{ background: {p.surface}; border: 1px solid {p.edge}; border-radius: {RADIUS}px; }}
+QFrame#UpdatePanel {{ background: {p.surface}; border: 1px solid {p.edge}; border-radius: {RADIUS}px; }}
+QFrame#UpdatePanel QLabel, QWidget#Parts {{ background: transparent; }}
+QLabel#PanelTitle {{ font-size: {FONT_SIZE_LARGE}px; font-weight: 600; }}
+QProgressBar {{ background: {p.border_subtle}; border: none; border-radius: 4px; }}
+QProgressBar::chunk {{ background: {p.accent}; border-radius: 4px; }}
 QFrame#Toolbar {{ border-radius: {RADIUS_TOOLBAR}px; }}
 QFrame#Card QLabel, QFrame#Toolbar QLabel {{ background: transparent; }}
 QFrame#PlotColumn[popout="true"] {{ background: {p.sheet}; border: 1px solid {p.edge}; border-radius: {RADIUS_SHEET}px; }}

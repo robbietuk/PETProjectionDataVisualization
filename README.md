@@ -332,7 +332,7 @@ The image takes most of the window. Hovering a button of the rail on the left (o
 short summary; clicking it (or Enter/Space) opens its flyout, which stays open until you click it again,
 click elsewhere or press Esc: *Data* (path box, Browse, Load, demo data, the files opened recently,
 and whether STIR was found), *Info* (the data set's metadata and STIR's warnings about it), *Display* (colour map and log display)
-and *Settings* (show or hide the scanner view, the TOF profile and the line profile, animation speed, loop or
+and *Settings* (updates, show or hide the scanner view, the TOF profile and the line profile, animation speed, loop or
 bounce at the end of an axis, the keyboard shortcuts). The slice toolbar under the image has the image
 type tabs (Sinogram | Viewgram | Tangential) on the left and, on the right, one row for each axis the
 image does not show: the segment, the fixed axis (axial position for a sinogram, view for a viewgram,
@@ -346,9 +346,9 @@ Under the image are the colour levels in one row: *Adaptive | Locked*, Min, Max 
 the statistics of the slice. The chips at the top right name the slice; a saved picture has its name above the image. Hovering shows a readout in a corner of the image (segment, view, axial and
 tangential position, TOF bin and value); when the cursor comes close to it, it moves to another corner.
 The plot column on the right has a fixed width, so what it shows never resizes the image (drag the edge
-between the plots to share its height). In a low window the wheel scrolls the column. Ctrl and the wheel, or a drag,
-zoom or move a profile plot, and a double-click on the TOF profile or the *A* in the corner of a plot fits it
-again. In a narrow window, such as
+between the plots to share its height). In a low window the wheel over a profile plot scrolls the column. Ctrl and
+the wheel zoom a profile plot and a drag moves it; a double-click on the TOF profile or the *A* in the corner of a
+plot fits it again. In a narrow window, such as
 half a screen, the column folds into a *Profiles* tab at the right edge, and the slice toolbar puts the image
 type tabs above the sliders. Click the tab to pop the plots out over the window; they stay open and keep
 following the cursor until you click the tab again or press Esc. The plots are:
@@ -422,6 +422,7 @@ stir module ─▶ stir_interface ─▶ model ◀─ viewmodel ◀─ view (PyS
 | `model/` | numpy only | `ProjDataInfo`, `ScannerGeometry` (where each bin lies in the scanner, in mm), immutable `Selection`, `ProjDataset` (slices, TOF reduction, caches, stats), line profiles through a slice (`profiles.py`) |
 | `sources/` | model | numpy `.npy/.npz` source, synthetic TOF demo, `make_source` |
 | `stir_interface/` | model, `stir` | `StirGateway`/`StirProjDataHandle` protocols, `SwigStirGateway` (the only file importing `stir`), `StirProjDataSource` adapter |
+| `updater/` | stir_interface, Qt's network classes | `SelfUpdate` asks GitHub for the newest release and downloads its installer; `update_install.py` starts it |
 | `viewmodel/` | model | `ViewerViewModel` (files, title, status, errors) owning a `ProjectionPaneViewModel` (`vm.pane`: everything about the data set on screen): observable properties + command methods, formatting, playback steps (`playback.py`), what the profile plots read (`profiles.py`), the 3D scanner view's camera and shapes (`camera.py`, `scanner_*.py`), the settings remembered between sessions; shared `ChoiceOptions` and `BindingRegistry`; no Qt |
 | `view/` | viewmodel, Qt | `ViewerWindow` arranges the icon rail (`rail.py`), the self-contained `ProjectionDataPane` (`pane.py`: image, colour bar, readout, profile plots, and the 3D view in `scanner_view.py`) and the slice toolbar, built from reusable `components`; `theme` (colour scheme) and `readout` (the readout's corner) are Qt-free; knows nothing about sources or STIR |
 | `app.py` | everything | composition root: wires loader, demo data, the STIR probe, view model, window and the `QSettings` file |
