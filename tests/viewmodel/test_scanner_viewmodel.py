@@ -19,6 +19,7 @@ from pet_projection_data_visualization.viewmodel import (
     TofDisplay,
     pane_viewmodel,
     scanner_card,
+    scanner_scene,
 )
 from pet_projection_data_visualization.viewmodel.formatting import describe_geometry_note
 
@@ -133,6 +134,16 @@ def test_boxes_are_built_once_per_data_set_and_the_slice_once_per_slice(monkeypa
         vm.hover_at(x, 2)
     vm.set_tof_mode(TofDisplay.SUM)
     assert not slices  # neither the cursor nor TOF changes the slice's shapes
+
+
+def test_the_lit_sectors_are_kept_until_another_data_set_is_shown(vm, monkeypatch):
+    calls = counting(monkeypatch, scanner_scene, "_lit_sectors", scanner_scene._lit_sectors)
+    before = need(vm.scanner_scene)
+    for _ in range(3):
+        vm.step("axial", 1)
+    assert not calls and need(vm.scanner_scene) is not before
+    pane_with(small_demo(axial_base=16), vm)
+    assert len(calls) == 1
 
 
 @pytest.mark.parametrize("name", ["build_boxes", "build_slice"])

@@ -10,8 +10,15 @@ import pytest
 
 from helpers import need
 from pet_projection_data_visualization.model import Selection, SliceMode, TofMode
+from pet_projection_data_visualization.viewmodel import scanner_scene
 from pet_projection_data_visualization.viewmodel.scanner_boxes import build_boxes
-from pet_projection_data_visualization.viewmodel.scanner_scene import RING_REACH, Role, build_scene
+from pet_projection_data_visualization.viewmodel.scanner_scene import (
+    RING_REACH,
+    Role,
+    SectorCache,
+    build_scene,
+    build_slice,
+)
 from scanner_geometries import geometry, total_body
 
 SMALL = geometry()
@@ -292,3 +299,28 @@ def test_a_tangential_slice_or_lor_outside_the_ring_is_empty():
     g = geometry(s=BEYOND)
     scene = scene_of(g, select(SliceMode.TANGENTIAL, tangential=-15), {**LOR, "tangential": 15})
     assert not scene.lines and not scene.lit.any()
+
+
+# ---- the sectors kept from slice to slice ---------------------------------------------------------------
+def test_a_kept_cache_changes_no_slice():
+    cache = SectorCache()
+    for g in (geometry(), geometry(views=4, detectors=512), geometry(spread=1), geometry(s=BEYOND), geometry(tilt=0.2)):
+        boxes = build_boxes(g)
+        for mode, segment, axial, bin_ in itertools.product(SliceMode, (-1, 0, 1), (0, 3), (0, 2)):
+            sel = select(mode, segment, axial=axial, view=bin_, tangential=bin_)
+            np.testing.assert_array_equal(build_slice(g, boxes, sel, cache).lit, build_slice(g, boxes, sel).lit)
+
+
+def test_stepping_through_sinograms_finds_the_sectors_once(monkeypatch):
+    calls, real = [], scanner_scene._lit_sectors
+    monkeypatch.setattr(scanner_scene, "_lit_sectors", lambda *args: calls.append(1) or real(*args))
+    boxes, cache = build_boxes(SMALL), SectorCache()
+    lit = [
+        build_slice(SMALL, boxes, select(SliceMode.SINOGRAM, segment, axial=axial), cache).lit
+        for segment in (0, 1)
+        for axial in range(6)
+    ]
+    assert len(calls) == 1 and len({mask.tobytes() for mask in lit}) > 1
+    for view in (5, 6):  # each view lights its own
+        build_slice(SMALL, boxes, select(SliceMode.VIEWGRAM, view=view), cache)
+    assert len(calls) == 3
