@@ -35,7 +35,7 @@ from ..model.file_types import FILE_CHANGED
 from ..model.geometry import GeometryNote, ScannerGeometry
 from ..model.header import HeaderMismatchError
 from ..model.stir_setup import StirInUse
-from .gateway import ProjDataLayout, StirNotFoundError
+from .gateway import ProjDataLayout, ScannerDetails, StirNotFoundError
 from .hdf5_links import refuse_references
 from .import_mark import import_marked
 from .interfile_header import FileWatch, file_identity
@@ -400,27 +400,22 @@ class SwigProjData:
             min_tof=pd.get_min_tof_pos_num(),
             max_tof=pd.get_max_tof_pos_num(),
             axial_ranges={s: (pd.get_min_axial_pos_num(s), pd.get_max_axial_pos_num(s)) for s in range(lo, hi + 1)},
-            tof_mash_factor=_try(lambda: int(pd.get_proj_data_info().get_tof_mash_factor())) or 0,
+            tof_mash_factor=_try(lambda: int(pd.get_proj_data_info().get_tof_mash_factor())),
         )
 
     def layout(self) -> ProjDataLayout:
         return self._layout
 
-    def metadata(self) -> dict[str, str]:
-        pd = self._pd
-        extra: dict[str, str] = {}
+    def scanner(self) -> ScannerDetails:
         # every attribute access happens inside the lambda, so a missing method is also tolerated
-        info = _try(lambda: pd.get_proj_data_info())
-        scanner = _try(lambda: info.get_scanner()) if info is not None else None
-        if scanner is not None:
-            for label, getter in (("scanner", "get_name"), ("timing resolution (ps)", "get_timing_resolution")):
-                value = _try(lambda g=getter: getattr(scanner, g)())
-                if value not in (None, "", 0, 0.0):
-                    extra[label] = str(value)
-        mash = _try(lambda: info.get_tof_mash_factor()) if info is not None else None
-        if mash is not None:
-            extra["TOF mashing factor"] = str(mash)
-        return extra
+        scanner = _try(lambda: self._pd.get_proj_data_info().get_scanner())
+        if scanner is None:
+            return ScannerDetails()
+        return ScannerDetails(
+            name=_try(lambda: str(scanner.get_name() or "")) or "",
+            # STIR says 0 for a scanner without one
+            timing_resolution=_try(lambda: float(scanner.get_timing_resolution())) or None,
+        )
 
     def geometry(self) -> ScannerGeometry | GeometryNote:
         try:

@@ -17,7 +17,7 @@ import numpy.typing as npt
 from ..model.geometry import GeometryNote, ScannerGeometry
 from ..model.stir_setup import StirInUse, StirNotFoundError
 
-__all__ = ["ProjDataLayout", "StirGateway", "StirNotFoundError", "StirProjDataHandle"]
+__all__ = ["ProjDataLayout", "ScannerDetails", "StirGateway", "StirNotFoundError", "StirProjDataHandle"]
 
 
 @dataclass(frozen=True)
@@ -33,7 +33,15 @@ class ProjDataLayout:
     min_tof: int
     max_tof: int
     axial_ranges: dict[int, tuple[int, int]]
-    tof_mash_factor: int = 0  # 0: non-TOF data, or not known
+    tof_mash_factor: int | None = None  # 0: non-TOF data, None: not known
+
+
+@dataclass(frozen=True)
+class ScannerDetails:
+    """What STIR says about the scanner, as far as it is known."""
+
+    name: str = ""
+    timing_resolution: float | None = None  # in ps
 
 
 @runtime_checkable
@@ -45,8 +53,8 @@ class StirProjDataHandle(Protocol):
 
     def layout(self) -> ProjDataLayout: ...
 
-    def metadata(self) -> dict[str, str]:
-        """Best-effort descriptive (label, value) pairs; may be empty."""
+    def scanner(self) -> ScannerDetails:
+        """Never raises: what cannot be read is left out."""
         ...
 
     def geometry(self) -> ScannerGeometry | GeometryNote:

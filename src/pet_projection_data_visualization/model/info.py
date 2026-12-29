@@ -8,6 +8,7 @@ The model never talks to STIR directly: it only needs a ``ProjDataSource``.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from enum import Enum, auto
 from typing import Protocol, runtime_checkable
 
 import numpy as np
@@ -16,6 +17,15 @@ import numpy.typing as npt
 from .geometry import GeometryNote, ScannerGeometry
 from .header import HeaderReport
 from .stir_setup import StirInUse
+
+
+class DataFormat(Enum):
+    """How data that did not come from STIR was stored or made, if known. The view model has the words for it."""
+
+    NUMPY_ARRAY = auto()  # .npy: one segment
+    NUMPY_SEGMENTS = auto()  # .npz with an array for each segment
+    NUMPY_STIR_LAYOUT = auto()  # .npz with what STIR's ``ProjData.as_array`` returns
+    DEMO = auto()  # the synthetic phantom of ``sources/demo.py``
 
 
 @dataclass(frozen=True)
@@ -37,8 +47,10 @@ class ProjDataInfo:
     axial_ranges: dict[int, tuple[int, int]]
     min_tof: int = 0
     max_tof: int = 0
-    tof_mash_factor: int = 0  # how many of the scanner's TOF bins were added into one, if known. 0 for non-TOF data
-    # free-form (label, value) pairs shown in the info panel, e.g. scanner name
+    # how many of the scanner's TOF bins were added into one. 0 for non-TOF data, None if not known
+    tof_mash_factor: int | None = None
+    # (label, value) pairs from the caller who made the data, shown in the info panel as they are. What this
+    # package knows about the data has a field of its own.
     extra: dict[str, str] = field(default_factory=dict)
     # where the bins lie in the scanner, if known; otherwise ``geometry_note`` says why not
     geometry: ScannerGeometry | None = None
@@ -47,6 +59,11 @@ class ProjDataInfo:
     stir: StirInUse | None = None  # for data that STIR read
     warnings: tuple[str, ...] = ()  # what the library that opened the file warned about, one line each
     path: str = ""  # of the file that STIR read; ``name`` is then the file's name without its folder
+    scanner: str = ""  # its name, if known
+    timing_resolution: float | None = None  # of the scanner, in ps, if known
+    data_format: DataFormat | None = None
+    rounded_counts: bool = False  # are there large counts, read so far, that float32 cannot hold exactly?
+    masked_bins: int = 0  # how many bins the caller's masked arrays hide; their values are NaN
 
     @property
     def segments(self) -> range:
@@ -80,7 +97,7 @@ class ProjDataInfo:
     @property
     def is_single_tof_bin(self) -> bool:
         """TOF data whose TOF bins were all added into one. It is shown like non-TOF data, but not called that."""
-        return self.tof_mash_factor > 0 and self.num_tof_bins == 1
+        return bool(self.tof_mash_factor) and self.num_tof_bins == 1
 
     def geometry_fits(self) -> bool:
         """Has ``geometry`` an entry for exactly the bins of this data?"""
@@ -118,7 +135,7 @@ class TofTooLargeError(OSError):
 class ProjDataSource(Protocol):
     """What the viewer needs from a data provider."""
 
-    info: ProjDataInfo
+    info: ProjDataInfo  # may be replaced by one that says more, once more of the data was read
 
     def get_segment(self, segment: int, tof_bin: int) -> npt.NDArray[np.float32]:
         """Return one segment for one TOF bin as float32, shape ``(views, axial, tangential)``.

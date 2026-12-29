@@ -25,7 +25,7 @@ class StirProjDataSource:
     def __init__(self, handle: StirProjDataHandle) -> None:
         self._handle = handle
         lay = handle.layout()
-        geometry = handle.geometry()
+        geometry, scanner = handle.geometry(), handle.scanner()
         self.info = ProjDataInfo(
             name=handle.name,
             min_segment=lay.min_segment,
@@ -38,10 +38,11 @@ class StirProjDataSource:
             min_tof=lay.min_tof,
             max_tof=lay.max_tof,
             tof_mash_factor=lay.tof_mash_factor,
-            extra=dict(handle.metadata()),
             geometry=geometry if isinstance(geometry, ScannerGeometry) else None,
             geometry_note=geometry if isinstance(geometry, GeometryNote) else GeometryNote.MISSING,
             warnings=handle.warnings,
+            scanner=scanner.name,
+            timing_resolution=scanner.timing_resolution,
         )
 
     def get_segment(self, segment: int, tof_bin: int) -> npt.NDArray[np.float32]:

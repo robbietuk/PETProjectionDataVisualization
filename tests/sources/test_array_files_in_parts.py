@@ -161,9 +161,9 @@ def test_rounded_counts_are_reported_once_they_are_read(tmp_path, name):
     arr[1, 2, 0, 3] = 2**24 + 1
     src = ArraySource.from_file(_save(tmp_path, name, arr))
     src.get_segment(0, src.info.min_tof)
-    assert "rounded" not in src.info.extra
+    assert not src.info.rounded_counts
     src.get_viewgram(0, 2, src.info.min_tof + 1)
-    assert src.info.extra["rounded"] == "some counts above 16,777,216"
+    assert src.info.rounded_counts
 
 
 def test_segments_of_arrays_in_memory_do_not_count_towards_the_limit():
