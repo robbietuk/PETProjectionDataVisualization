@@ -566,6 +566,8 @@ class FakeUpdateService:
         self.tag, self.can_install = tag, can_install
         self.asked = self.cancelled = self.started = 0
         self.problem: OSError | None = None
+        self.found: tuple[int, int, bool] | None = None  # what ``look_at`` answers
+        self.whole = False
         self.progress: Callable[[int, int], None] = lambda *_: None
         self.done: Callable[[str | None], None] = lambda *_: None
 
@@ -573,8 +575,18 @@ class FakeUpdateService:
         self.asked += 1
         answer(self.tag)
 
-    def download(self, version: str, progress: Callable[[int, int], None], done: Callable[[str | None], None]) -> None:
-        self.version, self.progress, self.done = version, progress, done
+    def look_at(self, version: str, answer: Callable[[int, int, bool], None]) -> None:
+        if self.found is not None:
+            answer(*self.found)
+
+    def download(
+        self,
+        version: str,
+        progress: Callable[[int, int], None],
+        done: Callable[[str | None], None],
+        whole: bool = False,
+    ) -> None:
+        self.version, self.progress, self.done, self.whole = version, progress, done, whole
 
     def cancel_download(self) -> None:
         self.cancelled += 1

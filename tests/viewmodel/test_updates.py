@@ -123,6 +123,52 @@ def test_the_download_goes_on_in_the_background_and_then_asks():
     assert not updates.panel_open and service.cancelled == 0
 
 
+def test_the_panel_says_what_is_downloaded():
+    service = FakeUpdateService()
+    updates = _updates(service)
+    updates.check()
+    assert "everything it needs" in updates.message and updates.whole  # not known yet, or not to be found out
+    updates.close_panel()
+    service.found = (6_400_000, 0, False)
+    updates.open_panel()
+    assert "only what has changed: 6 MB" in updates.message
+    assert updates.stir_text == "Stays at 6.5.0, not downloaded" and "not downloaded" in updates.libraries_text
+    updates.download()
+    service.progress(1_000_000, 6_400_000)
+    assert not service.whole and not updates.whole
+    service.progress(1_000_000, 154_000_000)  # it did not work, and the whole installer comes instead
+    assert updates.whole and "same download" in updates.stir_text and "same download" in updates.libraries_text
+
+
+@pytest.mark.parametrize(
+    ("found", "libraries", "message"),
+    [
+        ((32_000_000, 26_000_000, False), "26 MB are new", "32 MB"),
+        ((154_000_000, 0, True), "same", "everything: 154 MB"),
+    ],
+)
+def test_the_panel_tells_new_libraries_and_a_new_stir(found: tuple[int, int, bool], libraries: str, message: str):
+    service = FakeUpdateService()
+    service.found = found
+    updates = _updates(service)
+    updates.check()
+    assert libraries in updates.libraries_text and message in updates.message
+    assert ("Stays" in updates.stir_text) is not found[2]
+
+
+def test_after_a_failed_update_the_whole_installer_is_taken():
+    service = FakeUpdateService()
+    service.found = (6_400_000, 0, False)
+    updates = _updates(service)
+    updates.check()
+    updates.download()
+    service.done(None)
+    updates.install()
+    again = _next_session(updates, service)
+    again.download()
+    assert service.whole and again.whole
+
+
 @pytest.mark.parametrize("by_closing", [False, True])
 def test_the_download_can_be_cancelled(by_closing: bool):
     service = FakeUpdateService()
