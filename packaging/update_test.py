@@ -1,0 +1,235 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Tests updating the installed app (build_app.py --installer): while it is open, interrupted, and by itself.
+
+The app updates itself from a release that this program pretends to be, on this computer. The release has the installer
+that was just built, so the same version is installed over itself, and a file put into the app's folder, which
+has to be gone afterwards, shows whether this worked.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import make_installer
+
+from pet_projection_data_visualization.updater.self_update import REPOSITORY
+from pet_projection_data_visualization.updater.update_install import installer_name
+
+NEW_VERSION = "2099.1.0"  # of the pretended release
+SWAP_FOLDERS = (".new", ".old")  # of the Windows installer
+
+
+@dataclass(frozen=True)
+class Viewer:
+    """The installed app."""
+
+    folder: Path
+    program: Path
+    env: dict[str, str]  # as a user has it
+
+    def start(self, *args: str, **env: str) -> subprocess.Popen[bytes]:
+        return subprocess.Popen([self.program, *args], env={**self.env, "QT_QPA_PLATFORM": "offscreen", **env})
+
+
+def _wait(what: str, done: Callable[[], bool], seconds: float = 120) -> None:
+    end = time.monotonic() + seconds
+    while not done():
+        if time.monotonic() > end:
+            raise SystemExit(f"waited {seconds:.0f} s in vain until {what}")
+        time.sleep(0.2)
+
+
+def _files(folder: Path) -> dict[str, tuple[int, int]]:
+    """Size and time of every file in ``folder``."""
+    stats = {str(p.relative_to(folder)): p.stat() for p in folder.rglob("*") if p.is_file()}
+    return {name: (s.st_size, s.st_mtime_ns) for name, s in stats.items()}
+
+
+def _check_unchanged(viewer: Viewer, before: dict[str, tuple[int, int]], what: str) -> None:
+    after = {name: at for name, at in _files(viewer.folder).items() if not name.startswith(SWAP_FOLDERS)}
+    changed = sorted(f for f in before.keys() | after.keys() if before.get(f) != after.get(f))
+    if changed:
+        raise SystemExit(f"{what} changed {len(changed)} files, such as {changed[0]}")
+
+
+# ---- Windows -----------------------------------------------------------------------------------------------------
+def _refuses_writing(file: Path) -> bool:
+    try:
+        file.open("r+b").close()
+    except PermissionError:  # guardlint: ignore[exceptions/no-silent-fallback] the refusal is what this looks for
+        return True
+    return False
+
+
+def check_refused_while_open(viewer: Viewer, installer: Path) -> None:
+    """With the viewer open, neither an update nor an uninstall may change anything, and both must fail. Once it is
+    closed, the same update must work."""
+    app = viewer.folder
+    before = _files(app)
+    entry = rf"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\{make_installer.APP_ID}"
+    # _?= makes the uninstaller run in place, so that its exit status arrives here. It must be last and unquoted.
+    commands = {"update": f'"{installer}" /S', "uninstall": f'"{app / "uninstall.exe"}" /S _?={app}'}
+    running = viewer.start("--demo")
+    try:
+        library = app / "_internal" / "Qt6Core.dll"
+        _wait("the viewer has loaded Qt", lambda: running.poll() is not None or _refuses_writing(library))
+        for name, command in commands.items():
+            print(f"== {name} while the viewer is open\n+ {command}", flush=True)
+            status = subprocess.run(command, check=False, timeout=300).returncode
+            _check_unchanged(viewer, before, f"{name} while the viewer is open")
+            if status != 2:
+                raise SystemExit(f"{name} while the viewer is open ended with exit status {status}, not 2")
+            subprocess.run(["reg", "query", entry], check=True, stdout=subprocess.DEVNULL)  # still in Settings > Apps
+            if running.poll() is not None:
+                raise SystemExit(f"the viewer ended during the {name}, so this tested nothing")
+    finally:
+        running.kill()
+        running.wait()
+    print("== with the viewer open, the update and the uninstall changed nothing", flush=True)
+    _install_again(viewer, installer, before)
+
+
+def _install_again(viewer: Viewer, installer: Path, before: dict[str, tuple[int, int]]) -> None:
+    subprocess.run(f'"{installer}" /S', check=True, timeout=300)
+    if _files(viewer.folder).keys() != before.keys():
+        raise SystemExit("the next installation did not leave the same files")
+
+
+def check_interrupted(viewer: Viewer, installer: Path) -> None:
+    """An installation that stops on the way leaves the old version or can be repeated, and leaves nothing behind."""
+    app, silent = viewer.folder, f'"{installer}" /S'
+    before = _files(app)
+    print("== installer killed while it unpacks", flush=True)
+    running = subprocess.Popen(silent)
+    _wait("it unpacks", lambda: running.poll() is not None or len(list((app / ".new").rglob("*.dll"))) > 5)
+    if running.poll() is not None:
+        raise SystemExit("the installer ended before it could be killed, so this tested nothing")
+    running.kill()
+    running.wait()
+    _check_unchanged(viewer, before, "the killed installer")
+    _install_again(viewer, installer, before)
+
+    print("== another program holds a file of the app", flush=True)
+    before = _files(app)
+    with (app / "_internal" / "base_library.zip").open("rb"):
+        update = f'"{installer}" /S /UPDATE /D={app}'  # as from inside the viewer, but without a message box
+        status = subprocess.run(update, check=False, timeout=300).returncode
+    _wait("the old version has been opened again", lambda: bool(_processes(viewer.program)))
+    time.sleep(5)
+    if not _processes(viewer.program):
+        raise SystemExit("the old version that was opened again has ended by itself")
+    for pid in _processes(viewer.program):
+        _end(pid)
+    time.sleep(2)  # until Windows lets go of the files
+    _check_unchanged(viewer, before, "the installation that could not replace a file")
+    if status != 2 or any((app / name).exists() for name in SWAP_FOLDERS):
+        raise SystemExit(f"it ended with exit status {status} and left {sorted(p.name for p in app.iterdir())}")
+
+    print("== the computer went off while the versions changed places", flush=True)
+    old = app / ".old"
+    old.mkdir()
+    for name in (viewer.program.name, "_internal"):
+        (app / name).rename(old / name)
+    (app / "_internal").mkdir()
+    (app / "_internal" / "part of the new version.txt").touch()
+    _install_again(viewer, installer, before)
+    print("== interrupted installations did no harm", flush=True)
+
+
+# ---- every system ------------------------------------------------------------------------------------------------
+@contextmanager
+def _pretended_release(installer: Path) -> Generator[int]:
+    """Answers like GitHub for a release with ``installer``. Yields the port."""
+    content = installer.read_bytes()
+    name = installer_name(NEW_VERSION)
+    asset = {"name": name, "size": len(content), "digest": f"sha256:{hashlib.sha256(content).hexdigest()}"}
+    answers = {
+        f"/{REPOSITORY}/releases/tag/v{NEW_VERSION}": b"the release's page",
+        f"/repos/{REPOSITORY}/releases/tags/v{NEW_VERSION}": json.dumps({"assets": [asset]}).encode(),
+        f"/{REPOSITORY}/releases/download/v{NEW_VERSION}/{name}": content,
+    }
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_HEAD(self) -> None:
+            if self.path == f"/{REPOSITORY}/releases/latest":
+                self.send_response(302)
+                self.send_header("Location", f"/{REPOSITORY}/releases/tag/v{NEW_VERSION}")
+                self.send_header("Content-Length", "0")
+            elif self.path in answers:
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(answers[self.path])))
+            else:
+                self.send_response(404)
+            self.end_headers()
+
+        def do_GET(self) -> None:
+            self.do_HEAD()
+            self.wfile.write(answers.get(self.path, b""))
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        yield server.server_port
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def _processes(program: Path) -> list[int]:
+    """The processes that run ``program``."""
+    if sys.platform == "win32":
+        command = ["tasklist", "/FI", f"IMAGENAME eq {program.name}", "/NH", "/FO", "CSV"]
+        lines = subprocess.run(command, check=True, capture_output=True, text=True).stdout.splitlines()
+        return [int(line.split('","')[1]) for line in lines if program.name in line]
+    command = ["pgrep", "-f", str(program)]
+    return [int(pid) for pid in subprocess.run(command, check=False, capture_output=True, text=True).stdout.split()]
+
+
+def _end(pid: int) -> None:
+    command = ["taskkill", "/F", "/PID", str(pid)] if sys.platform == "win32" else ["kill", "-9", str(pid)]
+    subprocess.run(command, check=False)
+
+
+def check_update(viewer: Viewer, installer: Path) -> None:
+    """The viewer finds a new version, downloads it, closes, is replaced and opens again. On macOS it ends with Apple's
+    Installer open, where the user goes on."""
+    print("== the viewer updates itself", flush=True)
+    mac = sys.platform == "darwin"
+    left = viewer.folder / ("Contents" if mac else "_internal") / "of the old version.txt"
+    opened = Path("/System/Library/CoreServices/Installer.app/Contents/MacOS/Installer") if mac else viewer.program
+    if not mac:  # it would break the signature
+        left.touch()
+    env = {k: "" for k in viewer.env if k.lower() in {"http_proxy", "https_proxy", "all_proxy"}}
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as settings, _pretended_release(installer) as port:
+        running = viewer.start(PETPDV_UPDATE_TEST=str(port), PET_PDV_CONFIG_DIR=settings, **env)
+        own = running.pid
+        try:
+            status = running.wait(timeout=300)
+            if status != 0:
+                raise SystemExit(f"the viewer that updates itself ended with exit status {status}")
+            _wait("the new version is there", lambda: not left.exists(), 300)
+            _wait("it has been opened", lambda: any(pid != own for pid in _processes(opened)))
+            time.sleep(5)
+            if not _processes(opened):
+                raise SystemExit("what the update opened has ended by itself")
+        finally:
+            if running.poll() is None:
+                running.kill()
+            for pid in _processes(opened):
+                _end(pid)
+            log = Path(settings) / "viewer.log"
+            print(log.read_text(encoding="utf-8", errors="replace") if log.exists() else "(no log)", flush=True)
+            time.sleep(2)  # until Windows lets go of the files
+    result = "Apple's Installer has opened" if mac else "it was replaced and opened again"
+    print(f"== the viewer has updated itself: {result}", flush=True)
