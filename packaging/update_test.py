@@ -123,7 +123,15 @@ def check_interrupted(viewer: Viewer, installer: Path) -> None:
     print("== another program holds a file of the app", flush=True)
     before = _files(app)
     with (app / "_internal" / "base_library.zip").open("rb"):
-        status = subprocess.run(silent, check=False, timeout=300).returncode
+        update = f'"{installer}" /S /UPDATE /D={app}'  # as from inside the viewer, but without a message box
+        status = subprocess.run(update, check=False, timeout=300).returncode
+    _wait("the old version has been opened again", lambda: bool(_processes(viewer.program)))
+    time.sleep(5)
+    if not _processes(viewer.program):
+        raise SystemExit("the old version that was opened again has ended by itself")
+    for pid in _processes(viewer.program):
+        _end(pid)
+    time.sleep(2)  # until Windows lets go of the files
     _check_unchanged(viewer, before, "the installation that could not replace a file")
     if status != 2 or any((app / name).exists() for name in SWAP_FOLDERS):
         raise SystemExit(f"it ended with exit status {status} and left {sorted(p.name for p in app.iterdir())}")

@@ -58,6 +58,8 @@ _PURE = frozenset(
         "weakref",
     ]
 )
+# of those, what is for calculating with data. Nor does the view need all of `operator`, see `no-statistics-in-view`
+_FOR_DATA = frozenset({"bisect", "cmath", "decimal", "fractions", "heapq", "statistics"})
 _NUMPY = frozenset(
     {"numpy", "numpy.typing", "numpy.fft", "numpy.lib.stride_tricks", "numpy.linalg", "numpy.ma", "numpy.polynomial"}
 )
@@ -66,7 +68,7 @@ _MAY_IMPORT = {
     "view model": _PURE
     | _NUMPY
     | {"json", "os", "os.path", "pathlib", "urllib.parse"},  # for paths, and for text it is given
-    "view": _PURE
+    "view": (_PURE - _FOR_DATA)
     | _NUMPY
     | {"PySide6.QtCore", "PySide6.QtGui", "PySide6.QtWidgets", "pyqtgraph", "pyqtgraph.exporters"}
     | {"html", "pathlib", "typing_extensions"},
@@ -382,15 +384,18 @@ def only_listed_imports_in_viewmodel(file: File) -> Iterator[tuple[ast.AST, str]
         "from PySide6 import QtCore, QtNetwork",
         "from PySide6.QtNetwork import QTcpSocket",
         "import matplotlib",
+        "import heapq",
+        "from decimal import Decimal",
     ],
     good=[
         "from PySide6 import QtCore, QtGui, QtWidgets\nfrom PySide6.QtCore import Qt\nimport pyqtgraph as pg",
+        "import functools, itertools\nfrom functools import partial\nfrom operator import attrgetter",
         "import html, math\nfrom pathlib import PurePath\nfrom pyqtgraph.exporters import ImageExporter",
     ],
 )
 def only_listed_imports_in_view(file: File) -> Iterator[tuple[ast.AST, str]]:
     """Bans every import in the view but Qt, pyqtgraph and a list of modules that only calculate."""
-    yield from _not_listed(file, "view", {"stir"})
+    yield from _not_listed(file, "view", {"stir", "statistics"})  # `no-statistics-in-view` is about that one
 
 
 # ---- the view and its view model --------------------------------------------------------------------------------
@@ -595,16 +600,114 @@ def no_look_below_view(file: File) -> Iterator[tuple[ast.AST, str]]:
                 yield node, f"`{name}` is the name of a Qt class"
 
 
-def _in_error(file: File, node: ast.AST) -> bool:
-    """Whether a text is for an error, a warning, the log or debugging, not for the window."""
+_AN_ERROR = re.compile(r"(.*\.)?\w*(Error|Exception|Warning)")
+
+
+def _errors(tree: ast.Module) -> set[str]:
+    """The classes of a file that are exceptions, also with a name that does not say so."""
+    found = set[str]()
+    before = -1
+    while len(found) > before:
+        before = len(found)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ClassDef):
+                bases = [ast.unparse(base) for base in node.bases]
+                if any(base in found or _AN_ERROR.fullmatch(base) for base in bases):
+                    found.add(node.name)
+    return found
+
+
+def _in_error(file: File, node: ast.AST, errors: Set[str]) -> bool:
+    """Whether a text is for an error, a warning, the log or debugging, not for the window. ``errors``: the classes of
+    this file that are exceptions."""
+
+    def is_for_one(call: ast.Call) -> bool:
+        name = ast.unparse(call.func)
+        if name.endswith(".__init__"):  # super().__init__(...) in an exception
+            owner = next((p for p in file.parents(call) if isinstance(p, ast.ClassDef)), None)
+            return owner is not None and (owner.name in errors)
+        return (
+            name in errors
+            or bool(_AN_ERROR.fullmatch(name))
+            or name.endswith(".add_note")
+            or bool(re.match(r"(warnings|_?log|_?logger|logging)\.", name))
+        )
+
     around: Iterable[ast.AST] = file.parents(node)
     return any(
         (isinstance(p, ast.Assign) and ast.unparse(p.targets[0]) in {"msg", "message"})
-        or (isinstance(p, ast.Call) and re.match(r"((warnings|_?log|_?logger|logging)\.|\w*Error\()", ast.unparse(p)))
+        or (isinstance(p, ast.Call) and is_for_one(p))
         or isinstance(p, (ast.Raise, ast.Assert))
         or (isinstance(p, ast.FunctionDef) and p.name in {"__repr__", "__str__"})
         for p in around
     )
+
+
+def _reads_like_words(node: ast.AST) -> bool:
+    """Whether the fixed part of a text has a word and a space, as ``f"segment {s}"`` and not ``f"{s}:{bin}"``."""
+    fixed = [n.value for n in ast.walk(node) if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+    without_fields = (re.sub(r"%[-+ #0-9.*]*\w|\{[^{}]*\}", "", text) for text in fixed)
+    return any(re.search(r"[A-Za-z].*\s|\s.*[A-Za-z]", text) for text in without_fields)
+
+
+def _is_key(file: File, node: ast.AST, *, has_words: bool) -> bool:
+    """Whether a text is only looked up, as in ``cache[f"{segment}:{bin}"]``. A text that is put in as a key, or only
+    named one, could also be the label of a row, so there it may not read like words (``has_words``)."""
+    inner = node
+    around, *outer = file.parents(node)
+    while isinstance(around, ast.Tuple) and outer:  # one part of the key
+        inner, (around, *outer) = around, outer
+    match around:
+        case ast.Subscript(slice=index, ctx=how) if index is inner:
+            return not isinstance(how, ast.Store) or not has_words
+        case ast.Compare(left=left, ops=[ast.In() | ast.NotIn()]):
+            return left is inner
+        case ast.Call(func=ast.Attribute(attr="get" | "pop"), args=[first, *_]):
+            return first is inner
+        case ast.Call(func=ast.Attribute(attr="setdefault"), args=[first, *_]) if first is inner:
+            return not has_words
+        case ast.Dict(keys=keys) if any(inner is key for key in keys):
+            return not has_words
+        case ast.DictComp(key=key) if key is inner:
+            return not has_words
+        case ast.keyword(arg=str(name)):
+            pass
+        case ast.Assign(targets=[target]) | ast.AnnAssign(target=target):
+            name = ast.unparse(target)
+        case ast.Return():
+            name = next((p.name for p in outer if isinstance(p, ast.FunctionDef)), "")
+        case _:
+            return False
+    return bool(re.search(r"(^|[._])key$", name)) and not has_words
+
+
+def _is_for_the_program(file: File, node: ast.AST, errors: Set[str]) -> bool:
+    """Whether a text that is put together here is only for an error or a key, also through a variable."""
+
+    has_words = _reads_like_words(node)
+
+    def is_for_it(text: ast.AST) -> bool:
+        return _in_error(file, text, errors) or _is_key(file, text, has_words=has_words)
+
+    if is_for_it(node):
+        return True
+    inner = node
+    around, *outer = file.parents(node)
+    while isinstance(around, ast.IfExp) and inner is not around.test and outer:
+        inner, (around, *outer) = around, outer
+    match around:
+        case (
+            ast.Assign(targets=[ast.Name(id=name)])
+            | ast.AnnAssign(target=ast.Name(id=name))
+            | ast.AugAssign(target=ast.Name(id=name))
+        ):
+            function = next((p for p in outer if isinstance(p, (ast.FunctionDef, ast.AsyncFunctionDef))), None)
+        case _:
+            return False
+    if function is None:  # another module could use it
+        return False
+    uses = [n for n in ast.walk(function) if isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Load)]
+    return bool(uses) and all(map(is_for_it, uses))
 
 
 def _builds_text(node: ast.AST) -> bool:
@@ -652,6 +755,47 @@ _LABEL = rf"[A-Z][a-z]*\b|{_PHRASE}"
 _FOR_TEXT = re.compile(r"(title|label|text|description|caption|heading|note|tip|message)s?$", re.IGNORECASE)
 
 
+_FOR_THE_PROGRAM = [
+    "return self.cache[f'{a}:{b}']",
+    "return self.cache[f'segment {a}']",
+    "return self.cache[f'{a}:{b}', 1]",
+    "return self.cache['%d/%d' % (a, b)]",
+    "return self.cache['{}:{}'.format(a, b)]",
+    "self.cache[f'{a}:{b}'] = 1",
+    "del self.cache[f'{a}:{b}']",
+    "return self.cache.get(f'{a}:{b}')",
+    "return self.cache.setdefault(f'{a}:{b}', [])",
+    "return f'{a}:{b}' in self.cache",
+    "return {f'{a}:{b}': 1}",
+    "return {f'{one}:{b}': one for one in a}",
+    "return self.cached(1, key=f'{a}:{b}')",
+    "self._key = f'{a}:{b}'",
+    "key = f'{a}:{b}'\n    return self.cached(key)",
+    "name = f'{a}:{b}'\n    if name not in self.cache:\n        self.cache[name] = 1\n    return self.cache[name]",
+    "def cache_key():\n        return f'{a}:{b}'",
+    "text = f'segment {a} is missing'\n    raise ValueError(text)",
+    "text = f'segment {a}' if a else f'view {b}'\n    raise ValueError(text) from None",
+    "text: str = 'segment %d is missing' % a\n    return ValueError(text)",
+    "text = f'segment {a}'\n    text += f' of {b}'\n    logger.info(text)\n    raise OSError(text)",
+    "error = self.error\n    error.add_note(f'in segment {a}')",
+]
+_FOR_THE_SCREEN = [
+    "return {f'Segment {a}': 1}",
+    "return {'a': f'{a}:{b}'}",
+    "return {f'Segment {one}': one for one in a}",
+    "self.rows[f'Segment {a}'] = 1",
+    "name = f'Segment {a}'\n    self.rows[name] = 1",
+    "name = f'Segment {a}'\n    return {name: 1}",
+    "self.cache['a'] = f'{a}:{b}'",
+    "return self.cache.get('a', f'{a}:{b}')",
+    "return self.cache[f'{a}:{b}'], f'{a} counts'",
+    "key = f'Segment {a}'\n    return key",
+    "text = f'segment {a} is missing'\n    if b:\n        raise ValueError(text)\n    return text",
+    "text = f'segment {a} is missing'",
+    "self.text = f'segment {a} is missing'\n    raise ValueError(self.text)",
+]
+
+
 @file_rule(
     help="Give the parts as data (fields, an enum), and write the text in viewmodel/formatting.py or options.py.",
     bad=[
@@ -675,6 +819,9 @@ _FOR_TEXT = re.compile(r"(title|label|text|description|caption|heading|note|tip|
         "def f(x):\n    return '%.2f MBq' % x",
         "def f(x):\n    return 'Segment {}'.format(x)",
         "def f(x):\n    return format(x, '.3g')",
+        *(f"def f(self, a, b):\n    {line}" for line in _FOR_THE_SCREEN),
+        "KEY = f'{A} counts'",
+        "class Row(NamedTuple):\n    def __init__(self, x):\n        super().__init__(f'segment {x}')",
     ],
     good=[
         "def f(x):\n    raise ValueError(f'segment {x} is outside the data')",
@@ -690,17 +837,22 @@ _FOR_TEXT = re.compile(r"(title|label|text|description|caption|heading|note|tip|
         "import numpy as np\nORDER = 'F'\nUNIT: str = 'HU'\nVENDOR = 'GE Discovery'\nKEY = 'number of time frames'\nnp.ravel(1, order='C')",
         "def f(line, key):\n    return line.startswith(key + ' :=')",
         "def f(info, n):\n    return info.range('axial') + at(n, 'TOF bin')",
+        *(f"def f(self, a, b):\n    {line}" for line in _FOR_THE_PROGRAM),
+        "class Unreadable(Exception): ...\nclass Cut(Unreadable): ...\ndef f(x):\n    return Cut(f'segment {x} is cut')",
+        "class Cut(OSError):\n    def __init__(self, x):\n        super().__init__(f'segment {x} is cut')",
+        "def f(x):\n    return errors.CutError(f'segment {x} is cut')",
         '__all__ = ["ProjDataset"]\nAXES = ("segment", "axial")\nclass A:\n    """Holds a segment."""\n    x: "A"',
     ],
 )
 def no_display_text_in_model(file: File) -> Iterator[tuple[ast.AST, str]]:
-    """Bans writing titles, labels and messages for the user in the model. Text of errors is fine."""
+    """Bans writing titles, labels and messages for the user in the model. Text of errors and keys is fine."""
     documentation = docstrings(file.tree)
+    errors = _errors(file.tree)
     for node in ast.walk(file.tree):
-        if node in documentation or _in_error(file, node):
+        if node in documentation or _in_error(file, node, errors):
             continue
         if _builds_text(node):
-            if not any(map(_builds_text, file.parents(node))):
+            if not any(map(_builds_text, file.parents(node))) and not _is_for_the_program(file, node, errors):
                 yield node, "the model writes text for the screen"
         elif isinstance(node, ast.Constant) and isinstance(node.value, str):
             if any(map(_builds_text, file.parents(node))):
