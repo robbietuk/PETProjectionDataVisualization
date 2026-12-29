@@ -9,6 +9,11 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 
 ## [Unreleased]
 
+### Fixed
+
+- The message that a slice or the global range could not be read goes away, from the banner and the status line, once
+  the same thing works again.
+
 ## [2026.12.0] - 2026-12-29
 
 The first release: a desktop viewer for [STIR](https://github.com/UCL/STIR) projection data, for Windows, macOS and

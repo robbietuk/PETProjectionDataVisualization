@@ -38,7 +38,6 @@ from .formatting import clean_path
 from .observable import ObservableObject, Observed
 from .options import PLAY_MODE_OPTIONS
 from .pane_viewmodel import ProjectionPaneViewModel
-from .profiles import TOF_PROFILE_ERROR
 from .stir_setup import StirSetupService, StirSetupViewModel
 
 DEFAULT_STATUS = "Open a file or load the demo data"
@@ -199,10 +198,11 @@ class ViewerViewModel(ObservableObject):
         self._stir_problem: str | None = None
         self._stir_not_used: tuple[str, ...] = ()  # what the user has been told about another STIR being used
         # the pane logs its errors itself
-        self.pane = ProjectionPaneViewModel(on_status=self._set_status, on_error=self._show_error)
+        self.pane = ProjectionPaneViewModel(
+            on_status=self._set_status, on_error=self._show_error, on_recovered=self._end_error
+        )
         self._opened: tuple[str, ...] = ()  # the files opened since the settings were last saved, latest first
         self._pane_as_saved = self.pane.settings()  # to tell what the user has changed since then
-        self.pane.subscribe(self._after_pane_change)
         self.refresh_stir_status()
 
     # ---- read access ------------------------------------------------------------------
@@ -498,14 +498,12 @@ class ViewerViewModel(ObservableObject):
         self.recent_files = _recent((path, *self.recent_files))
         self._opened = _recent((path, *self._opened))
 
-    def _after_pane_change(self, changed: frozenset[str]) -> None:
-        """A TOF profile that is shown ends the error about an earlier one that could not be read."""
-        if "tof_profile" not in changed or self.pane.tof_profile is None:
-            return
+    def _end_error(self, start: str) -> None:
+        """What failed with an error that starts with ``start`` works again. Any other error stays."""
         with self.transaction():
-            if (self.error or "").startswith(TOF_PROFILE_ERROR):
+            if (self.error or "").startswith(start):
                 self.error = None
-            if self.status.startswith(TOF_PROFILE_ERROR):  # also after the user dismissed the banner
+            if self.status.startswith(start):  # also after the user dismissed the banner
                 self.status = f"Loaded {self.source_label}"
 
     def _set_status(self, message: str) -> None:
