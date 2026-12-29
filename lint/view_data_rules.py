@@ -337,7 +337,7 @@ class _Ranks(LocalValues):
             case ast.Name(id=name):
                 return name.isupper() or self.is_known(node)
             case ast.IfExp(body=body, orelse=other):
-                return self.has(body) or self.has(other)
+                return self.has(body) and self.has(other)
             case ast.Call(func=ast.Name(), args=args):  # int(0.9 * n)
                 return any(map(self.has, args))
             case _:
@@ -422,6 +422,7 @@ _ONLY_SHOWN = [
     "for row in sorted(vm.rows, key=str):\n        print(row[0], row)",
     "rows = sorted(vm.rows)\n    return rows[box.currentIndex()], rows[box.item(0).row()]",
     "row = box.item(0).row()\n    return sorted(vm.rows)[row]",
+    "row = box.currentRow() if box.isVisible() else -1\n    return sorted(vm.rows)[row]",
     "row = 0\n    row = box.currentRow()\n    return sorted(vm.rows)[row]",
     "def last():\n        row = -1\n        return row\n    row = box.currentRow()\n    return sorted(vm.rows)[row]",
     "return sorted(vm.bound_names)[0], sorted(vm.context)[:3]",
