@@ -31,11 +31,13 @@ import platform
 import shutil
 import subprocess
 import sys
+import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 import make_installer
+import make_parts
 import update_test
 
 HERE = Path(__file__).resolve().parent
@@ -320,6 +322,11 @@ def main() -> None:
         print(f"== archive {out} ({out.stat().st_size / 1e6:.0f} MB)", flush=True)
     if args.installer:
         out = make_installer.build(bundle, app_version(), args.dist)
+        parts = None
+        if sys.platform != "darwin":
+            with tempfile.TemporaryDirectory() as tmp:
+                small = make_installer.build_small(app_version(), Path(tmp))
+                parts = make_parts.build(bundle, small, app_version(), args.dist)
         with make_installer.installed(out) as app:
             check_installed(app, args.sample, out_dir, x11=args.x11, hide_environment=args.hide_environment)
             viewer = update_test.Viewer(app, executable(app), without_build_environment(dict(os.environ)))
@@ -327,6 +334,8 @@ def main() -> None:
                 update_test.check_refused_while_open(viewer, out)
                 update_test.check_interrupted(viewer, out)
             update_test.check_update(viewer, out)
+            if parts:
+                update_test.check_small_update(viewer, out, parts)
         print(f"== installer {out} ({out.stat().st_size / 1e6:.0f} MB)", flush=True)
 
 

@@ -36,9 +36,20 @@ class UpdateService(Protocol):
         """Call ``answer`` once with the tag of the newest release, or with None if that fails."""
         ...
 
-    def download(self, version: str, progress: Callable[[int, int], None], done: Callable[[str | None], None]) -> None:
-        """Download the installer of ``version``, and check it. ``progress`` gets the bytes so far and in all, and
-        ``done`` the reason if it failed, else None."""
+    def look_at(self, version: str, answer: Callable[[int, int, bool], None]) -> None:
+        """Find out how much there is to download for ``version``. ``answer`` gets the bytes, those of them that are
+        for libraries, and whether it is the whole app with STIR. It is not called if that fails."""
+        ...
+
+    def download(
+        self,
+        version: str,
+        progress: Callable[[int, int], None],
+        done: Callable[[str | None], None],
+        whole: bool = False,
+    ) -> None:
+        """Download what ``version`` needs, or the ``whole`` installer, and check it. ``progress`` gets the bytes so
+        far and in all, and ``done`` the reason if it failed, else None."""
         ...
 
     def cancel_download(self) -> None:
@@ -66,6 +77,8 @@ class UpdatesViewModel(ObservableObject):
     step: Observed[UpdateStep] = Observed(UpdateStep.OFFER)
     message: Observed[str] = Observed("")  # the panel's text
     percent: Observed[int] = Observed(0)  # of the download
+    size: Observed[int] = Observed(0)  # bytes to download; 0 as long as that is not known
+    whole: Observed[bool] = Observed(True)  # everything is downloaded, not only what has changed
 
     def __init__(
         self,
@@ -82,10 +95,12 @@ class UpdatesViewModel(ObservableObject):
         self._service = service
         self.installed_app = installed_app
         self._latest = ""  # the newest version, once a check has found it to be newer
+        self._libraries = 0  # bytes of ``size`` that are for libraries
         self._today = today
         self._stir_version = stir_version
         # the version that the last reminder was about, its day, and how many there were for that version
         self._reminded: tuple[str, int, int] = ("", 0, 0)
+        self._whole_next = False  # an update did not work: take the whole installer
         self._installing = ""  # the version whose installer was started: the next start tells whether it worked
         self._as_saved = self._settings()
         self.status = f"Version {version}"
@@ -110,9 +125,21 @@ class UpdatesViewModel(ObservableObject):
 
     @property
     def stir_text(self) -> str:
-        """The panel's line about STIR. The installer is one file with STIR in it, so there is no download of its own."""
+        """The panel's line about STIR."""
+        if not self.whole:
+            stays = f"at {self._stir_version}" if self._stir_version else "as it is"
+            return f"Stays {stays}, not downloaded"
         have = f"{self._stir_version} now, " if self._stir_version else ""
         return f"{have}comes in the same download"
+
+    @property
+    def libraries_text(self) -> str:
+        """The panel's line about Qt, numpy and the other libraries."""
+        if self.whole:
+            return "Come in the same download"
+        if not self._libraries:
+            return "Stay as they are, not downloaded"
+        return f"{_megabytes(self._libraries)} are new, the others stay"
 
     @property
     def icon_text(self) -> str:
@@ -142,6 +169,7 @@ class UpdatesViewModel(ObservableObject):
                     "You can go on with it, or try again."
                 )
                 self.panel_open = True
+                self._whole_next = True  # whatever went wrong with a small download, this does not depend on it
         elif self.check_at_start:
             self._check(asked_for=False)
 
@@ -161,6 +189,7 @@ class UpdatesViewModel(ObservableObject):
                 if self.step is UpdateStep.OFFER:
                     self.message = self._offer()
                 self.panel_open = True
+            self._look()
 
     def close_panel(self) -> None:
         """*Remind me later*, or a click elsewhere, also during the download, which goes on. The icon stays."""
@@ -205,7 +234,7 @@ class UpdatesViewModel(ObservableObject):
             return
         with self.transaction():
             self.step, self.percent, self.message = UpdateStep.DOWNLOAD, 0, "Downloading..."
-        self._service.download(self._latest, self._progressed, self._downloaded)
+        self._service.download(self._latest, self._progressed, self._downloaded, self._whole_next)
 
     def install(self) -> None:
         """Install the downloaded version. ``step`` becomes CLOSE when the window has to close."""
@@ -216,6 +245,7 @@ class UpdatesViewModel(ObservableObject):
         except OSError as exc:
             log_error(_log, f"Could not start the installer: {exc}", exc)
             self._failed(str(exc))
+            self._whole_next = True
             return
         self._installing = self._latest
         with self.transaction():
@@ -246,17 +276,40 @@ class UpdatesViewModel(ObservableObject):
                 self.status = f"Version {self._version}. This is the newest version."
             if self.step is not UpdateStep.OFFER:  # started since the check: its version stays
                 return
+            if latest != self._latest:
+                self.size, self.whole, self._libraries = 0, True, 0
             self._latest = latest if newer else ""
             self.available = bool(newer)
         if newer and asked_for:
             self.open_panel()
 
+    def _look(self) -> None:
+        """Find out the size of the download, once for each version."""
+        if self._service is None or not self.can_install or self.size or self._whole_next:
+            return
+        version = self._latest
+
+        def answer(size: int, libraries: int, whole: bool) -> None:
+            self._looked(version, size, libraries, whole)
+
+        self._service.look_at(version, answer)
+
+    def _looked(self, version: str, size: int, libraries: int, whole: bool) -> None:
+        if version != self._latest or self._whole_next:
+            return
+        with self.transaction():
+            offered = self._offer()
+            self.size, self._libraries, self.whole = size, libraries, whole
+            if self.step is UpdateStep.OFFER and self.message == offered:  # not the reason of a failure
+                self.message = self._offer()
+
     def _offer(self) -> str:
         if self.can_install:
-            return (
-                "The new version is downloaded with everything it needs. You can go on working meanwhile, and choose "
-                "when to install it."
-            )
+            what = "The new version is downloaded with everything it needs."
+            if self.size:
+                only = "everything" if self.whole else "only what has changed"
+                what = f"This downloads {only}: {_megabytes(self.size)}."
+            return f"{what} You can go on working meanwhile, and choose when to install it."
         how = "Update it the way you installed it."
         if self.installed_app:
             how = "Download its installer from the web page, close the viewer, and run it. Your settings stay."
@@ -266,6 +319,9 @@ class UpdatesViewModel(ObservableObject):
         if self.step is not UpdateStep.DOWNLOAD:
             return
         with self.transaction():
+            if self.size and size != self.size:  # the small download failed, and all of it comes instead
+                self.whole = True
+            self.size = size
             self.percent = 100 * received // max(size, 1)
             self.message = (
                 f"Downloading: {received / 1e6:.0f} of {size / 1e6:.0f} MB. You can go on working. If you close the "
@@ -318,6 +374,10 @@ class UpdatesViewModel(ObservableObject):
         changed = {k: v for k, v in own.items() if v != self._as_saved[k]}
         self._as_saved = own
         return json.dumps({**own, **_parsed(stored), **changed})
+
+
+def _megabytes(size: int) -> str:
+    return f"{max(size / 1e6, 1):.0f} MB"
 
 
 def _parsed(text: str) -> Mapping[str, object]:
