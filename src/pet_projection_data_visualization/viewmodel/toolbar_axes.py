@@ -34,6 +34,14 @@ class AxisRow:
     play_tip: str  # what the play button plays, or why it cannot
     playing: bool  # this axis is the one playing
 
+    @property
+    def can_step_back(self) -> bool:
+        return self.enabled and self.value > self.lo
+
+    @property
+    def can_step_forward(self) -> bool:
+        return self.enabled and self.value < self.hi
+
 
 def toolbar_axes(info: ProjDataInfo, sel: Selection) -> tuple[str, ...]:
     """The axes with a toolbar row, in order: segment, the fixed axis of the image type, then TOF."""

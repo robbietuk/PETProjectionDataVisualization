@@ -215,29 +215,34 @@ def no_sources_in_stir_interface(use: Use) -> Iterator[str]:
 
 
 @rule(
-    uses=[f"{PKG}.{name}" for name in ("view", "sources", "stir_interface", "app", "cli")],
+    uses=[f"{PKG}.{name}" for name in ("view", "sources", "stir_interface", "system", "app", "cli")],
     help="A view model depends on model/ alone. Take what it needs as a constructor argument that app.py fills in, "
     "such as `source_factory`.",
     bad=[
         f"from {PKG}.sources import make_demo_source",
         f"from {PKG}.stir_interface.stir_config import StirSetupActions",
         f"from {PKG}.view.theme import DARK",
+        f"from {PKG}.system.files import write_file",
     ],
     good=[f"from {PKG}.model import Selection\nfrom {PKG}.viewmodel.options import LevelMode"],
 )
 def viewmodel_imports_model_only(use: Use) -> Iterator[str]:
-    """Bans a view model that imports the view, a data source or the STIR layer."""
+    """Bans a view model that imports the view, a data source, the STIR layer or the code for the operating system."""
     yield f"a view model may not depend on `{use.name}`"
 
 
 @rule(
-    uses=[f"{PKG}.{name}" for name in ("sources", "stir_interface", "app", "cli")],
+    uses=[f"{PKG}.{name}" for name in ("sources", "stir_interface", "system", "app", "cli")],
     help="The view gets data only through its view model. Add a command there, and inject the source in app.py.",
-    bad=[f"from {PKG}.sources import make_demo_source", f"from {PKG}.stir_interface import open_stir_source"],
+    bad=[
+        f"from {PKG}.sources import make_demo_source",
+        f"from {PKG}.stir_interface import open_stir_source",
+        f"from {PKG}.system.files import write_file",
+    ],
     good=[f"from {PKG}.viewmodel import ViewerViewModel"],
 )
 def no_data_source_in_view(use: Use) -> Iterator[str]:
-    """Bans a view that reaches past its view model to a data source, STIR or the application."""
+    """Bans a view that reaches past its view model to a data source, STIR, the operating system or the application."""
     yield f"the view may not depend on `{use.name}`"
 
 

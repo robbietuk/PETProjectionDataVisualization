@@ -7,7 +7,7 @@ from __future__ import annotations
 import math
 import os
 import re
-import textwrap
+from collections.abc import Sequence
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -30,13 +30,12 @@ from ..model import (
 )
 
 # what the view says about opening a file
-FILE_DIALOG_FILTER = f"Projection data ({' '.join(f'*{suffix}' for suffix in FILE_TYPES)});;All files (*)"
+OPENED_FILE_TYPES: tuple[str, ...] = FILE_TYPES  # the endings of the files, for the file dialog
 PATH_PLACEHOLDER = f"path to {' / '.join(FILE_TYPES)}"
 EMPTY_PAGE_HINT = (
     f"Open an Interfile header ({INTERFILE}), a {'/'.join(ARRAY_FILE_TYPES)} array, or try the synthetic TOF demo."
 )
 _MAX_WARNINGS = 5  # more would push the slice information far down
-_WARNING_WIDTH = 33  # characters that fit where the view shows ``info_text``, which does not wrap its lines
 
 
 def _tof_bins(info: ProjDataInfo) -> str:
@@ -77,6 +76,28 @@ def _details(info: ProjDataInfo) -> dict[str, str]:
     return details
 
 
+def file_names(paths: Sequence[str]) -> tuple[str, ...]:
+    """A short name for each of ``paths``, which are all different: the file's name and, where several have the same
+    one, as many of the folders above it as it takes to tell them apart."""
+    parts = [Path(path).parts for path in paths]
+
+    def name(index: int) -> str:
+        own = parts[index]
+        others = parts[:index] + parts[index + 1 :]
+        for count in range(1, len(own)):
+            if all(own[-count:] != other[-count:] for other in others):
+                return str(Path(*own[-count:]))
+        return paths[index]
+
+    return tuple(name(index) for index in range(len(paths)))
+
+
+def warning_lines(info: ProjDataInfo) -> tuple[str, ...]:
+    """STIR's first warnings as list items, one line each, however long."""
+    texts = (warning.removeprefix("Interfile warning: ").expandtabs() for warning in info.warnings[:_MAX_WARNINGS])
+    return tuple(f"- {' '.join(text.splitlines())}" for text in texts if text.strip())
+
+
 def describe_dataset(info: ProjDataInfo) -> str:
     lines = [f"Source:      {info.path or info.name}"]
     lines += [f"{k}: {v}" for k, v in _details(info).items()]
@@ -102,9 +123,7 @@ def describe_dataset(info: ProjDataInfo) -> str:
         lines += [f"             not used: {' '.join(why.split())}" for why in info.stir.not_used]
     if info.warnings:
         lines += ["", "STIR's warnings:"]
-    for warning in info.warnings[:_MAX_WARNINGS]:
-        text = warning.removeprefix("Interfile warning: ")
-        lines += textwrap.wrap(text, _WARNING_WIDTH, initial_indent="- ", subsequent_indent="  ")
+    lines += warning_lines(info)
     if len(info.warnings) > _MAX_WARNINGS:
         lines.append(f"- and {len(info.warnings) - _MAX_WARNINGS} more, in the log")
     return "\n".join(lines)

@@ -227,6 +227,11 @@ class ViewerViewModel(ObservableObject):
         self.refresh_stir_status()
 
     # ---- read access ------------------------------------------------------------------
+    @property
+    def recent_file_names(self) -> tuple[str, ...]:
+        """A short name for each of ``recent_files``, all different."""
+        return formatting.file_names(self.recent_files)
+
     # the rail's summaries are not observable themselves: they change with the pane's state and ``loaded``
     @property
     def info_summary(self) -> str:

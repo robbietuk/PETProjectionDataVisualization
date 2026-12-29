@@ -13,7 +13,8 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 
 from fakes import small_demo
-from pet_projection_data_visualization.app import start_log
+from pet_projection_data_visualization.stir_interface.stir_config import NO_CONFIG_DIR
+from pet_projection_data_visualization.system.log import start_log
 from pet_projection_data_visualization.viewmodel import ViewerViewModel, pane_viewmodel
 
 LOGGER = logging.getLogger("pet_projection_data_visualization")
@@ -35,8 +36,8 @@ def _refuse(_path: object):
 
 
 def test_failures_are_written_once_even_after_a_second_start(tmp_path: Path):
-    start_log(tmp_path / "new")
-    path = start_log(tmp_path / "new")
+    start_log(tmp_path / "new", NO_CONFIG_DIR)
+    path = start_log(tmp_path / "new", NO_CONFIG_DIR)
     assert path == tmp_path / "new" / "viewer.log"
     ViewerViewModel(_refuse).load("scan.hs")
     text = path.read_text("utf-8")
@@ -46,19 +47,19 @@ def test_failures_are_written_once_even_after_a_second_start(tmp_path: Path):
 def test_the_viewer_works_without_a_log(tmp_path: Path):
     (tmp_path / "file").write_text("", "utf-8")
     with pytest.warns(RuntimeWarning, match="cannot write the log"):
-        assert start_log(tmp_path / "file") is None
+        assert start_log(tmp_path / "file", NO_CONFIG_DIR) is None
 
 
 def test_without_a_config_folder_there_is_no_log(tmp_path: Path):
-    start_log(tmp_path)
+    start_log(tmp_path, NO_CONFIG_DIR)
     before = LOGGER.handlers[:]
     with pytest.warns(RuntimeWarning, match="no home folder; set PET_PDV_CONFIG_DIR"):
-        assert start_log(None) is None
+        assert start_log(None, NO_CONFIG_DIR) is None
     assert len(LOGGER.handlers) == len(before) - 1  # the log of an earlier start has ended
 
 
 def _started_log(folder: Path) -> Path:
-    path = start_log(folder)
+    path = start_log(folder, NO_CONFIG_DIR)
     assert path is not None
     return path
 

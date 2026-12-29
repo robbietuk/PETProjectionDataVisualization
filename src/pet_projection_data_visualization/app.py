@@ -4,19 +4,15 @@
 
 from __future__ import annotations
 
-import ctypes
 import datetime
 import gc
-import logging
 import os
 import signal
 import sys
 import threading
-import warnings
 import weakref
 from collections.abc import Generator
 from contextlib import contextmanager
-from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import cast
 
@@ -27,7 +23,6 @@ from PySide6 import QtCore, QtWidgets
 from . import __version__
 from ._refcount_guard import protect_singletons
 from .model.dataset import DEFAULT_CACHE_BYTES
-from .model.freed_memory import return_freed_memory
 from .sources import make_demo_source
 from .sources.loader import make_source
 from .stir_interface import probe_stir
@@ -40,6 +35,10 @@ from .stir_interface.stir_config import (
     finish_restart,
     is_frozen,
 )
+from .system.display import NoDisplayError, require_display
+from .system.files import write_file
+from .system.log import start_log
+from .system.memory import return_freed_memory
 from .updater.self_update import SelfUpdate
 from .updater.update_install import bundled_stir_version
 from .view.file_open import install_file_open_handler
@@ -50,8 +49,6 @@ from .viewmodel import UpdatesViewModel, ViewerViewModel
 
 SETTINGS_ORGANISATION = "PETProjectionDataVisualization"
 SETTINGS_APPLICATION = "viewer"
-LOG_FILE_NAME = "viewer.log"  # what a short message on screen leaves out
-_MAX_LOG_BYTES = 1_000_000
 _CTRL_C_CHECK_MS = 100
 
 
@@ -74,24 +71,6 @@ def working_folder() -> str:
     # guardlint: ignore[exceptions/no-silent-fallback] it is only where the save dialog could start
     except OSError:
         return ""
-
-
-def write_file(path: str, data: bytes) -> None:
-    """Write ``data`` to ``path``. Raises ``OSError`` with the reason. A file that is there is replaced only once
-    everything is written, so that a full disk does not cost it, unless its folder takes no new files."""
-    out = QtCore.QSaveFile(path)
-    out.setDirectWriteFallback(True)  # write into the file itself where its folder takes no new files
-    Mode = QtCore.QIODevice.OpenModeFlag
-    if not out.open(Mode.WriteOnly | Mode.Unbuffered):  # a buffer would lose the reason
-        raise OSError(out.errorString())
-    left = data
-    while left:  # on a full disk Qt may write a part and report no error until the next try
-        written = out.write(left)
-        if written <= 0:
-            raise OSError(out.errorString())  # without commit() the old file stays
-        left = left[written:]
-    if not out.commit():
-        raise OSError(out.errorString())
 
 
 def build(
@@ -151,32 +130,6 @@ def _after_load(changed: frozenset[str]) -> None:
     # source_path: a load that worked. error: one that did not may have freed the cache first
     if not changed.isdisjoint({"source_path", "error"}):
         QtCore.QTimer.singleShot(0, return_freed_memory)
-
-
-def start_log(folder: Path | None) -> Path | None:
-    """Write the package's log messages to a file in ``folder`` from now on, and return its path. None, with
-    a warning, if there is no folder or the file cannot be written: the viewer works without it."""
-    logger = logging.getLogger(__package__)
-    for handler in logger.handlers[:]:
-        if isinstance(handler, RotatingFileHandler):  # an earlier ``launch`` of this Python session
-            logger.removeHandler(handler)
-            handler.close()
-    if folder is None:
-        warnings.warn(f"cannot write a log file: {NO_CONFIG_DIR}", RuntimeWarning, stacklevel=2)
-        return None
-    path = folder / LOG_FILE_NAME
-    try:
-        folder.mkdir(parents=True, exist_ok=True)
-        handler = RotatingFileHandler(
-            path, maxBytes=_MAX_LOG_BYTES, backupCount=1, encoding="utf-8", errors="backslashreplace"
-        )
-    except OSError as exc:
-        warnings.warn(f"cannot write the log file {path}: {exc}", RuntimeWarning, stacklevel=2)
-        return None
-    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
-    logger.addHandler(handler)
-    logger.setLevel(logging.INFO)
-    return path
 
 
 def _destroy(obj: QtCore.QObject) -> None:
@@ -332,95 +285,6 @@ def _show_viewer(
         del vm, window, handler  # Python may keep this frame, with the last unhandled error of the session
 
 
-class NoDisplayError(RuntimeError):
-    """There is no display to open a window on."""
-
-
-def _display_library(name: str) -> ctypes.CDLL | None:
-    """The system library ``name``, or None when it is missing. Qt then names what it misses itself."""
-    try:
-        return ctypes.CDLL(name)
-    except OSError:  # guardlint: ignore[exceptions/no-silent-fallback] only the check is skipped, and Qt reports it
-        return None
-
-
-@contextmanager
-def _x11_connection() -> Generator[bool]:
-    """Whether the X server that ``DISPLAY`` names lets the viewer in, asked with the library that Qt uses."""
-    xcb = _display_library("libxcb.so.1")
-    if xcb is None:
-        yield True  # cannot tell
-        return
-    xcb.xcb_connect.argtypes, xcb.xcb_connect.restype = [ctypes.c_char_p, ctypes.c_void_p], ctypes.c_void_p
-    xcb.xcb_connection_has_error.argtypes = xcb.xcb_disconnect.argtypes = [ctypes.c_void_p]
-    connection = xcb.xcb_connect(None, None)  # never null, also when it fails
-    try:
-        yield not xcb.xcb_connection_has_error(connection)
-    finally:
-        xcb.xcb_disconnect(connection)
-
-
-@contextmanager
-def _wayland_connection() -> Generator[bool]:
-    """Whether a Wayland compositor answers, asked with the library that Qt uses."""
-    if "WAYLAND_SOCKET" in os.environ:  # an open connection that works only once: leave it to Qt
-        yield True
-        return
-    wayland = _display_library("libwayland-client.so.0")
-    if wayland is None:
-        yield True  # cannot tell
-        return
-    wayland.wl_display_connect.argtypes, wayland.wl_display_connect.restype = [ctypes.c_char_p], ctypes.c_void_p
-    wayland.wl_display_disconnect.argtypes = [ctypes.c_void_p]
-    connection = wayland.wl_display_connect(None)
-    try:
-        yield connection is not None
-    finally:
-        if connection is not None:
-            wayland.wl_display_disconnect(connection)
-
-
-@contextmanager
-def require_display() -> Generator[None]:
-    """Raise ``NoDisplayError`` on Linux when no display is named, or none that Qt would try answers: Qt would abort
-    the whole Python process, which no ``except`` catches. An empty variable counts as unset, as for Qt.
-
-    Create the ``QApplication`` inside the ``with`` block. The connection made here stays open until its end, because
-    some X servers quit when their last program disconnects."""
-    if sys.platform != "linux":
-        yield
-        return
-    named = [name for name in ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM") if os.environ.get(name)]
-    wayland_session = os.environ.get("XDG_SESSION_TYPE") == "wayland"  # Qt then tries the default Wayland socket
-    if not named and not wayland_session:
-        raise NoDisplayError(
-            "The viewer cannot open a window, because there is no display: DISPLAY and WAYLAND_DISPLAY are not set. "
-            "Start it on a computer with a desktop, or connect with 'ssh -X' to show the window on your own screen."
-        )
-    if requested := os.environ.get("QT_QPA_PLATFORM"):  # such as "wayland;xcb" or "offscreen:size=800x600"
-        platforms = [entry.partition(":")[0].lower() for entry in requested.split(";") if entry]
-    else:
-        platforms = ["wayland", "xcb"] if "WAYLAND_DISPLAY" in named or wayland_session else ["xcb"]
-    if not all(platform == "xcb" or platform.startswith("wayland") for platform in platforms):
-        yield  # one that needs no display, or that is unknown here
-        return
-    for connect in [_x11_connection if platform == "xcb" else _wayland_connection for platform in platforms]:
-        with connect() as answers:
-            if answers:
-                yield
-                return
-    if "xcb" not in platforms and "DISPLAY" in named:
-        named.remove("DISPLAY")  # not tried, so not to blame
-    if platforms == ["xcb"] and "WAYLAND_DISPLAY" in named:
-        named.remove("WAYLAND_DISPLAY")
-    values = ", ".join(f"{name}={os.environ[name]}" for name in named or ["XDG_SESSION_TYPE"])
-    raise NoDisplayError(
-        f"The viewer cannot open a window, because the display does not answer or refuses the connection ({values}). "
-        "The setting may be left over from a connection that has closed, such as an SSH session in tmux. Connect "
-        "again, and set the variable to the value that a new terminal has."
-    )
-
-
 def _check_widgets_are_freed() -> None:
     """Raise ``RuntimeError`` if PySide6 was first imported in another thread, with a version that crashes then.
 
@@ -498,7 +362,7 @@ def launch(
     theme = theme or saved_theme(settings) or DEFAULT_PALETTE.name
     if theme not in PALETTES:
         raise ValueError(f"unknown theme {theme!r}; choose from {sorted(PALETTES)}")
-    log_path = start_log(config_dir())
+    log_path = start_log(config_dir(), NO_CONFIG_DIR)
     try:
         # passed on without a name here: it would keep them alive until after the collection below
         return _show_viewer(
