@@ -69,6 +69,10 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 - Esc while you type a number puts the old number back and does nothing else. It used to release the frozen profiles, and
   the half-typed number was used at the next click.
 - Holding Space, L, F or Esc acts once. It used to switch back and forth until the key was released.
+- 3D scanner view: a narrow bright or dark line of a viewgram no longer comes and goes while the scanner turns. When
+  the viewgram is drawn small, neighbouring bins are averaged instead of left out, so such a line is always there but
+  paler than in the image itself.
+- 3D scanner view: the "y" of the small axes in the corner is no longer cut off at the bottom.
 
 ## [2026.12.0] - 2026-12-29
 
