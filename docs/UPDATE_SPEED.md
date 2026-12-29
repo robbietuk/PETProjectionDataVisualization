@@ -280,7 +280,7 @@ area's repaint went from 2.2 to 1.3 ms with all its still parts kept. In real st
 15.05): the axes that cost the time are the ones that change with every step, and for those the picture is made
 and then copied, which is more work. It also moved the smoothing of the tick labels by a fraction of a pixel.
 
-#### 15. Work out a slice's statistics without looking for values that are not numbers first: kept, 0.75 to 0.25-0.42 ms for the statistics
+#### 15. Work out a slice's statistics without looking for values that are not numbers first: kept, 0.75 to 0.25-0.47 ms for the statistics
 
 The statistics looked for NaN and infinity first and copied the finite values, on every slice. If the sum of a
 slice is finite, none of its values can be NaN or infinite, so the search now runs only when the sum is not

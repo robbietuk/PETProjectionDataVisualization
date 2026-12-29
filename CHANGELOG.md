@@ -33,7 +33,7 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
   18 ms instead of 30 ms for TOF data (1.7x). What was tried, and what each change gained, is in
   [docs/UPDATE_SPEED.md](docs/UPDATE_SPEED.md); `scripts/measure_update_time.py` measures it. Two things look very
   slightly different: the lit detectors in the 3D scanner view, and sharp peaks of the profile curves.
-  A second round made a step another 6 to 11 % faster, with nothing that looks different.
+  A second round made a step another 6 to 7 % faster (10 to 12 % in CPU time), with nothing that looks different.
 
 ### Fixed
 
