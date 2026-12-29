@@ -26,7 +26,6 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..viewmodel import (
     COLORMAP_OPTIONS,
-    EMPTY_PAGE_HINT,
     FILE_DIALOG_FILTER,
     MAX_FPS,
     MIN_FPS,
@@ -49,6 +48,7 @@ from .pane import ProjectionDataPane
 from .rail import IconRail
 from .scanner_view import KEY_HELP as SCANNER_KEY_HELP
 from .scanner_view import ScannerView
+from .start_page import ReopenSwitch, StartPage
 from .stir_setup_dialog import StirSetupDialog
 from .styling import apply_theme
 from .theme import DARK, DEFAULT_PALETTE, GAP, GUTTER, LIGHT, PALETTES, SHEET, TOOLBAR, Palette
@@ -233,9 +233,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         row.setSpacing(GAP)
         row.addWidget(self._build_rail())
         self.pages = QtWidgets.QStackedWidget()
-        self.empty = ui.EmptyState("No projection data loaded", EMPTY_PAGE_HINT)
-        self.empty.add_action("Open file...", self._open_file, primary=True)
-        self.empty.add_action("Load demo data", lambda: self._run(self.vm.load_demo))
+        self.empty = StartPage(self.vm, self._open_file, lambda: self._run(self.vm.load_demo))
         self.pages.addWidget(self.empty)
         self.pages.addWidget(self._build_viewer_page())
         main = QtWidgets.QVBoxLayout()
@@ -405,6 +403,8 @@ class ViewerWindow(QtWidgets.QMainWindow):
         )
         self.play_mode_control.choiceChanged.connect(self._slot(lambda: self.vm.pane.set_play_mode))
         card.body.addWidget(ui.LabeledRow("At the end", self.play_mode_control))
+        card.body.addWidget(_section("At the start"))
+        card.body.addWidget(ReopenSwitch(self.vm))
         card.body.addWidget(_section("Keyboard shortcuts"))
         self.shortcut_list = QtWidgets.QWidget()
         grid = QtWidgets.QGridLayout(self.shortcut_list)

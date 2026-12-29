@@ -9,6 +9,13 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 
 ## [Unreleased]
 
+### Added
+
+- **Reopen where you left off.** The viewer starts with the file that was open when you closed it, at the same slice, with
+  the same locked colour levels, frozen profiles, free line and view of the scanner (#522). A file on the command line
+  wins, and *Settings > Reopen the last data* turns it off. If the viewer closed while it was opening the file, or the
+  file is not there, the start page says so and offers *Reopen*. `launch()` does none of this.
+
 ## [2026.12.0] - 2026-12-29
 
 The first release: a desktop viewer for [STIR](https://github.com/UCL/STIR) projection data, for Windows, macOS and

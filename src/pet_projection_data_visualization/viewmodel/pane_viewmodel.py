@@ -51,6 +51,7 @@ from .profiles import (
     lor_at,
     tof_profile,
 )
+from .saved_position import DrawnLine, Position, position_to_save, saved_position
 from .scanner_boxes import DetectorBoxes
 from .scanner_card import NO_CARD, SCANNER_TITLE, scanner_card, view_angle
 from .scanner_scene import ScannerScene, build_slice, with_lor
@@ -236,6 +237,16 @@ class ProjectionPaneViewModel(ObservableObject):
             "show_scanner_view": self.show_scanner_view,
         }
 
+    def position(self) -> dict[str, object]:
+        """Where the user is in the data set, as plain JSON-able values for ``restore_position``: the slice, locked
+        colour levels, frozen profiles and the free line. Empty before data is loaded."""
+        current = self._current()
+        if current is None:
+            return {}
+        line, axes = self._free_line_drawn, self._free_line_axes
+        drawn = DrawnLine(line, axes) if line is not None and axes is not None else None
+        return position_to_save(Position(current[1], self._lock, self._frozen, drawn), current[0].info)
+
     def looks_misread(self) -> bool:
         """Do the values on screen look as if the header gives a wrong number format or byte order?"""
         current = self._current()
@@ -312,6 +323,27 @@ class ProjectionPaneViewModel(ObservableObject):
         if self.scanner_scene is None:  # the same data set again: for _commit nothing has changed
             self._update_scanner_scene()
         return was_locked
+
+    @_command
+    def restore_position(self, saved: Mapping[str, object]) -> bool:
+        """Go to what ``position`` returned, in the data set just shown. Returns False, and stays, if that was for
+        data of other dimensions, or if the slice cannot be read."""
+        current = self._current()
+        position = None if current is None else saved_position(saved, current[0].info)
+        if position is None:
+            return False
+        before = self._lock, self._frozen, self._free_line_drawn, self._free_line_axes
+        self._lock, self._frozen = position.lock, position.frozen
+        if (drawn := position.drawn_line) is not None:
+            self.free_line = None  # drawn again from this one
+            self._free_line_drawn, self._free_line_axes = drawn.line, drawn.axes
+        shown = self._show(position.selection)
+        if not shown:
+            self._lock, self._frozen, self._free_line_drawn, self._free_line_axes = before
+            self._update_free_line()
+        self.level_mode = LevelMode.ADAPTIVE if self._lock is None else LevelMode.LOCKED
+        self._update_profiles()  # ``_commit`` leaves them for a slice that is on screen already
+        return shown
 
     @_command
     def set_value(self, dim: str, value: int) -> None:

@@ -223,7 +223,7 @@ every later start. If the viewer doesn't start with that path, the next start te
 work and says why; once the test passes, the path is used again. After two such starts in a row
 although the test passes, the viewer waits until you save the folder again or delete `stir-start.json`. A viewer opened with `launch()` tells you what to set instead. On Windows, STIR's `bin` and `lib`
 folders are registered with `os.add_dll_directory`. `PET_PDV_CONFIG_DIR` overrides the
-config folder, which also holds the log (`viewer.log`) and the settings remembered between sessions (`viewer.ini`). Only
+config folder, which also holds the log (`viewer.log`) and what is remembered between sessions (`viewer.ini`). Only
 on macOS, `viewer.ini` is in `~/.config/PETProjectionDataVisualization/` instead, unless `PET_PDV_CONFIG_DIR` is set.
 
 If a library of STIR closes the viewer while STIR is loading, the next STIR file you open tests that STIR in a separate
@@ -374,6 +374,13 @@ following the cursor until you click the tab again or press Esc. The plots are:
 A click on the image freezes both profiles at that LOR (marked with a cross) while you change slices or
 image type; another click, or Esc, releases them. The viewer remembers the window size, the heights of the plots, the
 theme, the recent files and the display, profile and animation settings for the next session.
+
+Started without a file, the viewer opens the data that was open when it was closed, and goes back to the same slice, locked
+colour levels, frozen profiles, free line and view of the scanner. If the data now has other dimensions, it opens at
+its start position. *Settings > Reopen the last data* turns this off; the start page then has a *Reopen* button. It has one
+too if the file is not there, or if the viewer closed while it was opening the file. The state is saved when the window
+closes, as JSON in `viewer.ini`. A viewer opened with `launch()` neither saves nor reopens data, unless you pass
+`reopen_last=True`.
 
 Keys: Space plays or pauses the axis played last (TOF at first for TOF data, otherwise the fixed axis;
 the toolbar says which), Left/Right step the fixed axis, PgUp/PgDn change segment, L lock/unlock the colour

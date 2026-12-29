@@ -254,7 +254,9 @@ def test_metrics_and_context_chips_reach_their_components(window_module):
 
 def test_every_observable_property_is_bound(window_module):
     h = Harness(window_module)
-    assert h.win.bindings.unbound() == frozenset()
+    # drawn by ``start_page`` and ``reopening`` (see test_reopening_real_qt.py), whose bindings are their own
+    elsewhere = {"start_hint", "can_reopen", "reopen_at_start", "reopened_camera"}
+    assert h.win.bindings.unbound() == elsewhere
     # every pane property is drawn by the pane itself or by the window's rail and toolbar
     pane_names = frozenset(observed_names(h.vm.pane))
     assert pane_names - h.win.pane_bindings.bound_names - h.win.pane.bindings.bound_names == frozenset()
