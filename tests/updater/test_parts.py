@@ -114,7 +114,8 @@ def test_what_goes_wrong_leaves_nothing_behind(make_release, tmp_path: Path):
         assemble([], stopped=True)
     assert not staging.exists()
     content = pack.read_bytes()
-    for damaged in (content[:100], b"x" * len(content), content[:200_000] + b"y" + content[200_001:]):
+    one_byte = content[:200_000] + bytes([content[200_000] ^ 1]) + content[200_001:]
+    for damaged in (content[:100], b"x" * len(content), one_byte):
         pack.write_bytes(damaged)
         with pytest.raises(OSError, match="damaged"):
             assemble(list(wanted.files))

@@ -463,7 +463,8 @@ Shared component logic lives in two places: Qt-free `viewmodel/options.py` (`Cho
 the labels/order of slice modes, TOF modes, level modes and colour maps) and `viewmodel/bindings.py`
 (`BindingRegistry`: declarative property -> widget bindings, each run once per command), and Qt
 `view/components.py` (`SegmentedControl` and `ChoiceCombo` share one `ChoiceControl` contract; `Card`,
-`LabeledRow`, `MetricGrid`, `Banner`, `EmptyState`, `AxisRowControl`). The labels above the image are in `view/chips.py`. Errors appear in an inline,
+`LabeledRow`, `Banner`, `EmptyState`, `AxisRowControl`). The labels above the image are in `view/chips.py`, the
+numbers below it in `view/metric_grid.py`, and the box to type a number in `view/number_edit.py`. Errors appear in an inline,
 dismissable banner instead of a modal dialog, and an empty state is shown until data is loaded.
 
 ## Tests
