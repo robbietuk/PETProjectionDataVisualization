@@ -39,6 +39,9 @@ Var Update ; 1 with /UPDATE
 !insertmacro MUI_LANGUAGE "English"
 
 !define OPEN_MESSAGE "${TITLE} is open. Close it, and then choose Retry.$\r$\n$\r$\nNothing has been changed yet."
+!define FOLDER_MESSAGE "$INSTDIR holds another program ($9), so ${TITLE} cannot be \
+installed there. Nothing was changed.$\r$\n$\r$\nChoose another folder. If these are the remains of an older \
+${TITLE}, delete them first."
 
 Function .onInit
   StrCpy $Update 0
@@ -145,10 +148,6 @@ Var Done
 
 ; Puts back what is in .old, in place of any new part. The program goes last: with it, the old version is complete.
 Function RestoreOld
-  ${If} ${FileExists} "${OLD}\etc"
-    RMDir /r "$INSTDIR\etc"
-    !insertmacro Move "etc" "${OLD}" "$INSTDIR"
-  ${EndIf}
   ${If} ${FileExists} "${OLD}\_internal"
     RMDir /r "$INSTDIR\_internal"
     !insertmacro Move "_internal" "${OLD}" "$INSTDIR"
@@ -170,7 +169,69 @@ Function WaitForViewer
   ${EndIf}
 FunctionEnd
 
+; $2 = the product that $INSTDIR\uninstall.exe names in its version information, or nothing
+!macro ReadUninstallerProduct
+  StrCpy $2 ""
+  StrCpy $3 "$INSTDIR\uninstall.exe"
+  System::Call 'version::GetFileVersionInfoSizeW(w r3, p 0) i .r4'
+  ${If} $4 <> 0
+    System::Alloc $4
+    Pop $5
+    System::Call 'version::GetFileVersionInfoW(w r3, i 0, i r4, p r5) i .r6'
+    ${If} $6 <> 0
+      System::Call 'version::VerQueryValueW(p r5, w "\StringFileInfo\040904b0\ProductName", *p .r7, *i .r8) i .r6'
+      ${If} $6 <> 0
+        System::Call 'kernel32::lstrcpynW(w .r2, p r7, i 200)'
+      ${EndIf}
+    ${EndIf}
+    System::Free $5
+  ${EndIf}
+!macroend
+
+; $9 = the first name in $INSTDIR that would be deleted or overwritten, or (etc) that shows that the folder belongs to
+; another program
+!macro FindConflict NAME_THERE
+  ${If} $9 == ""
+  ${AndIf} ${FileExists} "$INSTDIR\${NAME_THERE}"
+    StrCpy $9 "${NAME_THERE}"
+  ${EndIf}
+!macroend
+
+; setup.exe /D=folder can name any folder. Stop if it holds another program. An installation of this app without its
+; program file (an update or a first installation that was interrupted, a file taken by a virus scanner) can still be known
+; by the program in .old, .new or .update, STIR's tables, the registry, its folder's name, or its uninstaller, which is
+; all that "uninstall.exe /S _?=folder" leaves.
+Var FolderChecked ; 1 once $INSTDIR is known to be free for this app: before that, nothing there may be deleted
+Function StopInFolderOfAnotherProgram
+  ReadRegStr $0 HKCU "${UNINSTALL_KEY}" "InstallLocation"
+  ${GetFileName} "$INSTDIR" $1
+  !insertmacro ReadUninstallerProduct
+  StrCpy $9 ""
+  ${IfNot} ${FileExists} "$INSTDIR\${NAME}.exe"
+  ${AndIfNot} ${FileExists} "${OLD}\${NAME}.exe"
+  ${AndIfNot} ${FileExists} "$INSTDIR\.new\${NAME}.exe"
+  ${AndIfNot} ${FileExists} "$INSTDIR\.update\${NAME}.exe"
+  ${AndIfNot} ${FileExists} "$INSTDIR\_internal\stir_config"
+  ${AndIf} $0 != $INSTDIR
+  ${AndIf} $1 != "${NAME}"
+  ${AndIf} $2 != "${TITLE}"
+    !insertmacro FindConflict "_internal"
+    !insertmacro FindConflict "etc"
+    !insertmacro FindConflict "uninstall.exe"
+    !insertmacro FindConflict ".new"
+    !insertmacro FindConflict ".old"
+    !insertmacro FindConflict ".update"
+    !insertmacro FindConflict ".update-*"
+  ${EndIf}
+  ${If} $9 != ""
+    MessageBox MB_OK|MB_ICONSTOP "${FOLDER_MESSAGE}" /SD IDOK
+    Abort "$INSTDIR holds another program ($9). Nothing was changed."
+  ${EndIf}
+  StrCpy $FolderChecked 1
+FunctionEnd
+
 Section "Install"
+  Call StopInFolderOfAnotherProgram
   Call WaitForViewer
   !insertmacro WaitUntilClosed
 !ifdef CHANGES_ONLY
@@ -182,7 +243,9 @@ download the whole installer." /SD IDOK
 !else
   RMDir /r "${NEW}"  ; left by one that was interrupted
   SetOutPath "${NEW}"
-  File /r "${BUNDLE}\*"
+  ; the program first: with it, the next installation knows the folder if this one is interrupted
+  File "${BUNDLE}\${NAME}.exe"
+  File /r /x "${NAME}.exe" "${BUNDLE}\*"
 !endif
   SetOutPath "$INSTDIR"  ; a folder in use cannot be moved
   !insertmacro WaitUntilClosed  ; it may have been opened meanwhile
@@ -196,8 +259,6 @@ download the whole installer." /SD IDOK
   StrCpy $2 ""
   !insertmacro Swap "${NAME}.exe" "$INSTDIR" "${OLD}" "The old program file"
   !insertmacro Swap "_internal" "$INSTDIR" "${OLD}" "The old folder _internal"
-  !insertmacro Swap "etc" "$INSTDIR" "${OLD}" "The old folder etc"
-  !insertmacro Swap "etc" "${NEW}" "$INSTDIR" "The new folder etc"
   !insertmacro Swap "_internal" "${NEW}" "$INSTDIR" "The new folder _internal"
   !insertmacro Swap "${NAME}.exe" "${NEW}" "$INSTDIR" "The new program file" ; last: now the new version is complete
   ${If} $2 != ""
@@ -226,6 +287,9 @@ you had was put back. Restart the computer, and then try again." /SD IDOK
 SectionEnd
 
 Function .onInstFailed  ; such as a full disk while unpacking
+  ${If} $FolderChecked != 1
+    Return ; nothing in the folder of another program may be deleted
+  ${EndIf}
   SetOutPath "$INSTDIR"  ; not .new, which could then not be deleted, and which the viewer would start in
   RMDir /r "${NEW}"
   ; After an update from inside the viewer, open the old version again: if it is complete, and not still open. A virus
@@ -249,7 +313,6 @@ Section "Uninstall"
   !insertmacro WaitUntilClosed
   Delete "$INSTDIR\${NAME}.exe"
   RMDir /r "$INSTDIR\_internal"
-  RMDir /r "$INSTDIR\etc"
   RMDir /r "$INSTDIR\.new"
   !insertmacro RemoveUpdates
   RMDir /r "${OLD}"

@@ -45,6 +45,22 @@ def test_annotate_never_fails_the_step_without_a_log(tmp_path, capsys):
     assert capsys.readouterr().out.startswith("::error title=pytest::no log")
 
 
+def test_annotate_prints_characters_that_the_windows_encoding_lacks(tmp_path):
+    """Issue #464."""
+    log = tmp_path / "pytest.log"
+    log.write_bytes(b"FAILED a - caf\xe9\nFAILED b - \xe2\x88\x9a\n")
+    r = subprocess.run(
+        [sys.executable, SCRIPTS / "ci_annotate.py", log],
+        check=False,
+        capture_output=True,
+        env={**os.environ, "PYTHONUTF8": "0", "PYTHONIOENCODING": "cp1252"},
+    )
+    assert r.returncode == 0, r.stderr
+    out = r.stdout.decode("utf-8").splitlines()
+    assert out[:2] == ["::error title=pytest::FAILED a - caf\ufffd", "::error title=pytest::FAILED b - \u221a"]
+    assert out[2].startswith("::error title=pytest log tail::")
+
+
 # ---- ci_stir_env.sh: keep a working STIR_CONFIG_DIR, else use the recorded folder ----------------------------
 needs_bash = pytest.mark.skipif(
     shutil.which("bash") is None or sys.platform == "win32", reason="sourced by bash steps in CI"

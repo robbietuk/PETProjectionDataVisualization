@@ -40,6 +40,8 @@ stir module -> SwigStirGateway -> StirProjDataSource -> ProjDataset -> view mode
   about the data on screen. Data sources are injected, so the view model never imports STIR.
 * **View** (`view/`): forwards input to commands and redraws from properties. The bindings go through
   `BindingRegistry`, and a test fails if an observable property is not bound. Colours come from `view/theme.py`.
+* **System** (`system/`): what the viewer asks of the operating system: memory, the display, files and the log. It knows no
+  other layer, and only `app.py` uses it.
 * **Composition root** (`app.py`): the only module that wires all of these together.
 
 The rules are enforced by guardlint (`lint/mvvm_rules.py`) and `tests/test_architecture.py`. pyqtgraph is used instead of

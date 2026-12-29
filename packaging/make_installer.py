@@ -164,7 +164,7 @@ def build(bundle: Path, version: str, dist: Path) -> Path:
     return out
 
 
-def _wait_until_gone(path: Path, seconds: float = 60) -> None:
+def wait_until_gone(path: Path, seconds: float = 60) -> None:
     end = time.monotonic() + seconds  # the Windows uninstaller carries on in a copy of itself
     while path.exists():
         if time.monotonic() > end:
@@ -199,6 +199,6 @@ def installed(installer: Path) -> Iterator[Path]:
         yield app
     finally:  # also when the self-test failed
         run(*uninstall)
-        _wait_until_gone(app)
+        wait_until_gone(app)
         if sys.platform.startswith("linux"):
             shutil.rmtree(app.parents[2])

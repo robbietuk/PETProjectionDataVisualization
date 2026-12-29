@@ -333,6 +333,7 @@ def main() -> None:
             if sys.platform == "win32":
                 update_test.check_refused_while_open(viewer, out)
                 update_test.check_interrupted(viewer, out)
+                update_test.check_folder_choice(viewer, out, out_dir)
             update_test.check_update(viewer, out)
             if parts:
                 update_test.check_small_update(viewer, out, parts)
