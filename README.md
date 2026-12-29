@@ -337,8 +337,9 @@ bounce at the end of an axis, the keyboard shortcuts). The slice toolbar under t
 type tabs (Sinogram | Viewgram | Tangential) on the left and, on the right, one row for each axis the
 image does not show: the segment, the fixed axis (axial position for a sinogram, view for a viewgram,
 tangential position for a tangential slice) and, for TOF data, the TOF bin. Each row has ‹ › step
-buttons, a value box, a slider and its own play button; only one axis plays at a time, so pressing
-another row's play switches to it. The TOF row also chooses a single bin or Sum / Mean / Max over all
+buttons, a value box, a slider with the lowest and highest value at its ends, and its own play button.
+Click anywhere on the slider to go there, and keep the button down to drag on. Only one axis plays at a
+time, so pressing another row's play switches to it. The TOF row also chooses a single bin or Sum / Mean / Max over all
 bins; while TOF is collapsed its play button is disabled, and its tooltip says why.
 
 Beside the colour bar are the colour levels: Max at the top, Min at the bottom, *Adaptive | Locked* and
