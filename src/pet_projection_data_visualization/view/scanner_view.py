@@ -31,7 +31,7 @@ from .label_text import hint
 from .theme import FONT_SIZE_SMALL, Palette
 
 ACCESSIBLE_NAME = "3D view of the scanner and the current slice"
-MIN_HEIGHT = 110
+MIN_HEIGHT = 100
 DEGREES_PER_PIXEL = 0.5
 KEY_STEP = 5.0  # degrees
 KEY_ZOOM = 1.2

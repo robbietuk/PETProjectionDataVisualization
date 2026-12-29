@@ -777,7 +777,9 @@ def test_the_readout_follows_a_resize_under_a_resting_mouse(win: ViewerWindow):
     before = win.vm.pane.readout
     assert before and before == _readout_at(win, at)
     win.resize(win.width() - 100, win.height())
-    QtTest.QTest.qWait(50)
+    # With a wide font the statistics then take a second row, which resizes the image once more. Not a loop that asks
+    # _readout_at until it agrees: that moves the view model's own cursor, and the late resize would then change nothing.
+    QtTest.QTest.qWait(300)
     assert win.vm.pane.readout == _readout_at(win, at) != before
 
 

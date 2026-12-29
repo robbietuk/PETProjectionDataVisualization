@@ -66,7 +66,7 @@ PLOT_COLUMN_WIDTH = (
 )  # fixed width of the profile plot column, with room for the shadows of its cards: what the plots show never resizes the image
 FOLD_BELOW = 1000  # a pane narrower than this folds the plot column away, so that the image keeps its room
 LEVEL_BOX_WIDTH = 92  # for a number such as -1.23457e+08
-PROFILE_HEIGHT = 84  # the least of a profile plot: all three plots fit beside the image in the first window size
+PROFILE_HEIGHT = 76  # the least of a profile plot: all three plots fit beside the image in the first window size
 LAST_MOVE_MS = 10  # a mouse move that pyqtgraph dropped is read this long after it, unless another one comes
 NO_PROFILE = "hover over the image"
 NO_LINE_PROFILE = "hover over the image, or choose Free and drag the line"
@@ -437,14 +437,12 @@ class ProjectionDataPane(QtWidgets.QWidget):
     def _build_line_dock(self) -> QtWidgets.QWidget:
         self.line_dock = _PlotCard("Line profile")
         header = QtWidgets.QHBoxLayout()
-        header.setSpacing(4)
         self.line_mode_control = ui.SegmentedControl(LINE_MODE_OPTIONS)
         self.line_mode_control.setAccessibleName(
             "Line profile: along the row or column through the cursor, or along a free line"
         )
         self.line_mode_control.choiceChanged.connect(self._on_line_mode)
-        self.overlay_switch = ui.Switch("per bin")
-        self.overlay_switch.setAccessibleName("One curve per TOF bin")
+        self.overlay_switch = ui.Switch("per TOF bin")
         self.overlay_switch.setToolTip(
             hint(
                 "Also draw one faint curve per TOF bin along the same line.\n"
@@ -454,7 +452,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.overlay_switch.toggled.connect(self._on_overlay_toggled)
         header.addWidget(self.line_mode_control)
         header.addStretch(1)
-        header.addWidget(self.overlay_switch)
+        self.line_dock.add_beside_title(self.overlay_switch)  # beside the mode it would not fit with a wide font
         self.line_dock.body.addLayout(header)
         self.line_title = self._caption(NO_LINE_PROFILE)
         self.line_dock.body.addWidget(self.line_title)
