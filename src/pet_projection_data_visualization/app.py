@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import ctypes
+import datetime
 import gc
 import logging
 import os
@@ -23,6 +24,7 @@ import PySide6
 import shiboken6
 from PySide6 import QtCore, QtWidgets
 
+from . import __version__
 from ._refcount_guard import protect_singletons
 from .model.dataset import DEFAULT_CACHE_BYTES
 from .model.freed_memory import return_freed_memory
@@ -38,10 +40,12 @@ from .stir_interface.stir_config import (
     finish_restart,
     is_frozen,
 )
+from .updater.self_update import SelfUpdate
+from .updater.update_install import bundled_stir_version
 from .view.file_open import install_file_open_handler
 from .view.theme import DEFAULT_PALETTE, PALETTES
 from .view.window import ViewerWindow, saved_theme
-from .viewmodel import ViewerViewModel
+from .viewmodel import UpdatesViewModel, ViewerViewModel
 
 SETTINGS_ORGANISATION = "PETProjectionDataVisualization"
 SETTINGS_APPLICATION = "viewer"
@@ -111,6 +115,10 @@ def build(
         restartable=restart_on_save,
         cache_mib=None if cache_bytes is None else cache_bytes >> 20,
     )
+    caches = QtCore.QStandardPaths.writableLocation(QtCore.QStandardPaths.StandardLocation.GenericCacheLocation)
+    self_update = SelfUpdate(
+        Path(sys.executable) if is_frozen() else None, Path(caches) / SETTINGS_ORGANISATION / "update"
+    )
     vm = ViewerViewModel(
         source_factory=lambda obj: make_source(obj, stir_setup.stir_path),
         demo_factory=make_demo_source,
@@ -122,9 +130,19 @@ def build(
         file_exists=os.path.exists,
         write_file=write_file,
         working_folder=working_folder,
+        updates=UpdatesViewModel(
+            __version__,
+            self_update,
+            installed_app=is_frozen(),
+            stir_version=bundled_stir_version(Path(sys.executable)) if is_frozen() else "",
+            today=lambda: datetime.datetime.now().astimezone().toordinal(),
+        ),
     )
     vm.subscribe(_after_load)
-    return vm, ViewerWindow(vm, PALETTES[theme], settings)
+    window = ViewerWindow(vm, PALETTES[theme], settings)
+    self_update.setParent(window)  # deleted with it
+    self_update.remove_old_downloads(__version__)
+    return vm, window
 
 
 def _after_load(changed: frozenset[str]) -> None:
@@ -263,6 +281,7 @@ def _show_viewer(
     try:
         with _ctrl_c_closes(window):  # also while loading, which runs Qt slots too
             until_closed = _UntilClosed(app, window)
+            QtCore.QTimer.singleShot(0, window, vm.updates.check_after_start)  # here, while the window surely exists
             if projdata is not None and not demo:
                 finish_restart()  # Qt works; a file that ends STIR says nothing about the libraries
             if demo:

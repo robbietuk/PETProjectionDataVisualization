@@ -28,6 +28,7 @@ ALLOWED_INTERNAL = {
     "sources": {"model", "sources", "stir_interface"},  # loader reaches stir_interface lazily
     "stir_interface": {"model", "stir_interface"},
     "viewmodel": {"model", "viewmodel"},
+    "updater": {"stir_interface", "updater"},  # is this the installed app?
     "view": {"viewmodel", "view"},  # no model, no sources: everything comes from the view model
 }
 QT = {"PySide6", "pyqtgraph"}
@@ -95,7 +96,9 @@ def test_third_party_imports_are_confined(path):
     for name, line in imports_of(path):
         top = name.split(".")[0]
         if top in QT:
-            assert layer == "view" or rel == "app.py", f"{rel}:{line}: Qt/pyqtgraph ({name}) outside the view layer"
+            assert layer == "view" or rel in {"app.py", "updater/self_update.py"}, (
+                f"{rel}:{line}: Qt/pyqtgraph ({name}) outside the view layer"
+            )
         if top == "stir":
             assert rel == "stir_interface/swig_gateway.py", f"{rel}:{line}: only the SWIG gateway may import stir"
 

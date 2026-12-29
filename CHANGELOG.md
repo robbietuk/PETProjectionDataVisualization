@@ -9,8 +9,22 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 
 ## [Unreleased]
 
+### Added
+
+- **Updates from inside the app.** When a newer version is out, the installed app shows a download icon in the top bar.
+  It downloads the new version in the background and asks before it installs it. It asks GitHub at every start; *Settings*
+  can switch that off.
+
+### Changed
+
+- The installed app stays with STIR 6.5 until a later version of the viewer says otherwise. Until now each release took
+  the newest STIR.
+- **Windows installer.** An installation that is interrupted, or that finds a full disk, leaves the old version as it was.
+
 ### Fixed
 
+- The line that marks the profile on the image no longer stays behind when the mouse moves to another row or column.
+  The free line and the mark of a frozen LOR could leave traces in the same way.
 - The message that a slice or the global range could not be read goes away, from the banner and the status line, once
   the same thing works again.
 - *Save image* starts in the folder of the data file, and after that in the folder where the last image was saved, not

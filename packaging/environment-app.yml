@@ -5,7 +5,7 @@ channels:
   - conda-forge
 dependencies:
   - python=3.12
-  - stir>=6.4       # without the pin the solver may choose 6.3
+  - stir=6.5        # raised on purpose only: a new STIR changes what every user reads their data with
   - numpy
   - pyside6
   - pyqtgraph

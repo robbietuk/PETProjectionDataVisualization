@@ -39,6 +39,7 @@ from .observable import ObservableObject, Observed
 from .options import PLAY_MODE_OPTIONS
 from .pane_viewmodel import ProjectionPaneViewModel
 from .stir_setup import StirSetupService, StirSetupViewModel
+from .updates import UpdatesViewModel
 
 DEFAULT_STATUS = "Open a file or load the demo data"
 DEFAULT_TITLE = "STIR projection data viewer"
@@ -174,6 +175,7 @@ class ViewerViewModel(ObservableObject):
         file_exists: Callable[[str], bool] = lambda _path: False,
         write_file: Callable[[str, bytes], None] = _cannot_write,
         working_folder: Callable[[], str] = lambda: "",
+        updates: UpdatesViewModel | None = None,
     ) -> None:
         """``stir_probe`` reports whether STIR can be used and where it is (see ``refresh_stir_status``);
         ``stir_setup`` is what the STIR setup window works with (None: no such window). ``cache_bytes`` is
@@ -183,7 +185,8 @@ class ViewerViewModel(ObservableObject):
         ``file_exists`` tells whether a typed path exists as it is (see ``load_path``), whether saving the
         image would replace a file (see ``picture_file``), and whether a folder is still there (see ``picture_start``),
         and ``write_file`` writes the image, or raises ``OSError`` with the reason (the default always does).
-        ``working_folder`` returns the folder the viewer was started from ("": not known)."""
+        ``working_folder`` returns the folder the viewer was started from ("": not known).
+        ``updates`` tells when a new version is out (the default never does)."""
         super().__init__()
         if cache_bytes is not None and cache_bytes < 0:
             raise ValueError("cache_bytes must be >= 0")
@@ -203,6 +206,7 @@ class ViewerViewModel(ObservableObject):
         self._stir_setup: StirSetupViewModel | None = None
         self._stir_problem: str | None = None
         self._stir_not_used: tuple[str, ...] = ()  # what the user has been told about another STIR being used
+        self.updates = updates or UpdatesViewModel()
         # the pane logs its errors itself
         self.pane = ProjectionPaneViewModel(
             on_status=self._set_status, on_error=self._show_error, on_recovered=self._end_error
