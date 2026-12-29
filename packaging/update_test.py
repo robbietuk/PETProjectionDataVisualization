@@ -126,6 +126,9 @@ def check_interrupted(viewer: Viewer, installer: Path) -> None:
         update = f'"{installer}" /S /UPDATE /D={app}'  # as from inside the viewer, but without a message box
         status = subprocess.run(update, check=False, timeout=300).returncode
     _wait("the old version has been opened again", lambda: bool(_processes(viewer.program)))
+    time.sleep(5)
+    if not _processes(viewer.program):
+        raise SystemExit("the old version that was opened again has ended by itself")
     for pid in _processes(viewer.program):
         _end(pid)
     time.sleep(2)  # until Windows lets go of the files

@@ -3,7 +3,7 @@
 ;   VERSION, NUMERIC_VERSION (four numbers), BUNDLE (the PyInstaller folder), OUT, NAME, TITLE, APP_ID
 ; Installs for the current user, so it needs no administrator. Silent: setup.exe /S, uninstall.exe /S.
 ; setup.exe /UPDATE is how the viewer updates itself (update_install.py): it waits for the viewer to close, shows only
-; the progress, and opens the new version.
+; the progress, and opens the new version, or the old one if it fails.
 Unicode true
 !include FileFunc.nsh
 !include LogicLib.nsh
@@ -201,13 +201,21 @@ you had was put back. Restart the computer, and then try again." /SD IDOK
 SectionEnd
 
 Function .onInstFailed  ; such as a full disk while unpacking
+  SetOutPath "$INSTDIR"  ; not .new, which could then not be deleted, and which the viewer would start in
   RMDir /r "${NEW}"
-  ${If} $Update == 1  ; open the old version again, unless it is still open
+  ; After an update from inside the viewer, open the old version again: if it is complete, and not still open. A virus
+  ; scanner may hold the program file for a moment.
+  ${If} $Update == 1
   ${AndIf} ${FileExists} "$INSTDIR\${NAME}.exe"
-    !insertmacro TryProgram
-    ${If} $Done == 1
-      Exec '"$INSTDIR\${NAME}.exe"'
-    ${EndIf}
+  ${AndIfNot} ${FileExists} "${OLD}\_internal"
+    ${For} $1 1 10
+      !insertmacro TryProgram
+      ${If} $Done == 1
+        Exec '"$INSTDIR\${NAME}.exe"'
+        ${ExitFor}
+      ${EndIf}
+      Sleep 500
+    ${Next}
   ${EndIf}
 FunctionEnd
 
