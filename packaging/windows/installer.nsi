@@ -52,16 +52,38 @@ ${TITLE}, delete them first."
   RMDir /r "$INSTDIR\_internal"
 !macroend
 
+; $2 = the product that $INSTDIR\uninstall.exe names in its version information, or nothing
+!macro ReadUninstallerProduct
+  StrCpy $2 ""
+  StrCpy $3 "$INSTDIR\uninstall.exe"
+  System::Call 'version::GetFileVersionInfoSizeW(w r3, p 0) i .r4'
+  ${If} $4 <> 0
+    System::Alloc $4
+    Pop $5
+    System::Call 'version::GetFileVersionInfoW(w r3, i 0, i r4, p r5) i .r6'
+    ${If} $6 <> 0
+      System::Call 'version::VerQueryValueW(p r5, w "\StringFileInfo\040904b0\ProductName", *p .r7, *i .r8) i .r6'
+      ${If} $6 <> 0
+        System::Call 'kernel32::lstrcpynW(w .r2, p r7, i 200)'
+      ${EndIf}
+    ${EndIf}
+    System::Free $5
+  ${EndIf}
+!macroend
+
 ; setup.exe /D=folder can name any folder. Stop if another program's files there would be deleted or overwritten, or if
 ; its etc shows that the folder belongs to one. An installation of this app without its program file (an update that
-; was interrupted, a file taken by a virus scanner) can still be known by the registry, its folder's name or STIR's tables.
+; was interrupted, a file taken by a virus scanner) can still be known by the registry, its folder's name, STIR's tables
+; or its uninstaller, which is all that "uninstall.exe /S _?=folder" leaves.
 !macro StopInFolderOfAnotherProgram
   ReadRegStr $0 HKCU "${UNINSTALL_KEY}" "InstallLocation"
   ${GetFileName} "$INSTDIR" $1
+  !insertmacro ReadUninstallerProduct
   ${IfNot} ${FileExists} "$INSTDIR\${NAME}.exe"
   ${AndIfNot} ${FileExists} "$INSTDIR\_internal\stir_config"
   ${AndIf} $0 != $INSTDIR
   ${AndIf} $1 != "${NAME}"
+  ${AndIf} $2 != "${TITLE}"
     ${If} ${FileExists} "$INSTDIR\_internal"
     ${OrIf} ${FileExists} "$INSTDIR\etc"
     ${OrIf} ${FileExists} "$INSTDIR\uninstall.exe"

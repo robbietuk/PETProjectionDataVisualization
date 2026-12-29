@@ -12,7 +12,7 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 ### Fixed
 
 - Linux: after an installation as root with a strict umask (077), every user can start the viewer, not only root.
-  If an earlier installation left folders that only root can open, the installer names them and says how to open them.
+  If the folder it is installed in is closed to other users, the installer says so.
 - Windows: the installer no longer deletes `etc` and `_internal` of another program when `/D=` names that program's
   folder. It now stops there and changes nothing.
 - The line that marks the profile on the image no longer stays behind when the mouse moves to another row or column.

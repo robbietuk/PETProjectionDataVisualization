@@ -323,6 +323,12 @@ def check_folder_choice(app: Path, installer: Path, out_dir: Path) -> None:
         if install(folder) != 0 or _files(folder).keys() != before.keys() | {"notes.txt"}:
             raise SystemExit(f"the installer did not install in {folder}")
         update_without_program(folder, folder)
+        # in place, as in the README, the uninstaller cannot delete itself; the next installation must accept it
+        subprocess.run(f'"{folder / "uninstall.exe"}" /S _?={folder}', check=True, timeout=300)
+        if {p.name for p in folder.iterdir()} != {"notes.txt", "uninstall.exe"}:
+            raise SystemExit(f"the uninstaller left or removed too much in {folder}")
+        if install(folder) != 0 or _files(folder).keys() != before.keys() | {"notes.txt"}:
+            raise SystemExit(f"the installer did not install in {folder} again")
         run(folder / "uninstall.exe", "/S")
         make_installer.wait_until_gone(folder / "uninstall.exe")
         if [p.name for p in folder.iterdir()] != ["notes.txt"]:
