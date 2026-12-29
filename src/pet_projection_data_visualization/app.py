@@ -446,7 +446,8 @@ def launch(
     this start, to show in the window.
 
     Ctrl-C closes the window and raises ``KeyboardInterrupt``, in each ``launch`` that has not returned, unless the
-    caller has replaced Python's handler for it (as ``asyncio.run`` does). While the viewer or the caller's own code is busy, a second Ctrl-C interrupts that.
+    caller has replaced Python's handler for it (as ``asyncio.run`` does). While the viewer or the caller's own code is
+    busy, a second Ctrl-C interrupts that.
 
     Raises ``RuntimeError`` when called from a thread other than the main one, where Qt's windows can crash Python,
     when PySide6 was first imported in another thread, or when the program has a Qt application that cannot show
@@ -470,7 +471,7 @@ def launch(
     elif not app.inherits("QApplication"):  # Qt ends Python at the first widget
         raise RuntimeError(
             f"launch() cannot show a window, because this program has a {app.metaObject().className()}. Create a "
-            "PySide6.QtWidgets.QApplication in its place: it does the same and can show windows too."
+            "PySide6.QtWidgets.QApplication in its place. Unlike a QCoreApplication, it needs a display."
         )
     _check_widgets_are_freed()
     settings = open_settings()

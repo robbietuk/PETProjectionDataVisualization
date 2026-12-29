@@ -810,11 +810,20 @@ def test_ctrl_c_while_a_second_viewer_is_being_made_closes_it_too(monkeypatch, p
     assert two_viewers(lambda: None) == [("second", "interrupted"), ("first", "interrupted")]
 
 
-def test_a_viewer_opened_after_ctrl_c_stays_until_the_next_one(monkeypatch, pythons_ctrl_c, two_viewers):
+@pytest.mark.parametrize("ends_by", ["hand", "ctrl_c"])
+def test_a_viewer_opened_after_ctrl_c_stays_until_the_next_one(monkeypatch, pythons_ctrl_c, two_viewers, ends_by: str):
     """The program can open one while the first launch, whose window has closed, has not returned yet."""
     third: list[object] = []
-
+    errors: list[object] = []
+    monkeypatch.setattr(app_module.sys, "excepthook", lambda *error: errors.append(error))
     real_launch = app_module.launch
+
+    def end_third() -> None:
+        third.append(_shown_window().isVisible())
+        if ends_by == "hand":
+            _shown_window().close()
+        else:
+            signal.raise_signal(signal.SIGINT)
 
     def launch(*args, **kwargs):
         try:
@@ -822,8 +831,11 @@ def test_a_viewer_opened_after_ctrl_c_stays_until_the_next_one(monkeypatch, pyth
         except KeyboardInterrupt:
             if not third:
                 third.append(None)
-                QtCore.QTimer.singleShot(300, lambda: third.append(_shown_window().close()))
-                third.append(real_launch(small_demo()))
+                QtCore.QTimer.singleShot(300, end_third)
+                try:
+                    third.append(real_launch(small_demo()))
+                except KeyboardInterrupt:
+                    third.append("interrupted")
             raise
 
     monkeypatch.setattr(app_module, "launch", launch)
@@ -831,7 +843,7 @@ def test_a_viewer_opened_after_ctrl_c_stays_until_the_next_one(monkeypatch, pyth
         ("second", "interrupted"),
         ("first", "interrupted"),
     ]
-    assert third == [None, True, 0]
+    assert third == [None, True, 0 if ends_by == "hand" else "interrupted"] and not errors
 
 
 @pytest.mark.parametrize("handler", [signal.SIG_IGN, "own"])
