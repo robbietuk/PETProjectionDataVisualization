@@ -939,3 +939,26 @@ def test_launch_with_a_folder_says_that_it_is_one(opened_paths, tmp_path: Path):
     app_module.launch(str(tmp_path))
     ((shown, error),) = opened_paths
     assert shown == "" and error is not None and "is a folder" in error and "STIR" not in error
+
+
+def test_the_save_dialog_starts_where_the_viewer_can_save(app: QtWidgets.QApplication, tmp_path, monkeypatch):
+    """Without a data file: in the working folder, or at home if that is ``/`` (#461)."""
+    vm, window = app_module.build()
+    try:
+        home = tmp_path / "home"
+        home.mkdir()
+        monkeypatch.setenv("HOME", str(home))
+        monkeypatch.setenv("USERPROFILE", str(home))
+        monkeypatch.chdir(tmp_path)
+        assert vm.picture_start() == "slice.png"
+        monkeypatch.chdir(tmp_path.anchor)
+        assert vm.picture_start() == str(home / "slice.png")
+
+        def gone():
+            raise FileNotFoundError
+
+        monkeypatch.setattr(Path, "cwd", gone)
+        assert vm.picture_start() == "slice.png"
+    finally:
+        window.close()
+        window.deleteLater()

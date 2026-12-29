@@ -776,7 +776,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
             with self.pane.guides_hidden():  # before the dialog opens: playback goes on behind it
                 picture = ImageExporter(self.pane.plot).export(toBytes=True)
             chosen, _ = QtWidgets.QFileDialog.getSaveFileName(
-                self, "Save image", "slice.png", "PNG image (*.png);;All files (*)"
+                self, "Save image", self.vm.picture_start(), "PNG image (*.png);;All files (*)"
             )
             if not chosen:
                 return

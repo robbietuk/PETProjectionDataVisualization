@@ -52,6 +52,10 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
   and ends each of those calls with a `KeyboardInterrupt`. It closed only the first one, and none of the calls returned.
 - `launch()` in a program that has a `QCoreApplication` or `QGuiApplication` ended Python. It now raises a `RuntimeError`
   that says to create a `QApplication` instead.
+- The message that a slice or the global range could not be read goes away, from the banner and the status line, once
+  the same thing works again.
+- *Save image* starts in the folder of the data file, and after that in the folder where the last image was saved, not
+  always in the folder that the viewer was started from.
 
 ## [2026.12.0] - 2026-12-29
 

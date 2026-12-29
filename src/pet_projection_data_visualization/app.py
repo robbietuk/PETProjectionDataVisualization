@@ -66,6 +66,15 @@ def open_settings() -> QtCore.QSettings:
     )
 
 
+def working_folder() -> str:
+    """The folder the viewer was started from; "" if it has gone."""
+    try:
+        return str(Path.cwd())
+    # guardlint: ignore[exceptions/no-silent-fallback] it is only where the save dialog could start
+    except OSError:
+        return ""
+
+
 def write_file(path: str, data: bytes) -> None:
     """Write ``data`` to ``path``. Raises ``OSError`` with the reason. A file that is there is replaced only once
     everything is written, so that a full disk does not cost it, unless its folder takes no new files."""
@@ -120,6 +129,7 @@ def build(
         expand_home=expand_home,
         file_exists=os.path.exists,
         write_file=write_file,
+        working_folder=working_folder,
         updates=UpdatesViewModel(
             __version__,
             self_update,

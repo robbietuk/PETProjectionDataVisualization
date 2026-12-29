@@ -91,6 +91,5 @@ these were sections 8 and 8a. What the design has to respect:
 * Reduce over a *range* of TOF bins, and show the TOF axis in ps or mm.
 * Show the centre and the width of the TOF profile, perhaps with the kernel expected for the scanner.
 * Save the sweep through the TOF bins as an animation.
-* A TOF file with a single bin is shown as non-TOF ([#21](https://github.com/robbietuk/PETProjectionDataVisualization/issues/21)).
 * The viewer started inside STIR, as `examples/python/projdata_viewer` on a branch of a fork. Still to decide: remove
   that copy and point to this project from STIR, or keep both. STIR's old PyQt5 viewer is not affected.

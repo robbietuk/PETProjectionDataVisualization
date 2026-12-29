@@ -179,3 +179,67 @@ def test_a_save_that_works_ends_an_error_that_the_view_reported():
 def test_a_view_model_without_a_way_to_write_says_so():
     vm = ViewerViewModel(as_is)
     assert not vm.save_picture(SLICE, b"") and "no way to write" in (vm.error or "")
+
+
+# ---- where the save dialog starts (#461) -----------------------------------------------------------------------
+def _saver_in(*folders: Path, started_in: Path | None = None) -> ViewerViewModel:
+    """A view model that finds only ``folders`` and can load any path."""
+    there = {str(folder) for folder in folders}
+    return ViewerViewModel(
+        lambda obj: small_demo() if isinstance(obj, str) else as_is(obj),
+        expand_home=lambda path: path.replace("~", str(HOME)),
+        file_exists=lambda path: path in there,
+        write_file=lambda _path, _data: None,
+        working_folder=lambda: str(started_in or ""),
+    )
+
+
+# absolute on every system
+DATA, PICTURES, HOME = (Path(name).absolute() for name in ("data", "pictures", "home"))
+
+
+def _save_in(vm: ViewerViewModel, folder: Path) -> None:
+    assert vm.save_picture(vm.picture_file(str(folder / "view 3.png"), {"png"}), b"")
+
+
+def test_the_save_dialog_starts_at_the_data_and_then_where_the_last_image_went():
+    vm = _saver_in(DATA, PICTURES)
+    assert vm.load(str(DATA / "scan.npz"))
+    assert vm.picture_start() == str(DATA / "slice.png")
+    _save_in(vm, PICTURES)
+    assert vm.picture_start() == str(PICTURES / "slice.png")
+    assert vm.load(str(DATA / "other.npz"))
+    assert vm.picture_start() == str(PICTURES / "slice.png")
+
+
+def test_the_save_dialog_finds_the_folder_of_a_relative_path():
+    vm = _saver_in(DATA)
+    assert vm.load(str(Path("data") / "scan.npz"))
+    assert vm.picture_start() == str(DATA / "slice.png")
+
+
+def test_a_folder_that_has_gone_is_not_where_the_save_dialog_starts():
+    vm = _saver_in(DATA)
+    assert vm.load(str(DATA / "scan.npz"))
+    _save_in(vm, PICTURES)
+    assert vm.picture_start() == str(DATA / "slice.png")
+    vm = _saver_in()
+    assert vm.load(str(DATA / "scan.npz"))
+    assert vm.picture_start() == "slice.png"
+
+
+def test_a_save_that_fails_does_not_move_the_save_dialog():
+    vm = ViewerViewModel(lambda _obj: small_demo(), file_exists=lambda _path: True)  # cannot write
+    assert vm.load(str(DATA / "scan.npz"))
+    assert not vm.save_picture(vm.picture_file(str(PICTURES / "slice.png"), {"png"}), b"")
+    assert vm.picture_start() == str(DATA / "slice.png")
+
+
+@pytest.mark.parametrize(
+    ("started_in", "start"),
+    [(DATA, "slice.png"), (Path(DATA.anchor), str(HOME / "slice.png"))],  # "/": a macOS app opened from the Finder
+)
+def test_for_the_demo_the_save_dialog_starts_in_the_working_folder_or_at_home(started_in, start):
+    vm = _saver_in(DATA, HOME, started_in=started_in)
+    assert vm.load(str(DATA / "scan.npz")) and vm.load(small_demo())
+    assert vm.picture_start() == start
