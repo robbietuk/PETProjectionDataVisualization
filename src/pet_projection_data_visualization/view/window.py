@@ -380,7 +380,9 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.scanner_view_switch.toggled.connect(self._slot(lambda: self.vm.pane.set_show_scanner_view))
         card.body.addWidget(self.scanner_view_switch)
         self.tof_profile_switch = ui.Switch("TOF profile")
-        self.tof_profile_switch.setToolTip("Show the TOF profile of the LOR under the cursor (TOF data only)")
+        self.tof_profile_switch.setToolTip(
+            "Show the TOF profile of the LOR under the cursor (TOF data that is not collapsed)"
+        )
         self.tof_profile_switch.toggled.connect(self._slot(lambda: self.vm.pane.set_show_tof_profile))
         card.body.addWidget(self.tof_profile_switch)
         self.line_profile_switch = ui.Switch("Line profile")
@@ -878,7 +880,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         p("tof_available", lambda: self.collapse_tof_switch.setVisible(pane.tof_available))
         p("tof_available", lambda: self.dim_controls["tof"].keep_place(pane.tof_available))
         p("collapse_tof", lambda: self.collapse_tof_switch.show_checked(pane.collapse_tof))
-        p(("tof_available", "collapse_tof"), lambda: self.tof_profile_switch.setEnabled(pane.tof_shown))
+        p(("tof_available", "collapse_tof"), self._paint_tof_profile_switch)
         p("show_scanner_view", lambda: self.scanner_view_switch.show_checked(pane.show_scanner_view))
         p("show_tof_profile", lambda: self.tof_profile_switch.show_checked(pane.show_tof_profile))
         p("show_line_profile", lambda: self.line_profile_switch.show_checked(pane.show_line_profile))
@@ -920,6 +922,11 @@ class ViewerWindow(QtWidgets.QMainWindow):
     def _enable_controls(self) -> None:
         for widget in (self.toolbar, self.cmap_row, self.log_switch):  # the theme needs no data
             widget.setEnabled(self.vm.loaded)
+
+    def _paint_tof_profile_switch(self) -> None:
+        if not self.vm.pane.tof_shown and self.focusWidget() is self.tof_profile_switch:
+            self.pages.setFocus()  # Qt would hand it to the next switch, and Space would press that
+        self.tof_profile_switch.setEnabled(self.vm.pane.tof_shown)
 
     def _paint_rows(self) -> None:
         rows = {row.name: row for row in self.vm.pane.axis_rows}

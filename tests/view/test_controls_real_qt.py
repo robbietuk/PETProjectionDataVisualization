@@ -350,6 +350,20 @@ def test_the_collapse_key_does_what_the_switch_does_and_leaves_space_to_play(win
     assert not win.vm.pane.collapse_tof and not win.collapse_tof_switch.isChecked()
 
 
+@pytest.mark.parametrize("which", ["per TOF bin", "TOF profile", "TOF plot"])
+def test_collapsing_tof_takes_the_focus_off_what_it_hides(win: ViewerWindow, which):
+    win.rail.open("settings")
+    widget = {
+        "per TOF bin": win.pane.overlay_switch,
+        "TOF profile": win.tof_profile_switch,
+        "TOF plot": win.pane.tof_plot,
+    }[which]
+    widget.setFocus()
+    assert win.focusWidget() is widget
+    QTest.keyClick(widget, Key.Key_T)
+    assert win.vm.pane.collapse_tof and win.focusWidget() is win.pages  # where Space plays
+
+
 @pytest.mark.parametrize("width", [1320, 960])
 def test_the_collapse_switch_stays_under_the_mouse(win: ViewerWindow, width):
     win.resize(width, 840)

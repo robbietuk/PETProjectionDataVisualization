@@ -29,7 +29,7 @@ import numpy.typing as npt
 
 from ..model import ProjDataInfo, ProjDataset, Selection, SliceImage, SliceMode, SliceStats, TofMode, finite_range
 from . import formatting
-from .display_image import DisplayImage, same_place
+from .display_image import DisplayImage, display_values, same_place
 from .error_log import log_error
 from .levels import LARGEST_VALUE, GlobalRangeReader, LevelLock, has_range, min_span
 from .observable import ObservableObject, Observed
@@ -287,21 +287,30 @@ class ProjectionPaneViewModel(ObservableObject):
     @_command
     def show_dataset(self, dataset: ProjDataset) -> bool:
         """Show ``dataset`` from its initial selection. Raises if its first slice cannot be read, and then
-        nothing changes on screen. Returns True if colour levels locked on the previous data set were unlocked.
+        nothing changes on screen. If only the sum for ``collapse_tof`` cannot be read, one TOF bin is shown
+        instead. Returns True if colour levels locked on the previous data set were unlocked.
 
         The previous data set keeps only what is on screen from here on, so that its cache is not in memory
         together with the segments read from ``dataset``."""
         if self._dataset is not None:
             self._dataset.drop_unused()
         selection = Selection.initial(dataset.info)
+        no_sum: Exception | None = None
         if self.collapse_tof and dataset.info.is_tof:
-            selection = selection.with_tof_mode(TofMode.SUM)
-        rendered = self._render(dataset, selection, None)  # first slice must be readable
+            try:
+                rendered = self._render(dataset, selection.with_tof_mode(TofMode.SUM), None)
+                selection = selection.with_tof_mode(TofMode.SUM)
+            except Exception as exc:  # noqa: BLE001 - one bad TOF bin is enough: the others can still be looked at
+                no_sum = exc
+                rendered = self._render(dataset, selection, None)
+        else:
+            rendered = self._render(dataset, selection, None)  # first slice must be readable
         # A new data set starts adaptive: limits locked on another data set (other units, other scale)
         # would show it saturated or black without saying why.
         was_locked = self._lock is not None
         self._lock = None
         self._tof_mode_before = TofMode.BIN
+        self.collapse_tof = self.collapse_tof and no_sum is None
         self.level_mode = LevelMode.ADAPTIVE
         self._set_play_axis(None)
         self._last_play_axis = None
@@ -324,6 +333,8 @@ class ProjectionPaneViewModel(ObservableObject):
         self._commit(dataset, selection, rendered)
         if self.scanner_scene is None:  # the same data set again: for _commit nothing has changed
             self._update_scanner_scene()
+        if no_sum is not None:
+            self._report_error(f"TOF is not collapsed: the sum over the TOF bins could not be read: {no_sum}", no_sum)
         return was_locked
 
     @_command
@@ -849,16 +860,11 @@ class ProjectionPaneViewModel(ObservableObject):
         if (dim := self.play_axis or target) is not None:
             self.play_noun = DIM_NOUNS[dim]
 
-    def _display_values(self, data: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:
-        if self.log_display:
-            return np.log1p(np.clip(data, 0, None)).astype(np.float32)
-        return np.ascontiguousarray(data, dtype=np.float32)
-
     def _render(self, dataset: ProjDataset, sel: Selection, lock: LevelLock | None) -> _Rendered:
         """Everything needed to show ``sel``, computed without touching any observable state (may raise).
         Locked levels depend only on ``lock`` and the display scale, never on the slice."""
         image = dataset.slice(sel)
-        disp = self._display_values(image.data)
+        disp = display_values(image.data, self.log_display)
         lo, hi = lock.shown(self.log_display) if lock is not None else (finite_range(disp) or (0.0, 1.0))
         if hi <= lo:
             hi = lo + min_span(lo)

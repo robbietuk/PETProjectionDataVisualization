@@ -5,9 +5,9 @@ import numpy as np
 import pytest
 
 from fakes import CountingSource, non_tof_source, small_demo
-from helpers import lock_global_range, need
+from helpers import as_is, lock_global_range, need
 from pet_projection_data_visualization.model import ProjDataset
-from pet_projection_data_visualization.viewmodel import ImageType, ProjectionPaneViewModel, TofDisplay
+from pet_projection_data_visualization.viewmodel import ImageType, ProjectionPaneViewModel, TofDisplay, ViewerViewModel
 
 
 class SumFails:
@@ -145,3 +145,30 @@ def test_a_sum_that_cannot_be_read_changes_nothing():
     assert not pane.collapse_tof and pane.image is image and pane.tof_mode is TofDisplay.BIN
     assert "tof" in _row_names(pane) and pane.can_play and pane.play_noun == "TOF bin"
     assert "collapse_tof" in announced  # the switch goes back
+
+
+def test_a_file_whose_sum_cannot_be_read_still_opens_on_one_bin():
+    vm = ViewerViewModel(as_is)
+    vm.pane.set_collapse_tof(True)  # from an earlier session: before data is loaded there is no switch to undo it
+    assert vm.load(SumFails(bad_bin=0))
+    pane = vm.pane
+    assert vm.loaded and pane.tof_mode is TofDisplay.BIN and not pane.collapse_tof and "tof" in _row_names(pane)
+    assert "TOF is not collapsed" in need(vm.error) and "unreadable" in need(vm.error)
+
+
+def test_a_file_with_nothing_to_show_leaves_the_choice_and_the_picture():
+    pane, _ = _pane()
+    pane.set_collapse_tof(True)
+    image = pane.image
+    with pytest.raises(OSError, match="unreadable"):
+        pane.show_dataset(ProjDataset(SumFails(bad_bin=need(pane._selection).tof)))  # the bin shown first
+    assert pane.collapse_tof and pane.image is image
+
+
+def test_the_settings_summary_says_why_the_tof_profile_is_hidden():
+    vm = ViewerViewModel(as_is)
+    vm.load(small_demo())
+    vm.pane.set_collapse_tof(True)
+    assert "TOF profile: hidden, TOF is collapsed" in vm.settings_summary
+    vm.load(non_tof_source())
+    assert "TOF profile: shown" in vm.settings_summary
