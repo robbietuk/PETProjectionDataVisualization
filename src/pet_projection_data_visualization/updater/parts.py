@@ -187,7 +187,6 @@ def assemble(
     missing: Iterable[AppFile],
     old: Path,
     new: Path,
-    program: str,
     unpack: Callable[[AppFile, Path], None],
     stopped: Callable[[], bool] = lambda: False,
 ) -> None:
@@ -213,7 +212,7 @@ def assemble(
                     raise OSError(f"{file.path} has changed")
         if stopped():
             raise Stopped
-        remove(new, program)
+        remove(new)
         _rename(building, new)
     except BaseException:
         shutil.rmtree(building, ignore_errors=True)
@@ -230,8 +229,10 @@ def _rename(folder: Path, name: Path) -> None:
     folder.rename(name)
 
 
-def remove(folder: Path, program: str) -> None:
-    """Delete a folder that ``assemble`` made, its ``program`` first: the installers refuse it from then on."""
+def remove(folder: Path) -> None:
+    """Delete a folder that ``assemble`` made. It loses its name first, so that nobody finds a part of it there. What
+    cannot be deleted now is left for a later start (``update_install.remove_old_downloads``)."""
     if folder.exists():
-        (folder / program).unlink(missing_ok=True)
-        shutil.rmtree(folder)
+        nameless = folder.with_name(f"{folder.name}-{secrets.token_hex(4)}")
+        folder.rename(nameless)
+        shutil.rmtree(nameless, ignore_errors=True)

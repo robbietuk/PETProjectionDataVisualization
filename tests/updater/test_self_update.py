@@ -331,6 +331,36 @@ def test_a_small_update_can_be_cancelled_while_it_is_put_together(
     assert not answers and not list((tmp_path / "opt").glob(".*"))
 
 
+@pytest.mark.parametrize("cancel", [True, False])
+def test_a_lost_connection_leads_to_the_whole_installer_or_a_cancel(
+    cancel: bool, site: Site, installed: SelfUpdate, monkeypatch: pytest.MonkeyPatch
+):
+    _look(installed)
+    address = installed._address
+    asked_again: list[bool] = []
+
+    def refused(version: str, name: str) -> str:
+        return "http://127.0.0.1:9/x" if name == PACK else address(version, name)
+
+    def out_of_reach(version: str, found: Callable[..., None], failed: Callable[[str], None]) -> None:
+        asked_again.append(True)
+        QtCore.QTimer.singleShot(200, installed, lambda: failed("no answer"))
+
+    monkeypatch.setattr(installed, "_address", refused)
+    monkeypatch.setattr(installed, "_describe", out_of_reach)
+    answers: list[str | None] = []
+    installed.download("2027.1.0", lambda *_: None, answers.append)
+    _until(lambda: asked_again)
+    _process_events(0.1)  # Qt deletes the failed reply
+    if cancel:
+        installed.cancel_download()
+        _process_events(0.4)
+        assert not answers
+    else:
+        _until(lambda: answers)
+        assert answers == [None] and NAME in site.asked
+
+
 def test_an_unexpected_error_is_answered_too(site: Site, installed: SelfUpdate, monkeypatch: pytest.MonkeyPatch):
     def no_memory(*_: object) -> None:
         raise MemoryError
@@ -412,9 +442,11 @@ def test_downloads_that_are_no_longer_needed_are_deleted(tmp_path: Path):
     staging.mkdir(parents=True)
     update_install.remove_old_downloads(tmp_path, "2026.12.0", app)
     assert staging.exists()  # another viewer may be about to install it
+    (own := staging.with_name(f"{staging.name}s of mine")).mkdir()
+    os.utime(own, (0, 0))
     os.utime(staging, (0, 0))
     update_install.remove_old_downloads(tmp_path, "2026.12.0", app)
-    assert not staging.exists()
+    assert not staging.exists() and own.exists()
     left = {p.name for p in tmp_path.iterdir() if p.is_file()}
     assert left == {name("2027.1.0"), f"{name('2027.1.0')}.1.part", "update.log"}
     update_install.remove_old_downloads(tmp_path / "none", "2026.12.0", app)

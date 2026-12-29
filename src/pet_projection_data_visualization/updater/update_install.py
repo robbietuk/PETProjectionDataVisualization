@@ -83,10 +83,10 @@ def remove_old_downloads(folder: Path, version: str, program: Path) -> None:
     """Delete the installer of ``version``, which runs now, and what nobody has used for long. What was downloaded and
     not installed yet stays for a while: it need not be downloaded again."""
     staging = staging_folder(program)
-    for left in staging.parent.glob(f"{staging.name}*"):  # also one that was not completed
-        with contextlib.suppress(OSError):  # held by a virus scanner
+    for left in (staging, *staging.parent.glob(f"{staging.name}-*")):  # with a dash: not completed
+        with contextlib.suppress(OSError):  # not there, or held by a virus scanner
             if time.time() - left.stat().st_mtime > _PART_DAYS * 24 * 60 * 60:  # else another viewer may install it
-                parts.remove(left, program.name)
+                parts.remove(left)
     for path in folder.glob(f"{_NAME}-*"):
         with contextlib.suppress(OSError):  # deleted by another viewer just now, or an installer that still runs
             days = (time.time() - path.stat().st_mtime) / (24 * 60 * 60)

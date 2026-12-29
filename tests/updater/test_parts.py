@@ -75,7 +75,7 @@ def test_the_new_version_is_made_of_the_old_one_and_what_was_fetched(make_releas
     assert fetched.stat().st_size < 2000 < pack.stat().st_size  # without Qt
     staging = tmp_path / "staging"
     (staging / "left").mkdir(parents=True)
-    parts.assemble(wanted, missing, old, staging, PROGRAM, lambda f, to: parts.extract(f, fetched, spans, to))
+    parts.assemble(wanted, missing, old, staging, lambda f, to: parts.extract(f, fetched, spans, to))
     assert parts.changed(wanted, staging) == []
     made = {p.relative_to(staging).as_posix() for p in staging.rglob("*") if not p.is_dir()}
     assert made == {f.path for f in wanted.files}
@@ -108,7 +108,7 @@ def test_what_goes_wrong_leaves_nothing_behind(make_release, tmp_path: Path):
         def unpack(file: AppFile, to: Path) -> None:
             parts.extract(file, pack, everything, to)
 
-        parts.assemble(wanted, missing, app, staging, PROGRAM, unpack, lambda: stopped)
+        parts.assemble(wanted, missing, app, staging, unpack, lambda: stopped)
 
     with pytest.raises(parts.Stopped):
         assemble([], stopped=True)
@@ -136,9 +136,9 @@ def test_another_viewer_at_the_same_update_does_no_harm(make_release, tmp_path: 
         unpacked.append(file.path)
         if len(unpacked) == 3:  # now the other one begins, and is cancelled after its first file
             with pytest.raises(parts.Stopped):
-                parts.assemble(wanted, wanted.files, app, staging, PROGRAM, unpack, lambda: len(unpacked) > 3)
+                parts.assemble(wanted, wanted.files, app, staging, unpack, lambda: len(unpacked) > 3)
 
-    parts.assemble(wanted, wanted.files, app, staging, PROGRAM, unpack)
+    parts.assemble(wanted, wanted.files, app, staging, unpack)
     assert parts.changed(wanted, staging) == []
     assert not list(tmp_path.glob("staging-*"))
 

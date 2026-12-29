@@ -232,7 +232,7 @@ class SelfUpdate(QtCore.QObject):
                 if self._download is not None:
                     self._download.drop()
                 # ask again: the files of the release may have been replaced since
-                self._describe(version, whole_installer, failed)
+                self._describe(version, whole_installer, lambda _: whole_installer(release))
 
             self._download_changes(release, release.changes, progress, ready, all_of_it)
 
@@ -316,7 +316,6 @@ class SelfUpdate(QtCore.QObject):
                     changes.missing,
                     program.parent,
                     update_install.staging_folder(program),
-                    program.name,
                     lambda file, target: parts.extract(file, download.path, changes.spans, target),
                     stop.is_set,
                 )
@@ -343,7 +342,7 @@ class SelfUpdate(QtCore.QObject):
             staging = update_install.staging_folder(program)
             warn = "Could not delete a cancelled update: %s"
             self._in_background(
-                lambda: parts.remove(staging, program.name), lambda _: None, lambda reason: _log.warning(warn, reason)
+                lambda: parts.remove(staging), lambda _: None, lambda reason: _log.warning(warn, reason)
             )
 
     def _drop_reply(self) -> None:
@@ -485,7 +484,12 @@ class SelfUpdate(QtCore.QObject):
                 self._reply = None  # Qt deletes it now
                 done()
 
-        self._reply = self._send(self._address(version, name), finished, failed, arrived=arrived, span=span)
+        def gave_up(reason: str) -> None:
+            if self._download is download:
+                self._reply = None
+            failed(reason)
+
+        self._reply = self._send(self._address(version, name), finished, gave_up, arrived=arrived, span=span)
 
     def _send(
         self,

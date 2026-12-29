@@ -124,7 +124,8 @@ Var Done
 
 ; What the viewer has put together and nobody installed: .update, or .update-... if it was not completed.
 !macro RemoveUpdates
-  FindFirst $0 $1 "$INSTDIR\.update*"
+  RMDir /r "$INSTDIR\.update"
+  FindFirst $0 $1 "$INSTDIR\.update-*"
   ${DoWhile} $1 != ""
     RMDir /r "$INSTDIR\$1"
     FindNext $0 $1
