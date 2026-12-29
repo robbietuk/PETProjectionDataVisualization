@@ -28,7 +28,11 @@ only-in = ["src/pet_projection_data_visualization/view/**"]
 only-in = ["src/pet_projection_data_visualization/view/**"]
 [rules."python/no-qt-outside-view"]
 only-in = ["src/**"]
-allow-in = ["src/pet_projection_data_visualization/view/**", "src/pet_projection_data_visualization/app.py"]
+allow-in = [
+    "src/pet_projection_data_visualization/view/**",
+    "src/pet_projection_data_visualization/app.py",
+    "src/pet_projection_data_visualization/updater/self_update.py",  # Qt's network classes
+]
 [rules."python/stir-only-in-gateway"]
 only-in = ["src/**"]
 allow-in = ["src/pet_projection_data_visualization/stir_interface/swig_gateway.py"]

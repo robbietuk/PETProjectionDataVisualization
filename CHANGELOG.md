@@ -9,6 +9,18 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 
 ## [Unreleased]
 
+### Added
+
+- **Updates from inside the app.** When a newer version is out, the installed app shows a download icon in the top bar.
+  It downloads the new version in the background and asks before it installs it. It asks GitHub at every start; *Settings*
+  can switch that off.
+
+### Changed
+
+- The installed app stays with STIR 6.5 until a later version of the viewer says otherwise. Until now each release took
+  the newest STIR.
+- **Windows installer.** An installation that is interrupted, or that finds a full disk, leaves the old version as it was.
+
 ### Fixed
 
 - Linux: after an installation as root with a strict umask (077), every user can start the viewer, not only root.

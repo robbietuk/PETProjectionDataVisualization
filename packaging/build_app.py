@@ -31,13 +31,12 @@ import platform
 import shutil
 import subprocess
 import sys
-import tempfile
-import time
 from collections.abc import Iterator
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 import make_installer
+import update_test
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -233,112 +232,6 @@ def check_installed(app: Path, sample: str | None, out_dir: Path, *, x11: bool, 
             self_test(app, ["--demo"], "x11", out_dir, platform="xcb")
 
 
-def _files(folder: Path) -> dict[str, tuple[int, int]]:
-    """Size and time of every file in ``folder``."""
-    stats = {str(p.relative_to(folder)): p.stat() for p in folder.rglob("*") if p.is_file()}
-    return {name: (s.st_size, s.st_mtime_ns) for name, s in stats.items()}
-
-
-def _wait_until_in_use(library: Path, viewer: subprocess.Popen[bytes], seconds: float = 120) -> None:
-    """Wait until ``viewer`` has loaded ``library``, which Windows then does not let anyone write to."""
-    end = time.monotonic() + seconds
-    while viewer.poll() is None and time.monotonic() < end:
-        try:
-            library.open("r+b").close()
-        except PermissionError:  # guardlint: ignore[exceptions/no-silent-fallback] the refusal is what this waits for
-            return
-        time.sleep(0.5)
-    raise SystemExit(f"the viewer did not load {library} (exit status {viewer.poll()})")
-
-
-def check_refused_while_open(app: Path, installer: Path) -> None:
-    """Windows: with the viewer open, neither an update nor an uninstall may change anything, and both must fail.
-    Once it is closed, the same update must work."""
-    env = without_build_environment(dict(os.environ))
-    env["QT_QPA_PLATFORM"] = "offscreen"
-    before = _files(app)
-    entry = rf"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\{make_installer.APP_ID}"
-    # _?= makes the uninstaller run in place, so that its exit status arrives here. It must be last and unquoted.
-    commands = {"update": f'"{installer}" /S', "uninstall": f'"{app / "uninstall.exe"}" /S _?={app}'}
-    viewer = subprocess.Popen([executable(app), "--demo"], env=env)
-    try:
-        _wait_until_in_use(app / "_internal" / "Qt6Core.dll", viewer)
-        for name, command in commands.items():
-            print(f"== {name} while the viewer is open\n+ {command}", flush=True)
-            status = subprocess.run(command, check=False, timeout=300).returncode
-            after = _files(app)
-            changed = sorted(f for f in before.keys() | after.keys() if before.get(f) != after.get(f))
-            if changed:
-                raise SystemExit(f"{name} while the viewer is open changed {len(changed)} files, such as {changed[0]}")
-            if status != 2:
-                raise SystemExit(f"{name} while the viewer is open ended with exit status {status}, not 2")
-            subprocess.run(["reg", "query", entry], check=True, stdout=subprocess.DEVNULL)  # still in Settings > Apps
-            if viewer.poll() is not None:
-                raise SystemExit(f"the viewer ended during the {name}, so this tested nothing")
-    finally:
-        viewer.kill()
-        viewer.wait()
-    print("== with the viewer open, the update and the uninstall changed nothing", flush=True)
-    subprocess.run(commands["update"], check=True, timeout=300)
-    if _files(app).keys() != before.keys():
-        raise SystemExit("the update after closing the viewer did not install the same files")
-
-
-def check_folder_choice(app: Path, installer: Path, out_dir: Path) -> None:
-    """Windows: setup.exe /D=folder must refuse a folder that holds another program, and must work in any other folder
-    and over an installation without its program file. It ends with ``app`` installed again."""
-    before = _files(app)
-    installed_names = {p.name for p in app.iterdir()}
-    if installed_names != {f"{NAME}.exe", "_internal", "uninstall.exe"}:  # installer.nsi removes only these
-        raise SystemExit(f"the installer wrote {sorted(installed_names)}, which installer.nsi does not remove")
-
-    def install(folder: Path | None = None) -> int:
-        command = f'"{installer}" /S' + (f" /D={folder}" if folder else "")  # /D must be last and unquoted
-        print(f"+ {command}", flush=True)
-        return subprocess.run(command, check=False, timeout=300).returncode
-
-    def update_without_program(folder: Path, option: Path | None) -> None:
-        (folder / f"{NAME}.exe").unlink()
-        stale = folder / "_internal" / "stale.txt"
-        stale.touch()
-        status = install(option)
-        if status != 0 or stale.exists() or not (folder / f"{NAME}.exe").exists():
-            raise SystemExit(f"an installation without its program file was not updated (exit status {status})")
-
-    with tempfile.TemporaryDirectory(dir=out_dir.resolve()) as tmp:
-        for name in ("etc", "_internal", "uninstall.exe"):
-            other = Path(tmp) / f"with {name}"
-            file = other / name if name.endswith(".exe") else other / name / "keep.txt"
-            file.parent.mkdir(parents=True)
-            file.write_text("another program", encoding="utf-8")
-            files = _files(other)
-            status = install(other)
-            if _files(other) != files:
-                raise SystemExit(f"the installer changed a folder that holds another program's {name}")
-            if status != 2:
-                raise SystemExit(f"installing over another program's {name} ended with exit status {status}, not 2")
-        folder = Path(tmp) / "my apps"
-        folder.mkdir()
-        (folder / "notes.txt").touch()
-        if install(folder) != 0 or _files(folder).keys() != before.keys() | {"notes.txt"}:
-            raise SystemExit(f"the installer did not install in {folder}")
-        update_without_program(folder, folder)
-        # in place, as in the README, the uninstaller cannot delete itself; the next installation must accept it
-        subprocess.run(f'"{folder / "uninstall.exe"}" /S _?={folder}', check=True, timeout=300)
-        if {p.name for p in folder.iterdir()} != {"notes.txt", "uninstall.exe"}:
-            raise SystemExit(f"the uninstaller left or removed too much in {folder}")
-        if install(folder) != 0 or _files(folder).keys() != before.keys() | {"notes.txt"}:
-            raise SystemExit(f"the installer did not install in {folder} again")
-        run(folder / "uninstall.exe", "/S")
-        make_installer.wait_until_gone(folder / "uninstall.exe")
-        if [p.name for p in folder.iterdir()] != ["notes.txt"]:
-            raise SystemExit(f"the uninstaller left or removed too much in {folder}")
-    update_without_program(app, None)  # that uninstaller has also removed the registry entry
-    if _files(app).keys() != before.keys():
-        raise SystemExit("the update did not install the same files")
-    print("== the installer refused other programs' folders and worked in the others", flush=True)
-
-
 def archive(bundle: Path, dist: Path) -> Path:
     system = {"darwin": "macos", "win32": "windows"}.get(sys.platform, "linux")
     stem = dist / f"{NAME}-{system}-{platform.machine().lower()}"
@@ -429,9 +322,12 @@ def main() -> None:
         out = make_installer.build(bundle, app_version(), args.dist)
         with make_installer.installed(out) as app:
             check_installed(app, args.sample, out_dir, x11=args.x11, hide_environment=args.hide_environment)
+            viewer = update_test.Viewer(app, executable(app), without_build_environment(dict(os.environ)))
             if sys.platform == "win32":
-                check_refused_while_open(app, out)
-                check_folder_choice(app, out, out_dir)
+                update_test.check_refused_while_open(viewer, out)
+                update_test.check_interrupted(viewer, out)
+                update_test.check_folder_choice(viewer, out, out_dir)
+            update_test.check_update(viewer, out)
         print(f"== installer {out} ({out.stat().st_size / 1e6:.0f} MB)", flush=True)
 
 
