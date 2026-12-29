@@ -73,6 +73,10 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
   the viewgram is drawn small, neighbouring bins are averaged instead of left out, so such a line is always there but
   paler than in the image itself.
 - 3D scanner view: the "y" of the small axes in the corner is no longer cut off at the bottom.
+- Linux: after an installation as root with a strict umask (077), every user can start the viewer, not only root.
+  If the folder it is installed in is closed to other users, the installer says so.
+- Windows: the installer no longer deletes `etc` and `_internal` of another program when `/D=` names that program's
+  folder. It now stops there and changes nothing.
 
 ## [2026.12.0] - 2026-12-29
 
