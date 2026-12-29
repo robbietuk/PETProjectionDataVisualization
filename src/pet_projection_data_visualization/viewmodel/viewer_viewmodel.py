@@ -349,6 +349,7 @@ class ViewerViewModel(ObservableObject):
             self.start_hint = last_session.not_there(last.name)
             return False
         opened = self.load(last.path) if last.path else self.load_demo()
+        restored = opened and self.pane.restore_position(last.position)
         if said is not None:
             self.error = f"{said} {self.error}" if self.error else said
         if not opened:
@@ -357,7 +358,7 @@ class ViewerViewModel(ObservableObject):
                 self.stir_setup_file = None
             return False
         self.can_reopen = False
-        if self.pane.restore_position(last.position):
+        if restored:
             self.status += "  (where you left off)"
         self.reopened_camera = last.camera
         return True
@@ -511,7 +512,8 @@ class ViewerViewModel(ObservableObject):
             self._report_error(todo)
             return False
         last = self._last_session
-        if self.can_reopen and last is not None and setup.file == last.path:  # the user asked to reopen it
+        # the user asked to reopen it on the start page, which also says what goes wrong
+        if not self.loaded and self.can_reopen and last is not None and setup.file == last.path:
             return self.reopen_last_session()
         return self.load(setup.file)
 

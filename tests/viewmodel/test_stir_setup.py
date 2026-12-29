@@ -3,6 +3,7 @@
 
 import sys
 from collections.abc import Callable
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -285,7 +286,8 @@ def test_saved_setup_applies_the_path_and_opens_the_file_again():
     assert svc.applied == [("/good", "a.hs")] and vm.loaded and vm.error is None and vm.stir_setup_file is None
 
 
-def test_the_last_data_opens_where_the_user_left_off_once_stir_is_set_up():
+@pytest.mark.parametrize("asked", ["a.hs", "other.hs"])
+def test_the_last_data_opens_where_the_user_left_off_once_stir_is_set_up(asked: str):
     svc = FakeService()
     stir_found = [True]
     svc.on_apply = lambda: stir_found.append(True)
@@ -302,12 +304,13 @@ def test_the_last_data_opens_where_the_user_left_off_once_stir_is_set_up():
     stir_found.clear()
     vm = ViewerViewModel(factory, stir_setup=svc, file_exists=lambda _path: True)
     assert vm.find_last_session(stored, interrupted=False) and not vm.reopen_last_session(by_itself=True)
-    assert not vm.reopen_last_session()  # the user asks for it
+    assert not (vm.reopen_last_session() if asked == "a.hs" else vm.load(asked))
     setup = need(vm.open_stir_setup())
     setup.set_path("/good")
     run(setup.save, setup)
     assert vm.finish_stir_setup()
-    assert vm.pane.dimension("tof").value == 0 and not vm.can_reopen
+    assert Path(vm.source_path).name == asked
+    assert (vm.pane.dimension("tof").value == 0) is (asked == "a.hs")
 
 
 def test_the_stir_status_is_read_again_after_the_setup():

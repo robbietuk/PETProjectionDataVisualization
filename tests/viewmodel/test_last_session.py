@@ -143,9 +143,10 @@ def test_a_position_that_cannot_be_read_leaves_the_start_position():
         return first_read(segment, tof_bin)
 
     source.get_segment = only_the_first
-    assert vm.find_last_session(stored, interrupted=False) and vm.reopen_last_session()
+    vm.report_start_problem("STIR did not start.")
+    assert vm.find_last_session(stored, interrupted=False) and vm.reopen_last_session(by_itself=True)
     pane = vm.pane
-    assert "disk went away" in need(vm.error)
+    assert need(vm.error).startswith("STIR did not start.") and "disk went away" in need(vm.error)
     assert (pane.slice_mode, pane.level_mode, pane.frozen_at) == (ImageType.SINOGRAM, LevelMode.ADAPTIVE, None)
     assert json.loads(vm.session_text_to_save(""))["position"]["levels"] is None
 
