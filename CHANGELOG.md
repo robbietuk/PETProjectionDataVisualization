@@ -14,6 +14,20 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 - **Collapse TOF.** A switch under the image type tabs (key `T`) shows TOF data as if it were non-TOF: the sum over all
   TOF bins, without the TOF row, the TOF profile and the curves per TOF bin. Switching it off goes back to the TOF bin
   or reduction shown before. The choice is remembered for the next file and session (#493).
+- **Updates from inside the app.** When a newer version is out, the installed app shows a download icon in the top bar.
+  It downloads the new version in the background and asks before it installs it. It asks GitHub at every start; *Settings*
+  can switch that off.
+
+### Changed
+
+- The installed app stays with STIR 6.5 until a later version of the viewer says otherwise. Until now each release took
+  the newest STIR.
+- **Windows installer.** An installation that is interrupted, or that finds a full disk, leaves the old version as it was.
+
+### Fixed
+
+- The line that marks the profile on the image no longer stays behind when the mouse moves to another row or column.
+  The free line and the mark of a frozen LOR could leave traces in the same way.
 
 ## [2026.12.0] - 2026-12-29
 
