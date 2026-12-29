@@ -33,6 +33,7 @@ from ..viewmodel.scanner_picture import (
 )
 from ._compat import override
 from .keys import keys_text
+from .label_text import hint
 from .theme import FONT_SIZE_SMALL, Palette
 
 ACCESSIBLE_NAME = "3D view of the scanner and the current slice"
@@ -132,7 +133,7 @@ class ScannerView(QtWidgets.QWidget):
         self.setAccessibleName(ACCESSIBLE_NAME)
         # it fills its area itself (paintEvent), so Qt need not have the widgets under it paint there first
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_OpaquePaintEvent)
-        self.setToolTip(TIP)
+        self.setToolTip(hint(TIP))
 
     # ------------------------------------------------------------------ what to draw
     def set_palette(self, palette: Palette) -> None:

@@ -173,8 +173,8 @@ def test_a_level_box_follows_again_after_enter(win: ViewerWindow):
     _start_typing(high, "250")
     _enter(win, high)
     pane.set_level_mode(LevelMode.ADAPTIVE)
-    assert high.hasFocus() and float(high.text()) == pytest.approx(need(pane.levels)[1], rel=1e-5)
-    QTest.keyClicks(high, "50")  # Enter selected the text
+    assert float(high.text()) == pytest.approx(need(pane.levels)[1], rel=1e-5)
+    _start_typing(high, "50")
     _enter(win, high)
     assert need(pane.levels)[1] == 50
 
@@ -389,3 +389,132 @@ def test_space_plays_in_a_window_that_is_shown_again(win: ViewerWindow, app: QtW
     app.processEvents()
     QTest.keyClick(need(win.focusWidget()), Key.Key_Space)
     assert win.vm.pane.playing
+
+
+def test_a_level_that_is_not_a_number_is_put_back_with_a_message(win: ViewerWindow):
+    pane, high = win.vm.pane, win.level_edits["high"]
+    shown = high.text()
+    _start_typing(high, "12abc")
+    _enter(win, high)
+    assert high.text() == shown and pane.level_mode is LevelMode.ADAPTIVE
+    assert win.statusBar().currentMessage().startswith('Ignored Max level "12abc": type a number')
+    pane.release_freeze()  # another message
+    status = win.statusBar().currentMessage()
+    win.pages.setFocus()  # leaving the box again says nothing
+    assert win.statusBar().currentMessage() == status
+
+
+@pytest.mark.parametrize("typed", ["1", "99", "-", ""])
+def test_esc_gives_up_a_typed_axis_number_and_nothing_else(win: ViewerWindow, asked: list[tuple[str, int]], typed):
+    pane, box = win.vm.pane, win.dim_controls["segment"]._spin
+    pane.set_value("segment", 0)
+    asked.clear()
+    pane.toggle_freeze()
+    _start_typing(box, typed)
+    if not typed:
+        QTest.keyClick(box, Key.Key_Delete)
+    assert box.text() == typed
+    QTest.keyClick(box, Key.Key_Escape)
+    assert box.text() == "0" and box.lineEdit().selectedText() == "0" and pane.frozen_at is not None
+    win.pages.setFocus()
+    win._run_waiting_steps()
+    assert asked == [] and _selected(win, "segment") == 0
+    QTest.keyClick(win.pages, Key.Key_Escape)  # nothing is being typed
+    assert pane.frozen_at is None
+
+
+def test_esc_gives_up_a_typed_level_and_nothing_else(win: ViewerWindow):
+    pane, high = win.vm.pane, win.level_edits["high"]
+    pane.toggle_freeze()
+    shown = high.text()
+    _start_typing(high, "6e6")
+    QTest.keyClick(high, Key.Key_Escape)
+    assert high.text() == high.selectedText() == shown and pane.frozen_at is not None
+    win.pages.setFocus()
+    assert high.text() == shown and pane.level_mode is LevelMode.ADAPTIVE
+    high.setFocus()
+    QTest.keyClick(high, Key.Key_Escape)  # in the box, but nothing is being typed
+    assert pane.frozen_at is None
+
+
+def test_esc_shows_the_slice_of_now_in_a_box_whose_axis_played_on(win: ViewerWindow):
+    pane, box = win.vm.pane, win.dim_controls["axial"]._spin
+    _play(win, "axial")
+    _start_typing(box, "7")
+    pane.tick()
+    QTest.keyClick(box, Key.Key_Escape)
+    assert box.text() == str(_selected(win, "axial"))
+    pane.tick()
+    assert box.text() == str(_selected(win, "axial"))  # the box follows again
+
+
+def test_esc_gives_up_a_typed_speed_before_it_closes_the_flyout(win: ViewerWindow):
+    win.rail.open("settings")
+    fps = win.vm.pane.fps
+    _start_typing(win.fps_spin, "12")
+    QTest.keyClick(win.fps_spin, Key.Key_Escape)
+    assert win.rail.open_flyout == "settings" and win.fps_spin.text() == f"{fps} fps"
+    QTest.keyClick(win.fps_spin, Key.Key_Escape)
+    assert win.rail.open_flyout is None and win.vm.pane.fps == fps
+
+
+@pytest.mark.parametrize("box", ["level", "axial", "tof"])
+def test_enter_gives_the_keys_back_to_the_slice(win: ViewerWindow, app: QtWidgets.QApplication, box: str):
+    """Right did nothing after a number was typed: it moved the cursor in the box (#513)."""
+    line = win.level_edits["high"] if box == "level" else win.dim_controls[box]._spin
+    _start_typing(line, "3")
+    _enter(win, line)
+    app.processEvents()
+    assert not line.hasFocus()
+    if box == "axial":
+        assert _selected(win, "axial") == 3
+    before = _selected(win, "axial")
+    QTest.keyClick(need(win.focusWidget()), Key.Key_Right)
+    win._run_waiting_steps()
+    assert _selected(win, "axial") == before + 1
+
+
+@pytest.mark.parametrize(("typed", "shown"), [("99", 7), ("-5", 0), ("12345678901234567890", 7), ("-", 4), ("", 4)])
+def test_a_slice_number_out_of_range_goes_to_the_nearest_one(win: ViewerWindow, typed: str, shown: int):
+    box = win.dim_controls["axial"]._spin
+    assert (box.minimum(), box.maximum()) == (0, 7)
+    win.vm.pane.set_value("axial", 4)
+    _start_typing(box, typed)
+    if typed:
+        assert box.text() == typed  # every key counts: "99" used to end as 9, or as nothing
+    _enter(win, box)
+    assert _selected(win, "axial") == shown and box.value() == shown and box.text() == str(shown)
+
+
+def test_a_slice_box_takes_only_whole_numbers(win: ViewerWindow):
+    box = win.dim_controls["axial"]._spin
+    _start_typing(box, "a1.x2")
+    assert box.text() == "12"
+
+
+def test_a_number_with_a_unit_goes_to_the_nearest_one_too(win: ViewerWindow):
+    box = win.fps_spin
+    for typed, value in (("9999", box.maximum()), ("6", 6)):
+        win.rail.open("settings")
+        _start_typing(box, typed)
+        QTest.keyClick(box, Key.Key_Return)
+        assert box.value() == value and win.vm.pane.fps == value
+
+
+@pytest.mark.parametrize("entered", ["level", "axis"])
+def test_enter_leaves_the_focus_where_the_user_took_it_meanwhile(win: ViewerWindow, entered):
+    """The focus moves a moment after Enter. While a slow slice is read, the user can have clicked another box."""
+    low = win.level_edits["low"]
+    box = win.level_edits["high"] if entered == "level" else win.dim_controls["axial"]._spin
+    _start_typing(box, "3")
+    QTest.keyClick(box, Key.Key_Return)
+    low.setFocus()
+    QTest.keyClicks(low, "1")
+    win._app().processEvents()
+    assert low.hasFocus() and low.text().endswith("1")
+
+
+def test_a_pasted_number_of_any_length_goes_to_the_last_slice(win: ViewerWindow):
+    box = win.dim_controls["axial"]._spin
+    assert box.valueFromText("9" * 5000) == box.maximum()  # int() refuses more than 4300 digits
+    assert box.valueFromText("-" + "9" * 5000) == box.minimum()
