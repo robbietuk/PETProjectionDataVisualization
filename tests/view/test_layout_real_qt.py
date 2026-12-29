@@ -79,7 +79,8 @@ def test_a_flyout_floats_beside_the_rail_without_resizing_anything(win: ViewerWi
         fly_x, fly_y, _, fly_h = _global_rect(win.rail.flyouts)
         rail_x, rail_y, rail_w, _ = _global_rect(win.rail)
         assert fly_x > rail_x + rail_w and fly_y == rail_y and fly_h > 0
-        assert fly_y + fly_h <= need(win.centralWidget()).height()
+        _, root_y, _, root_h = _global_rect(need(win.centralWidget()))  # it starts below the menu bar
+        assert fly_y + fly_h <= root_y + root_h
     win.rail.open(None)
 
 

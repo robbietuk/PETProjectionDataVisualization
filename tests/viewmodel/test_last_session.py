@@ -3,6 +3,7 @@
 
 import json
 import math
+from pathlib import Path
 
 import pytest
 
@@ -19,7 +20,7 @@ from pet_projection_data_visualization.viewmodel import (
     ViewerViewModel,
 )
 
-FILE = "/data/scan.hs"
+FILE = str(Path("/data/scan.hs").absolute())  # with a drive letter on Windows
 
 
 def _viewer(factory=lambda _obj: small_demo(), exists=lambda _path: True) -> ViewerViewModel:
