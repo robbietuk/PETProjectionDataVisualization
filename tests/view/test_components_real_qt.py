@@ -26,7 +26,13 @@ from pet_projection_data_visualization.view.theme import (
     Palette,
     contrast_ratio,
 )
-from pet_projection_data_visualization.viewmodel import COLORMAP_OPTIONS, SLICE_MODE_OPTIONS, ImageType
+from pet_projection_data_visualization.viewmodel import (
+    COLORMAP_OPTIONS,
+    DIM_LABELS,
+    SLICE_MODE_OPTIONS,
+    AxisRow,
+    ImageType,
+)
 from pet_projection_data_visualization.viewmodel.formatting import LONGEST_METRICS
 
 
@@ -211,7 +217,7 @@ def test_axis_row_emits_only_for_user_input(app: QtWidgets.QApplication):
     ctrl.userChanged.connect(seen.append)
     ctrl.stepRequested.connect(steps.append)
     ctrl.playClicked.connect(lambda: plays.append(True))
-    ctrl.show_row("Axial position", 0, 7, 3, True, True, "Play through axial position 0 to 7", False)
+    ctrl.show_row(AxisRow("axial", "Axial position", 0, 7, 3, True, True, "Play through axial position 0 to 7", False))
     assert seen == [] and ctrl._spin.value() == 3 and ctrl._slider.maximum() == 7
     assert ctrl.play_button.text() == ui.PLAY_TEXT and ctrl.play_button.toolTip().startswith("Play through")
     ctrl._spin.setValue(5)
@@ -224,12 +230,25 @@ def test_axis_row_emits_only_for_user_input(app: QtWidgets.QApplication):
 
 def test_axis_row_shows_playing_disabled_and_the_ends_of_the_range(app: QtWidgets.QApplication):
     ctrl = ui.AxisRowControl(extra=QtWidgets.QLabel("extra"))
-    ctrl.show_row("TOF bin", 0, 4, 0, True, True, "", True)
+    ctrl.show_row(AxisRow("tof", "TOF bin", 0, 4, 0, True, True, "", True))
     assert ctrl.play_button.isChecked() and ctrl.play_button.text() == ui.PAUSE_TEXT
     assert not ctrl._prev.isEnabled() and ctrl._next.isEnabled()  # at the first bin
-    ctrl.show_row("TOF bin", 0, 4, 2, False, False, "choose Bin", False)
+    ctrl.show_row(AxisRow("tof", "TOF bin", 0, 4, 2, False, False, "choose Bin", False))
     assert not ctrl._spin.isEnabled() and not ctrl.play_button.isEnabled() and need(ctrl.extra).isEnabled()
     assert ctrl.play_button.toolTip() == "choose Bin" and not ctrl._prev.isEnabled()
+
+
+def test_a_longer_axis_name_keeps_the_rows_lined_up(app: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch):
+    def widths() -> set[int]:
+        rows = [ui.AxisRowControl() for _ in DIM_LABELS]
+        for row, (name, label) in zip(rows, DIM_LABELS.items(), strict=True):
+            row.show_row(AxisRow(name, label, 0, 4, 2, True, True, "", False))
+        return {row._label.sizeHint().width() for row in rows}
+
+    before = widths()
+    monkeypatch.setitem(DIM_LABELS, "tof", "Time-of-flight difference bin")
+    after = widths()
+    assert len(before) == len(after) == 1 and min(after) > max(before)
 
 
 def test_apply_theme_installs_stylesheet_and_colours(app: QtWidgets.QApplication):

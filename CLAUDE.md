@@ -17,6 +17,7 @@ It has strict MVVM layers, enforced by the guardlint rules in `lint/mvvm_rules.p
 | `model/` | `model` | Data, slices, TOF, caches. No Qt, no `stir` |
 | `sources/` | `model`, `stir_interface` | numpy files and the demo; reaches `stir_interface` lazily |
 | `stir_interface/` | `model` | The only code that imports `stir` |
+| `system/` | nothing | What the viewer asks of the operating system: memory, the display, files, the log. Only `app.py` uses it. Qt only in `files.py` |
 | `updater/` | `stir_interface` | Asks GitHub for a new version, downloads and installs it. Qt's network classes, no widgets |
 | `viewmodel/` | `model` | Observable state and commands, no Qt |
 | `view/` | `viewmodel` | PySide6 + pyqtgraph. Nothing from `model`, not even its enums, and no `sources`: everything comes through the view model. It calls commands and never writes view-model state |

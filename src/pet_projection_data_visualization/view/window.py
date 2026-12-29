@@ -19,7 +19,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from functools import partial
-from pathlib import Path
 from typing import NamedTuple, ParamSpec, TypeVar, cast
 
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -27,9 +26,9 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from ..viewmodel import (
     COLORMAP_OPTIONS,
     EMPTY_PAGE_HINT,
-    FILE_DIALOG_FILTER,
     MAX_FPS,
     MIN_FPS,
+    OPENED_FILE_TYPES,
     PATH_PLACEHOLDER,
     PLAY_MODE_OPTIONS,
     SLICE_MODE_OPTIONS,
@@ -44,7 +43,7 @@ from .application_filter import install_application_filter
 from .elevation import ShadowedWidget
 from .focused_widget import uses_key
 from .keys import BACK_KEY, LOCK_KEY, PLAY_KEY, KeyRow, key_name, keys_text
-from .label_text import as_plain_text, breakable, hint
+from .label_text import as_plain_text, breakable, hint, with_wrapped_items
 from .load_message_dialog import LoadMessageDialog
 from .number_edit import NumberEdit
 from .pane import ProjectionDataPane
@@ -61,6 +60,7 @@ FIRST_SIZE = QtCore.QSize(1320, 840)
 TOOLBAR_PAD = 8  # above and below the toolbar's content (a card has PAD)
 TOOLBAR_ROW_SPACING = 2  # between the toolbar's axis rows
 STEP_WAIT_MS = 5  # from a step key to its picture: time to collect the repeats that queued up during a slow step
+OPEN_FILTER = f"Projection data ({' '.join(f'*{ending}' for ending in OPENED_FILE_TYPES)});;All files (*)"
 # QSettings keys
 KEY_STATE = "viewer/state"  # ViewerViewModel.settings_text_to_save()
 KEY_THEME = "window/theme"
@@ -759,7 +759,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.pane.ignore_press_on(widget)
 
     def _open_file(self) -> None:
-        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Open projection data", "", FILE_DIALOG_FILTER)
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Open projection data", "", OPEN_FILTER)
         if path:
             self._run(self.vm.load, path)
 
@@ -904,7 +904,10 @@ class ViewerWindow(QtWidgets.QMainWindow):
         p("play_mode", lambda: self.play_mode_control.set_choice(pane.play_mode))
         p("colormap", lambda: self.cmap_control.set_choice(pane.colormap))
         p("log_display", lambda: ui.silently(self.log_switch, lambda: self.log_switch.setChecked(pane.log_display)))
-        p("info_text", lambda: self.info_view.setPlainText(pane.info_text))
+        p(
+            ("info_text", "info_warnings"),
+            lambda: self.info_view.setPlainText(with_wrapped_items(pane.info_text, pane.info_warnings)),
+        )
         p(
             (
                 "summary",
@@ -937,9 +940,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         for name, ctrl in self.dim_controls.items():
             row = rows.get(name)
             if row is not None:
-                ctrl.show_row(
-                    row.label, row.lo, row.hi, row.value, row.enabled, row.can_play, row.play_tip, row.playing
-                )
+                ctrl.show_row(row)
             ctrl.setVisible(row is not None)
 
     def _paint_play_hint(self) -> None:
@@ -968,8 +969,8 @@ class ViewerWindow(QtWidgets.QMainWindow):
             button.hide()  # deleted later: until then it would lie over the new list
             button.deleteLater()
         self.recent_buttons = []
-        for path in self.vm.recent_files:
-            button = ui.ElidedButton(Path(path).name or path)
+        for path, name in zip(self.vm.recent_files, self.vm.recent_file_names, strict=True):
+            button = ui.ElidedButton(name)
             button.setProperty("variant", "ghost")
             button.setProperty("align", "left")
             button.setToolTip(as_plain_text(path))
