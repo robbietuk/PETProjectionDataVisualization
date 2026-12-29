@@ -11,10 +11,12 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+import numpy as np
 from PySide6 import QtCore, QtWidgets
 
 from fakes import non_tof_source, small_demo
 from helpers import as_is, need
+from pet_projection_data_visualization.sources.array_source import ArraySource
 from pet_projection_data_visualization.view.pane import PROFILE_HEIGHT, ProjectionDataPane
 from pet_projection_data_visualization.view.rail import IconRail
 from pet_projection_data_visualization.view.window import ViewerWindow
@@ -495,3 +497,24 @@ def test_the_line_profile_controls_are_not_cut_off_beside_a_scroll_bar(win: View
     assert isinstance(scroll, QtWidgets.QScrollArea) and scroll.verticalScrollBar().maximum() > 0
     for control in (win.pane.overlay_switch, *win.pane.line_mode_control._buttons):
         assert control.width() >= control.sizeHint().width() - 1
+
+
+def test_the_picture_keeps_its_height_from_slice_to_slice_in_a_narrow_window(app: QtWidgets.QApplication):
+    """#457: long numbers under the picture took a second row, and short ones gave it back."""
+    scale = np.array([1, -1.23456e30, 0, 123.456], np.float32)  # one per axial position
+    counts = np.random.default_rng(1).poisson(3, (16, 4, 24)).astype(np.float32)
+    vm = ViewerViewModel(as_is)
+    window = ViewerWindow(vm)
+    assert vm.load(ArraySource({0: counts * scale[None, :, None]}))
+    window.show()
+    for width in range(560, 960, 40):
+        window.resize(width, 840)
+        app.processEvents()
+        heights = set()
+        for axial in range(len(scale)):
+            vm.pane.set_value("axial", axial)
+            for _ in range(3):
+                app.processEvents()
+            heights.add(window.pane.glw.height())
+        assert len(heights) == 1, width
+    window.close()

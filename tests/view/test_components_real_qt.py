@@ -15,9 +15,19 @@ from helpers import need, without_garbage_collection
 from pet_projection_data_visualization.view import components as ui
 from pet_projection_data_visualization.view.chips import Chip, ChipRow
 from pet_projection_data_visualization.view.label_text import ZERO_WIDTH_SPACE, as_plain_text, breakable
+from pet_projection_data_visualization.view.metric_grid import MetricGrid
 from pet_projection_data_visualization.view.styling import apply_theme, theme_colours
-from pet_projection_data_visualization.view.theme import CHIP_HEIGHT, DARK, LIGHT, SHADOW_ALPHA
+from pet_projection_data_visualization.view.theme import (
+    CHIP_HEIGHT,
+    DARK,
+    LIGHT,
+    PALETTES,
+    SHADOW_ALPHA,
+    Palette,
+    contrast_ratio,
+)
 from pet_projection_data_visualization.viewmodel import COLORMAP_OPTIONS, SLICE_MODE_OPTIONS, ImageType
+from pet_projection_data_visualization.viewmodel.formatting import LONGEST_METRICS
 
 
 @pytest.fixture(scope="module")
@@ -80,7 +90,7 @@ def test_chip_row_grows_shrinks_and_reuses_widgets(app: QtWidgets.QApplication):
 
 
 def test_metric_grid_fills_wraps_and_hides_extras(app: QtWidgets.QApplication):
-    grid = ui.MetricGrid(columns=3)
+    grid = MetricGrid(columns=3)
     grid.set_metrics([("Min", "1"), ("Max", "2"), ("Mean", "3"), ("Std", "4")])
     assert grid.pairs() == [("Min", "1"), ("Max", "2"), ("Mean", "3"), ("Std", "4")]
     grid.set_metrics([("Only", "9")])
@@ -316,7 +326,7 @@ def test_elided_label_keeps_its_text_and_only_elides_when_short_of_space(app: Qt
 def test_metric_grid_reflows_into_balanced_rows_when_narrow(app: QtWidgets.QApplication):
     holder = QtWidgets.QWidget()  # a top-level layout would pin the grid's minimum
     apply_theme(holder, DARK)
-    grid = ui.MetricGrid(columns=6, parent=holder)
+    grid = MetricGrid(columns=6, parent=holder)
     grid.set_metrics([(f"Name {i}", f"{i * 1000.5:.4g}") for i in range(6)])
     grid.resize(1200, 80)
     _settle(app, holder)
@@ -330,6 +340,96 @@ def test_metric_grid_reflows_into_balanced_rows_when_narrow(app: QtWidgets.QAppl
     grid.resize(1200, 80)
     app.processEvents()
     assert grid.column_count() == 6
+    holder.close()
+
+
+def test_metric_grid_keeps_its_rows_whatever_the_values(app: QtWidgets.QApplication):
+    """#457: the picture above it changed height from slice to slice."""
+    holder = QtWidgets.QWidget()
+    apply_theme(holder, DARK)
+    grid = MetricGrid(columns=6, parent=holder, longest=LONGEST_METRICS)
+    names = ("Min", "Max", "Mean", "Std", "Sum", "Non-zero")
+    slices = [[(name, value) for name in names] for value in ("0", *LONGEST_METRICS, "12.5")]
+    grid.set_metrics(slices[0])
+    _settle(app, holder)
+    seen = set()
+    all_six = grid._row_width(6)
+    for width in range(all_six - 40, all_six + 20):
+        grid.resize(width, 200)
+        rows = set()
+        for pairs in slices:
+            grid.set_metrics(pairs)
+            app.processEvents()
+            rows.add((grid.column_count(), grid.sizeHint().height()))
+        assert len(rows) == 1, width
+        seen |= rows
+    assert {columns for columns, _ in seen} == {3, 6}
+    holder.close()
+
+
+def _metric_grid(app: QtWidgets.QApplication, holder: QtWidgets.QWidget) -> MetricGrid:
+    apply_theme(holder, DARK)
+    grid = MetricGrid(columns=6, parent=holder, longest=LONGEST_METRICS)
+    grid.set_metrics([("Min", "0")] * 6)
+    _settle(app, holder)
+    return grid
+
+
+def test_metric_grid_has_room_for_every_number_in_the_fonts_it_may_get(app: QtWidgets.QApplication):
+    holder = QtWidgets.QWidget()
+    grid = _metric_grid(app, holder)
+    installed = set(QtGui.QFontDatabase.families())
+    for family in installed & {"Inter", "Segoe UI", "Helvetica Neue", "Arial", "DejaVu Sans", "FreeSans", "Loma"}:
+        holder.setStyleSheet(f"QLabel {{ font-family: '{family}'; font-size: 15px; font-weight: 600; }}")
+        grid.set_metrics([("Min", "0")] * 6)
+        app.processEvents()
+        reserved = grid._row_width(1)
+        for value in ("-0.0009444", "-0.0004443", "100.0 %", "-6.485e+06", "-4.444e+44", "-1.235e-38"):
+            grid.set_metrics([("Min", value)] * 6)
+            app.processEvents()
+            assert grid._row_width(1) == reserved, (family, value)
+    holder.close()
+
+
+def test_metric_grid_measures_its_longest_numbers_once_per_font_and_screen_scale(
+    app: QtWidgets.QApplication, monkeypatch: pytest.MonkeyPatch
+):
+    """It is asked at every slice, and measuring took 2 ms."""
+
+    class Counted(tuple[str, ...]):
+        times = 0
+
+        def __iter__(self):
+            Counted.times += 1
+            return super().__iter__()
+
+    holder = QtWidgets.QWidget()
+    grid = _metric_grid(app, holder)
+    grid._longest = Counted(LONGEST_METRICS)
+    for value in ("1", "-0.0009444", "12.5"):
+        grid.set_metrics([("Min", value)] * 6)
+        app.processEvents()
+    assert Counted.times == 0  # measured when the grid was shown
+    before = grid._row_width(1)
+    holder.setStyleSheet("QLabel { font-size: 30px; }")
+    app.processEvents()
+    assert grid._row_width(1) > before + 50 and Counted.times == 1
+    monkeypatch.setattr(grid._tiles[0].value, "devicePixelRatioF", lambda: 1.5)
+    grid._row_width(1)
+    grid._row_width(1)
+    assert Counted.times == 2
+    holder.close()
+
+
+@pytest.mark.parametrize("palette", PALETTES.values(), ids=lambda p: p.name)
+def test_hint_text_in_a_box_meets_wcag_aa(app: QtWidgets.QApplication, palette: Palette):
+    """#462: Qt's own colour for it is the text colour, half transparent."""
+    holder = QtWidgets.QWidget()
+    box = QtWidgets.QLineEdit(holder)
+    apply_theme(holder, palette)
+    _settle(app, holder)
+    hint = box.palette().color(QtGui.QPalette.ColorRole.PlaceholderText)
+    assert hint.alpha() == 255 and contrast_ratio(hint.name(), palette.raised) >= 4.5
     holder.close()
 
 

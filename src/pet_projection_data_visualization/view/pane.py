@@ -34,6 +34,7 @@ from ..viewmodel import (
     facing_view,
     level_caption,
 )
+from ..viewmodel.formatting import LONGEST_METRICS
 from ..viewmodel.scanner_card import SCANNER_TITLE
 from ..viewmodel.scanner_picture import colour_image
 from . import components as ui
@@ -43,6 +44,7 @@ from .elevation import ShadowedSplitter
 from .folding import TAB_WIDTH, FoldingPanel
 from .keys import BACK_KEY, LOCK_KEY, key_name
 from .label_text import hint
+from .metric_grid import MetricGrid
 from .number_edit import NumberEdit
 from .plot_mouse import ImageArea, ProfilePlot, drag_axis_with_ctrl_only
 from .readout import DEFAULT_CORNER, near_for, readout_corner
@@ -65,9 +67,7 @@ from .theme import DARK, GAP, GUTTER, Palette
 from .tof_plot import TofViewBox
 
 COLOUR_STEPS = 512  # in the colour table; what pyqtgraph takes for an image of floats
-PLOT_COLUMN_WIDTH = (
-    300 + 2 * GUTTER
-)  # fixed width of the profile plot column, with room for the shadows of its cards: what the plots show never resizes the image
+PLOT_COLUMN_WIDTH = 300 + 2 * GUTTER  # fixed, with room for the shadows of its cards: the plots never resize the image
 FOLD_BELOW = 1000  # a pane narrower than this folds the plot column away, so that the image keeps its room
 IMAGE_HEIGHT = 160  # the least of the image with its axes, in the lowest window
 PROFILE_HEIGHT = 76  # the least of a profile plot: all three plots fit beside the image in the first window size
@@ -291,7 +291,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.glw.pressed.connect(self._on_image_pressed)
         col.addWidget(self.glw, 1)  # on the sheet itself, not in a box: the largest thing on the screen
         col.addWidget(self._build_level_panel())
-        self.metrics = ui.MetricGrid(columns=6)
+        self.metrics = MetricGrid(columns=6, longest=LONGEST_METRICS)
         col.addWidget(self.metrics)
         return area
 
@@ -308,7 +308,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
             edit = NumberEdit()  # any magnitude, e.g. 1e-8; commits on Enter/focus-out
             edit.setAccessibleName(label)
             edit.setToolTip(hint(f"{label}: type a value and press Enter to lock the colour levels there"))
-            edit.valueEdited.connect(self._level_bound_slot(key))
+            edit.textCommitted.connect(self._level_bound_slot(key))
             self.level_edits[key] = edit
         self.level_control = ui.SegmentedControl(LEVEL_MODE_OPTIONS)  # Adaptive | Locked
         self.level_control.setAccessibleName("Colour levels: adaptive or locked")
@@ -535,9 +535,9 @@ class ProjectionDataPane(QtWidgets.QWidget):
     def _on_level_mode(self, mode: LevelMode) -> None:
         self._run(self.vm.set_level_mode, mode)
 
-    def _level_bound_slot(self, key: str) -> Callable[[float], None]:
-        """A slot for one level box: ``key`` is ``low`` or ``high`` (the keyword of ``set_level_bounds``)."""
-        return lambda value: self._run(self.vm.set_level_bounds, **{key: value})
+    def _level_bound_slot(self, key: str) -> Callable[[str], None]:
+        """A slot for one level box: ``key`` is ``low`` or ``high``."""
+        return lambda text: self._run(self.vm.set_level_text, key, text)
 
     def _on_levels_dragged(self) -> None:
         """The image follows a level while it is dragged, so its copy in the 3D view does too."""

@@ -287,6 +287,7 @@ QLabel#StirState[tone="missing"] {{ color: {p.danger}; }}
 
 QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox {{
     background: {p.raised}; border: 1px solid {p.border}; border-radius: {RADIUS_SMALL}px; padding: 5px 8px; }}
+QLineEdit {{ placeholder-text-color: {p.text_muted}; }}
 QSpinBox::up-button, QSpinBox::down-button {{ background: transparent; border: none; width: 18px; }}
 QSpinBox[compact="true"] {{ padding: 2px 6px; }}
 QLineEdit:hover, QSpinBox:hover, QDoubleSpinBox:hover, QComboBox:hover {{ border-color: {p.text_muted}; }}
