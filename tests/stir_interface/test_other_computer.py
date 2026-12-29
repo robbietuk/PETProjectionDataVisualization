@@ -236,7 +236,7 @@ def test_a_line_that_may_not_be_the_end_for_stir_ends_no_check(
 def test_a_small_i_is_another_letter_in_turkish(tmp_path: Path):
     before = locale.setlocale(locale.LC_CTYPE)
     try:
-        for name in ("tr_TR.ISO8859-9", "Turkish_Turkey.1254"):
+        for name in ("tr_TR.ISO8859-9", "tr-TR"):
             with contextlib.suppress(locale.Error):
                 locale.setlocale(locale.LC_CTYPE, name)
                 break
