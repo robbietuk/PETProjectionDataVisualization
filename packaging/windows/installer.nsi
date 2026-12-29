@@ -3,7 +3,8 @@
 ;   VERSION, NUMERIC_VERSION (four numbers), BUNDLE (the PyInstaller folder), OUT, NAME, TITLE, APP_ID
 ; Installs for the current user, so it needs no administrator. Silent: setup.exe /S, uninstall.exe /S.
 ; setup.exe /UPDATE is how the viewer updates itself (update_install.py): it waits for the viewer to close, shows only
-; the progress, and opens the new version.
+; the progress, and opens the new version, or the old one if it fails.
+; With /DCHANGES_ONLY it has no app in it, and installs what the viewer has put together in .update (updater/parts.py).
 Unicode true
 !include FileFunc.nsh
 !include LogicLib.nsh
@@ -68,7 +69,11 @@ FunctionEnd
 
 ; The new version is unpacked beside the old one, and they change places at the end, so that an installation that stops
 ; before (no space, a power cut) leaves the old version as it was.
-!define NEW "$INSTDIR\.new"
+!ifdef CHANGES_ONLY
+  !define NEW "$INSTDIR\.update"
+!else
+  !define NEW "$INSTDIR\.new"
+!endif
 !define OLD "$INSTDIR\.old"
 
 ; $Done: whether the last of these steps worked. Not the error flag, which every test of it clears.
@@ -118,6 +123,17 @@ Var Done
       ${EndIf}
     ${Next}
   ${EndIf}
+!macroend
+
+; What the viewer has put together and nobody installed: .update, or .update-... if it was not completed.
+!macro RemoveUpdates
+  RMDir /r "$INSTDIR\.update"
+  FindFirst $0 $1 "$INSTDIR\.update-*"
+  ${DoWhile} $1 != ""
+    RMDir /r "$INSTDIR\$1"
+    FindNext $0 $1
+  ${Loop}
+  FindClose $0
 !macroend
 
 ; The same for one part of the swap, unless an earlier one failed. $2 names the first that did.
@@ -183,8 +199,8 @@ FunctionEnd
 
 ; setup.exe /D=folder can name any folder. Stop if it holds another program. An installation of this app without its
 ; program file (an update or a first installation that was interrupted, a file taken by a virus scanner) can still be known
-; by the program in .old or .new, STIR's tables, the registry, its folder's name, or its uninstaller, which is all that
-; "uninstall.exe /S _?=folder" leaves.
+; by the program in .old, .new or .update, STIR's tables, the registry, its folder's name, or its uninstaller, which is
+; all that "uninstall.exe /S _?=folder" leaves.
 Var FolderChecked ; 1 once $INSTDIR is known to be free for this app: before that, nothing there may be deleted
 Function StopInFolderOfAnotherProgram
   ReadRegStr $0 HKCU "${UNINSTALL_KEY}" "InstallLocation"
@@ -193,7 +209,8 @@ Function StopInFolderOfAnotherProgram
   StrCpy $9 ""
   ${IfNot} ${FileExists} "$INSTDIR\${NAME}.exe"
   ${AndIfNot} ${FileExists} "${OLD}\${NAME}.exe"
-  ${AndIfNot} ${FileExists} "${NEW}\${NAME}.exe"
+  ${AndIfNot} ${FileExists} "$INSTDIR\.new\${NAME}.exe"
+  ${AndIfNot} ${FileExists} "$INSTDIR\.update\${NAME}.exe"
   ${AndIfNot} ${FileExists} "$INSTDIR\_internal\stir_config"
   ${AndIf} $0 != $INSTDIR
   ${AndIf} $1 != "${NAME}"
@@ -203,6 +220,8 @@ Function StopInFolderOfAnotherProgram
     !insertmacro FindConflict "uninstall.exe"
     !insertmacro FindConflict ".new"
     !insertmacro FindConflict ".old"
+    !insertmacro FindConflict ".update"
+    !insertmacro FindConflict ".update-*"
   ${EndIf}
   ${If} $9 != ""
     MessageBox MB_OK|MB_ICONSTOP "${FOLDER_MESSAGE}" /SD IDOK
@@ -215,11 +234,19 @@ Section "Install"
   Call StopInFolderOfAnotherProgram
   Call WaitForViewer
   !insertmacro WaitUntilClosed
+!ifdef CHANGES_ONLY
+  ${IfNot} ${FileExists} "${NEW}\${NAME}.exe"
+    MessageBox MB_OK|MB_ICONSTOP "There is nothing to install here. Update ${TITLE} from inside the viewer, or \
+download the whole installer." /SD IDOK
+    Abort "There is nothing to install here."
+  ${EndIf}
+!else
   RMDir /r "${NEW}"  ; left by one that was interrupted
   SetOutPath "${NEW}"
   ; the program first: with it, the next installation knows the folder if this one is interrupted
   File "${BUNDLE}\${NAME}.exe"
   File /r /x "${NAME}.exe" "${BUNDLE}\*"
+!endif
   SetOutPath "$INSTDIR"  ; a folder in use cannot be moved
   !insertmacro WaitUntilClosed  ; it may have been opened meanwhile
 
@@ -244,6 +271,7 @@ you had was put back. Restart the computer, and then try again." /SD IDOK
   ${EndIf}
   RMDir /r "${OLD}"
   RMDir /r "${NEW}"
+  !insertmacro RemoveUpdates
 
   WriteUninstaller "$INSTDIR\uninstall.exe"
   CreateShortcut "$SMPROGRAMS\${TITLE}.lnk" "$INSTDIR\${NAME}.exe"
@@ -259,8 +287,24 @@ you had was put back. Restart the computer, and then try again." /SD IDOK
 SectionEnd
 
 Function .onInstFailed  ; such as a full disk while unpacking
-  ${If} $FolderChecked == 1
-    RMDir /r "${NEW}"
+  ${If} $FolderChecked != 1
+    Return ; nothing in the folder of another program may be deleted
+  ${EndIf}
+  SetOutPath "$INSTDIR"  ; not .new, which could then not be deleted, and which the viewer would start in
+  RMDir /r "${NEW}"
+  ; After an update from inside the viewer, open the old version again: if it is complete, and not still open. A virus
+  ; scanner may hold the program file for a moment.
+  ${If} $Update == 1
+  ${AndIf} ${FileExists} "$INSTDIR\${NAME}.exe"
+  ${AndIfNot} ${FileExists} "${OLD}\_internal"
+    ${For} $1 1 10
+      !insertmacro TryProgram
+      ${If} $Done == 1
+        Exec '"$INSTDIR\${NAME}.exe"'
+        ${ExitFor}
+      ${EndIf}
+      Sleep 500
+    ${Next}
   ${EndIf}
 FunctionEnd
 
@@ -269,7 +313,8 @@ Section "Uninstall"
   !insertmacro WaitUntilClosed
   Delete "$INSTDIR\${NAME}.exe"
   RMDir /r "$INSTDIR\_internal"
-  RMDir /r "${NEW}"
+  RMDir /r "$INSTDIR\.new"
+  !insertmacro RemoveUpdates
   RMDir /r "${OLD}"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"

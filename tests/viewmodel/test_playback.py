@@ -149,10 +149,26 @@ def test_collapsing_tof_stops_tof_but_not_another_axis():
     vm = make_vm()
     vm.pane.toggle_play_axis("tof")
     vm.pane.set_tof_mode(TofDisplay.SUM)
-    assert not vm.pane.playing and not vm.pane.can_play  # Space would play TOF: disabled
+    assert not vm.pane.playing
     vm.pane.toggle_play_axis("axial")
     vm.pane.set_tof_mode(TofDisplay.MAX)
     assert vm.pane.play_axis == "axial" and vm.pane.can_play
+
+
+def test_space_plays_the_fixed_axis_while_tof_is_summed():
+    """The toolbar said "Space plays the TOF bin", and Space did nothing (#513)."""
+    vm = make_vm()
+    for last in (None, "tof"):
+        if last is not None:
+            vm.pane.toggle_play_axis(last)
+        vm.pane.set_tof_mode(TofDisplay.SUM)
+        assert vm.pane.can_play and vm.pane.play_target == "axial" and vm.pane.play_noun == "axial position"
+        vm.pane.toggle_play()
+        assert vm.pane.play_axis == "axial"
+        vm.pane.toggle_play()
+        vm.pane._last_play_axis = last
+        vm.pane.set_tof_mode(TofDisplay.BIN)
+        assert vm.pane.play_target == "tof" and vm.pane.play_noun == "TOF bin"
 
 
 def test_playing_the_segment_keeps_the_axial_position_in_range():

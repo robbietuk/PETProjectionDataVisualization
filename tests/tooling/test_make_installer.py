@@ -227,6 +227,23 @@ def test_everyone_can_start_an_app_that_was_built_with_a_strict_umask(tmp_path, 
     assert (prefix / "opt" / mi.NAME / "_internal" / "2026.12.0").stat().st_mode & 0o777 == 0o644
 
 
+@linux_only
+@pytest.mark.skipif(not AS_ROOT, reason="only root installs for everyone")
+def test_everyone_can_start_what_a_small_update_of_root_brings(tmp_path, make):
+    """The viewer that root runs has put it together with root's umask."""
+    prefix = tmp_path / "usr"
+    r = _install_with_umask(make("2026.12.0"), prefix, 0o077)
+    assert r.returncode == 0, r.stderr
+    staged = prefix / "opt" / f".{mi.NAME}.update"
+    shutil.copytree(tmp_path / "2026.12.0" / mi.NAME, staged)
+    (staged / "_internal" / "2026.12.0").rename(staged / "_internal" / "2026.12.1")
+    subprocess.run(["chmod", "-R", "go=", staged], check=True)
+    r = _install_with_umask(mi.build_small("2026.12.1", tmp_path), prefix, 0o077)
+    assert r.returncode == 0, r.stderr
+    assert (prefix / "opt" / mi.NAME / "_internal" / "2026.12.1").exists()
+    _assert_open_to_everyone(prefix)
+
+
 def _warnings(run, prefix, **env):
     r = _sh(run, "--prefix", prefix, home=env.pop("home", "/root"), **env)
     assert r.returncode == 0, r.stderr

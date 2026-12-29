@@ -9,7 +9,7 @@ TITLE="@TITLE@"
 VERSION="@VERSION@"
 APP_ID="@APP_ID@"
 COMMAND="@COMMAND@"
-PAYLOAD_LINE="@PAYLOAD_LINE@"
+PAYLOAD_LINE="@PAYLOAD_LINE@"  # empty in the small installer: the viewer has put the new version together already
 
 usage() {
   cat <<EOF
@@ -35,6 +35,7 @@ case "$prefix" in /*) ;; *) prefix="$PWD/$prefix" ;; esac
 
 app="$prefix/opt/$NAME"
 link="$prefix/bin/$COMMAND"
+update="$prefix/opt/.$NAME.update"  # update_install.py, staging_folder
 desktop="$prefix/share/applications/$APP_ID.desktop"
 # pipx and uv put their own link at the same place: replace or delete only one that leads to this app
 other=
@@ -67,7 +68,7 @@ if [ "$action" = uninstall ]; then
   rm -f "$desktop"
   # the main program last: without it, a second attempt after an interruption would refuse
   [ -L "$app" ] || rm -rf "$app/_internal"
-  rm -rf "$app"
+  rm -rf "$app" "$update" "$update"-*  # with a dash: not completed
   echo "Removed $TITLE from $prefix"
   [ -z "$other" ] || echo "$other"
   exit 0
@@ -90,10 +91,14 @@ new=$(mktemp -d "$prefix/opt/.$NAME.XXXXXX")
 trap clean_up EXIT
 trap 'exit 1' HUP INT PIPE TERM
 echo "Installing $TITLE $VERSION in $app"
-# the files belong to whoever installs: root's tar would otherwise give them to the owner named in the archive.
-# Not tar -C, which reads a backslash in the folder's name as its own
-tail -n "+$PAYLOAD_LINE" "$0" | (cd "$new" && tar --no-same-owner -xzf -)
-# root's tar also keeps the permissions of the build machine, whose umask may have been strict
+if [ -z "$PAYLOAD_LINE" ]; then
+  mv "$update" "$new/$NAME"
+else
+  # the files belong to whoever installs: root's tar would otherwise give them to the owner named in the archive.
+  # Not tar -C, which reads a backslash in the folder's name as its own
+  tail -n "+$PAYLOAD_LINE" "$0" | (cd "$new" && tar --no-same-owner -xzf -)
+fi
+# root's tar keeps the permissions of the build machine, and the viewer uses root's umask: either may have been strict
 [ -z "$as_root" ] || chmod -R go=rX "$new/$NAME"
 [ -x "$new/$NAME/$NAME" ] || { echo "The installer is damaged; download it again" >&2; exit 1; }
 # unpacked completely: now replace an older version, which is deleted at the end

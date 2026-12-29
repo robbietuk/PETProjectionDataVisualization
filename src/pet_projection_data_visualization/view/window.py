@@ -42,13 +42,13 @@ from . import components as ui
 from ._compat import override
 from .application_filter import install_application_filter
 from .elevation import ShadowedWidget
+from .focused_widget import uses_key
 from .keys import BACK_KEY, LOCK_KEY, PLAY_KEY, key_name, keys_text
-from .label_text import as_plain_text, breakable
+from .label_text import as_plain_text, breakable, hint
 from .load_message_dialog import LoadMessageDialog
 from .pane import ProjectionDataPane
 from .rail import IconRail
 from .scanner_view import KEY_HELP as SCANNER_KEY_HELP
-from .scanner_view import ScannerView
 from .stir_setup_dialog import StirSetupDialog
 from .styling import apply_theme
 from .theme import DARK, DEFAULT_PALETTE, GAP, GUTTER, LIGHT, PALETTES, SHEET, TOOLBAR, Palette
@@ -80,25 +80,6 @@ def _encoded(picture: QtGui.QImage, file_format: str) -> bytes:
     if not writer.write(picture):
         raise ValueError(writer.errorString())
     return bytes(buffer.data().data())
-
-
-def _uses_key(widget: QtWidgets.QWidget, key: QtCore.Qt.Key) -> bool:
-    """Does ``widget`` (the focused one) have its own meaning for ``key``?"""
-    Key = QtCore.Qt.Key
-    text_entry = (QtWidgets.QLineEdit, QtWidgets.QAbstractSpinBox, QtWidgets.QPlainTextEdit, QtWidgets.QTextEdit)
-    if key == Key.Key_Space:  # opens a list, and presses a button reached with Tab (see _buttons_focus_by_tab_only)
-        return isinstance(widget, (*text_entry, QtWidgets.QComboBox, QtWidgets.QAbstractButton))
-    if key == BACK_KEY:  # closes the flyout or releases the profiles, wherever the focus is
-        return False
-    if key in (Key.Key_L, Key.Key_F):  # a letter: typed into text fields, type-ahead in combo boxes
-        return isinstance(widget, (QtWidgets.QComboBox, *text_entry))
-    if key in (Key.Key_PageUp, Key.Key_PageDown) and isinstance(widget, QtWidgets.QScrollArea):
-        return True  # scrolls the flyout
-    if key in (Key.Key_Left, Key.Key_Right) and isinstance(widget, ScannerView):
-        return True  # turns the scanner
-    if key in (Key.Key_Left, Key.Key_Right) and isinstance(widget, QtWidgets.QAbstractButton):
-        return widget.group() is not None  # Tab reaches only the chosen segment; the arrows choose another
-    return isinstance(widget, (QtWidgets.QAbstractSlider, QtWidgets.QComboBox, *text_entry))
 
 
 def saved_theme(settings: QtCore.QSettings) -> str | None:
@@ -252,7 +233,17 @@ class ViewerWindow(QtWidgets.QMainWindow):
         row.addLayout(main, 1)
         self.setCentralWidget(root)
         self._buttons_focus_by_tab_only(root)
+        spins = (self.fps_spin, *(row.value_box for row in self.dim_controls.values()))
+        for box in self.level_edits.values():
+            box.returnPressed.connect(lambda box=box: ui.soon(self, lambda: self._number_entered(box)))
+        for spin in spins:
+            spin.lineEdit().returnPressed.connect(lambda box=spin: ui.soon(self, lambda: self._number_entered(box)))
         self.pages.setFocus()  # not the first rail button: Space plays from the start, and no peek opens
+
+    def _number_entered(self, box: QtWidgets.QWidget) -> None:
+        """After Enter in ``box`` Space and the arrow keys are the slice's again, unless the user is elsewhere by now."""
+        if box.hasFocus():
+            self.pages.setFocus()
 
     def _buttons_focus_by_tab_only(self, parent: QtWidgets.QWidget) -> None:
         """Space presses the focused button, so a mouse click must not focus one: after a click on
@@ -376,7 +367,9 @@ class ViewerWindow(QtWidgets.QMainWindow):
     def _build_settings_flyout(self, card: ui.Card) -> None:
         card.body.addWidget(ui.section_label("Beside the image"))
         self.scanner_view_switch = ui.Switch("Scanner view")
-        self.scanner_view_switch.setToolTip("Show the scanner in 3D, with the lines of response of the current slice")
+        self.scanner_view_switch.setToolTip(
+            hint("Show the scanner in 3D, with the lines of response of the current slice")
+        )
         self.scanner_view_switch.toggled.connect(self._slot(lambda: self.vm.pane.set_show_scanner_view))
         card.body.addWidget(self.scanner_view_switch)
         self.tof_profile_switch = ui.Switch("TOF profile")
@@ -385,7 +378,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         card.body.addWidget(self.tof_profile_switch)
         self.line_profile_switch = ui.Switch("Line profile")
         self.line_profile_switch.setToolTip(
-            "Show the line profile: the row or column through the cursor, or a free line"
+            hint("Show the line profile: the row or column through the cursor, or a free line")
         )
         self.line_profile_switch.toggled.connect(self._slot(lambda: self.vm.pane.set_show_line_profile))
         card.body.addWidget(self.line_profile_switch)
@@ -400,7 +393,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.play_mode_control = ui.SegmentedControl(PLAY_MODE_OPTIONS)
         self.play_mode_control.setAccessibleName("At the end of an axis: loop round or bounce back")
         self.play_mode_control.setToolTip(
-            "At the end of the axis, Loop starts again from the other end; Bounce turns round and plays back"
+            hint("At the end of the axis, Loop starts again from the other end; Bounce turns round and plays back")
         )
         self.play_mode_control.choiceChanged.connect(self._slot(lambda: self.vm.pane.set_play_mode))
         card.body.addWidget(ui.LabeledRow("At the end", self.play_mode_control))
@@ -483,7 +476,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
             ctrl.setVisible(False)
             self.dim_controls[dim] = ctrl
             rows.addWidget(ctrl)
-        self.toolbar_row = ui.StackingRow(left, rows, spacing=2 * GAP)  # stacked in a narrow window
+        self.toolbar_row = ui.StackingRow(left, rows, spacing=2 * GAP, spare=80)  # stacked in a narrow window
         self.toolbar.body.addWidget(self.toolbar_row)
         return self.toolbar
 
@@ -599,7 +592,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
 
     def _on_shortcut(self, key: QtCore.Qt.Key) -> None:
         focus = self.focusWidget()  # this window's focus child (also right when the window is not active)
-        if focus is not None and _uses_key(focus, key):
+        if focus is not None and uses_key(focus, key):
             if not any(self._waits_for_row(dim) and row.isAncestorOf(focus) for dim, row in self.dim_controls.items()):
                 self._run_waiting_steps()  # keys pressed before this one; a repeat on the same row replaces its value
             sc = self._shortcuts[key]

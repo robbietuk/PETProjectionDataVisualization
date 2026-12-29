@@ -337,15 +337,19 @@ bounce at the end of an axis, the keyboard shortcuts). The slice toolbar under t
 type tabs (Sinogram | Viewgram | Tangential) on the left and, on the right, one row for each axis the
 image does not show: the segment, the fixed axis (axial position for a sinogram, view for a viewgram,
 tangential position for a tangential slice) and, for TOF data, the TOF bin. Each row has ‹ › step
-buttons, a value box, a slider and its own play button; only one axis plays at a time, so pressing
-another row's play switches to it. The TOF row also chooses a single bin or Sum / Mean / Max over all
-bins; while TOF is collapsed its play button is disabled, and its tooltip says why.
+buttons, a value box, a slider with the lowest and highest value at its ends, and its own play button.
+Click anywhere on the slider to go there, and keep the button down to drag on. Only one axis plays at a
+time, so pressing another row's play switches to it. The TOF row also chooses a single bin or Sum / Mean / Max over all
+bins; while TOF is collapsed its play button is disabled, and its tooltip says why. A number typed in a value box
+counts at Enter, which also gives the keys below back to the slice; one out of range goes to the nearest end of it.
 
 Beside the colour bar are the colour levels: Max at the top, Min at the bottom, *Adaptive | Locked* and
 *Global range* (see below). Hovering shows a readout in a corner of the image (segment, view, axial and
 tangential position, TOF bin and value); when the cursor comes close to it, it moves to another corner.
 The plot column on the right has a fixed width, so what it shows never resizes the image (drag the edge
-between the plots to share its height). In a narrow window, such as
+between the plots to share its height). In a low window the wheel over a profile plot scrolls the column. Ctrl and
+the wheel zoom a profile plot and a drag moves it; a double-click on the TOF profile or the *A* in the corner of a
+plot fits it again. In a narrow window, such as
 half a screen, the column folds into a *Profiles* tab at the right edge, and the slice toolbar puts the image
 type tabs above the sliders. Click the tab to pop the plots out over the window; they stay open and keep
 following the cursor until you click the tab again or press Esc. The plots are:
@@ -372,10 +376,11 @@ following the cursor until you click the tab again or press Esc. The plots are:
   along the same line.
 
 A click on the image freezes both profiles at that LOR (marked with a cross) while you change slices or
-image type; another click, or Esc, releases them. The viewer remembers the window size, the heights of the plots, the
+image type; another click, or Esc, releases them. On another slice than the LOR's the TOF profile stays with the
+LOR and the line profile follows the slice: its caption then names both slices, and the cross is only an outline. The viewer remembers the window size, the heights of the plots, the
 theme, the recent files and the display, profile and animation settings for the next session.
 
-Keys: Space plays or pauses the axis played last (TOF at first for TOF data, otherwise the fixed axis;
+Keys: Space plays or pauses the axis played last (TOF at first for TOF data, otherwise, and while TOF is collapsed, the fixed axis;
 the toolbar says which), Left/Right step the fixed axis, PgUp/PgDn change segment, L lock/unlock the colour
 levels, F freezes or releases the profiles (at the cursor, or the centre of the image), Esc closes the
 open flyout, or else releases frozen profiles, or else puts the popped-out plots away (*Settings* lists these keys). When a slider, spin box or
@@ -401,7 +406,8 @@ Locking freezes what is on screen, including the colour bar's axis (locking by d
 rescale it under the mouse; typed levels and *Global range* fit the axis to the new limits). While locked
 the header shows a chip such as *Levels locked 0 – 3.86*. A slice where every bin is shown with the same value,
 such as an empty one, has no range to lock, so the switch stays on *Adaptive* there: lock on a slice with counts, or
-use *Global range*.
+use *Global range*. Ctrl with the wheel or a drag zooms or moves the axis of the colour bar, and a double-click on it
+fits the axis again.
 
 ## Architecture (MVVM)
 
@@ -417,7 +423,7 @@ stir module ─▶ stir_interface ─▶ model ◀─ viewmodel ◀─ view (PyS
 | `model/` | numpy only | `ProjDataInfo`, `ScannerGeometry` (where each bin lies in the scanner, in mm), immutable `Selection`, `ProjDataset` (slices, TOF reduction, caches, stats), line profiles through a slice (`profiles.py`) |
 | `sources/` | model | numpy `.npy/.npz` source, synthetic TOF demo, `make_source` |
 | `stir_interface/` | model, `stir` | `StirGateway`/`StirProjDataHandle` protocols, `SwigStirGateway` (the only file importing `stir`), `StirProjDataSource` adapter |
-| `updater/` | stir_interface, Qt's network classes | `SelfUpdate` asks GitHub for the newest release and downloads its installer; `update_install.py` starts it |
+| `updater/` | stir_interface, Qt's network classes | `SelfUpdate` asks GitHub for the newest release and downloads its installer, or only the changed files (`parts.py`); `update_install.py` starts it |
 | `viewmodel/` | model | `ViewerViewModel` (files, title, status, errors) owning a `ProjectionPaneViewModel` (`vm.pane`: everything about the data set on screen): observable properties + command methods, formatting, playback steps (`playback.py`), what the profile plots read (`profiles.py`), the 3D scanner view's camera and shapes (`camera.py`, `scanner_*.py`), the settings remembered between sessions; shared `ChoiceOptions` and `BindingRegistry`; no Qt |
 | `view/` | viewmodel, Qt | `ViewerWindow` arranges the icon rail (`rail.py`), the self-contained `ProjectionDataPane` (`pane.py`: image, colour bar, readout, profile plots, and the 3D view in `scanner_view.py`) and the slice toolbar, built from reusable `components`; `theme` (colour scheme) and `readout` (the readout's corner) are Qt-free; knows nothing about sources or STIR |
 | `app.py` | everything | composition root: wires loader, demo data, the STIR probe, view model, window and the `QSettings` file |
