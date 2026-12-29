@@ -49,6 +49,7 @@ from .profiles import (
     line_axis_names,
     line_profile_for,
     lor_at,
+    other_slice,
     tof_profile,
 )
 from .scanner_boxes import DetectorBoxes
@@ -124,6 +125,7 @@ class ProjectionPaneViewModel(ObservableObject):
     show_tof_overlay: Observed[bool] = Observed(False)  # one faint line-profile curve per TOF bin
     line_profile: Observed[LineProfile | None] = Observed(None)
     frozen_at: Observed[tuple[float, float] | None] = Observed(None)  # where the frozen LOR is on the image
+    frozen_elsewhere: Observed[bool] = Observed(False)  # it is in another slice: only the TOF profile is still its own
     show_scanner_view: Observed[bool] = Observed(True)
     scanner_title: Observed[str] = Observed(SCANNER_TITLE)  # says so if the scanner is invented (the demo)
     scanner_note: Observed[str] = Observed("")  # why there is no 3D view of this data; "" if there is
@@ -206,15 +208,16 @@ class ProjectionPaneViewModel(ObservableObject):
     @property
     def play_target(self) -> str | None:
         """The axis ``toggle_play`` plays: the one played last while it still has a toolbar row; otherwise TOF for
-        TOF data, else the fixed axis of the image type. None before data is loaded."""
+        TOF data, else the fixed axis of the image type, also while TOF can't play. None before data is loaded."""
         current = self._current()
         if current is None:
             return None
         dataset, sel = current
         axes = toolbar_axes(dataset.info, sel)
-        if self._last_play_axis in axes:
-            return self._last_play_axis
-        return "tof" if "tof" in axes else sel.active_dimension
+        target = self._last_play_axis if self._last_play_axis in axes else axes[-1]
+        if target == "tof" and play_blocker(dataset.info, sel, target) is not None:
+            return sel.active_dimension
+        return target
 
     @property
     def frozen_text(self) -> str:
@@ -459,7 +462,7 @@ class ProjectionPaneViewModel(ObservableObject):
         if self._frozen is None:
             return
         self._frozen = None
-        self.frozen_at = None
+        self.frozen_at, self.frozen_elsewhere = None, False
         self._last_pixel = None  # the next hover redraws the profiles, also on the pixel it left
         self._on_status("Profiles follow the cursor")
         if self._ready():
@@ -763,6 +766,7 @@ class ProjectionPaneViewModel(ObservableObject):
         self.line_axis_names = line_axis_names(image)
         self._update_free_line()
         self.frozen_at = image_position(image, self._frozen) if self._frozen is not None else None
+        self.frozen_elsewhere = self._frozen is not None and bool(other_slice(self._frozen, sel))
         # the LOR under a resting cursor changes with the selection: recompute readout and profiles
         self._last_pixel = None
         if self._cursor is not None:
@@ -899,7 +903,7 @@ class ProjectionPaneViewModel(ObservableObject):
                 overlay = dataset.tof_slices_are_cheap(sel, all_segments=self.play_axis == "segment")
             if overlay and self._bin_images is None:
                 self._bin_images = self._read_bin_images(dataset, sel, image)
-            self.line_profile = line_profile_for(
+            profile = line_profile_for(
                 dataset,
                 image,
                 self.line_mode,
@@ -907,6 +911,9 @@ class ProjectionPaneViewModel(ObservableObject):
                 self.free_line,
                 (self._bin_images or ()) if overlay else (),
             )
+            if profile is not None and self._frozen is not None and self.line_mode is not LineMode.FREE:
+                profile = replace(profile, title=profile.title + other_slice(self._frozen, sel))
+            self.line_profile = profile
         except Exception as exc:  # noqa: BLE001 - the image stays, tell the user why
             self.line_profile = None
             self._profile_failed(f"Line profile unavailable: {exc}", exc)
@@ -949,6 +956,6 @@ class ProjectionPaneViewModel(ObservableObject):
         image = self._slice
         assert image is not None, "a slice is shown whenever data is loaded"
         self._frozen = lor
-        self.frozen_at = image_position(image, lor)
+        self.frozen_at, self.frozen_elsewhere = image_position(image, lor), False
         self._on_status(self.frozen_text)
         self._update_profiles()
