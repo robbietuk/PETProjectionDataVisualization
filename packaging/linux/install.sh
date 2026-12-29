@@ -68,7 +68,7 @@ if [ "$action" = uninstall ]; then
   rm -f "$desktop"
   # the main program last: without it, a second attempt after an interruption would refuse
   [ -L "$app" ] || rm -rf "$app/_internal"
-  rm -rf "$app" "$update"
+  rm -rf "$app" "$update" "$update"-*  # with a dash: not completed
   echo "Removed $TITLE from $prefix"
   [ -z "$other" ] || echo "$other"
   exit 0

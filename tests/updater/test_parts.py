@@ -125,6 +125,31 @@ def test_what_goes_wrong_leaves_nothing_behind(make_release, tmp_path: Path):
     assert not staging.exists()
 
 
+def test_another_viewer_at_the_same_update_does_no_harm(make_release, tmp_path: Path):
+    app, staging = _app(tmp_path / "app"), tmp_path / "staging"
+    wanted, pack = make_release(app)
+    everything = [Span(0, pack.stat().st_size)]
+    unpacked: list[str] = []
+
+    def unpack(file: AppFile, to: Path) -> None:
+        parts.extract(file, pack, everything, to)
+        unpacked.append(file.path)
+        if len(unpacked) == 3:  # now the other one begins, and is cancelled after its first file
+            with pytest.raises(parts.Stopped):
+                parts.assemble(wanted, wanted.files, app, staging, PROGRAM, unpack, lambda: len(unpacked) > 3)
+
+    parts.assemble(wanted, wanted.files, app, staging, PROGRAM, unpack)
+    assert parts.changed(wanted, staging) == []
+    assert not list(tmp_path.glob("staging-*"))
+
+
+def test_a_file_that_exists_is_never_written_to(make_release, tmp_path: Path):
+    app = _app(tmp_path / "app")
+    wanted, pack = make_release(app)
+    with pytest.raises(FileExistsError):
+        parts.extract(wanted.files[0], pack, [Span(0, pack.stat().st_size)], app / wanted.files[0].path)
+
+
 def test_files_near_each_other_are_fetched_together():
     files = [AppFile(str(at), offset=at, length=10) for at in (900_000, 0, 10, 5000)]
     assert parts.spans([*files, AppFile("link", link="0")]) == [Span(0, 5010), Span(900_000, 900_010)]

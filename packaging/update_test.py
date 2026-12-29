@@ -245,7 +245,8 @@ def check_small_update(viewer: Viewer, installer: Path, listed_and_pack: tuple[P
     names = {file.path for file in wanted.files}
     wrong = [file.path for file in parts.changed(wanted, viewer.folder)]
     wrong += [name for name in _files(viewer.folder) if name.replace("\\", "/") not in names | {"uninstall.exe"}]
-    if wrong or staging_folder(viewer.program).exists():
+    staging = staging_folder(viewer.program)
+    if wrong or list(staging.parent.glob(f"{staging.name}*")):
         raise SystemExit(f"the updated app differs from the new version: {wrong[:10]}")
     print(f"== the viewer has updated itself with {sent[pack] / 1e6:.1f} MB", flush=True)
 

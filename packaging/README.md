@@ -102,7 +102,8 @@ On Windows and Linux an update downloads only what has changed, if it can (`upda
    app with its SHA-256, and `...-files.pack` holds these files, each compressed on its own.
 2. The app compares its own files with the list, and fetches those that differ from the pack with HTTP range requests.
 3. It puts the new version together beside the old one, in `.update` (Windows) or
-   `opt/.PETProjectionDataVisualization.update` (Linux), and checks the SHA-256 of every file. The result is the same as
+   `opt/.PETProjectionDataVisualization.update` (Linux), and checks the SHA-256 of every file. The folder has a name of
+   its own until it is complete, as a second viewer may do the same. The result is the same as
    after the whole installer, so nothing depends on comparing versions.
 4. A small installer, which is in the pack too (`CHANGES_ONLY` in `installer.nsi`, an empty `PAYLOAD_LINE` in
    `install.sh`), lets the two versions change places.

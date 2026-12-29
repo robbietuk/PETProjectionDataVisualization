@@ -18,8 +18,10 @@ import hashlib
 import json
 import lzma
 import os
+import secrets
 import shutil
 import sys
+import time
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -143,7 +145,8 @@ def spans(files: Iterable[AppFile]) -> list[Span]:
 
 # ---- putting the new version together ----------------------------------------------------------------------------
 def extract(file: AppFile, pack: Path, fetched: Sequence[Span], target: Path) -> None:
-    """Unpack ``file``. ``pack`` has only the ``fetched`` pieces, one after the other."""
+    """Unpack ``file`` to ``target``, which must not exist: it could be a second name of a file of the old version.
+    ``pack`` has only the ``fetched`` pieces, one after the other."""
     before = 0
     for span in fetched:
         if span.start <= file.offset and file.offset + file.length <= span.end:
@@ -153,7 +156,7 @@ def extract(file: AppFile, pack: Path, fetched: Sequence[Span], target: Path) ->
         raise OSError(f"{file.path} was not downloaded")
     unpacker, digest = lzma.LZMADecompressor(lzma.FORMAT_XZ), hashlib.sha256()
     left = file.length
-    with pack.open("rb") as source, target.open("wb") as out:
+    with pack.open("rb") as source, target.open("xb") as out:
         source.seek(before + file.offset - span.start)
         while left > 0 and (block := source.read(min(left, _BLOCK))):
             left -= len(block)
@@ -189,16 +192,16 @@ def assemble(
     stopped: Callable[[], bool] = lambda: False,
 ) -> None:
     """Make the version ``wanted`` in the folder ``new``: the ``missing`` files with ``unpack``, the others from the
-    folder ``old``. ``program`` comes last: a folder without it is not complete, and the installers refuse it. Raises
-    ``OSError``, or ``Stopped`` once ``stopped`` says so, and leaves nothing behind then."""
+    folder ``old``. It gets the name ``new`` only when it is complete, as another viewer may do the same at this moment.
+    Raises ``OSError``, or ``Stopped`` once ``stopped`` says so, and leaves nothing behind then."""
     fetched = {file.path for file in missing}
-    remove(new, program)
+    building = new.with_name(f"{new.name}-{secrets.token_hex(4)}")
     try:
-        new.mkdir()
-        for file in sorted(wanted.files, key=lambda f: f.path == program):
+        building.mkdir()
+        for file in wanted.files:
             if stopped():
                 raise Stopped
-            target = new / file.path
+            target = building / file.path
             target.parent.mkdir(parents=True, exist_ok=True)
             if file.link:
                 target.symlink_to(file.link)
@@ -208,13 +211,27 @@ def assemble(
                 _take_over(old / file.path, target)
                 if sha256(target) != file.sha256:  # another program wrote to it meanwhile
                     raise OSError(f"{file.path} has changed")
-    except BaseException:
+        if stopped():
+            raise Stopped
         remove(new, program)
+        _rename(building, new)
+    except BaseException:
+        shutil.rmtree(building, ignore_errors=True)
         raise
 
 
+def _rename(folder: Path, name: Path) -> None:
+    """A virus scanner may hold a new file for a moment, and Windows then refuses: try for five seconds."""
+    for _ in range(10):
+        with contextlib.suppress(PermissionError):
+            folder.rename(name)
+            return
+        time.sleep(0.5)
+    folder.rename(name)
+
+
 def remove(folder: Path, program: str) -> None:
-    """Delete a folder that ``assemble`` made, its ``program`` first."""
+    """Delete a folder that ``assemble`` made, its ``program`` first: the installers refuse it from then on."""
     if folder.exists():
         (folder / program).unlink(missing_ok=True)
         shutil.rmtree(folder)

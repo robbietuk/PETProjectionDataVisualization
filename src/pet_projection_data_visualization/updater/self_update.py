@@ -19,6 +19,7 @@ import hashlib
 import json
 import logging
 import os
+import secrets
 import subprocess
 import threading
 import urllib.request
@@ -202,9 +203,13 @@ class SelfUpdate(QtCore.QObject):
                 return
             _log.warning("Could not download version %s: %s", version, reason)
             self.cancel_download()
+            self._release = None  # its files may have been replaced: ask again next time
             done(reason)
 
         def ready(installer: Path, staged: bool) -> None:
+            if stop.is_set():  # cancelled at the last moment
+                self._drop_staged()
+                return
             self._installer, self._staged = installer, staged
             self._reply = self._download = None
             done(None)
@@ -216,13 +221,18 @@ class SelfUpdate(QtCore.QObject):
                 self._download_installer(release, progress, ready, failed)
                 return
 
+            def whole_installer(now: _Release) -> None:
+                if not stop.is_set():
+                    self._download_installer(now, progress, ready, failed)
+
             def all_of_it(reason: str) -> None:
                 if stop.is_set():
                     return
                 _log.warning("Could not download only what has changed, so all of it: %s", reason)
                 if self._download is not None:
                     self._download.drop()
-                self._download_installer(release, progress, ready, failed)
+                # ask again: the files of the release may have been replaced since
+                self._describe(version, whole_installer, failed)
 
             self._download_changes(release, release.changes, progress, ready, all_of_it)
 
@@ -268,17 +278,23 @@ class SelfUpdate(QtCore.QObject):
         failed: Failed,
     ) -> None:
         """Fetch the pieces of the pack one after the other, and then put the new version together."""
+
+        def own_name(name: str) -> str:
+            """Another viewer, or a download cancelled just now, may be at the same file."""
+            return f"{name}.{secrets.token_hex(4)}{update_install.PART}"
+
         program, stop = self._program, self._stop
         _, pack = update_install.parts_names(release.version)
         if program is None:
             failed("this is not an installed app")
             return
         try:
-            download = self._download = _Download(self._folder / pack, changes.size)
+            download = self._download = _Download(self._folder / own_name(pack), changes.size)
         except OSError as exc:
             failed(str(exc))
             return
         left = list(changes.spans)
+        installer = self._folder / changes.wanted.installer.path
 
         def fetch_next() -> None:
             if left:
@@ -292,9 +308,9 @@ class SelfUpdate(QtCore.QObject):
             self._in_background(put_together, lambda installer: ready(installer, True), failed)
 
         def put_together() -> Path:
-            installer = self._folder / changes.wanted.installer.path
+            unpacked = self._folder / own_name(installer.name)
             try:
-                parts.extract(changes.wanted.installer, download.path, changes.spans, installer)
+                parts.extract(changes.wanted.installer, download.path, changes.spans, unpacked)
                 parts.assemble(
                     changes.wanted,
                     changes.missing,
@@ -304,9 +320,11 @@ class SelfUpdate(QtCore.QObject):
                     lambda file, target: parts.extract(file, download.path, changes.spans, target),
                     stop.is_set,
                 )
+                unpacked.replace(installer)
             finally:
-                with contextlib.suppress(OSError):  # held by a virus scanner: deleted at a later start
-                    download.path.unlink()
+                for path in (download.path, unpacked):
+                    with contextlib.suppress(OSError):  # held by a virus scanner: deleted at a later start
+                        path.unlink(missing_ok=True)
             return installer
 
         fetch_next()
@@ -318,6 +336,15 @@ class SelfUpdate(QtCore.QObject):
         download, self._download = self._download, None
         if download is not None:
             download.drop()
+
+    def _drop_staged(self) -> None:
+        program = self._program
+        if program is not None:
+            staging = update_install.staging_folder(program)
+            warn = "Could not delete a cancelled update: %s"
+            self._in_background(
+                lambda: parts.remove(staging, program.name), lambda _: None, lambda reason: _log.warning(warn, reason)
+            )
 
     def _drop_reply(self) -> None:
         reply, self._reply = self._reply, None
@@ -401,7 +428,7 @@ class SelfUpdate(QtCore.QObject):
         def run() -> None:
             try:
                 future.set_result(work())
-            except BaseException as exc:  # noqa: BLE001 - raised again on the main thread
+            except BaseException as exc:  # noqa: BLE001 - reported on the main thread
                 future.set_exception(exc)
 
         timer = QtCore.QTimer(self)
@@ -414,10 +441,10 @@ class SelfUpdate(QtCore.QObject):
             problem = future.exception()
             if problem is None:
                 done(future.result())
-            elif isinstance(problem, OSError):
-                failed(str(problem))
             elif not isinstance(problem, parts.Stopped):
-                raise problem
+                if not isinstance(problem, OSError):
+                    _log.error("Unexpected error during an update", exc_info=problem)
+                failed(str(problem) or type(problem).__name__)
 
         timer.timeout.connect(look)
         timer.start(50)
@@ -455,6 +482,7 @@ class SelfUpdate(QtCore.QObject):
 
         def finished(reply: QtNetwork.QNetworkReply) -> None:
             if arrived(reply):
+                self._reply = None  # Qt deletes it now
                 done()
 
         self._reply = self._send(self._address(version, name), finished, failed, arrived=arrived, span=span)

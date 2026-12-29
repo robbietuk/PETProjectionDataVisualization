@@ -122,6 +122,16 @@ Var Done
   ${EndIf}
 !macroend
 
+; What the viewer has put together and nobody installed: .update, or .update-... if it was not completed.
+!macro RemoveUpdates
+  FindFirst $0 $1 "$INSTDIR\.update*"
+  ${DoWhile} $1 != ""
+    RMDir /r "$INSTDIR\$1"
+    FindNext $0 $1
+  ${Loop}
+  FindClose $0
+!macroend
+
 ; The same for one part of the swap, unless an earlier one failed. $2 names the first that did.
 !macro Swap PART FROM TO WHAT
   ${If} $2 == ""
@@ -199,7 +209,7 @@ you had was put back. Restart the computer, and then try again." /SD IDOK
   ${EndIf}
   RMDir /r "${OLD}"
   RMDir /r "${NEW}"
-  RMDir /r "$INSTDIR\.update"  ; of an update that was not installed
+  !insertmacro RemoveUpdates
 
   WriteUninstaller "$INSTDIR\uninstall.exe"
   CreateShortcut "$SMPROGRAMS\${TITLE}.lnk" "$INSTDIR\${NAME}.exe"
@@ -225,7 +235,7 @@ Section "Uninstall"
   RMDir /r "$INSTDIR\_internal"
   RMDir /r "$INSTDIR\etc"
   RMDir /r "$INSTDIR\.new"
-  RMDir /r "$INSTDIR\.update"
+  !insertmacro RemoveUpdates
   RMDir /r "${OLD}"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"

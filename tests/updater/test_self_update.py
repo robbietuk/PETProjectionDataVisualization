@@ -299,6 +299,57 @@ def test_a_cancelled_small_download_leaves_nothing(installed: SelfUpdate, tmp_pa
     assert not answers and not list((tmp_path / "update").iterdir())
 
 
+def _process_events(seconds: float) -> None:
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        QtCore.QCoreApplication.processEvents()
+        time.sleep(0.002)
+
+
+@pytest.mark.parametrize("when", ["before the files", "after the files"])
+def test_a_small_update_can_be_cancelled_while_it_is_put_together(
+    when: str, installed: SelfUpdate, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    assemble, reached, go = self_update.parts.assemble, threading.Event(), threading.Event()
+
+    def slow(*args: object) -> None:
+        if when == "after the files":
+            assemble(*args)  # pyrefly: ignore[bad-argument-type] passed on as they are
+        reached.set()
+        go.wait(20)
+        if when == "before the files":
+            assemble(*args)  # pyrefly: ignore[bad-argument-type] passed on as they are
+
+    monkeypatch.setattr(self_update.parts, "assemble", slow)
+    answers: list[str | None] = []
+    installed.download("2027.1.0", lambda *_: None, answers.append)
+    _until(reached.is_set)
+    _process_events(0.1)  # Qt deletes the finished reply
+    installed.cancel_download()
+    go.set()
+    _process_events(0.5)
+    assert not answers and not list((tmp_path / "opt").glob(".*"))
+
+
+def test_an_unexpected_error_is_answered_too(site: Site, installed: SelfUpdate, monkeypatch: pytest.MonkeyPatch):
+    def no_memory(*_: object) -> None:
+        raise MemoryError
+
+    monkeypatch.setattr(self_update.parts, "assemble", no_memory)
+    problem, seen = _downloaded(installed)
+    assert problem is None and seen[-1][1] == len(INSTALLER)  # the whole installer
+
+
+def test_a_release_whose_files_were_replaced_is_looked_at_again(
+    site: Site, installed: SelfUpdate, monkeypatch: pytest.MonkeyPatch
+):
+    _look(installed)
+    site.files[PACK] = bytes(len(site.files[PACK]))
+    monkeypatch.setitem(globals(), "INSTALLER", INSTALLER[::-1])
+    site.digest = f"sha256:{hashlib.sha256(INSTALLER).hexdigest()}"
+    assert _downloaded(installed)[0] is None
+
+
 def test_descriptions_that_make_no_sense():
     for answer in (b"", b"[]", b"{}", b'{"assets": 3}', b'{"assets": [3, {"name": "x"}]}'):
         assert asset_in(answer, "x") is None
@@ -364,8 +415,7 @@ def test_downloads_that_are_no_longer_needed_are_deleted(tmp_path: Path):
     os.utime(staging, (0, 0))
     update_install.remove_old_downloads(tmp_path, "2026.12.0", app)
     assert not staging.exists()
-    (tmp_path / "opt").rmdir()
-    left = {p.name for p in tmp_path.iterdir()}
+    left = {p.name for p in tmp_path.iterdir() if p.is_file()}
     assert left == {name("2027.1.0"), f"{name('2027.1.0')}.1.part", "update.log"}
     update_install.remove_old_downloads(tmp_path / "none", "2026.12.0", app)
 
