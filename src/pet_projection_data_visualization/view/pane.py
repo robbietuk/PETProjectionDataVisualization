@@ -905,7 +905,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
             curve.setData(list(x), list(y))
 
     def _paint_frozen(self) -> None:
-        at = self.vm.frozen_at
+        self.freeze_marker.setVisible((at := self.vm.frozen_at) is not None)  # shown, it is painted with every slice
         self.freeze_marker.setData([] if at is None else [at[0]], [] if at is None else [at[1]])
         self.tof_dock.set_title(FROZEN_TITLE if at is not None else "TOF profile of the LOR under the cursor")
 
