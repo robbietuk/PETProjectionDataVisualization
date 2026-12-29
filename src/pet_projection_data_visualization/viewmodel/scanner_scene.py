@@ -194,18 +194,44 @@ def _lit(
     """The boxes at the ends of every LOR of the views at ``phi``, with any of the positions ``s`` and any of
     the axial positions ``m`` of ``segment``."""
     lit = np.zeros((boxes.sectors, boxes.cells), dtype=np.bool_)
-    opening = np.arccos(s / g.radius)
-    angles = _unmashed(g, phi)[:, None] + _interleaving(g, s)
     reach = RING_REACH * g.ring_spacing  # a position between two rings lights the boxes of both
     rings = g.ring_z(segment, m)
-    for end in (-1, 1):
-        sectors = np.zeros(boxes.sectors, dtype=np.bool_)
-        sectors[boxes.sector_of(angles + end * opening).ravel()] = True
+    for end, sectors in zip((-1, 1), _lit_sectors(g, boxes, phi, s), strict=True):
         cells = np.zeros(boxes.cells, dtype=np.bool_)
         z = np.concatenate([m + end * g.h[segment] + by for by in (-reach, reach)]) if rings is None else rings[end > 0]
         cells[boxes.cell_of(z)] = True
         lit |= sectors[:, None] & cells[None, :]
     return lit.ravel()
+
+
+class _SectorsKept:
+    """What ``_lit_sectors`` returned last, and for what."""
+
+    key: tuple[ScannerGeometry, DetectorBoxes, bytes, bytes] | None = None
+    sectors: tuple[npt.NDArray[np.bool_], npt.NDArray[np.bool_]] | None = None
+
+
+def _lit_sectors(
+    g: ScannerGeometry, boxes: DetectorBoxes, phi: Floats, s: Floats
+) -> tuple[npt.NDArray[np.bool_], npt.NDArray[np.bool_]]:
+    """The sectors at the two ends (first -u, then +u) of every LOR of the views at ``phi`` with any of the
+    positions ``s``. The last answer is kept: a sinogram has an LOR for every view and position, a hundred thousand
+    angles to look up, and the answer is the same for all the sinograms of a data set."""
+    kept = _SectorsKept
+    if kept.key is not None and kept.sectors is not None:
+        kept_g, kept_boxes, kept_phi, kept_s = kept.key
+        if kept_g is g and kept_boxes is boxes and kept_phi == phi.tobytes() and kept_s == s.tobytes():
+            return kept.sectors
+    opening = np.arccos(s / g.radius)
+    angles = _unmashed(g, phi)[:, None] + _interleaving(g, s)
+    ends: list[npt.NDArray[np.bool_]] = []
+    for end in (-1, 1):
+        sectors = np.zeros(boxes.sectors, dtype=np.bool_)
+        sectors[boxes.sector_of(angles + end * opening).ravel()] = True
+        sectors.flags.writeable = False
+        ends.append(sectors)
+    kept.key, kept.sectors = (g, boxes, phi.tobytes(), s.tobytes()), (ends[0], ends[1])
+    return kept.sectors
 
 
 def _unmashed(g: ScannerGeometry, phi: Floats) -> Floats:
