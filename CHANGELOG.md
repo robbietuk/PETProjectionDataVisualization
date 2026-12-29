@@ -15,6 +15,8 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
   or in two, whatever their size.
 - The Data panel shows the whole STIR path when it is opened, instead of cutting off its last lines.
 - The hint text in the path boxes is easier to read, in the dark and in the light look.
+- The line that marks the profile on the image no longer stays behind when the mouse moves to another row or column.
+  The free line and the mark of a frozen LOR could leave traces in the same way.
 
 ## [2026.12.0] - 2026-12-29
 

@@ -237,6 +237,9 @@ class ProjectionDataPane(QtWidgets.QWidget):
         col.setSpacing(8)
         self.glw = _ImageArea()
         self.glw.setFocusPolicy(QtCore.Qt.FocusPolicy.ClickFocus)  # no keys of its own, so Tab skips it
+        # Repaint all of it for every change. Qt otherwise repaints only where an item was last painted, and takes the
+        # new place of a moved line for that when the readout over the image repaints first: the old line then stays
+        self.glw.setViewportUpdateMode(QtWidgets.QGraphicsView.ViewportUpdateMode.FullViewportUpdate)
         self.plot = self.glw.addPlot(row=0, col=0)
         self.plot.setAspectLocked(False)
         let_title_shrink(self.plot)
