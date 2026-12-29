@@ -812,17 +812,20 @@ class AxisRowControl(QtWidgets.QWidget):
 
 class StackingRow(QtWidgets.QWidget):
     """Two groups of controls side by side, or, where there is no room for that, the first above the second.
-    ``first`` is a layout whose own items turn from a column into a row when it is on top, to save height."""
+    ``first`` is a layout whose own items turn from a column into a row when it is on top, to save height.
+    Side by side, ``second`` keeps ``spare`` pixels more than its least width, for sliders that can be aimed at."""
 
     def __init__(
         self,
         first: QtWidgets.QBoxLayout,
         second: QtWidgets.QLayout,
         spacing: int,
+        spare: int = 0,
         parent: QtWidgets.QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self._first = first
+        self._spare = spare
         self._side_by_side, self._stacked_spacing = spacing, 6
         self._row = QtWidgets.QHBoxLayout(self)
         self._row.setContentsMargins(0, 0, 0, 0)
@@ -837,7 +840,7 @@ class StackingRow(QtWidgets.QWidget):
 
     def _needed(self) -> int:
         """The least width for the two groups side by side."""
-        return self._first_width() + self._side_by_side + self._second.minimumSize().width()
+        return self._first_width() + self._side_by_side + self._second.minimumSize().width() + self._spare
 
     def _first_width(self) -> int:
         """The least width of the first group as a column."""

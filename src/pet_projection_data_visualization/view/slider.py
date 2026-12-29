@@ -52,7 +52,7 @@ class JumpSlider(QtWidgets.QSlider):
         return QtWidgets.QStyle.sliderValueFromPosition(
             self.minimum(),
             self.maximum(),
-            x - groove.x() - handle.width() // 2,
+            x - groove.x() - (handle.center().x() - handle.x()),  # as in the drag that a press on its middle starts
             groove.width() - handle.width(),
             option.upsideDown,
         )
@@ -60,7 +60,7 @@ class JumpSlider(QtWidgets.QSlider):
     @override
     def mousePressEvent(self, event: QtGui.QMouseEvent) -> None:
         pos = event.position().toPoint()
-        if event.button() != QtCore.Qt.MouseButton.LeftButton or self._handle().contains(pos):
+        if event.buttons() != QtCore.Qt.MouseButton.LeftButton or self._handle().contains(pos):
             super().mousePressEvent(event)
             return
         self.setValue(self._value_at(pos.x()))
