@@ -8,6 +8,7 @@ missing on some remote desktops and in the tests.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Mapping
 from typing import Final, NamedTuple
 
@@ -89,17 +90,19 @@ def _mixed(a: str, b: str, part: float) -> QtGui.QColor:
 
 
 class _WallShapes(NamedTuple):
-    """The walls of one camera and widget size, ready for the painter. Kept from one paint to the next: a step to
-    another slice changes which boxes are lit, and nothing else about the hundreds of boxes."""
+    """The walls of one camera, widget size and palette, ready for the painter. Kept from one paint to the next:
+    a step to another slice changes which boxes are lit, and nothing else about the hundreds of boxes. So each
+    wall is kept as a picture of all its boxes unlit, and only the lit boxes are drawn again, over it."""
 
     boxes: DetectorBoxes
     camera: Camera
     size: tuple[int, int]
+    ratio: float  # device pixels per pixel of the pictures
     walls: Walls
     far: list[tuple[FlatBox, QtGui.QPolygonF]]
-    far_end: list[QtGui.QPolygonF]
+    far_unlit: QtGui.QPixmap
     near: list[tuple[FlatBox, QtGui.QPolygonF]]
-    near_end: list[QtGui.QPolygonF]
+    near_unlit: QtGui.QPixmap
 
 
 class ScannerView(QtWidgets.QWidget):
@@ -127,6 +130,7 @@ class ScannerView(QtWidgets.QWidget):
     # ------------------------------------------------------------------ what to draw
     def set_palette(self, palette: Palette) -> None:
         self._palette = palette
+        self._wall_shapes = None  # their pictures have the old colours
         self.update()
 
     def set_scanner(self, boxes: DetectorBoxes | None) -> None:
@@ -225,25 +229,50 @@ class ScannerView(QtWidgets.QWidget):
             painter.end()  # also after an error: an active painter would block the window
 
     def _shapes_of_walls(self, boxes: DetectorBoxes) -> _WallShapes:
-        size = (self.width(), self.height())
+        size, ratio = (self.width(), self.height()), self.devicePixelRatioF()
         kept = self._wall_shapes
-        if kept is None or kept.boxes is not boxes or kept.camera != self.camera or kept.size != size:
+        if (
+            kept is None
+            or kept.boxes is not boxes
+            or kept.camera != self.camera
+            or kept.size != size
+            or kept.ratio != ratio
+        ):
             walls = draw_walls(boxes, self.camera, *size)
+            far = [(box, _polygon(box.corners)) for box in walls.far]
+            near = [(box, _polygon(box.corners)) for box in walls.near]
+            far_end, near_end = ([_polygon(side) for side in sides] for sides in (walls.far_end, walls.near_end))
             kept = self._wall_shapes = _WallShapes(
                 boxes,
                 self.camera,
                 size,
+                ratio,
                 walls,
-                [(box, _polygon(box.corners)) for box in walls.far],
-                [_polygon(side) for side in walls.far_end],
-                [(box, _polygon(box.corners)) for box in walls.near],
-                [_polygon(side) for side in walls.near_end],
+                far,
+                self._picture_of(size, ratio, lambda painter: self._draw_far_wall_unlit(painter, far, far_end)),
+                near,
+                self._picture_of(size, ratio, lambda painter: self._draw_near_wall_unlit(painter, near, near_end)),
             )
         return kept
 
+    @staticmethod
+    def _picture_of(size: tuple[int, int], ratio: float, draw: Callable[[QtGui.QPainter], None]) -> QtGui.QPixmap:
+        """What ``draw`` paints on a widget of ``size``, on a see-through ground."""
+        picture = QtGui.QPixmap(max(1, math.ceil(size[0] * ratio)), max(1, math.ceil(size[1] * ratio)))
+        picture.setDevicePixelRatio(ratio)
+        picture.fill(QtCore.Qt.GlobalColor.transparent)
+        painter = QtGui.QPainter(picture)
+        try:
+            painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+            draw(painter)
+        finally:
+            painter.end()
+        return picture
+
     def _draw(self, painter: QtGui.QPainter, picture: ScannerPicture, shapes: _WallShapes) -> None:
         lit: list[bool] = picture.lit.tolist()
-        self._draw_far_wall(painter, shapes, lit)
+        painter.drawPixmap(0, 0, shapes.far_unlit)
+        self._draw_far_wall_lit(painter, [corners for box, corners in shapes.far if lit[box.index]])
         painter.setPen(QtCore.Qt.PenStyle.NoPen)
         painter.setBrush(_faded(self._palette.ring, 60))
         for fill in picture.fills:
@@ -253,36 +282,52 @@ class ScannerView(QtWidgets.QWidget):
             self._draw_panel(painter, _polygon(picture.panel))
         self._draw_lines(painter, picture.lines_in_front)
         self._draw_lines(painter, picture.marks)
-        self._draw_near_wall(painter, shapes, lit)
+        painter.drawPixmap(0, 0, shapes.near_unlit)
+        self._draw_near_wall_lit(painter, [corners for box, corners in shapes.near if lit[box.index]])
         self._draw_axes(painter)
 
-    def _draw_far_wall(self, painter: QtGui.QPainter, shapes: _WallShapes, lit: list[bool]) -> None:
+    def _far_wall_pen(self) -> QtGui.QPen:
+        return QtGui.QPen(QtGui.QColor(self._palette.canvas), 0.8)
+
+    def _draw_far_wall_unlit(
+        self, painter: QtGui.QPainter, boxes: list[tuple[FlatBox, QtGui.QPolygonF]], end: list[QtGui.QPolygonF]
+    ) -> None:
         p = self._palette
-        lit_brush = QtGui.QBrush(_mixed(p.surface, p.ring, 0.75))
         shades = [QtGui.QBrush(_mixed(p.surface, p.plot_axis, 0.30 + 0.22 * i / SHADES)) for i in range(SHADES + 1)]
-        painter.setPen(QtGui.QPen(QtGui.QColor(p.canvas), 0.8))
-        for box, corners in shapes.far:
-            painter.setBrush(lit_brush if lit[box.index] else shades[box.shade])
+        painter.setPen(self._far_wall_pen())
+        for box, corners in boxes:
+            painter.setBrush(shades[box.shade])
             painter.drawPolygon(corners)
         painter.setBrush(shades[0])
-        for side in shapes.far_end:
+        for side in end:
             painter.drawPolygon(side)
 
-    def _draw_near_wall(self, painter: QtGui.QPainter, shapes: _WallShapes, lit: list[bool]) -> None:
+    def _draw_far_wall_lit(self, painter: QtGui.QPainter, boxes: list[QtGui.QPolygonF]) -> None:
         p = self._palette
-        styles = {
-            on: (QtGui.QPen(_faded(colour, line), 0.9), QtGui.QBrush(_faded(colour, fill)))
-            for on, colour, line, fill in ((True, p.ring, 150, 38), (False, p.plot_axis, 55, 10))
-        }
-        for box, corners in shapes.near:
-            pen, brush = styles[lit[box.index]]
-            painter.setPen(pen)
-            painter.setBrush(brush)
+        painter.setPen(self._far_wall_pen())
+        painter.setBrush(QtGui.QBrush(_mixed(p.surface, p.ring, 0.75)))
+        for corners in boxes:
+            painter.drawPolygon(corners)
+
+    def _draw_near_wall_unlit(
+        self, painter: QtGui.QPainter, boxes: list[tuple[FlatBox, QtGui.QPolygonF]], end: list[QtGui.QPolygonF]
+    ) -> None:
+        p = self._palette
+        painter.setPen(QtGui.QPen(_faded(p.plot_axis, 55), 0.9))
+        painter.setBrush(QtGui.QBrush(_faded(p.plot_axis, 10)))
+        for _, corners in boxes:
             painter.drawPolygon(corners)
         painter.setPen(QtGui.QPen(_faded(p.plot_axis, 70), 0.7))
         painter.setBrush(_faded(p.plot_axis, 40))
-        for side in shapes.near_end:
+        for side in end:
             painter.drawPolygon(side)
+
+    def _draw_near_wall_lit(self, painter: QtGui.QPainter, boxes: list[QtGui.QPolygonF]) -> None:
+        p = self._palette
+        painter.setPen(QtGui.QPen(_faded(p.ring, 150), 0.9))
+        painter.setBrush(QtGui.QBrush(_faded(p.ring, 38)))
+        for corners in boxes:
+            painter.drawPolygon(corners)
 
     def _draw_lines(self, painter: QtGui.QPainter, lines: list[FlatLine]) -> None:
         p = self._palette
