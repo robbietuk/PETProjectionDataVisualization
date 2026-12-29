@@ -5,7 +5,7 @@
 from .bindings import BindingRegistry, observed_names
 from .camera import ALONG_AXIS, SIDE, Camera, facing_view
 from .display_image import DisplayImage
-from .formatting import EMPTY_PAGE_HINT, FILE_DIALOG_FILTER, PATH_PLACEHOLDER, level_caption
+from .formatting import EMPTY_PAGE_HINT, OPENED_FILE_TYPES, PATH_PLACEHOLDER, level_caption
 from .observable import ObservableObject, Observed
 from .options import (
     COLORMAP_OPTIONS,
@@ -30,7 +30,7 @@ from .profiles import LineMode, LineProfile, TofProfile
 from .scanner_boxes import DetectorBoxes
 from .scanner_scene import ImagePanel, Role, ScannerScene, SceneLine
 from .stir_setup import StirSetupResult, StirSetupService, StirSetupViewModel
-from .toolbar_axes import TOOLBAR_DIMENSIONS, AxisRow
+from .toolbar_axes import DIM_LABELS, TOOLBAR_DIMENSIONS, AxisRow
 from .updates import REMIND_AFTER_MS, UpdateService, UpdateStep, UpdatesViewModel
 from .viewer_viewmodel import LoadMessage, ViewerViewModel
 
@@ -38,12 +38,13 @@ __all__ = [
     "ALONG_AXIS",
     "COLORMAPS",
     "COLORMAP_OPTIONS",
+    "DIM_LABELS",
     "EMPTY_PAGE_HINT",
-    "FILE_DIALOG_FILTER",
     "LEVEL_MODE_OPTIONS",
     "LINE_MODE_OPTIONS",
     "MAX_FPS",
     "MIN_FPS",
+    "OPENED_FILE_TYPES",
     "PATH_PLACEHOLDER",
     "PLAY_MODE_OPTIONS",
     "REMIND_AFTER_MS",

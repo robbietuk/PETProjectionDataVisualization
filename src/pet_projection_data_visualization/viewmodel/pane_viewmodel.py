@@ -117,6 +117,7 @@ class ProjectionPaneViewModel(ObservableObject):
     image: Observed[DisplayImage | None] = Observed(None)
     levels: Observed[tuple[float, float] | None] = Observed(None)  # (lo, hi)
     info_text: Observed[str] = Observed("")
+    info_warnings: Observed[tuple[str, ...]] = Observed(())  # the lines of ``info_text`` that can be long sentences
     summary: Observed[str] = Observed("")  # scanner, dimensions and TOF yes/no, in a few lines
     show_tof_profile: Observed[bool] = Observed(True)  # the user's choice; shown only for TOF data
     pixel_text: Observed[str] = Observed("")
@@ -788,6 +789,7 @@ class ProjectionPaneViewModel(ObservableObject):
         self.info_text = (
             formatting.describe_dataset(info) + "\n\n" + formatting.describe_slice(new.title, image, rendered.stats)
         )
+        self.info_warnings = formatting.warning_lines(info)
         self.line_axis_names = line_axis_names(image)
         self._update_free_line()
         self.frozen_at = image_position(image, self._frozen) if self._frozen is not None else None

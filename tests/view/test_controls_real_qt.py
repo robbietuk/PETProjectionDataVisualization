@@ -35,7 +35,6 @@ from pet_projection_data_visualization.view.slider import JumpSlider, LimitLabel
 from pet_projection_data_visualization.view.window import ViewerWindow
 from pet_projection_data_visualization.viewmodel import (
     EMPTY_PAGE_HINT,
-    FILE_DIALOG_FILTER,
     PATH_PLACEHOLDER,
     ImageType,
     LevelMode,
@@ -605,7 +604,7 @@ def test_the_window_names_the_file_types_it_opens(empty_win: ViewerWindow, monke
     asked: list[str] = []
     monkeypatch.setattr(QtWidgets.QFileDialog, "getOpenFileName", lambda *args: (asked.append(args[-1]), ("", ""))[1])
     _click_button(empty_win.empty, "Open file...")
-    assert asked == [FILE_DIALOG_FILTER]
+    assert asked == ["Projection data (*.hs *.npy *.npz);;All files (*)"]
     assert empty_win.path_edit.placeholderText() == PATH_PLACEHOLDER
     assert EMPTY_PAGE_HINT in [label.text() for label in empty_win.empty.findChildren(QtWidgets.QLabel)]
 

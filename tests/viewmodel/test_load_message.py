@@ -181,15 +181,17 @@ def test_warnings_from_stir_are_shown_without_a_pop_up(caplog: pytest.LogCapture
     assert all(warning in caplog.text for warning in warnings)
 
 
-def test_a_long_warning_from_stir_fits_in_the_info_panel():
+def test_each_warning_from_stir_is_one_line_that_the_view_can_wrap():
     source = small_demo()
     warning = "Interfile warning: 'inner ring diameter (cm)' (99) is expected to be 81.02000122070314."
-    source.info = dataclasses.replace(source.info, warnings=(warning,))
+    source.info = dataclasses.replace(source.info, warnings=(warning, "two\nlines\n", " "))
     vm = vm_opening(source)
     assert vm.load("scan.hs")
     shown = need(vm.pane.info_text.partition("STIR's warnings:\n")[2].partition("\n\n")[0])
-    assert max(map(len, shown.splitlines())) <= 33
-    assert " ".join(shown.split()) == "- " + warning.removeprefix("Interfile warning: ")
+    assert shown.split("\n") == ["- " + warning.removeprefix("Interfile warning: "), "- two lines"]
+    assert vm.pane.info_warnings == tuple(shown.split("\n"))
+    source.info = small_demo().info
+    assert vm.load("scan.hs") and vm.pane.info_warnings == ()
 
 
 def test_a_refused_object_is_named_by_its_type():

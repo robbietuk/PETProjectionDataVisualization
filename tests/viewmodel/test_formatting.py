@@ -21,18 +21,32 @@ from pet_projection_data_visualization.viewmodel.pane_viewmodel import Projectio
 
 
 def test_the_texts_about_opening_a_file():
-    assert formatting.FILE_DIALOG_FILTER == "Projection data (*.hs *.npy *.npz);;All files (*)"
     assert formatting.PATH_PLACEHOLDER == "path to .hs / .npy / .npz"
     assert formatting.EMPTY_PAGE_HINT == (
         "Open an Interfile header (.hs), a .npy/.npz array, or try the synthetic TOF demo."
     )
 
 
-@pytest.mark.parametrize(
-    "text", [formatting.FILE_DIALOG_FILTER, formatting.PATH_PLACEHOLDER, formatting.EMPTY_PAGE_HINT]
-)
+@pytest.mark.parametrize("text", [formatting.PATH_PLACEHOLDER, formatting.EMPTY_PAGE_HINT])
 def test_the_texts_about_opening_a_file_name_every_type(text):
     assert [suffix for suffix in FILE_TYPES if suffix not in text] == []
+
+
+@pytest.mark.parametrize(
+    ("paths", "names"),
+    [
+        (["/a/x.hs", "/a/y.hs"], ["x.hs", "y.hs"]),
+        (["/a/x.hs", "/a/y.hs", "/b/x.hs"], ["a/x.hs", "y.hs", "b/x.hs"]),
+        (["/p1/recon/x.hs", "/p2/recon/x.hs", "/c/x.hs"], ["p1/recon/x.hs", "p2/recon/x.hs", "c/x.hs"]),
+        (["/p/a/x.hs", "/q/a/x.hs", "/p/b/x.hs", "/q/b/x.hs"], ["p/a/x.hs", "q/a/x.hs", "p/b/x.hs", "q/b/x.hs"]),
+        (["/x.hs", "/a/x.hs"], ["/x.hs", "a/x.hs"]),  # the first has no folder to name but the root
+        (["a/x.hs", "/b/a/x.hs"], ["a/x.hs", "b/a/x.hs"]),
+        (["/"], ["/"]),
+        ([], []),
+    ],
+)
+def test_files_with_the_same_name_are_told_apart_by_their_folders(paths: list[str], names: list[str]):
+    assert [name.replace("\\", "/") for name in formatting.file_names(paths)] == names
 
 
 def test_describe_dataset_tof():

@@ -77,6 +77,8 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
   If the folder it is installed in is closed to other users, the installer says so.
 - Windows: the installer no longer deletes `etc` and `_internal` of another program when `/D=` names that program's
   folder. It now stops there and changes nothing.
+- *Recent files* shows the folder too for files with the same name, such as `patient_01/scan.hs` and `patient_02/scan.hs`.
+  Their buttons were the same.
 
 ## [2026.12.0] - 2026-12-29
 
