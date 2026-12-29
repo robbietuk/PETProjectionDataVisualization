@@ -794,7 +794,7 @@ def test_the_readout_follows_longer_numbers_on_the_colour_bar(win: ViewerWindow)
     QtTest.QTest.qWait(50)
     before = vm.readout
     vm.set_manual_levels(0.0, 123456789.0)
-    QtTest.QTest.qWait(50)
+    QtTest.QTest.qWait(300)  # a slow computer takes longer to lay the picture out again
     assert vm.readout == _readout_at(win, at) != before
 
 

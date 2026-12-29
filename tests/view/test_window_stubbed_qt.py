@@ -46,6 +46,10 @@ class Dummy(metaclass=_Meta):
     def __iter__(self):
         return iter(())
 
+    def __or__(self, other):
+        """Flags, such as those of an alignment, are combined."""
+        return Dummy()
+
     def setText(self, *a):
         """Defined, because ``super().setText`` does not look at ``__getattr__``."""
 

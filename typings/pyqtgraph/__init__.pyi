@@ -43,6 +43,7 @@ class LabelItem(QtWidgets.QGraphicsWidget):
     text: str
     item: QtWidgets.QGraphicsTextItem
     def setAttr(self, attr: str, value: object) -> None: ...
+    def setText(self, text: str) -> None: ...
 
 class MouseClickEvent:
     # really pyqtgraph.GraphicsScene.mouseEvents.MouseClickEvent, not exported at the top level: annotations only

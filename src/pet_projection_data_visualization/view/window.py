@@ -476,7 +476,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
             ctrl.setVisible(False)
             self.dim_controls[dim] = ctrl
             rows.addWidget(ctrl)
-        self.toolbar_row = ui.StackingRow(left, rows, spacing=2 * GAP)  # stacked in a narrow window
+        self.toolbar_row = ui.StackingRow(left, rows, spacing=2 * GAP, spare=80)  # stacked in a narrow window
         self.toolbar.body.addWidget(self.toolbar_row)
         return self.toolbar
 

@@ -337,8 +337,9 @@ bounce at the end of an axis, the keyboard shortcuts). The slice toolbar under t
 type tabs (Sinogram | Viewgram | Tangential) on the left and, on the right, one row for each axis the
 image does not show: the segment, the fixed axis (axial position for a sinogram, view for a viewgram,
 tangential position for a tangential slice) and, for TOF data, the TOF bin. Each row has ‹ › step
-buttons, a value box, a slider and its own play button; only one axis plays at a time, so pressing
-another row's play switches to it. The TOF row also chooses a single bin or Sum / Mean / Max over all
+buttons, a value box, a slider with the lowest and highest value at its ends, and its own play button.
+Click anywhere on the slider to go there, and keep the button down to drag on. Only one axis plays at a
+time, so pressing another row's play switches to it. The TOF row also chooses a single bin or Sum / Mean / Max over all
 bins; while TOF is collapsed its play button is disabled, and its tooltip says why. A number typed in a value box
 counts at Enter, which also gives the keys below back to the slice; one out of range goes to the nearest end of it.
 
@@ -423,7 +424,7 @@ stir module ─▶ stir_interface ─▶ model ◀─ viewmodel ◀─ view (PyS
 | `model/` | numpy only | `ProjDataInfo`, `ScannerGeometry` (where each bin lies in the scanner, in mm), immutable `Selection`, `ProjDataset` (slices, TOF reduction, caches, stats), line profiles through a slice (`profiles.py`) |
 | `sources/` | model | numpy `.npy/.npz` source, synthetic TOF demo, `make_source` |
 | `stir_interface/` | model, `stir` | `StirGateway`/`StirProjDataHandle` protocols, `SwigStirGateway` (the only file importing `stir`), `StirProjDataSource` adapter |
-| `updater/` | stir_interface, Qt's network classes | `SelfUpdate` asks GitHub for the newest release and downloads its installer; `update_install.py` starts it |
+| `updater/` | stir_interface, Qt's network classes | `SelfUpdate` asks GitHub for the newest release and downloads its installer, or only the changed files (`parts.py`); `update_install.py` starts it |
 | `viewmodel/` | model | `ViewerViewModel` (files, title, status, errors) owning a `ProjectionPaneViewModel` (`vm.pane`: everything about the data set on screen): observable properties + command methods, formatting, playback steps (`playback.py`), what the profile plots read (`profiles.py`), the 3D scanner view's camera and shapes (`camera.py`, `scanner_*.py`), the settings remembered between sessions; shared `ChoiceOptions` and `BindingRegistry`; no Qt |
 | `view/` | viewmodel, Qt | `ViewerWindow` arranges the icon rail (`rail.py`), the self-contained `ProjectionDataPane` (`pane.py`: image, colour bar, readout, profile plots, and the 3D view in `scanner_view.py`) and the slice toolbar, built from reusable `components`; `theme` (colour scheme) and `readout` (the readout's corner) are Qt-free; knows nothing about sources or STIR |
 | `app.py` | everything | composition root: wires loader, demo data, the STIR probe, view model, window and the `QSettings` file |

@@ -197,8 +197,8 @@ def show_title(plot_item: pg.PlotItem, title: str) -> None:
 
 def hide_title(plot_item: pg.PlotItem) -> None:
     """Take the title off the plot again; the plot gets its room at once."""
+    plot_item.titleLabel.setText("")  # also while hidden, pyqtgraph's label claims the width of its text
     plot_item.setTitle(None)
-    plot_item.titleLabel.setMinimumWidth(0)  # pyqtgraph's label keeps the width of its last text
     _lay_out(plot_item)
 
 

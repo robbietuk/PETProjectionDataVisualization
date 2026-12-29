@@ -22,6 +22,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from ..viewmodel.options import ChoiceOptions
 from ._compat import override
 from .label_text import ZERO_WIDTH_SPACE, as_plain_text, breakable, hint
+from .slider import JumpSlider, LimitLabel
 from .styling import draw_focus_line, theme_colours
 from .theme import GAP, PAD
 from .wheel import wheel_needs_focus
@@ -736,8 +737,8 @@ class _AxisLabel(QtWidgets.QLabel):
 
 
 class AxisRowControl(QtWidgets.QWidget):
-    """One compact row of the slice toolbar: name, ‹ value box ›, slider, play button and, optionally, an
-    extra control on the right (the TOF row's Bin | Sum | Mean | Max).
+    """One compact row of the slice toolbar: name, ‹ value box ›, slider between its lowest and highest value, play
+    button and, optionally, an extra control on the right (the TOF row's Bin | Sum | Mean | Max).
 
     ``userChanged(value)``, ``stepRequested(±1)`` and ``playClicked()`` fire for user input only;
     ``show_row`` updates every widget without firing them."""
@@ -756,9 +757,11 @@ class AxisRowControl(QtWidgets.QWidget):
         self._spin.setProperty("compact", "true")  # less padding: three rows must not eat the image
         self._spin.setButtonSymbols(QtWidgets.QAbstractSpinBox.ButtonSymbols.NoButtons)  # ‹ and › are beside it
         self._spin.setMinimumWidth(64)
-        self._slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
+        self._slider = JumpSlider()
         self._slider.setMinimumWidth(80)
         self._slider.installEventFilter(self)
+        self._lowest = LimitLabel(QtCore.Qt.AlignmentFlag.AlignRight)
+        self._highest = LimitLabel(QtCore.Qt.AlignmentFlag.AlignLeft)
         self._play = CompactButton(PLAY_TEXT)
         self._play.setCheckable(True)
         self._play.setProperty("compact", "true")
@@ -770,7 +773,9 @@ class AxisRowControl(QtWidgets.QWidget):
         row.addWidget(self._prev)
         row.addWidget(self._spin)
         row.addWidget(self._next)
+        row.addWidget(self._lowest)
         row.addWidget(self._slider, 1)
+        row.addWidget(self._highest)
         row.addWidget(self._play)
         self.extra = extra
         if extra is not None:
@@ -816,7 +821,9 @@ class AxisRowControl(QtWidgets.QWidget):
 
         silently(self._slider, lambda: silently(self._spin, apply))
         self._label.setText(label)
-        for w in (self._label, self._spin, self._slider):
+        self._lowest.setText(str(lo))
+        self._highest.setText(str(hi))
+        for w in (self._label, self._spin, self._lowest, self._slider, self._highest):
             w.setToolTip(f"{label}: {lo} – {hi}")
             w.setEnabled(enabled)
         self._spin.setAccessibleName(label)
@@ -838,17 +845,20 @@ class AxisRowControl(QtWidgets.QWidget):
 
 class StackingRow(QtWidgets.QWidget):
     """Two groups of controls side by side, or, where there is no room for that, the first above the second.
-    ``first`` is a layout whose own items turn from a column into a row when it is on top, to save height."""
+    ``first`` is a layout whose own items turn from a column into a row when it is on top, to save height.
+    Side by side, ``second`` keeps ``spare`` pixels more than its least width, for sliders that can be aimed at."""
 
     def __init__(
         self,
         first: QtWidgets.QBoxLayout,
         second: QtWidgets.QLayout,
         spacing: int,
+        spare: int = 0,
         parent: QtWidgets.QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self._first = first
+        self._spare = spare
         self._side_by_side, self._stacked_spacing = spacing, 6
         self._row = QtWidgets.QHBoxLayout(self)
         self._row.setContentsMargins(0, 0, 0, 0)
@@ -863,7 +873,7 @@ class StackingRow(QtWidgets.QWidget):
 
     def _needed(self) -> int:
         """The least width for the two groups side by side."""
-        return self._first_width() + self._side_by_side + self._second.minimumSize().width()
+        return self._first_width() + self._side_by_side + self._second.minimumSize().width() + self._spare
 
     def _first_width(self) -> int:
         """The least width of the first group as a column."""
