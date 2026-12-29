@@ -25,6 +25,7 @@ from ..viewmodel.scanner_picture import (
     draw_axes,
     draw_scanner,
     panel_pixels,
+    panel_texture,
 )
 from ._compat import override
 from .keys import keys_text
@@ -101,6 +102,7 @@ class ScannerView(QtWidgets.QWidget):
         self._scene: ScannerScene | None = None
         self._image: Rgba | None = None
         self._panel_image: QtGui.QImage | None = None  # ``_image`` resampled for the scene's panel
+        self._texture: QtGui.QImage | None = None  # ``_panel_image`` in the size it was last painted in
         self._drag_from: QtCore.QPointF | None = None
         self._entered_at: QtCore.QPointF | None = None  # on the screen: where the cursor was when it got here
         self.setMinimumHeight(MIN_HEIGHT)
@@ -120,13 +122,13 @@ class ScannerView(QtWidgets.QWidget):
 
     def set_scene(self, scene: ScannerScene | None) -> None:
         self._scene = scene
-        self._panel_image = None
+        self._panel_image = self._texture = None
         self.update()
 
     def set_image(self, image: Rgba | None) -> None:
         """The viewgram on screen, coloured: one RGBA pixel per bin."""
         self._image = image
-        self._panel_image = None
+        self._panel_image = self._texture = None
         self.update()
 
     def set_camera(self, camera: Camera) -> None:
@@ -214,7 +216,7 @@ class ScannerView(QtWidgets.QWidget):
             painter.drawPolygon(_polygon(fill))
         self._draw_lines(painter, picture.lines)
         if picture.panel is not None:
-            self._draw_panel(painter, _polygon(picture.panel))
+            self._draw_panel(painter, _polygon(picture.panel), picture.panel_size)
         self._draw_lines(painter, picture.lines_in_front)
         self._draw_lines(painter, picture.marks)
         self._draw_near_wall(painter, picture.near_wall, picture.near_end)
@@ -268,24 +270,22 @@ class ScannerView(QtWidgets.QWidget):
                 for x, y in line.points:
                     painter.drawEllipse(QtCore.QPointF(x, y), 4.0, 4.0)
 
-    def _draw_panel(self, painter: QtGui.QPainter, corners: QtGui.QPolygonF) -> None:
+    def _draw_panel(self, painter: QtGui.QPainter, corners: QtGui.QPolygonF, size: tuple[float, float]) -> None:
         p = self._palette
         painter.setPen(QtCore.Qt.PenStyle.NoPen)
         painter.setBrush(_faded(p.surface, 235))
         painter.drawPolygon(corners)
-        image = self._image_for_panel()
-        if image is not None:
+        pixels = self._image_for_panel()
+        if pixels is not None:
+            texture = panel_texture(pixels.width(), pixels.height(), size, self.devicePixelRatioF())
+            image = self._texture_of(pixels, QtCore.QSize(texture.columns, texture.rows))
             w, h = image.width(), image.height()
             source = QtGui.QPolygonF([QtCore.QPointF(x, y) for x, y in ((0, 0), (w, 0), (w, h), (0, h))])
             transform = QtGui.QTransform.quadToQuad(source, corners)
             # seen edge on there is no transform, or one that cannot be inverted: only the outline is left
             if isinstance(transform, QtGui.QTransform) and transform.isInvertible():
                 painter.save()
-                # smooth only when shrunk: enlarged bins keep their edges, as in the image beside it
-                shown = corners.boundingRect()
-                painter.setRenderHint(
-                    QtGui.QPainter.RenderHint.SmoothPixmapTransform, shown.width() * shown.height() < w * h
-                )
+                painter.setRenderHint(QtGui.QPainter.RenderHint.SmoothPixmapTransform, texture.smooth)
                 painter.setTransform(transform, True)
                 painter.drawImage(QtCore.QPointF(0, 0), image)
                 painter.restore()
@@ -298,11 +298,20 @@ class ScannerView(QtWidgets.QWidget):
             return None
         if self._panel_image is None and (pixels := panel_pixels(self._image, self._scene.panel)) is not None:
             height, width = pixels.shape[:2]
-            # .copy(): the QImage must not point into the bytes, which go away
+            # premultiplied: averages leave out the colour of transparent bins, and it is what Qt paints fastest. The
+            # conversion also copies: the QImage must not point into the bytes, which go away
             self._panel_image = QtGui.QImage(
                 pixels.tobytes(), width, height, 4 * width, QtGui.QImage.Format.Format_RGBA8888
-            ).copy()
+            ).convertToFormat(QtGui.QImage.Format.Format_ARGB32_Premultiplied)
         return self._panel_image
+
+    def _texture_of(self, pixels: QtGui.QImage, size: QtCore.QSize) -> QtGui.QImage:
+        """``pixels`` in ``size``: averaged in a direction that gets smaller, repeated in one that gets larger."""
+        if self._texture is None or self._texture.size() != size:
+            stretch, mode = QtCore.Qt.AspectRatioMode.IgnoreAspectRatio, QtCore.Qt.TransformationMode
+            averaged = pixels.scaled(size.boundedTo(pixels.size()), stretch, mode.SmoothTransformation)
+            self._texture = averaged.scaled(size, stretch, mode.FastTransformation)
+        return self._texture
 
     def _draw_axes(self, painter: QtGui.QPainter) -> None:
         """Small x, y and z axes in the bottom left corner, turned like the scanner."""

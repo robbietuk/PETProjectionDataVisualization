@@ -17,12 +17,15 @@ from pet_projection_data_visualization.viewmodel import (
     facing_view,
 )
 from pet_projection_data_visualization.viewmodel.scanner_picture import (
+    MAX_REPEATED,
     SHADES,
+    PanelTexture,
     ScannerPicture,
     colour_image,
     draw_axes,
     draw_scanner,
     panel_pixels,
+    panel_texture,
 )
 
 GREY = np.repeat(np.arange(256, dtype=np.uint8)[:, None], 4, axis=1)
@@ -100,6 +103,42 @@ def test_panel_pixels_need_the_image_of_the_same_slice(vm):
     assert pixels.shape == (len(panel.rows), len(panel.columns), 4)
     np.testing.assert_array_equal(pixels[-1, 0], image[panel.rows[-1], panel.columns[0]])
     assert panel_pixels(image[:-1], panel) is None and panel_pixels(image[:, :-1], panel) is None
+
+
+def test_the_panels_size_is_measured_across_its_columns_and_rows(vm):
+    vm.set_slice_mode(ImageType.VIEWGRAM)
+    panel = need(need(vm.scanner_scene).panel)
+    front = facing_view(np.arctan2(-panel.normal[0], panel.normal[1]))
+    a, b, _, d = need(picture(vm, front).panel)
+    assert picture(vm, front).panel_size == pytest.approx((np.hypot(*np.subtract(b, a)), np.hypot(*np.subtract(d, a))))
+    slanted = picture(vm, front.rotated(60, 30))
+    a, b, _, d = need(slanted.panel)
+    assert slanted.panel_size[0] < np.hypot(*np.subtract(b, a)) and slanted.panel_size[1] < np.hypot(*np.subtract(d, a))
+    assert picture(vm, ALONG_AXIS).panel_size == pytest.approx((0, 0), abs=1e-6)  # edge on
+
+
+def test_a_shrunk_panel_gets_no_more_pixels_than_the_screen_shows():
+    for shown in np.linspace(1, 343, 50):
+        texture = panel_texture(344, 100, (shown, 100))
+        assert texture.smooth and shown / 1.2 - 1 < texture.columns <= shown and texture.rows == 100
+    assert panel_texture(344, 100, (0, 0)) == PanelTexture(1, 1, smooth=True)  # edge on
+
+
+def test_a_screen_with_smaller_pixels_shows_more_of_them():
+    assert panel_texture(344, 100, (90, 40), 2) == panel_texture(344, 100, (180, 80))
+    assert not panel_texture(344, 100, (172, 50), 2).smooth
+
+
+def test_few_turns_need_another_texture():
+    assert len({panel_texture(344, 100, (shown, 150)).columns for shown in range(100, 200)}) <= 5
+
+
+def test_an_enlarged_panel_keeps_its_pixels():
+    assert panel_texture(344, 5, (344, 90)) == PanelTexture(344, 5, smooth=False)
+    # shrunk in one direction only: the bins are repeated in the other, so that they keep their edges there
+    assert panel_texture(344, 5, (200, 90)) == PanelTexture(181, 5 * 32, smooth=True)
+    assert panel_texture(344, 5, (200, 1e6)).rows <= MAX_REPEATED
+    assert panel_texture(344, 3000, (200, 1e6)).rows == 3000
 
 
 def test_the_image_is_for_a_viewgram_while_the_view_is_shown(vm):

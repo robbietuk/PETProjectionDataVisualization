@@ -15,6 +15,8 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 
 ### Fixed
 
+- 3D scanner view: a narrow bright or dark line of a viewgram no longer comes and goes while the scanner turns. When
+  the viewgram is drawn small, neighbouring bins are averaged instead of left out.
 - 3D scanner view: the "y" of the small axes in the corner is no longer cut off at the bottom.
 
 ## [2026.12.0] - 2026-12-29
