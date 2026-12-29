@@ -17,7 +17,7 @@ import numpy.typing as npt
 
 from ..model.file_types import ARRAY_FILE_TYPES, NUMPY_ARCHIVE, NUMPY_ARRAY
 from ..model.geometry import ScannerGeometry
-from ..model.info import DataFormat, ProjDataInfo
+from ..model.info import DataFormat, FoundWhileReading, ProjDataInfo
 from .stored_array import StoredArray, StoredSegment
 
 
@@ -207,8 +207,8 @@ class ArraySource:
             max_tof=min_tof + n_tof - 1,
             extra=dict(extra or {}),
             geometry=geometry,
-            rounded_counts=rounded,
             masked_bins=masked,
+            found=FoundWhileReading(rounded_counts=rounded),
         )
         if keys != list(range(keys[0], keys[-1] + 1)):
             raise ValueError(f"segment numbers must be contiguous, got {keys}")
@@ -227,9 +227,9 @@ class ArraySource:
             return data[tof, views, axials]
         original = data.read(tof, views, axials)[np.newaxis]
         converted = _to_float32(original, segment, copy=False)
-        if not self.info.rounded_counts and _rounds_large_counts(original, converted):
+        if not self.info.found.rounded_counts and _rounds_large_counts(original, converted):
             # only known now; the information panel has it from the next slice shown
-            self.info = replace(self.info, rounded_counts=True)
+            self.info.found.rounded_counts = True
         part: npt.NDArray[np.float32] = converted[0]
         return part
 

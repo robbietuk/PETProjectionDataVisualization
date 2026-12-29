@@ -28,6 +28,14 @@ class DataFormat(Enum):
     DEMO = auto()  # the synthetic phantom of ``sources/demo.py``
 
 
+@dataclass
+class FoundWhileReading:
+    """What only shows when the values are read. Every copy of a ``ProjDataInfo`` keeps the same object, so all of
+    them know what the source finds later."""
+
+    rounded_counts: bool = False  # are there large counts that float32 cannot hold exactly?
+
+
 @dataclass(frozen=True)
 class ProjDataInfo:
     """Index ranges (inclusive) and descriptive metadata of a projection data set.
@@ -47,8 +55,7 @@ class ProjDataInfo:
     axial_ranges: dict[int, tuple[int, int]]
     min_tof: int = 0
     max_tof: int = 0
-    # how many of the scanner's TOF bins were added into one. 0 for non-TOF data, None if not known
-    tof_mash_factor: int | None = None
+    tof_mash_factor: int = 0  # how many of the scanner's TOF bins were added into one, if known. 0 for non-TOF data
     # (label, value) pairs from the caller who made the data, shown in the info panel as they are. What this
     # package knows about the data has a field of its own.
     extra: dict[str, str] = field(default_factory=dict)
@@ -62,8 +69,9 @@ class ProjDataInfo:
     scanner: str = ""  # its name, if known
     timing_resolution: float | None = None  # of the scanner, in ps, if known
     data_format: DataFormat | None = None
-    rounded_counts: bool = False  # are there large counts, read so far, that float32 cannot hold exactly?
     masked_bins: int = 0  # how many bins the caller's masked arrays hide; their values are NaN
+    tof_mash_factor_known: bool = False  # did the source say it, also if it is 0? The info panel then shows it
+    found: FoundWhileReading = field(default_factory=FoundWhileReading)
 
     @property
     def segments(self) -> range:
@@ -97,7 +105,7 @@ class ProjDataInfo:
     @property
     def is_single_tof_bin(self) -> bool:
         """TOF data whose TOF bins were all added into one. It is shown like non-TOF data, but not called that."""
-        return bool(self.tof_mash_factor) and self.num_tof_bins == 1
+        return self.tof_mash_factor > 0 and self.num_tof_bins == 1
 
     def geometry_fits(self) -> bool:
         """Has ``geometry`` an entry for exactly the bins of this data?"""
@@ -135,7 +143,7 @@ class TofTooLargeError(OSError):
 class ProjDataSource(Protocol):
     """What the viewer needs from a data provider."""
 
-    info: ProjDataInfo  # may be replaced by one that says more, once more of the data was read
+    info: ProjDataInfo
 
     def get_segment(self, segment: int, tof_bin: int) -> npt.NDArray[np.float32]:
         """Return one segment for one TOF bin as float32, shape ``(views, axial, tangential)``.

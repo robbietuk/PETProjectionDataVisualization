@@ -6,16 +6,15 @@ import pytest
 
 from fakes import FakeGateway, FakeHandle, FakeProjData, make_fake_stir, non_tof_source, small_demo
 from pet_projection_data_visualization.model import GeometryNote, ProjDataset, Selection, SliceMode, TofMode
-from pet_projection_data_visualization.stir_interface import ScannerDetails, StirProjDataSource, open_stir_source
+from pet_projection_data_visualization.stir_interface import StirProjDataSource, open_stir_source
 from pet_projection_data_visualization.stir_interface.swig_gateway import SwigStirGateway
 
 
 def test_info_maps_layout_and_metadata():
     base = small_demo()
-    src = StirProjDataSource(FakeHandle(base, name="a.hs", scanner=ScannerDetails("X", 550.0)))
+    src = StirProjDataSource(FakeHandle(base, name="a.hs", meta={"scanner": "X"}))
     i, j = src.info, base.info
-    assert i.name == "a.hs" and (i.scanner, i.timing_resolution) == ("X", 550.0)
-    assert i.extra == {}  # that is for callers of ArraySource
+    assert i.name == "a.hs" and i.extra == {"scanner": "X"}
     for field in (
         "min_segment",
         "max_segment",
@@ -62,6 +61,13 @@ def test_tof_profile_read_by_sinogram_or_viewgram_has_the_counts_of_the_segments
         for axial in range(pd.data[(segment, 0)].shape[1]):
             profile = ProjDataset(src).tof_profile(segment, 3, axial, -1, slice_mode)  # nothing cached
             np.testing.assert_array_equal(profile, [pd.data[(segment, k)][3, axial, 2] for k in (-1, 0, 1)])
+
+
+def test_info_does_not_alias_handle_metadata():
+    h = FakeHandle(small_demo(), meta={"k": "v"})
+    src = StirProjDataSource(h)
+    h._meta["k"] = "changed"
+    assert src.info.extra == {"k": "v"}
 
 
 def test_open_stir_source_dispatches_path_vs_object():

@@ -9,6 +9,12 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** for Python code that reads `info.extra` of a source: it now holds only what the caller passed as `extra`.
+  What the viewer finds out itself is in fields of `info`: `scanner`, `timing_resolution`, `tof_mash_factor`,
+  `data_format`, `masked_bins` and `found.rounded_counts`. The viewer shows the same text as before.
+
 ### Fixed
 
 - The line that marks the profile on the image no longer stays behind when the mouse moves to another row or column.

@@ -15,7 +15,7 @@ import pytest
 from helpers import need
 from pet_projection_data_visualization.model import ProjDataInfo, StirInUse
 from pet_projection_data_visualization.sources import ArraySource, make_demo_source
-from pet_projection_data_visualization.stir_interface import ProjDataLayout, ScannerDetails
+from pet_projection_data_visualization.stir_interface import ProjDataLayout
 
 
 def small_demo(**kw) -> ArraySource:
@@ -200,15 +200,15 @@ def layout_of(info: ProjDataInfo) -> ProjDataLayout:
 class FakeHandle:
     """A ``StirProjDataHandle`` backed by an ArraySource."""
 
-    def __init__(self, source: ArraySource, name: str = "fake.hs", scanner: ScannerDetails | None = None):
-        self._src, self.name, self._scanner, self.reads = source, name, scanner or ScannerDetails(), 0
+    def __init__(self, source: ArraySource, name: str = "fake.hs", meta: dict | None = None):
+        self._src, self.name, self._meta, self.reads = source, name, meta or {}, 0
         self.warnings: tuple[str, ...] = ()
 
     def layout(self) -> ProjDataLayout:
         return layout_of(self._src.info)
 
-    def scanner(self) -> ScannerDetails:
-        return self._scanner
+    def metadata(self) -> dict[str, str]:
+        return dict(self._meta)
 
     def read_segment(self, segment, tof_bin):
         self.reads += 1

@@ -391,7 +391,7 @@ def _with_values(values, dtype):
 )
 def test_info_says_when_large_counts_are_rounded(values, dtype):
     info = ArraySource({0: np.zeros((2, 4, 3, 5)), 1: _with_values(values, dtype)}).info
-    assert info.rounded_counts
+    assert info.found.rounded_counts
 
 
 @pytest.mark.parametrize(
@@ -406,7 +406,7 @@ def test_info_says_when_large_counts_are_rounded(values, dtype):
     ],
 )
 def test_info_says_nothing_when_no_large_count_is_rounded(values, dtype):
-    assert not ArraySource({0: _with_values(values, dtype)}).info.rounded_counts
+    assert not ArraySource({0: _with_values(values, dtype)}).info.found.rounded_counts
 
 
 def test_every_file_layout_says_when_counts_are_rounded(tmp_path):
@@ -421,13 +421,13 @@ def test_every_file_layout_says_when_counts_are_rounded(tmp_path):
     ):
         source = ArraySource.from_file(tmp_path / name)
         source.get_segment(0, source.info.min_tof)
-        assert source.info.rounded_counts, name
+        assert source.info.found.rounded_counts, name
         assert source.info.data_format is data_format, name
 
 
 def test_a_rounded_segment_is_reported_when_the_next_one_is_exact():
     segments = {0: np.full((4, 3, 5), 2**24 + 1), 1: np.zeros((4, 3, 5))}
-    assert ArraySource(segments).info.rounded_counts
+    assert ArraySource(segments).info.found.rounded_counts
 
 
 def _masked(dtype=np.float32, hidden=1e6):
@@ -460,7 +460,7 @@ def test_masked_values_are_shown_as_nan(dtype, hidden, copy):
     arr = _masked(dtype, hidden)
     source = ArraySource({0: arr}, copy=copy)
     _assert_masked_bin_is_nan(source)
-    assert not source.info.rounded_counts
+    assert not source.info.found.rounded_counts
     assert arr.data[1, 3, 2, 4] == dtype(hidden)  # the caller's array is left alone
 
 
@@ -498,8 +498,8 @@ def test_a_masked_array_of_an_unsupported_type_is_refused():
 
 
 def test_lists_of_counts_are_checked_and_complex_ones_refused():
-    assert ArraySource({0: [[[2**24 + 1]]]}).info.rounded_counts
-    assert ArraySource.from_stir_as_array([[[2**24 + 1]]], [1]).info.rounded_counts
+    assert ArraySource({0: [[[2**24 + 1]]]}).info.found.rounded_counts
+    assert ArraySource.from_stir_as_array([[[2**24 + 1]]], [1]).info.found.rounded_counts
     with pytest.raises(TypeError, match="complex"):
         ArraySource({0: [[[1 + 2j]]]})
     with pytest.raises(TypeError, match="complex"):

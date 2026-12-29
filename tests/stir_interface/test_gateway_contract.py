@@ -19,7 +19,7 @@ from fakes import (
 )
 from helpers import need
 from pet_projection_data_visualization.model import GeometryNote, ScannerGeometry
-from pet_projection_data_visualization.stir_interface import ProjDataLayout, ScannerDetails, StirProjDataHandle
+from pet_projection_data_visualization.stir_interface import ProjDataLayout, StirProjDataHandle
 from pet_projection_data_visualization.stir_interface.swig_gateway import SwigStirGateway
 
 
@@ -33,9 +33,9 @@ def check_handle_contract(h: StirProjDataHandle, nans: int = 0) -> None:
     assert lay.min_tangential <= lay.max_tangential and lay.min_tof <= lay.max_tof
     assert set(lay.axial_ranges) == set(range(lay.min_segment, lay.max_segment + 1))
     assert all(lo <= hi for lo, hi in lay.axial_ranges.values())
-    scanner = h.scanner()
-    assert isinstance(scanner.name, str) and isinstance(scanner.timing_resolution, float | None)
-    assert isinstance(lay.tof_mash_factor, int | None)
+    assert isinstance(lay.scanner, str) and isinstance(lay.timing_resolution, float | None)
+    assert isinstance(lay.tof_mash_factor, int)
+    assert all(isinstance(k, str) and isinstance(v, str) for k, v in h.metadata().items())
 
     geometry = h.geometry()  # the geometry, for every bin, or a note saying why there is none
     if isinstance(geometry, ScannerGeometry):
@@ -75,7 +75,7 @@ def check_handle_contract(h: StirProjDataHandle, nans: int = 0) -> None:
 
 
 def _fake_handle():
-    return FakeHandle(small_demo(), scanner=ScannerDetails("demo", 550.0))
+    return FakeHandle(small_demo(), meta={"scanner": "demo"})
 
 
 def _swig_over_fake_stir():

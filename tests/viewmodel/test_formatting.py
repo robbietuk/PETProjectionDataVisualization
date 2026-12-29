@@ -80,14 +80,18 @@ def test_the_format_is_shown_in_words(data_format, expected):
 
 
 def test_what_stir_says_about_the_scanner_is_shown():
-    info = replace(small_demo().info, data_format=None, scanner="mMR", timing_resolution=550.0, tof_mash_factor=11)
-    assert _details(info) == ["scanner: mMR", "timing resolution (ps): 550.0", "TOF mashing factor: 11"]
-    assert _details(replace(info, scanner="", timing_resolution=None, tof_mash_factor=0)) == ["TOF mashing factor: 0"]
+    info = replace(small_demo().info, data_format=None, scanner="mMR", timing_resolution=550.0)
+    assert _details(replace(info, tof_mash_factor=11)) == _details(info)  # a source that does not ask for the line
+    assert _details(info) == ["scanner: mMR", "timing resolution (ps): 550.0"]
+    tof, non_tof = (replace(info, tof_mash_factor=n, tof_mash_factor_known=True) for n in (11, 0))
+    assert _details(tof) == [*_details(info), "TOF mashing factor: 11"]
+    assert _details(non_tof) == [*_details(info), "TOF mashing factor: 0"]
 
 
 @pytest.mark.parametrize(("bins", "expected"), [(1, "1 bin"), (2400, "2,400 bins")])
 def test_changed_values_are_listed_after_what_the_caller_says(bins, expected):
-    info = replace(non_tof_source().info, extra={"tracer": "FDG"}, rounded_counts=True, masked_bins=bins)
+    info = replace(non_tof_source().info, extra={"tracer": "FDG"}, masked_bins=bins)
+    info.found.rounded_counts = True
     assert _details(info) == [
         "tracer: FDG",
         "rounded: some counts above 16,777,216",
@@ -113,13 +117,22 @@ def test_a_label_of_the_caller_that_the_viewer_uses_too_is_shown_once():
     ]
 
 
-def test_rounded_counts_are_shown_with_the_slice_that_has_them(tmp_path):
+class _Renamed:
+    """A source of a caller around another one, with its own copy of what that says about the data."""
+
+    def __init__(self, inner: ArraySource) -> None:
+        self.info = replace(inner.info, name="mine")
+        self.get_segment, self.get_sinogram = inner.get_segment, inner.get_sinogram
+
+
+@pytest.mark.parametrize("wrap", [lambda source: source, _Renamed], ids=["file", "wrapped"])
+def test_rounded_counts_are_shown_with_the_slice_that_has_them(tmp_path, wrap):
     """They are found when the slice is read, long after the file was opened."""
     counts = np.zeros((2, 3, 4), np.int64)
     counts[:, 2] = 2**24 + 1
     np.save(tmp_path / "a.npy", counts)
     pane = ProjectionPaneViewModel()
-    pane.show_dataset(ProjDataset(ArraySource.from_file(tmp_path / "a.npy")))
+    pane.show_dataset(ProjDataset(wrap(ArraySource.from_file(tmp_path / "a.npy"))))
     assert "rounded:" not in pane.info_text
     pane.set_value("axial", 2)
     assert "rounded: some counts above 16,777,216\n" in pane.info_text

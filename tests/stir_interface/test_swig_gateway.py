@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 from fakes import FakeGeProjData, FakeProjData, FakeSegment, make_fake_stir
-from pet_projection_data_visualization.stir_interface import ScannerDetails, StirNotFoundError
+from pet_projection_data_visualization.stir_interface import StirNotFoundError
 from pet_projection_data_visualization.stir_interface.source import StirProjDataSource
 from pet_projection_data_visualization.stir_interface.swig_gateway import ENV_VAR, SwigStirGateway, import_stir
 
@@ -168,8 +168,8 @@ def test_metadata_failures_are_ignored(monkeypatch):
         pd, "get_proj_data_info", lambda: (_ for _ in ()).throw(RuntimeError("not in this version")), raising=False
     )
     gw, _ = gateway(pd)
-    assert gw.wrap(pd).scanner() == ScannerDetails()
-    assert gw.wrap(pd).layout().tof_mash_factor is None
+    lay = gw.wrap(pd).layout()
+    assert (lay.scanner, lay.timing_resolution, lay.tof_mash_factor, lay.tof_mash_factor_known) == ("", None, 0, False)
 
 
 def test_metadata_is_collected_when_available(monkeypatch):
@@ -185,13 +185,16 @@ def test_metadata_is_collected_when_available(monkeypatch):
 
     monkeypatch.setattr(pd, "get_proj_data_info", PDI, raising=False)
     gw, _ = gateway(pd)
-    assert gw.wrap(pd).scanner() == ScannerDetails("FakeScanner", 250.0)
-    assert StirProjDataSource(gw.wrap(pd)).info.tof_mash_factor == 2
+    info = StirProjDataSource(gw.wrap(pd)).info
+    assert (info.scanner, info.timing_resolution) == ("FakeScanner", 250.0)
+    assert (info.tof_mash_factor, info.tof_mash_factor_known) == (2, True)
+    assert info.extra == {}  # the view model has the words
 
 
-def test_without_a_tof_mashing_factor_it_is_not_known():
+def test_without_a_tof_mashing_factor_it_is_0():
     gw, pd = gateway()
-    assert gw.wrap(pd).layout().tof_mash_factor is None
+    lay = gw.wrap(pd).layout()
+    assert (lay.tof_mash_factor, lay.tof_mash_factor_known) == (0, False)
 
 
 def test_zero_timing_resolution_is_not_reported(monkeypatch):
@@ -203,7 +206,7 @@ def test_zero_timing_resolution_is_not_reported(monkeypatch):
 
     monkeypatch.setattr(pd, "get_proj_data_info", type("P", (), {"get_scanner": lambda s: Scanner()}), raising=False)
     gw, _ = gateway(pd)
-    assert gw.wrap(pd).scanner() == ScannerDetails("S", None)
+    assert (gw.wrap(pd).layout().scanner, gw.wrap(pd).layout().timing_resolution) == ("S", None)
 
 
 # ---- locating the stir module --------------------------------------------------------------

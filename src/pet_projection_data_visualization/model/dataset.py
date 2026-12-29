@@ -70,6 +70,7 @@ class ProjDataset:
 
     def __init__(self, source: ProjDataSource, cache_bytes: int | None = DEFAULT_CACHE_BYTES) -> None:
         self.source = source
+        self.info: ProjDataInfo = source.info
         self.budget = ByteBudget(cache_bytes)
         # (segment, tof_bin) -> array and (segment, Sum or Max) -> array; only the bytes are bounded
         # guardlint: ignore[attributes/no-dynamic-access] optional for a source, see ProjDataSource.get_segment
@@ -86,11 +87,6 @@ class ProjDataset:
         self._last_slice: _SliceKey | None = None  # the sinogram or viewgram shown last
         self._partial: tuple[_PlaneKey, int] | None = None  # (key, bins read) of an incomplete profile
         self._global: dict[TofMode, tuple[float, float]] = {}  # not for Mean; (inf, -inf) without finite values
-
-    @property
-    def info(self) -> ProjDataInfo:
-        """What the source says now: reading may have shown that counts are rounded."""
-        return self.source.info
 
     @property
     def cache_bytes(self) -> int | None:

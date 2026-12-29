@@ -63,14 +63,14 @@ def _details(info: ProjDataInfo) -> dict[str, str]:
         details[_SCANNER] = info.scanner
     if info.timing_resolution is not None:
         details["timing resolution (ps)"] = str(info.timing_resolution)
-    if info.tof_mash_factor is not None:
+    if info.tof_mash_factor_known:
         details["TOF mashing factor"] = str(info.tof_mash_factor)
     if info.data_format is not None:
         details[_FORMAT] = _DATA_FORMATS[info.data_format]
     if info.data_format is DataFormat.DEMO:
         details["note"] = "3 hot spots, Gaussian TOF kernel"
     details.update(info.extra)
-    if info.rounded_counts:
+    if info.found.rounded_counts:
         details["rounded"] = f"some counts above {_EXACT_PIXEL:,.0f}"
     if info.masked_bins:
         details["masked"] = f"{info.masked_bins:,} {'bin' if info.masked_bins == 1 else 'bins'}, shown as NaN"
