@@ -142,7 +142,8 @@ def test_no_hint_is_one_very_long_line(win: ViewerWindow):
     win.vm.pane.set_tof_mode(TofDisplay.SUM)  # the play button now says why it cannot play
     tips = {w.toolTip() for w in win.findChildren(QtWidgets.QWidget) if w.toolTip()}
     assert any("\n" in tip for tip in tips)
-    assert [tip for tip in tips if max(map(len, tip.split("\n"))) > HINT_WIDTH] == []
+    lines = {line for tip in tips for line in tip.split("\n") if " " in line}  # a web address can't be broken
+    assert [line for line in lines if len(line) > HINT_WIDTH] == []
 
 
 def test_a_hint_keeps_its_own_lines_and_words():
