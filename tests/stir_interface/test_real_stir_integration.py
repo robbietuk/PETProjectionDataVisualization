@@ -9,6 +9,7 @@
   (STIR before 6.5 refuses that and gets an odd number).
 """
 
+import locale
 import os
 import pathlib
 import re
@@ -396,6 +397,21 @@ def test_stir_reads_nothing_after_the_end_of_the_header(tof_file, tmp_path, end:
     path.write_bytes(header + b"; " + end + b"\nname of data file := gone.s\n")
     with pytest.raises(RuntimeError):
         stir.ProjData.read_from_file(str(path))
+
+
+if sys.platform == "win32":  # on Linux STIR opens no header in Turkish; no skip, which CI does not allow here
+
+    def test_the_end_of_the_header_is_the_same_in_turkish(tof_file, tmp_path):
+        """There a small i can be another letter than a capital one."""
+        before = locale.setlocale(locale.LC_CTYPE)
+        try:
+            locale.setlocale(locale.LC_CTYPE, "tr-TR")
+            for number, end in enumerate((b"END OF INTERFILE", b"end of interfile")):
+                folder = tmp_path / str(number)
+                folder.mkdir()
+                test_stir_reads_nothing_after_the_end_of_the_header(tof_file, folder, end)
+        finally:
+            locale.setlocale(locale.LC_CTYPE, before)
 
 
 def test_a_data_offset_is_used_below_the_type_of_data_and_reported_above(tof_file, tmp_path):

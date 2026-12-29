@@ -43,9 +43,9 @@ _MAX_VARIABLES = 1000  # in one line; more means a variable that contains itself
 _DATA_FILE = "name of data file"
 _CRYSTAL_MAP = "name of crystal map"  # STIR reads this file too
 _END = "end of interfile"
-# As STIR's ``get_keyword`` and ``standardise_interfile_keyword`` find it. The locale decides, there and here, if a
-# small i is the same letter as a capital one: in Turkish it is not.
-_SURE_END = re.compile(rb"[ \t_!]*END[\s_!]+OF[\s_!]+INTERFILE[ \t_!]*(:=|\[|:?\Z)", re.IGNORECASE | re.LOCALE)
+# As STIR's ``get_keyword`` and ``standardise_interfile_keyword`` find it, in any language: where a small i is another
+# letter than a capital one (Turkish on Linux), STIR takes no file for an Interfile header.
+_SURE_END = re.compile(rb"[ \t_!]*END[\s_!]+OF[\s_!]+INTERFILE[ \t_!]*(:=|\[|:?\Z)", re.IGNORECASE)
 _NUMBER_FORMAT = "number format"
 _BYTES_PER_VALUE = "number of bytes per pixel"
 _OFFSET = "data offset in bytes"
@@ -133,8 +133,7 @@ def _split(data: bytes) -> list[bytes]:
 def _is_sure_end(line: bytes) -> bool:
     """Does STIR surely stop reading after this line (as ``_split`` gives it)? If in doubt, no: the lines after it are
     then checked like the others."""
-    found = _SURE_END.match(line)
-    return found is not None and found[0].isascii()
+    return _SURE_END.match(line) is not None
 
 
 def _lines(data: bytes) -> list[bytes]:

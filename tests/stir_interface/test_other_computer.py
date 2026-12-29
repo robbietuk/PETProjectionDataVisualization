@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """On Windows, a header cannot choose which other computers are connected to."""
 
-import contextlib
-import locale
 import logging
 import os
 import sys
@@ -229,23 +227,6 @@ def test_a_line_that_may_not_be_the_end_for_stir_ends_no_check(
     assert_refused(write_bytes_after(tmp_path, end, b"name of data file := ${PET_TEST_FAR}\n"))
     assert_refused(write_bytes_after(tmp_path, end, b"x := ${\xe9}\n"), "other letters than a to z")
     assert_refused(write_bytes_after(tmp_path, end, b"\0x"), "contains a zero byte")
-
-
-@pytest.mark.skipif(sys.platform == "darwin", reason="for C it is the same letter there, also in Turkish")
-@pytest.mark.usefixtures("windows")
-def test_a_small_i_is_another_letter_in_turkish(tmp_path: Path):
-    before = locale.setlocale(locale.LC_CTYPE)
-    try:
-        for name in ("tr_TR.ISO8859-9", "tr-TR"):
-            with contextlib.suppress(locale.Error):
-                locale.setlocale(locale.LC_CTYPE, name)
-                break
-        else:
-            pytest.skip("this computer has no Turkish locale")
-        assert_refused(write_bytes_after(tmp_path, b"end of interfile :=", b"\0x"), "contains a zero byte")
-        assert InterfileHeader.read(write_bytes_after(tmp_path, b"END OF INTERFILE :=", b"\0x")) is not None
-    finally:
-        locale.setlocale(locale.LC_CTYPE, before)
 
 
 @pytest.mark.usefixtures("windows")
