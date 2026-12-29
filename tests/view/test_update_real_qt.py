@@ -9,9 +9,9 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6 import QtCore, QtTest, QtWidgets
+from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
-from fakes import FakeUpdateService
+from fakes import FakeUpdateService, small_demo
 from helpers import as_is, need
 from pet_projection_data_visualization.view.update_icon import IconLook
 from pet_projection_data_visualization.view.window import ViewerWindow
@@ -88,6 +88,53 @@ def test_the_panel_can_be_used_with_the_keyboard(window: ViewerWindow):
     QtTest.QTest.keyClick(panel.later_button, QtCore.Qt.Key.Key_Space)
     focus = window.focusWidget()
     assert not panel.isVisible() and (focus is None or not panel.isAncestorOf(focus))
+
+
+def _hold(widget: QtWidgets.QWidget, key: QtCore.Qt.Key, text: str = "") -> None:
+    """A press, and its repeats while the key stays down (QTest cannot send those)."""
+    none = QtCore.Qt.KeyboardModifier.NoModifier
+    for i in range(4):
+        press = QtGui.QKeyEvent(QtCore.QEvent.Type.KeyPress, key, none, text, i > 0)
+        QtWidgets.QApplication.sendEvent(widget.window().focusWidget() or widget, press)  # the focus can move
+
+
+def test_holding_space_on_a_button_of_the_panel_presses_only_that_button(window: ViewerWindow):
+    window.vm.load(small_demo())
+    window.vm.updates.check()
+    panel = window.updates.panel
+    panel.later_button.setFocus()
+    _hold(panel.later_button, QtCore.Qt.Key.Key_Space, " ")
+    assert not panel.isVisible() and not window.vm.pane.playing  # the focus is on the window's content by then
+
+
+def test_holding_esc_closes_the_panel_and_nothing_else(window: ViewerWindow):
+    window.vm.load(small_demo())
+    window.vm.pane.toggle_freeze()
+    window.rail.open("settings")
+    window.vm.updates.check()
+    panel = window.updates.panel
+    assert panel.isVisible()
+    panel.later_button.setFocus()
+    _hold(panel.later_button, QtCore.Qt.Key.Key_Escape)
+    assert not panel.isVisible() and window.rail.open_flyout == "settings"
+    assert window.vm.pane.frozen_at is not None
+
+
+def test_esc_gives_up_a_typed_number_before_it_closes_the_panel(window: ViewerWindow):
+    """The panel opens by itself when a download is done, also while a number is being typed."""
+    window.vm.load(small_demo())
+    high = window.level_edits["high"]
+    shown = high.text()
+    high.setFocus()
+    high.selectAll()
+    QtTest.QTest.keyClicks(high, "25")
+    window.vm.updates.check()
+    panel = window.updates.panel
+    assert panel.isVisible() and high.text() == "25"
+    QtTest.QTest.keyClick(high, QtCore.Qt.Key.Key_Escape)
+    assert high.text() == shown and panel.isVisible()
+    QtTest.QTest.keyClick(high, QtCore.Qt.Key.Key_Escape)
+    assert not panel.isVisible()
 
 
 def test_closing_the_window_ends_the_download(window: ViewerWindow, service: FakeUpdateService):
