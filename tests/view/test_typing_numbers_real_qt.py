@@ -402,3 +402,57 @@ def test_a_level_that_is_not_a_number_is_put_back_with_a_message(win: ViewerWind
     status = win.statusBar().currentMessage()
     win.pages.setFocus()  # leaving the box again says nothing
     assert win.statusBar().currentMessage() == status
+
+
+@pytest.mark.parametrize("typed", ["1", "-", ""])
+def test_esc_gives_up_a_typed_axis_number_and_nothing_else(win: ViewerWindow, asked: list[tuple[str, int]], typed):
+    pane, box = win.vm.pane, win.dim_controls["segment"]._spin
+    pane.set_value("segment", 0)
+    asked.clear()
+    pane.toggle_freeze()
+    _start_typing(box, typed)
+    if not typed:
+        QTest.keyClick(box, Key.Key_Delete)
+    assert box.text() == typed
+    QTest.keyClick(box, Key.Key_Escape)
+    assert box.text() == "0" and box.lineEdit().selectedText() == "0" and pane.frozen_at is not None
+    win.pages.setFocus()
+    win._run_waiting_steps()
+    assert asked == [] and _selected(win, "segment") == 0
+    QTest.keyClick(win.pages, Key.Key_Escape)  # nothing is being typed
+    assert pane.frozen_at is None
+
+
+def test_esc_gives_up_a_typed_level_and_nothing_else(win: ViewerWindow):
+    pane, high = win.vm.pane, win.level_edits["high"]
+    pane.toggle_freeze()
+    shown = high.text()
+    _start_typing(high, "6e6")
+    QTest.keyClick(high, Key.Key_Escape)
+    assert high.text() == high.selectedText() == shown and pane.frozen_at is not None
+    win.pages.setFocus()
+    assert high.text() == shown and pane.level_mode is LevelMode.ADAPTIVE
+    high.setFocus()
+    QTest.keyClick(high, Key.Key_Escape)  # in the box, but nothing is being typed
+    assert pane.frozen_at is None
+
+
+def test_esc_shows_the_slice_of_now_in_a_box_whose_axis_played_on(win: ViewerWindow):
+    pane, box = win.vm.pane, win.dim_controls["axial"]._spin
+    _play(win, "axial")
+    _start_typing(box, "7")
+    pane.tick()
+    QTest.keyClick(box, Key.Key_Escape)
+    assert box.text() == str(_selected(win, "axial"))
+    pane.tick()
+    assert box.text() == str(_selected(win, "axial"))  # the box follows again
+
+
+def test_esc_gives_up_a_typed_speed_before_it_closes_the_flyout(win: ViewerWindow):
+    win.rail.open("settings")
+    fps = win.vm.pane.fps
+    _start_typing(win.fps_spin, "12")
+    QTest.keyClick(win.fps_spin, Key.Key_Escape)
+    assert win.rail.open_flyout == "settings" and win.fps_spin.text() == f"{fps} fps"
+    QTest.keyClick(win.fps_spin, Key.Key_Escape)
+    assert win.rail.open_flyout is None and win.vm.pane.fps == fps

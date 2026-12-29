@@ -377,8 +377,9 @@ theme, the recent files and the display, profile and animation settings for the 
 
 Keys: Space plays or pauses the axis played last (TOF at first for TOF data, otherwise the fixed axis;
 the toolbar says which), Left/Right step the fixed axis, PgUp/PgDn change segment, L lock/unlock the colour
-levels, F freezes or releases the profiles (at the cursor, or the centre of the image), Esc closes the
-open flyout, or else releases frozen profiles, or else puts the popped-out plots away (*Settings* lists these keys). When a slider, spin box or
+levels, F freezes or releases the profiles (at the cursor, or the centre of the image), Esc puts
+the old number back while you type one, or else closes the open flyout, or else releases frozen profiles, or else puts
+the popped-out plots away (*Settings* lists these keys). When a slider, spin box or
 text field has the keyboard focus, these keys go to it instead (e.g. Right on the segment slider moves
 the segment, L typed in the path box is just a letter). Space also presses a button or check box reached with
 Tab, and Left/Right choose another option of a switch such as *Sinogram | Viewgram* reached with Tab.

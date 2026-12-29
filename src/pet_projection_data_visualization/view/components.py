@@ -312,10 +312,19 @@ class SpinBox(QtWidgets.QSpinBox):
     def _typing_done(self) -> None:
         self.lineEdit().setModified(False)
 
+    def is_typing(self) -> bool:
+        return self.hasFocus() and self.lineEdit().isModified()
+
+    def cancel_typing(self) -> None:
+        """Put the value back in place of what was typed."""
+        self.setValue(self.value())  # the typed number is not the value yet, so this changes only the text
+        self._typing_done()
+        self.lineEdit().selectAll()  # the next key replaces the number
+
     def show_value(self, lo: int, hi: int, value: int) -> None:
         """Set the range and the value, but leave a number that is being typed in the box."""
         line = self.lineEdit()
-        typing = self.hasFocus() and line.isModified()
+        typing = self.is_typing()
         if typing and (lo, hi, value) == (self.minimum(), self.maximum(), self.value()):
             return
         text, cursor = line.text(), line.cursorPosition()
@@ -920,7 +929,8 @@ class NumberEdit(QtWidgets.QLineEdit):
     scatter estimates) would display as zero. ``textCommitted(str)`` fires when the user commits a
     changed text (Enter or focus-out); the view model decides whether it is a number, and answers with the
     value to show (``set_value``), also when that is the old one.
-    ``set_value`` updates the text without firing ``textCommitted``; while the user types, the text stays.
+    ``set_value`` updates the text without firing ``textCommitted``; while the user types, the text stays, and
+    the new value is what ``cancel_typing`` puts back.
     """
 
     textCommitted = QtCore.Signal(str)
@@ -932,8 +942,15 @@ class NumberEdit(QtWidgets.QLineEdit):
 
     def set_value(self, value: float) -> None:
         self._value_text = format_number(value)
-        if not (self.hasFocus() and self.isModified()):
+        if not self.is_typing():
             self._show_value()
+
+    def is_typing(self) -> bool:
+        return self.hasFocus() and self.isModified()
+
+    def cancel_typing(self) -> None:
+        """Put the value back in place of what was typed."""
+        self._show_value()
 
     def _show_value(self) -> None:
         self.setModified(False)
