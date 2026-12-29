@@ -10,7 +10,7 @@ import pytest
 pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 
-from pet_projection_data_visualization.model.freed_memory import return_freed_memory
+from pet_projection_data_visualization.system.memory import return_freed_memory
 
 # The blocks of 25 MB are below the size (32 MiB) from which the C library always gives freed memory back. A small
 # block that stays in use after each of them keeps it from doing so by itself, as STIR's and Qt's do in the viewer.
