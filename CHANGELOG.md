@@ -48,6 +48,10 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
   data that look like an environment variable (`${...}`).
 - A header that names a pipe or a device, such as `/dev/zero`, as its data file is refused with a message. It could freeze
   the window, or open as if it were data.
+- Ctrl-C now closes all viewers that a running Qt program has opened with `launch()`, such as two files side by side,
+  and ends each of those calls with a `KeyboardInterrupt`. It closed only the first one, and none of the calls returned.
+- `launch()` in a program that has a `QCoreApplication` or `QGuiApplication` ended Python. It now raises a `RuntimeError`
+  that says to create a `QApplication` instead.
 
 ## [2026.12.0] - 2026-12-29
 
