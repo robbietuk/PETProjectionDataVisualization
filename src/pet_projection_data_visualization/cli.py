@@ -129,6 +129,7 @@ def main(argv: list[str] | None = None) -> int:
                 restart_on_save=True,
                 cache_bytes=args.cache_size * (1 << 20),
                 start_problem=start_problem,
+                reopen_last=True,
             )
         except NoDisplayError as exc:
             print(exc, file=sys.stderr)

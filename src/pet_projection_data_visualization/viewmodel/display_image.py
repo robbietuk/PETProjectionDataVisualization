@@ -50,3 +50,10 @@ def same_place(cursor: tuple[float, float], old: DisplayImage, new: DisplayImage
         new.x0 + (cursor[0] - old.x0) / old.width * new.width,
         new.y0 + (cursor[1] - old.y0) / old.height * new.height,
     )
+
+
+def display_values(data: npt.NDArray[np.float32], log_display: bool) -> npt.NDArray[np.float32]:
+    """The pixels to draw for ``data``: the counts, or log(1 + x) of them."""
+    if log_display:
+        return np.log1p(np.clip(data, 0, None)).astype(np.float32)
+    return np.ascontiguousarray(data, dtype=np.float32)

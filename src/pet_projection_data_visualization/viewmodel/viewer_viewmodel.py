@@ -32,9 +32,11 @@ from ..model import (
     UnreadableDataFileError,
 )
 from ..model.dataset import DEFAULT_CACHE_BYTES
-from . import formatting
+from . import formatting, last_session
+from .camera import Camera
 from .error_log import log_error
-from .formatting import clean_path
+from .formatting import EMPTY_PAGE_HINT, clean_path
+from .last_session import LastSession
 from .observable import ObservableObject, Observed
 from .options import PLAY_MODE_OPTIONS
 from .pane_viewmodel import ProjectionPaneViewModel
@@ -162,6 +164,10 @@ class ViewerViewModel(ObservableObject):
     stir_setup_file: Observed[str | None] = Observed(None)
     # the last file does not match its header: it was refused, or may be shown wrongly. For a pop-up
     load_message: Observed[LoadMessage | None] = Observed(None)
+    reopen_at_start: Observed[bool] = Observed(True)  # the user's choice, remembered between sessions
+    start_hint: Observed[str] = Observed(EMPTY_PAGE_HINT)  # on the page shown before any data
+    can_reopen: Observed[bool] = Observed(False)  # that page offers to open the last session's data
+    reopened_camera: Observed[Camera | None] = Observed(None)  # where the last session saw the scanner from
 
     def __init__(
         self,
@@ -213,6 +219,11 @@ class ViewerViewModel(ObservableObject):
         )
         self._opened: tuple[str, ...] = ()  # the files opened since the settings were last saved, latest first
         self._pane_as_saved = self.pane.settings()  # to tell what the user has changed since then
+        self._reopen_as_saved = self.reopen_at_start  # the same
+        self._last_session: LastSession | None = None
+        self._other_asked = False  # to open something, since the last session was found
+        self._shows_demo = False
+        self._restarting = False
         self.refresh_stir_status()
 
     # ---- read access ------------------------------------------------------------------
@@ -244,9 +255,13 @@ class ViewerViewModel(ObservableObject):
         )
 
     def settings(self) -> dict[str, object]:
-        """What to remember for the next session, as plain JSON-able values: the recent files and the
-        pane's display, profile and animation choices (see ``restore_settings``)."""
-        return {"recent_files": list(self.recent_files), "pane": self.pane.settings()}
+        """What to remember for the next session, as plain JSON-able values: the recent files, whether to reopen the
+        last data and the pane's display, profile and animation choices (see ``restore_settings``)."""
+        return {
+            "recent_files": list(self.recent_files),
+            "reopen_at_start": self.reopen_at_start,
+            "pane": self.pane.settings(),
+        }
 
     def settings_text(self) -> str:
         """``settings`` as one line of text, for the view to store."""
@@ -259,6 +274,9 @@ class ViewerViewModel(ObservableObject):
         skipped. Recent files are listed again even if they have gone (opening one then says so)."""
         if isinstance(saved.get("recent_files"), list):
             self.recent_files = _stored_files(saved)[:MAX_RECENT_FILES]
+        if isinstance(reopen := saved.get("reopen_at_start"), bool):
+            self.reopen_at_start = reopen
+        self._reopen_as_saved = self.reopen_at_start
         self.pane.restore_settings(_stored_pane(saved))
         self._pane_as_saved = self.pane.settings()
 
@@ -283,12 +301,84 @@ class ViewerViewModel(ObservableObject):
         files = _recent((*self._opened, *_stored_files(saved), *self.recent_files))
         self._opened = ()
         self._pane_as_saved = own
-        return json.dumps({"recent_files": list(files), "pane": merged.settings()})
+        reopen, stored_reopen = self.reopen_at_start, saved.get("reopen_at_start")
+        if isinstance(stored_reopen, bool) and not all_choices and reopen is self._reopen_as_saved:
+            reopen = stored_reopen
+        self._reopen_as_saved = self.reopen_at_start
+        return json.dumps({"recent_files": list(files), "reopen_at_start": reopen, "pane": merged.settings()})
+
+    def session_text_to_save(self, stored: str, camera: Camera | None = None) -> str:
+        """The data on screen and where the user is in it, as text for ``find_last_session`` in the next session.
+        ``stored`` is what is saved now: it stays if there is nothing on screen that can be opened again.
+        ``camera`` is where the scanner is seen from."""
+        path = _absolute(self.source_path) if self.source_path else ""
+        if not self.loaded or not (path or self._shows_demo):
+            return stored
+        return LastSession(self.source_label, path, self.pane.position(), camera, self._restarting).text()
+
+    @_command
+    def set_reopen_at_start(self, reopen: bool) -> None:
+        """Whether a start without a file opens the data that was open when the viewer was closed."""
+        self.reopen_at_start = bool(reopen)
+
+    def reopen_after_restart(self) -> None:
+        """The viewer is about to close and start again, such as for an update: the next start opens this data again,
+        whatever ``reopen_at_start`` says."""
+        self._restarting = True
+
+    @_command
+    def find_last_session(self, stored: str, interrupted: bool) -> bool:
+        """Take what ``session_text_to_save`` returned in the last session. Returns whether to open that data now,
+        without asking (``reopen_last_session``); otherwise the start page offers it. ``interrupted``: the viewer ended
+        while it was opening it, so opening it again might end this one too."""
+        last = self._last_session = LastSession.from_text(stored)
+        if last is None:
+            return False
+        by_itself = not interrupted and (self.reopen_at_start or last.after_restart)
+        if by_itself:
+            self.start_hint = last_session.opening(last.name)
+        elif interrupted:
+            self.start_hint = last_session.not_finished(last.name)
+        self.can_reopen = not by_itself
+        self._other_asked = False
+        return by_itself
+
+    @_command
+    def reopen_last_session(self, by_itself: bool = False) -> bool:
+        """Open the last session's data where the user left off. ``by_itself``: the user did not ask for it now, so
+        this does not ask for STIR either, keeps the error on screen, and only offers it if something else was to be
+        opened meanwhile. Returns whether it loaded; if not, the start page offers it again."""
+        last = self._last_session
+        if last is None:
+            return False
+        self.can_reopen = True  # unless it loads
+        if by_itself and self._other_asked:
+            self.start_hint = EMPTY_PAGE_HINT
+            return False
+        said = self.error if by_itself else None  # such as a problem at the start
+        if last.path and not self._file_exists(last.path):
+            self.start_hint = last_session.not_there(last.name)
+            return False
+        opened = self.load(last.path) if last.path else self.load_demo()
+        restored = opened and self.pane.restore_position(last.position)
+        if said is not None:
+            self.error = f"{said} {self.error}" if self.error else said
+        if not opened:
+            self.start_hint = last_session.could_not_open(last.name)
+            if by_itself:
+                self.stir_setup_file = None
+            return False
+        self.can_reopen = False
+        if restored:
+            self.status += "  (where you left off)"
+        self.reopened_camera = last.camera
+        return True
 
     @_command
     def load(self, obj: object) -> bool:
         """Load a path, ``stir.ProjData`` or ``ProjDataSource`` through the injected factory into the pane.
         On failure the previous data stays, ``error`` is set and False is returned."""
+        self._other_asked = True
         self.load_message = None  # it was about the previous file
         path = str(Path(obj).absolute()) if isinstance(obj, (str, os.PathLike)) else ""
         try:
@@ -325,6 +415,7 @@ class ViewerViewModel(ObservableObject):
                 self._mark_changed("stir_setup_file")  # ask again after every such failure
             return False
         self.loaded = True
+        self._shows_demo = False
         self.window_title = f"{DEFAULT_TITLE} - {dataset.info.name}"
         self.source_label = dataset.info.name
         self.source_path = os.fspath(obj) if isinstance(obj, (str, os.PathLike)) else ""
@@ -405,7 +496,10 @@ class ViewerViewModel(ObservableObject):
         if self._demo_factory is None:
             self._report_error("No demo data is available in this configuration")
             return False
-        return self.load(self._demo_factory())
+        if not self.load(self._demo_factory()):
+            return False
+        self._shows_demo = True
+        return True
 
     def open_stir_setup(self) -> StirSetupViewModel | None:
         """The view model of the STIR setup window for ``stir_setup_file`` (None if nothing asks for one)."""
@@ -429,6 +523,10 @@ class ViewerViewModel(ObservableObject):
         if todo is not None:  # opening the file now would only ask for the setup again
             self._report_error(todo)
             return False
+        last = self._last_session
+        # the user asked to reopen it on the start page, which also says what goes wrong
+        if not self.loaded and self.can_reopen and last is not None and setup.file == last.path:
+            return self.reopen_last_session()
         return self.load(setup.file)
 
     @_command

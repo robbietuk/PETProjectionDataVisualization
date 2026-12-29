@@ -410,6 +410,13 @@ def format_level_lock(lo: float, hi: float, log_display: bool = False) -> str:
     return f"Levels locked {lo:.4g} – {hi:.4g}" + ("  (log)" if log_display else "")
 
 
+def level_chips(locked: tuple[float, float] | None, log_display: bool) -> tuple[str, ...]:
+    """The chip about the colour levels: the limits if they are ``locked``, else only that the display is log."""
+    if locked is not None:
+        return (format_level_lock(*locked, log_display),)
+    return (LOG_CHIP,) if log_display else ()
+
+
 def format_number(value: float) -> str:
     """Compact text for an editable number: 6 significant digits, scientific notation when needed."""
     return f"{float(value):.6g}"
