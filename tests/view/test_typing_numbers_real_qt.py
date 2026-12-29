@@ -432,3 +432,22 @@ def test_a_number_with_a_unit_goes_to_the_nearest_one_too(win: ViewerWindow):
         _start_typing(box, typed)
         QTest.keyClick(box, Key.Key_Return)
         assert box.value() == value and win.vm.pane.fps == value
+
+
+@pytest.mark.parametrize("entered", ["level", "axis"])
+def test_enter_leaves_the_focus_where_the_user_took_it_meanwhile(win: ViewerWindow, entered):
+    """The focus moves a moment after Enter. While a slow slice is read, the user can have clicked another box."""
+    low = win.level_edits["low"]
+    box = win.level_edits["high"] if entered == "level" else win.dim_controls["axial"]._spin
+    _start_typing(box, "3")
+    QTest.keyClick(box, Key.Key_Return)
+    low.setFocus()
+    QTest.keyClicks(low, "1")
+    win._app().processEvents()
+    assert low.hasFocus() and low.text().endswith("1")
+
+
+def test_a_pasted_number_of_any_length_goes_to_the_last_slice(win: ViewerWindow):
+    box = win.dim_controls["axial"]._spin
+    assert box.valueFromText("9" * 5000) == box.maximum()  # int() refuses more than 4300 digits
+    assert box.valueFromText("-" + "9" * 5000) == box.minimum()

@@ -234,10 +234,16 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.setCentralWidget(root)
         self._buttons_focus_by_tab_only(root)
         spins = (self.fps_spin, *(row.value_box for row in self.dim_controls.values()))
-        for box in (*self.level_edits.values(), *(spin.lineEdit() for spin in spins)):
-            # a number was entered: Space and the arrow keys are the slice's again
-            box.returnPressed.connect(lambda: ui.soon(self, self.pages.setFocus))
+        for box in self.level_edits.values():
+            box.returnPressed.connect(lambda box=box: ui.soon(self, lambda: self._number_entered(box)))
+        for spin in spins:
+            spin.lineEdit().returnPressed.connect(lambda box=spin: ui.soon(self, lambda: self._number_entered(box)))
         self.pages.setFocus()  # not the first rail button: Space plays from the start, and no peek opens
+
+    def _number_entered(self, box: QtWidgets.QWidget) -> None:
+        """After Enter in ``box`` Space and the arrow keys are the slice's again, unless the user is elsewhere by now."""
+        if box.hasFocus():
+            self.pages.setFocus()
 
     def _buttons_focus_by_tab_only(self, parent: QtWidgets.QWidget) -> None:
         """Space presses the focused button, so a mouse click must not focus one: after a click on

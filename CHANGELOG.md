@@ -18,6 +18,7 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 ### Changed
 
 - The mouse wheel over a profile plot or the colour bar no longer zooms it. It scrolls the plots; hold Ctrl to zoom.
+  Moving the axis of the colour bar with a drag beside its handles needs Ctrl too.
 - The installed app stays with STIR 6.5 until a later version of the viewer says otherwise. Until now each release took
   the newest STIR.
 - **Windows installer.** An installation that is interrupted, or that finds a full disk, leaves the old version as it was.
