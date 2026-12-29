@@ -82,6 +82,24 @@ def public_names(layer: str, *, members: bool) -> list[str]:
     return sorted(set(found))
 
 
+def member_types(layer: str) -> dict[str, set[str]]:
+    """What the classes of ``layer`` say that each of their members is, or gives when it is called: ``str`` for
+    ``status: Observed[str]``. By the name of the member alone, so with an entry for each class that has one."""
+    found = dict[str, set[str]]()
+    package = Path(__file__).resolve().parents[1] / "src" / PKG
+    for path in sorted((package / layer).rglob("*.py")):
+        for owner in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            for node in owner.body if isinstance(owner, ast.ClassDef) else ():
+                if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+                    name, annotation = node.target.id, ast.unparse(node.annotation)
+                elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.returns is not None:
+                    name, annotation = node.name, ast.unparse(node.returns)
+                else:
+                    continue
+                found.setdefault(name, set()).add(re.sub(r"^Observed\[(.*)\]$", r"\1", annotation))
+    return found
+
+
 def _is_a_parameter(file: File, node: ast.AST, name: str) -> bool:
     functions = (p for p in file.parents(node) if isinstance(p, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)))
     return any(a.arg == name for f in functions for a in ast.walk(f.args) if isinstance(a, ast.arg))
