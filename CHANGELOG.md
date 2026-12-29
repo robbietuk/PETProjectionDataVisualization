@@ -13,7 +13,7 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 
 - **Updates from inside the app.** When a newer version is out, the installed app shows a download icon in the top bar.
   It downloads the new version in the background and asks before it installs it. It asks GitHub at every start; *Settings*
-  can switch that off.
+  can switch that off. If the update fails on Windows or Linux, the old version opens again.
 
 ### Changed
 
