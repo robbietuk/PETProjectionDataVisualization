@@ -47,13 +47,14 @@ class UpdatePanel(QtWidgets.QFrame):
         self.heading = QtWidgets.QLabel("")
         self.heading.setObjectName("PanelTitle")
         layout.addWidget(self.heading)
-        self.parts = QtWidgets.QWidget()  # what the update consists of: the viewer and STIR
+        self.parts = QtWidgets.QWidget()  # what the update consists of
         self.parts.setObjectName("Parts")
         grid = QtWidgets.QGridLayout(self.parts)
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setColumnStretch(1, 1)
-        self.viewer_line, self.stir_line = QtWidgets.QLabel(""), QtWidgets.QLabel("")
-        for row_number, (name, line) in enumerate((("Viewer", self.viewer_line), ("STIR", self.stir_line))):
+        self.viewer_line, self.libraries_line, self.stir_line = (QtWidgets.QLabel("") for _ in range(3))
+        lines = (("Viewer", self.viewer_line), ("Libraries", self.libraries_line), ("STIR", self.stir_line))
+        for row_number, (name, line) in enumerate(lines):
             caption = QtWidgets.QLabel(name)
             caption.setObjectName("Muted")
             grid.addWidget(caption, row_number, 0)
@@ -94,7 +95,7 @@ class UpdatePanel(QtWidgets.QFrame):
         self.bindings = BindingRegistry(updates)
         self.bindings.bind("message", self._paint_message)
         self.bindings.bind("percent", lambda: self.progress.setValue(updates.percent))
-        self.bindings.bind(("step", "available"), self._paint_step)
+        self.bindings.bind(("step", "available", "size", "whole"), self._paint_step)
         self.bindings.bind("panel_open", lambda: self.setVisible(updates.panel_open))
 
     def _paint_message(self) -> None:
@@ -107,6 +108,7 @@ class UpdatePanel(QtWidgets.QFrame):
         loading = step is UpdateStep.DOWNLOAD
         self.heading.setText(updates.title)
         self.viewer_line.setText(updates.viewer_text)
+        self.libraries_line.setText(updates.libraries_text)
         self.stir_line.setText(updates.stir_text)
         self.parts.setVisible(updates.can_install)
         self.progress.setVisible(loading)

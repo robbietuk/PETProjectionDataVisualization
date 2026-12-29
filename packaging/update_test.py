@@ -3,7 +3,8 @@
 
 The app updates itself from a release that this program pretends to be, on this computer. The release has the installer
 that was just built, so the same version is installed over itself, and a file put into the app's folder, which
-has to be gone afterwards, shows whether this worked.
+has to be gone afterwards, shows whether this worked. A second update has some files of the app damaged before, and may
+download only those (updater/parts.py).
 """
 
 from __future__ import annotations
@@ -17,14 +18,15 @@ import threading
 import time
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import make_installer
 
+from pet_projection_data_visualization.updater import parts
 from pet_projection_data_visualization.updater.self_update import REPOSITORY
-from pet_projection_data_visualization.updater.update_install import installer_name
+from pet_projection_data_visualization.updater.update_install import installer_name, parts_names, staging_folder
 
 NEW_VERSION = "2099.1.0"  # of the pretended release
 SWAP_FOLDERS = (".new", ".old")  # of the Windows installer
@@ -122,19 +124,23 @@ def check_interrupted(viewer: Viewer, installer: Path) -> None:
 
     print("== another program holds a file of the app", flush=True)
     before = _files(app)
-    with (app / "_internal" / "base_library.zip").open("rb"):
-        update = f'"{installer}" /S /UPDATE /D={app}'  # as from inside the viewer, but without a message box
-        status = subprocess.run(update, check=False, timeout=300).returncode
-    _wait("the old version has been opened again", lambda: bool(_processes(viewer.program)))
-    time.sleep(5)
-    if not _processes(viewer.program):
-        raise SystemExit("the old version that was opened again has ended by itself")
-    for pid in _processes(viewer.program):
-        _end(pid)
-    time.sleep(2)  # until Windows lets go of the files
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as settings:
+        with (app / "_internal" / "base_library.zip").open("rb"):
+            update = f'"{installer}" /S /UPDATE /D={app}'  # as from inside the viewer, but without a message box
+            env = {**viewer.env, "QT_QPA_PLATFORM": "offscreen", "PET_PDV_CONFIG_DIR": settings}
+            status = subprocess.run(update, check=False, timeout=300, env=env).returncode
+        if status != 2:
+            raise SystemExit(f"the installation that could not replace a file ended with exit status {status}")
+        _wait("the old version has been opened again", lambda: bool(_processes(viewer.program)))
+        time.sleep(5)
+        if not _processes(viewer.program):
+            raise SystemExit("the old version that was opened again has ended by itself")
+        for pid in _processes(viewer.program):
+            _end(pid)
+        time.sleep(2)  # until Windows lets go of the files
     _check_unchanged(viewer, before, "the installation that could not replace a file")
-    if status != 2 or any((app / name).exists() for name in SWAP_FOLDERS):
-        raise SystemExit(f"it ended with exit status {status} and left {sorted(p.name for p in app.iterdir())}")
+    if any((app / name).exists() for name in SWAP_FOLDERS):
+        raise SystemExit(f"it left {sorted(p.name for p in app.iterdir())}")
 
     print("== the computer went off while the versions changed places", flush=True)
     old = app / ".old"
@@ -148,17 +154,26 @@ def check_interrupted(viewer: Viewer, installer: Path) -> None:
 
 
 # ---- every system ------------------------------------------------------------------------------------------------
+@dataclass
+class _Site:
+    port: int = 0
+    sent: dict[str, int] = field(default_factory=dict)  # bytes of each file
+
+
 @contextmanager
-def _pretended_release(installer: Path) -> Generator[int]:
-    """Answers like GitHub for a release with ``installer``. Yields the port."""
-    content = installer.read_bytes()
-    name = installer_name(NEW_VERSION)
-    asset = {"name": name, "size": len(content), "digest": f"sha256:{hashlib.sha256(content).hexdigest()}"}
+def _pretended_release(files: dict[str, Path]) -> Generator[_Site]:
+    """Answers like GitHub for a release with ``files``, by their names there."""
+    contents = {name: path.read_bytes() for name, path in files.items()}
+    assets = [
+        {"name": name, "size": len(content), "digest": f"sha256:{hashlib.sha256(content).hexdigest()}"}
+        for name, content in contents.items()
+    ]
     answers = {
         f"/{REPOSITORY}/releases/tag/v{NEW_VERSION}": b"the release's page",
-        f"/repos/{REPOSITORY}/releases/tags/v{NEW_VERSION}": json.dumps({"assets": [asset]}).encode(),
-        f"/{REPOSITORY}/releases/download/v{NEW_VERSION}/{name}": content,
+        f"/repos/{REPOSITORY}/releases/tags/v{NEW_VERSION}": json.dumps({"assets": assets}).encode(),
+        **{f"/{REPOSITORY}/releases/download/v{NEW_VERSION}/{name}": content for name, content in contents.items()},
     }
+    site = _Site()
 
     class Handler(BaseHTTPRequestHandler):
         def do_HEAD(self) -> None:
@@ -174,13 +189,26 @@ def _pretended_release(installer: Path) -> Generator[int]:
             self.end_headers()
 
         def do_GET(self) -> None:
-            self.do_HEAD()
-            self.wfile.write(answers.get(self.path, b""))
+            content = answers.get(self.path, b"")
+            piece = self.headers.get("Range")
+            if piece:
+                first, last = map(int, piece.removeprefix("bytes=").split("-"))
+                size, content = len(content), content[first : last + 1]
+                self.send_response(206)
+                self.send_header("Content-Range", f"bytes {first}-{last}/{size}")
+                self.send_header("Content-Length", str(len(content)))
+                self.end_headers()
+            else:
+                self.do_HEAD()
+            name = self.path.rpartition("/")[2]
+            site.sent[name] = site.sent.get(name, 0) + len(content)
+            self.wfile.write(content)
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    site.port = server.server_port
     try:
-        yield server.server_port
+        yield site
     finally:
         server.shutdown()
         server.server_close()
@@ -206,13 +234,44 @@ def check_update(viewer: Viewer, installer: Path) -> None:
     Installer open, where the user goes on."""
     print("== the viewer updates itself", flush=True)
     mac = sys.platform == "darwin"
-    left = viewer.folder / ("Contents" if mac else "_internal") / "of the old version.txt"
     opened = Path("/System/Library/CoreServices/Installer.app/Contents/MacOS/Installer") if mac else viewer.program
+    _update(viewer, opened, {installer_name(NEW_VERSION): installer})
+    result = "Apple's Installer has opened" if mac else "it was replaced and opened again"
+    print(f"== the viewer has updated itself: {result}", flush=True)
+
+
+def check_small_update(viewer: Viewer, installer: Path, listed_and_pack: tuple[Path, Path]) -> None:
+    """The same with a few files that differ: only those may be downloaded, and the app is as the installer has it."""
+    print("== the viewer downloads only what has changed", flush=True)
+    internal = viewer.folder / "_internal"
+    (internal / "licenses" / "THIRD_PARTY.txt").write_text("another version", encoding="utf-8")
+    (internal / "base_library.zip").touch()  # only its time: need not be downloaded
+    next(internal.glob("stir_config/*.json")).with_name("no longer there.json").touch()
+    release = {installer_name(NEW_VERSION): installer}
+    release.update(zip(parts_names(NEW_VERSION), listed_and_pack, strict=True))
+    sent = _update(viewer, viewer.program, release)
+    listed, pack = parts_names(NEW_VERSION)
+    if installer_name(NEW_VERSION) in sent or not 0 < sent.get(pack, 0) < 2_000_000:
+        raise SystemExit(f"it downloaded too much: {sent}")
+    wanted = parts.read_list(release[listed].read_bytes())
+    names = {file.path for file in wanted.files}
+    wrong = [file.path for file in parts.changed(wanted, viewer.folder)]
+    wrong += [name for name in _files(viewer.folder) if name.replace("\\", "/") not in names | {"uninstall.exe"}]
+    staging = staging_folder(viewer.program)
+    if wrong or list(staging.parent.glob(f"{staging.name}*")):
+        raise SystemExit(f"the updated app differs from the new version: {wrong[:10]}")
+    print(f"== the viewer has updated itself with {sent[pack] / 1e6:.1f} MB", flush=True)
+
+
+def _update(viewer: Viewer, opened: Path, release: dict[str, Path]) -> dict[str, int]:
+    """Have the viewer update itself, until ``opened`` runs. Returns the bytes sent of each file."""
+    mac = sys.platform == "darwin"
+    left = viewer.folder / ("Contents" if mac else "_internal") / "of the old version.txt"
     if not mac:  # it would break the signature
         left.touch()
     env = {k: "" for k in viewer.env if k.lower() in {"http_proxy", "https_proxy", "all_proxy"}}
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as settings, _pretended_release(installer) as port:
-        running = viewer.start(PETPDV_UPDATE_TEST=str(port), PET_PDV_CONFIG_DIR=settings, **env)
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as settings, _pretended_release(release) as site:
+        running = viewer.start(PETPDV_UPDATE_TEST=str(site.port), PET_PDV_CONFIG_DIR=settings, **env)
         own = running.pid
         try:
             status = running.wait(timeout=300)
@@ -231,5 +290,4 @@ def check_update(viewer: Viewer, installer: Path) -> None:
             log = Path(settings) / "viewer.log"
             print(log.read_text(encoding="utf-8", errors="replace") if log.exists() else "(no log)", flush=True)
             time.sleep(2)  # until Windows lets go of the files
-    result = "Apple's Installer has opened" if mac else "it was replaced and opened again"
-    print(f"== the viewer has updated itself: {result}", flush=True)
+    return site.sent

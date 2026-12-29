@@ -171,13 +171,15 @@ def test_the_version_is_written_before_the_app_is_frozen(build_app, tmp_path, mo
     monkeypatch.setattr(build_app, "freeze", lambda dist, work: done.append("freeze") or tmp_path)
     monkeypatch.setattr(build_app, "self_test", lambda *args: None)
     monkeypatch.setattr(build_app, "check_installed", lambda *args, **kwargs: None)
-    for check in ("check_refused_while_open", "check_interrupted", "check_update"):
+    for check in ("check_refused_while_open", "check_interrupted", "check_update", "check_small_update"):
         monkeypatch.setattr(build_app.update_test, check, lambda *args: None)
     installer = tmp_path / "installer"
     installer.touch()
     monkeypatch.setattr(
         build_app.make_installer, "build", lambda bundle, version, dist: done.append(version) or installer
     )
+    monkeypatch.setattr(build_app.make_installer, "build_small", lambda *args: installer)
+    monkeypatch.setattr(build_app.make_parts, "build", lambda *args: (installer, installer))
     monkeypatch.setattr(build_app.make_installer, "installed", contextlib.nullcontext)
     build_app.main()
     assert done == [("-m", "pip", "install", "--no-deps", "-e", ROOT), "freeze", "2026.12.0"]
