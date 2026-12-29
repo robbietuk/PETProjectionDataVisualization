@@ -27,7 +27,9 @@ GIVE_UP_S = 60.0
 def check_round_trip(path: str, folder: Path, viewgram: Callable[[int, int, int], np.ndarray]) -> None:
     """``viewgram(segment, view, tof_bin)`` is what the file holds, read without the viewer: ``(axial, tangential)``."""
     before = _start(folder / "before.npz", path)
-    after = _start(folder / "after.npz")
+    elsewhere = folder / "elsewhere"  # the first start may name the file from its own folder
+    elsewhere.mkdir()
+    after = _start(folder / "after.npz", cwd=elsewhere)
     was, now = json.loads(str(before["place"])), json.loads(str(after["place"]))
     assert was.pop("moved") and not now.pop("moved")  # the second one was not told where to go
     assert now == was, f"before: {was}\nafter: {now}"
@@ -39,10 +41,9 @@ def check_round_trip(path: str, folder: Path, viewgram: Callable[[int, int, int]
         np.testing.assert_array_equal(after[name], viewgram(segment, view, tof_bin), err_msg=name)
 
 
-def _start(out: Path, *args: str) -> np.lib.npyio.NpzFile:
-    done = subprocess.run(
-        [sys.executable, __file__, str(out), *args], capture_output=True, text=True, timeout=150, check=False
-    )
+def _start(out: Path, *args: str, cwd: Path | None = None) -> np.lib.npyio.NpzFile:
+    command = [sys.executable, str(Path(__file__).absolute()), str(out), *args]
+    done = subprocess.run(command, capture_output=True, text=True, timeout=150, check=False, cwd=cwd)
     assert done.returncode == 0, f"{done.stdout}\n{done.stderr}"
     return np.load(out)
 

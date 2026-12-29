@@ -181,6 +181,35 @@ def test_damaged_parts_are_left_out_one_by_one(bad):
     assert _next(_viewer(), json.dumps({**saved, "position": bad})).loaded
 
 
+@pytest.mark.parametrize("camera", [[0, 0, 1000], [0, 0, 0], [0, 100, 1], [200, 0, 1]])
+def test_a_camera_that_the_scanner_view_cannot_have_is_left_out(camera):
+    saved = json.loads(_moved_viewer().session_text_to_save("", Camera()))
+    assert _next(_viewer(), json.dumps({**saved, "camera": camera})).reopened_camera is None
+
+
+def test_profiles_frozen_at_a_bin_that_is_not_there_are_left_out():
+    saved = json.loads(_moved_viewer().session_text_to_save(""))
+    for axis in saved["position"]["frozen"]:
+        frozen = {**saved["position"]["frozen"], axis: 9999}
+        vm = _next(_viewer(), json.dumps({**saved, "position": {**saved["position"], "frozen": frozen}}))
+        assert vm.pane.frozen_at is None and vm.pane.slice_mode is ImageType.VIEWGRAM, axis
+
+
+def test_every_range_of_bins_tells_other_data():
+    saved = json.loads(_moved_viewer().session_text_to_save(""))
+    bins, info = saved["position"]["bins"], small_demo().info
+    fixed = [
+        [info.min_view, info.max_view],
+        [info.min_tangential, info.max_tangential],
+        [info.min_tof, info.max_tof],
+    ]
+    assert bins == [*fixed, *([segment, *info.axial_range(segment)] for segment in info.segments)]
+    for i, limits in enumerate(bins):
+        other = [*bins[:i], [*limits[:-1], limits[-1] + 1], *bins[i + 1 :]]
+        vm = _next(_viewer(), json.dumps({**saved, "position": {**saved["position"], "bins": other}}))
+        assert vm.pane.slice_mode is ImageType.SINOGRAM, i
+
+
 def test_locked_levels_that_log_display_could_not_undo_are_left_out():
     saved = json.loads(_moved_viewer().session_text_to_save(""))
     saved["position"]["levels"] = {"low": 0.0, "high": 1000.0, "log": True}
@@ -246,3 +275,16 @@ def test_the_switch_is_remembered_and_two_viewers_share_it():
     assert json.loads(restored.settings_text_to_save(stored))["reopen_at_start"] is True
     restored.restore_settings({"reopen_at_start": "no"})
     assert restored.reopen_at_start
+
+
+def test_an_error_said_before_stays_also_if_the_data_cannot_be_opened():
+    def factory(_obj):
+        raise OSError("damaged")
+
+    for vm, more in ((_viewer(), ""), (_viewer(factory), "damaged")):
+        vm.find_last_session(_moved_viewer().session_text_to_save(""), interrupted=False)
+        vm.report_start_problem("STIR did not start.")
+        assert vm.reopen_last_session(by_itself=True) is not bool(more)
+        assert need(vm.error).startswith("STIR did not start.") and more in need(vm.error)
+        assert vm.reopen_last_session() is not bool(more)  # asked for: as any other file
+        assert "STIR did not start." not in (vm.error or "")

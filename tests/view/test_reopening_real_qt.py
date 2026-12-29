@@ -21,7 +21,7 @@ from pet_projection_data_visualization import app as app_module
 from pet_projection_data_visualization.view.reopening import KEY_OPENING, KEY_SESSION
 from pet_projection_data_visualization.view.start_page import ReopenSwitch
 from pet_projection_data_visualization.view.window import ViewerWindow
-from pet_projection_data_visualization.viewmodel import Camera, ImageType
+from pet_projection_data_visualization.viewmodel import Camera, ImageType, UpdateStep
 from round_trip import check_round_trip, wait_until
 
 CAMERA = Camera(10.0, 20.0, 1.5)
@@ -103,13 +103,15 @@ def test_a_given_file_wins_and_a_calling_program_is_left_alone(scan, tmp_path: P
 def test_the_window_shows_before_the_data_is_read(scan, monkeypatch):
     _session(_go_somewhere, scan)
     seen: list[tuple[bool, str, bool]] = []
+    settings_file = Path(app_module.open_settings().fileName())
     real = app_module.make_source
 
     def make_source(obj, stir_path):
         (window,) = (
             w for w in QtWidgets.QApplication.topLevelWidgets() if isinstance(w, ViewerWindow) and w.isVisible()
         )
-        marked = app_module.open_settings().contains(KEY_OPENING)
+        on_disk = settings_file.read_text(encoding="utf8")  # not through QSettings, which would write it first
+        marked = KEY_OPENING.rpartition("/")[2] in on_disk
         seen.append((window.empty.isVisible(), window.empty.hint_label.text().replace("\u200b", ""), marked))
         return real(obj, stir_path)
 
@@ -179,7 +181,7 @@ def test_the_switch_and_a_restart(scan):
         (switch,) = window.findChildren(ReopenSwitch)
         assert not switch.isChecked() and not window.vm.loaded and window.empty.reopen_button.isVisible()
         window.empty.reopen_button.click()
-        window.updates.restarting.emit()  # as the in-app update does before it closes the window
+        window.vm.updates.step = UpdateStep.CLOSE  # the in-app update closes the window
 
     _session(offered)
     _session(_is_there)  # as an update restarts it
@@ -199,6 +201,37 @@ def test_a_level_still_being_typed_when_the_window_closes_is_saved(scan):
     levels: list[tuple[float, float]] = []
     _session(lambda window: levels.append(need(window.vm.pane.levels)))
     assert [high for _low, high in levels] == [0.625]
+
+
+def test_a_problem_at_the_start_is_still_said_once_the_data_is_open(scan):
+    _session(_go_somewhere, scan)
+
+    def said(window: ViewerWindow) -> None:
+        _is_there(window)
+        assert "STIR did not start." in need(window.vm.error)
+
+    _session(said, start_problem="STIR did not start.")
+
+
+def test_a_document_that_fails_first_is_not_covered_by_the_last_data(scan, tmp_path: Path, monkeypatch):
+    _session(_go_somewhere, scan)
+    bad = tmp_path / "bad.npy"
+    bad.write_bytes(b"no array")
+    real = app_module.SessionKeeper.reopen
+
+    def reopen(self) -> None:
+        real(self)
+        assert not self._vm.open_documents([str(bad)])  # as macOS asks for it, before the last data is opened
+
+    monkeypatch.setattr(app_module.SessionKeeper, "reopen", reopen)
+
+    def says_so(window: ViewerWindow) -> None:
+        wait_until(lambda: window.empty.reopen_button.isVisible())
+        assert not window.vm.loaded and "bad.npy" in need(window.vm.error)
+        window.empty.reopen_button.click()
+        _is_there(window)
+
+    _session(says_so)
 
 
 def test_a_first_start_offers_nothing():

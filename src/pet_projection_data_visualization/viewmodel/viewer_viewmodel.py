@@ -214,6 +214,7 @@ class ViewerViewModel(ObservableObject):
         self._pane_as_saved = self.pane.settings()  # to tell what the user has changed since then
         self._reopen_as_saved = self.reopen_at_start  # the same
         self._last_session: LastSession | None = None
+        self._other_asked = False  # to open something, since the last session was found
         self._shows_demo = False
         self._restarting = False
         self.pane.subscribe(self._after_pane_change)
@@ -328,20 +329,29 @@ class ViewerViewModel(ObservableObject):
         elif interrupted:
             self.start_hint = last_session.not_finished(last.name)
         self.can_reopen = not by_itself
+        self._other_asked = False
         return by_itself
 
     @_command
     def reopen_last_session(self, by_itself: bool = False) -> bool:
         """Open the last session's data where the user left off. ``by_itself``: the user did not ask for it now, so
-        this does not ask for STIR either. Returns whether it loaded; if not, the start page offers it again."""
+        this does not ask for STIR either, keeps the error on screen, and only offers it if something else was to be
+        opened meanwhile. Returns whether it loaded; if not, the start page offers it again."""
         last = self._last_session
         if last is None:
             return False
         self.can_reopen = True  # unless it loads
+        if by_itself and self._other_asked:
+            self.start_hint = EMPTY_PAGE_HINT
+            return False
+        said = self.error if by_itself else None  # such as a problem at the start
         if last.path and not self._file_exists(last.path):
             self.start_hint = last_session.not_there(last.name)
             return False
-        if not (self.load(last.path) if last.path else self.load_demo()):
+        opened = self.load(last.path) if last.path else self.load_demo()
+        if said is not None:
+            self.error = f"{said} {self.error}" if self.error else said
+        if not opened:
             self.start_hint = last_session.could_not_open(last.name)
             if by_itself:
                 self.stir_setup_file = None
@@ -356,6 +366,7 @@ class ViewerViewModel(ObservableObject):
     def load(self, obj: object) -> bool:
         """Load a path, ``stir.ProjData`` or ``ProjDataSource`` through the injected factory into the pane.
         On failure the previous data stays, ``error`` is set and False is returned."""
+        self._other_asked = True
         self.load_message = None  # it was about the previous file
         path = str(Path(obj).absolute()) if isinstance(obj, (str, os.PathLike)) else ""
         try:
@@ -499,6 +510,9 @@ class ViewerViewModel(ObservableObject):
         if todo is not None:  # opening the file now would only ask for the setup again
             self._report_error(todo)
             return False
+        last = self._last_session
+        if self.can_reopen and last is not None and setup.file == last.path:  # the user asked to reopen it
+            return self.reopen_last_session()
         return self.load(setup.file)
 
     @_command
