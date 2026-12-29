@@ -171,6 +171,18 @@ def test_segment_buttons_leave_room_for_their_bold_checked_label(win: ViewerWind
             assert button.width() >= QtGui.QFontMetrics(bold).horizontalAdvance(button.text()), button.text()
 
 
+def test_the_toolbar_stacks_before_the_sliders_get_too_short_to_aim_at(win: ViewerWindow, app: QtWidgets.QApplication):
+    for source in (small_demo(), non_tof_source()):
+        win.vm.load(source)
+        for width in range(960, 1400, 20):  # from half of a 1920 px screen
+            win.resize(width, 840)
+            for _ in range(4):
+                app.processEvents()
+            assert win.width() == width
+            lengths = [row._slider.width() for row in win.dim_controls.values() if row.isVisible()]
+            assert min(lengths) >= 150, f"{lengths} at {width} px"
+
+
 def test_non_tof_data_hides_the_tof_plot_and_no_plots_hide_the_column(win: ViewerWindow, app: QtWidgets.QApplication):
     win.vm.load(non_tof_source())
     app.processEvents()
