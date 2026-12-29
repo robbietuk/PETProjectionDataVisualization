@@ -340,6 +340,7 @@ def test_the_lit_boxes_kept_for_one_view_are_not_used_for_another(monkeypatch):
     expected = []
     for sel in views:
         monkeypatch.setattr(scanner_scene._SectorsKept, "key", None)
+        monkeypatch.setattr(scanner_scene._SectorsKept, "sectors", None)
         expected.append(build_scene(g, boxes, sel, None).lit.copy())
     assert not np.array_equal(expected[0], expected[1])
     for sel, wanted in zip(views, expected, strict=True):  # each with the answer of the one before kept
@@ -354,6 +355,7 @@ def test_the_lit_boxes_kept_for_some_positions_are_not_used_for_others(monkeypat
     expected = []
     for sel in slices:
         monkeypatch.setattr(scanner_scene._SectorsKept, "key", None)
+        monkeypatch.setattr(scanner_scene._SectorsKept, "sectors", None)
         expected.append(build_scene(g, boxes, sel, None).lit.copy())
     assert not np.array_equal(expected[0], expected[1])
     for sel, wanted in zip(slices, expected, strict=True):

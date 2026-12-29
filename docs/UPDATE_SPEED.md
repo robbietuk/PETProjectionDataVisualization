@@ -42,7 +42,7 @@ python scripts/measure_update_time.py --size tof --profile "viewgram, view, mous
 - The script opens the real window (1320 x 840, dark theme, 3D scanner view and both profile plots shown) on
   synthetic data with Poisson noise, kept in memory. Reading a file is not part of the number: this is the cost of
   the viewer itself. STIR is not involved.
-- A step is a `set_value` command on the view model, then `processEvents()` until the window is repainted. The
+- A step is a `set_value` command on the view model, then one `processEvents()`, which repaints the window. The
   number is the median over 3 rounds of 60 steps. The overall number is the geometric mean over the ways of
   stepping.
 - The script fails if a step did not change the image, or if the window's picture did not change. It prints the
@@ -159,8 +159,9 @@ camera, the size, the scanner or the theme changes. A paint copies the two pictu
 them. The scanner view's paint went from 4.6 to 2.2 ms.
 
 The picture is not the same to the pixel. A lit box of the near wall, which is see-through, is drawn over its unlit
-self and not in its place: its whole face differs by 4 to 6 of 255 levels, and edge pixels by up to 37. Side by side
-the two cannot be told apart. At a display scale of 150 % the kept pictures can also lie half a screen pixel beside
+self and not in its place: its whole face differs by a few of 255 levels (half of the pixels by 6 or less in the
+light theme), and edge pixels of lit boxes of both walls by up to 37. Side by side
+the two cannot be told apart. Turning the camera redraws both kept pictures, which makes a turn about 10 % slower than before. At a display scale of 150 % the kept pictures can also lie half a screen pixel beside
 where direct drawing would put them (edge pixels differ by up to 74 levels there); at 100 % and 200 % they do not.
 
 ### 10. Do not copy an all-finite slice for its statistics: no gain, reverted

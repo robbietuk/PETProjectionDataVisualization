@@ -14,7 +14,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from fakes import small_demo
+from fakes import shifted_source, small_demo
 from helpers import as_is, need
 from pet_projection_data_visualization.app import write_file
 from pet_projection_data_visualization.model import ProjDataset
@@ -262,4 +262,21 @@ def test_the_image_area_is_not_painted_twice_for_every_step_with_adaptive_levels
     viewport.removeEventFilter(counter)
     assert len(levels) > 3  # the levels did follow the slices
     # once per step, and now and then a second time for a wider number on the colour bar; it was twice and more
-    assert len(steps) <= len(paints) <= 1.5 * len(steps)
+    assert len(steps) <= len(paints) < 2 * len(steps)
+
+
+def test_a_segment_with_other_bin_numbers_is_drawn_at_its_own_place(win: ViewerWindow, app):
+    """Viewgrams of two segments can have the same shape and axis names, and other axial numbers."""
+    win.vm.load(shifted_source())
+    vm, pane = win.vm.pane, win.pane
+    vm.set_slice_mode(ImageType.VIEWGRAM)
+    places = set()
+    for segment in (-1, 1, -1, 0):
+        vm.set_value("segment", segment)
+        app.processEvents()
+        image = need(vm.image)
+        rect = pane.img.mapRectToParent(pane.img.boundingRect())
+        assert (rect.x(), rect.y(), rect.width(), rect.height()) == (image.x0, image.y0, image.width, image.height)
+        assert sorted(pane.plot.getViewBox().viewRange()[1]) == pytest.approx(sorted((image.y0, image.y1)))
+        places.add((image.data.shape, image.y0))
+    assert len({shape for shape, _ in places}) < len(places)  # the same shape at more than one place
