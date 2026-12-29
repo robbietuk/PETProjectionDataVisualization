@@ -33,8 +33,9 @@ def check_handle_contract(h: StirProjDataHandle, nans: int = 0) -> None:
     assert lay.min_tangential <= lay.max_tangential and lay.min_tof <= lay.max_tof
     assert set(lay.axial_ranges) == set(range(lay.min_segment, lay.max_segment + 1))
     assert all(lo <= hi for lo, hi in lay.axial_ranges.values())
-    meta = h.metadata()
-    assert all(isinstance(k, str) and isinstance(v, str) for k, v in meta.items())
+    assert isinstance(lay.scanner, str) and isinstance(lay.timing_resolution, float | None)
+    assert isinstance(lay.tof_mash_factor, int)
+    assert all(isinstance(k, str) and isinstance(v, str) for k, v in h.metadata().items())
 
     geometry = h.geometry()  # the geometry, for every bin, or a note saying why there is none
     if isinstance(geometry, ScannerGeometry):

@@ -390,6 +390,10 @@ class SwigProjData:
     @staticmethod
     def _read_layout(pd: StirObject) -> ProjDataLayout:
         lo, hi = pd.get_min_segment_num(), pd.get_max_segment_num()
+        # every attribute access happens inside the lambda, so a missing method is also tolerated
+        mash = _try(lambda: int(pd.get_proj_data_info().get_tof_mash_factor()))
+        name = _try(lambda: str(pd.get_proj_data_info().get_scanner().get_name() or ""))
+        resolution = _try(lambda: float(pd.get_proj_data_info().get_scanner().get_timing_resolution()))
         return ProjDataLayout(
             min_segment=lo,
             max_segment=hi,
@@ -400,27 +404,17 @@ class SwigProjData:
             min_tof=pd.get_min_tof_pos_num(),
             max_tof=pd.get_max_tof_pos_num(),
             axial_ranges={s: (pd.get_min_axial_pos_num(s), pd.get_max_axial_pos_num(s)) for s in range(lo, hi + 1)},
-            tof_mash_factor=_try(lambda: int(pd.get_proj_data_info().get_tof_mash_factor())) or 0,
+            tof_mash_factor=mash or 0,
+            tof_mash_factor_known=mash is not None,
+            scanner=name or "",
+            timing_resolution=resolution or None,  # STIR says 0 for a scanner without one
         )
 
     def layout(self) -> ProjDataLayout:
         return self._layout
 
     def metadata(self) -> dict[str, str]:
-        pd = self._pd
-        extra: dict[str, str] = {}
-        # every attribute access happens inside the lambda, so a missing method is also tolerated
-        info = _try(lambda: pd.get_proj_data_info())
-        scanner = _try(lambda: info.get_scanner()) if info is not None else None
-        if scanner is not None:
-            for label, getter in (("scanner", "get_name"), ("timing resolution (ps)", "get_timing_resolution")):
-                value = _try(lambda g=getter: getattr(scanner, g)())
-                if value not in (None, "", 0, 0.0):
-                    extra[label] = str(value)
-        mash = _try(lambda: info.get_tof_mash_factor()) if info is not None else None
-        if mash is not None:
-            extra["TOF mashing factor"] = str(mash)
-        return extra
+        return {}  # the layout has all that is known
 
     def geometry(self) -> ScannerGeometry | GeometryNote:
         try:

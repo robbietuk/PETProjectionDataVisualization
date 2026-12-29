@@ -15,7 +15,7 @@ from .header import (
     UnreadableDataFileError,
     values_look_misread,
 )
-from .info import ProjDataInfo, ProjDataSource, TofTooLargeError
+from .info import DataFormat, FoundWhileReading, ProjDataInfo, ProjDataSource, TofTooLargeError
 from .profiles import axis_profile, line_profile, sample_bilinear
 from .selection import DIMENSIONS, Selection, SliceMode, TofMode
 from .slices import SliceImage, SliceStats, compute_stats, finite_range
@@ -29,6 +29,8 @@ __all__ = [
     "NUMPY_ARCHIVE",
     "NUMPY_ARRAY",
     "CompressedDataError",
+    "DataFormat",
+    "FoundWhileReading",
     "GeometryNote",
     "HeaderGuess",
     "HeaderMismatchError",

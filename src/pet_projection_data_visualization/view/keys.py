@@ -7,8 +7,8 @@ cannot name another key than the one that works.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
-from typing import Final
+from collections.abc import Callable, Iterable, Mapping
+from typing import Final, NamedTuple
 
 from PySide6 import QtCore, QtGui
 
@@ -16,7 +16,7 @@ _Key = QtCore.Qt.Key
 
 PLAY_KEY: Final = _Key.Key_Space
 LOCK_KEY: Final = _Key.Key_L  # the colour levels
-BACK_KEY: Final = _Key.Key_Escape  # closes a flyout, releases frozen profiles
+BACK_KEY: Final = _Key.Key_Escape  # gives up a typed number, closes a flyout, releases frozen profiles
 
 _ARROWS: Final = frozenset((_Key.Key_Left, _Key.Key_Right, _Key.Key_Up, _Key.Key_Down))
 _NAMES: Final = {  # where Qt's name is not what the user should read
@@ -24,6 +24,14 @@ _NAMES: Final = {  # where Qt's name is not what the user should read
     _Key.Key_PageDown: "Page Down",
     _Key.Key_Equal: "+",  # bound beside +, for keyboards where + needs Shift
 }
+
+
+class KeyRow(NamedTuple):
+    """One line of the keyboard help: what its keys do, and what each of them runs."""
+
+    what: str
+    commands: Mapping[QtCore.Qt.Key, Callable[[], None]]
+    repeats: bool = False  # while the key is held; not for keys that switch something on and off
 
 
 def key_name(key: QtCore.Qt.Key) -> str:

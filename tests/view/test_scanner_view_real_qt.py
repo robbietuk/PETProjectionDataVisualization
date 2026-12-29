@@ -16,7 +16,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from fakes import small_demo
-from pet_projection_data_visualization.model import ProjDataset
+from pet_projection_data_visualization.model import ProjDataset, Selection, SliceMode
 from pet_projection_data_visualization.view.pane import colormap
 from pet_projection_data_visualization.view.scanner_view import ScannerView
 from pet_projection_data_visualization.view.theme import DARK, LIGHT
@@ -30,7 +30,10 @@ from pet_projection_data_visualization.viewmodel import (
     ScannerScene,
     facing_view,
 )
-from pet_projection_data_visualization.viewmodel.scanner_picture import colour_image
+from pet_projection_data_visualization.viewmodel.scanner_boxes import build_boxes
+from pet_projection_data_visualization.viewmodel.scanner_picture import PanelSize, colour_image, draw_scanner
+from pet_projection_data_visualization.viewmodel.scanner_scene import build_slice
+from scanner_geometries import geometry
 
 
 @pytest.fixture(scope="module")
@@ -419,6 +422,151 @@ def test_the_axes_in_the_corner_are_named_and_turned_like_the_scanner(vm):
     view._draw_axes(cast(QtGui.QPainter, Recorder()))
     assert texts["x"][0] > texts["z"][0] + 10 and texts["x"][1] == pytest.approx(texts["z"][1])
     assert texts["y"][1] > texts["z"][1] + 10 and texts["y"][0] == pytest.approx(texts["z"][0])
+
+
+@pytest.mark.parametrize(
+    "camera", [ALONG_AXIS, SIDE, Camera(), Camera(90, 0), Camera(180, 0), Camera(-52, -89), Camera(135, 45)]
+)
+def test_the_letters_of_the_axes_are_drawn_whole(vm, camera):
+    view, boxes = view_of(vm), []
+
+    class Recorder:
+        def __getattr__(self, name):
+            return lambda *args: QtGui.QFont() if name == "font" else None
+
+        def drawText(self, where, _flags, _text):
+            boxes.append(where)
+
+    view.set_camera(camera)
+    view._draw_axes(cast(QtGui.QPainter, Recorder()))
+    assert len(boxes) == 3 and all(QtCore.QRectF(view.rect()).contains(box) for box in boxes)
+
+
+def panel_view(columns, rows=64):
+    """A viewgram with ``columns`` tangential positions, seen from the side of the scanner, and its colours."""
+    g = geometry(detectors=512, rings=rows, spacing=200 / rows, s=tuple(np.linspace(-60, 60, columns)))
+    boxes = build_boxes(g)
+    sel = Selection(0, 0, 0, 0, 0, slice_mode=SliceMode.VIEWGRAM)
+    view = ScannerView(DARK)
+    view.resize(300, 260)
+    view.set_scanner(boxes)
+    view.set_scene(dataclasses.replace(build_slice(g, boxes, sel), lines=()))
+    image = np.zeros((rows, columns, 4), np.uint8)
+    image[..., 3] = 255
+    return view, image
+
+
+@pytest.mark.parametrize("turn", [0, 1, 20])
+def test_a_narrow_line_is_seen_wherever_it_is_on_a_shrunk_panel(app, turn):
+    view, image = panel_view(344)
+    view.set_camera(dataclasses.replace(facing_view(0.0).rotated(0, 25 + turn), zoom=1))
+    view.set_image(image)
+    dark, seen = pixels(view), []
+    for column in range(100, 117):
+        with_line = image.copy()
+        with_line[:, column, :3] = 255
+        view.set_image(with_line)
+        seen.append(difference(pixels(view), dark).sum())
+    assert min(seen) > 0.5 * max(seen) > 0
+
+
+@pytest.mark.parametrize(
+    ("columns", "size", "ratio", "camera"),
+    [
+        (344, (700, 600), 2.0, facing_view(0.0).rotated(0, 40)),
+        (344, (1500, 950), 1.0, facing_view(0.0).rotated(0, 18)),
+        (40, (380, 340), 1.0, Camera(0, -35)),  # here the far rows are the narrow ones
+    ],
+)
+def test_no_line_is_missing_where_a_tilted_panel_has_about_a_pixel_per_bin(app, columns, size, ratio, camera):
+    """Its near side is enlarged and its far side is shrunk. Only the panel is painted, as nothing else changes."""
+    view, image = panel_view(columns, rows=127)
+    view.resize(*size)
+    view.devicePixelRatioF = lambda: ratio
+    assert view._boxes is not None
+    drawn = draw_scanner(view._boxes, view._scene, camera, *size)
+    assert drawn.panel is not None and drawn.panel_size is not None
+    corners = QtGui.QPolygonF([QtCore.QPointF(x, y) for x, y in drawn.panel])
+    screen = QtCore.QRect(QtCore.QPoint(), QtCore.QSize(*size))
+    part = (corners.boundingRect().toAlignedRect() & screen).adjusted(-1, -1, 1, 1)
+
+    def painted(pixels_):
+        view.set_image(pixels_)
+        picture = QtGui.QImage(part.size() * ratio, QtGui.QImage.Format.Format_RGB32)
+        picture.setDevicePixelRatio(ratio)
+        picture.fill(0)
+        painter = QtGui.QPainter(picture)
+        painter.translate(-part.topLeft())
+        view._draw_panel(painter, corners, drawn.panel_size)
+        painter.end()
+        return np.frombuffer(picture.constBits(), np.uint8).astype(int)
+
+    dark, missing = painted(image), []
+    across_rows = columns < 127
+    bins = 127 if across_rows else columns
+    for i in range(5, bins - 5):  # the outline covers the outermost
+        with_line = image.copy()
+        with_line[i if across_rows else (slice(None), i)] = 255
+        if np.abs(painted(with_line) - dark).max() < 15:
+            missing.append(i)
+    assert not missing
+
+
+def test_transparent_bins_do_not_darken_their_neighbours_when_shrunk(app):
+    view, image = panel_view(344)
+    image[...] = 255
+    image[:, ::3] = 0  # as colour_image has NaN
+    view.set_image(image)
+    base = view._image_for_panel()
+    assert base is not None
+    colour = view._texture_of(base, QtCore.QSize(100, 64)).pixelColor(50, 30)
+    assert 100 < colour.alpha() < 230 and min(colour.red(), colour.green(), colour.blue()) > 250
+
+
+def test_a_texture_is_kept_while_its_size_stays(app):
+    view, image = panel_view(344)
+    view.set_image(image)
+    view.grab()
+    texture = view._texture
+    assert texture is not None
+    view.set_camera(view.camera.rotated(0.01, 0))
+    view.grab()
+    assert view._texture is texture
+    view.set_image(image)
+    view.grab()
+    assert view._texture is not texture
+
+
+def test_a_screen_with_smaller_pixels_gets_a_finer_texture(app, monkeypatch):
+    view, image = panel_view(344)
+    view.set_image(image)
+    view.set_camera(facing_view(0.0))
+    view.grab()
+    before = view._texture
+    monkeypatch.setattr(view, "devicePixelRatioF", lambda: 2.0)
+    view.grab()
+    assert before is not None and view._texture is not None and view._texture.width() > 1.6 * before.width()
+
+
+def test_rows_keep_their_edges_when_only_the_columns_are_shrunk(app):
+    view, image = panel_view(344, rows=8)
+    image[::2, :, :3] = 255
+    view.set_image(image)
+    view.set_camera(facing_view(0.0))
+    assert view._scene is not None and view._scene.panel is not None and view._boxes is not None
+    corners = view.camera.project(view._scene.panel.corners, 300, 260, view._boxes.extent)[:, :2]
+    view._boxes = None  # nothing in front of the panel
+    painted = QtGui.QImage(300, 260, QtGui.QImage.Format.Format_RGB32)
+    painter = QtGui.QPainter(painted)
+    size = float(np.hypot(*(corners[1] - corners[0]))), float(np.hypot(*(corners[3] - corners[0])))
+    assert size[0] < 344 and size[1] > 8 * 4
+    view._draw_panel(
+        painter, QtGui.QPolygonF([QtCore.QPointF(x, y) for x, y in corners.tolist()]), PanelSize(size, size)
+    )
+    painter.end()
+    middle, along = corners.mean(axis=0), corners[3] - corners[0]
+    line = [painted.pixelColor(*(int(x) for x in middle + t * along)).red() for t in np.linspace(-0.45, 0.45, 90)]
+    assert np.mean([v < 40 or v > 215 for v in line]) > 0.75
 
 
 def test_enlarged_bins_keep_their_edges(vm):

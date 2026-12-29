@@ -4,10 +4,13 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import numpy.typing as npt
 
 from ..model.geometry import ScannerGeometry
+from ..model.info import DataFormat
 from .array_source import ArraySource
 
 # The demo's invented scanner, in mm: about the size of a clinical one.
@@ -39,7 +42,7 @@ def make_demo_source(
     theta = np.pi * np.arange(num_views) / num_views  # (V,)
     tang = np.arange(num_tangential) - num_tangential // 2  # (T,)
     tof_centres = (np.arange(tof_bins) - (tof_bins - 1) / 2) * 5.0  # in tangential-pixel units
-    # (x, y, z_fraction, amplitude)
+    # (x, y, z_fraction, amplitude). The information panel describes this phantom, see viewmodel/formatting.py
     spots = [(-12.0, 4.0, 0.35, 100.0), (8.0, -10.0, 0.60, 70.0), (14.0, 12.0, 0.45, 40.0)]
     sigma_tang, sigma_tof, sigma_z = 1.6, 3.5, 3.0
 
@@ -61,13 +64,14 @@ def make_demo_source(
         arr += rng.poisson(0.05, size=arr.shape).astype(np.float32)  # background counts
         segments[seg] = arr
         axial_counts[seg] = n_ax
-    return ArraySource(
+    source = ArraySource(
         segments,
         name="demo phantom (synthetic)",
-        extra={"format": "synthetic", "note": "3 hot spots, Gaussian TOF kernel"},
         geometry=_invented_geometry(axial_base, axial_counts, theta, tang, [float(c) for c in tof_centres]),
         copy=False,  # made here, so nothing else can change them
     )
+    source.info = replace(source.info, data_format=DataFormat.DEMO)
+    return source
 
 
 def _invented_geometry(
