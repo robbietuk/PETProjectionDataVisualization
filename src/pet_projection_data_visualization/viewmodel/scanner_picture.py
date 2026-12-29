@@ -175,11 +175,24 @@ def colour_image(data: npt.NDArray[np.float32], levels: tuple[float, float], tab
     """``data`` as RGBA pixels: ``levels`` are the ends of the colour ``table``, which has a row of RGB or RGBA
     per colour. NaN is transparent."""
     lo, hi = levels
+    colours = len(table)
     valid = ~np.isnan(data)
-    step = np.where(valid, (np.where(valid, data, lo).astype(np.float64) - lo) / (hi - lo) * len(table), 0)
-    pixels = np.full((*data.shape, 4), 255, dtype=np.uint8)
-    pixels[..., : table.shape[1]] = table[np.clip(step, 0, len(table) - 1).astype(np.intp)]
-    pixels[~valid] = 0
+    whole = bool(valid.all())
+    step = data.astype(np.float64)
+    if not whole:
+        step[~valid] = lo
+    step -= lo
+    step /= hi - lo
+    step *= colours
+    if not whole:
+        step[~valid] = 0
+    np.clip(step, 0, colours - 1, out=step)
+    # a pixel is looked up as one 32-bit number, not as four bytes: several times faster for a whole slice
+    rgba = table if table.shape[1] == 4 else np.concatenate([table, np.full((colours, 1), 255, np.uint8)], axis=1)
+    packed = np.ascontiguousarray(rgba).view(np.uint32).ravel()
+    pixels = packed[step.astype(np.intp)].view(np.uint8).reshape(*data.shape, 4)
+    if not whole:
+        pixels[~valid] = 0
     return pixels
 
 
