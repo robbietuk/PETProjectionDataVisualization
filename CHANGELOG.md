@@ -11,6 +11,7 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 
 ### Added
 
+- The sliders show the lowest and highest value of their axis at their ends.
 - **Updates from inside the app.** When a newer version is out, the installed app shows a download icon in the top bar.
   It downloads the new version in the background and asks before it installs it. It asks GitHub at every start; *Settings*
   can switch that off. If the update fails on Windows or Linux, the old version opens again.
@@ -20,6 +21,8 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 - The installed app stays with STIR 6.5 until a later version of the viewer says otherwise. Until now each release took
   the newest STIR.
 - **Windows installer.** An installation that is interrupted, or that finds a full disk, leaves the old version as it was.
+- A click on a slider moves it to the mouse, in one step, and you can drag on from there. It moved ten bins towards
+  the mouse instead.
 - **Faster steps through the slices.** The window shows another slice sooner when you drag a slider, hold a key,
   scroll or play: measured without file reading, in 17 ms instead of 36 ms for a clinical non-TOF size (2.2x) and in
   18 ms instead of 30 ms for TOF data (1.7x). What was tried, and what each change gained, is in
