@@ -233,7 +233,9 @@ def test_every_number_stands_beside_its_tick(plot: OwnPlot):
 
 
 @pytest.mark.parametrize(
-    "values", [[1000001.0, 1000014.0], [-0.25, 0.75], [0.0, 0.025], [100.2, 100.9], [0.0, 62000.0]], ids=str
+    "values",
+    [[1000001.0, 1000014.0], [-0.25, 0.75], [0.0, 0.025], [100.2, 100.9], [0.0, 62000.0], [-128.11, -128.08]],
+    ids=str,
 )
 def test_long_numbers_get_the_room_they_need_beside_the_axis(app, plot: OwnPlot, values):
     plot.set_labels("tangential", "value")
@@ -515,3 +517,48 @@ def test_a_curve_needs_as_many_x_as_y_values(plot: OwnPlot):
         plot.set_curves([0, 1, 2], [1, 2])
     with pytest.raises(ValueError, match="as many"):
         plot.set_curves([0, 1], [1, 2], overlay=[[1, 2, 3]])
+
+
+def test_the_numbers_never_take_more_than_half_of_a_narrow_plot(app, plot: OwnPlot):
+    plot.set_curves([0, 1], [1e15, 1e15 + 39])  # numbers of 20 characters
+    for width in (254, 150, 60):
+        plot.resize(width, 190)
+        app.processEvents()
+        area = plot.curve_area()
+        assert area.left() <= width * 0.45 and area.width() >= width * 0.4
+        _rgb(plot)
+
+
+def test_a_curve_that_goes_away_is_taken_off_the_plot(plot: OwnPlot):
+    plot.set_curves([0, 1, 2], [1, 2, 3], overlay=[[3, 2, 1]])
+    assert _has(_rgb(plot), DARK.curve).any()
+    plot.set_curves((), ())
+    assert plot.curve[0].size == 0 and plot.overlay == ()
+    area = plot.curve_area().toAlignedRect()
+    assert not _has(_rgb(plot)[area.top() : area.bottom() - 1, area.left() + 2 : area.right()], DARK.curve).any()
+
+
+def test_a_new_floor_holds_at_once(app, plot: OwnPlot):
+    plot.zoom_to(up=(-5.0, 5.0))
+    app.processEvents()
+    watch = _Paints()
+    plot.installEventFilter(watch)
+    plot.set_floor(0.0)
+    assert plot.view_range()[1] == (0.0, 10.0)
+    app.processEvents()
+    assert watch.count >= 1
+
+
+def test_the_keys_of_a_plot_that_was_clicked_go_on_to_the_window(app):
+    """The arrow keys step through the slices also after a click on a plot: it takes the focus and none of them."""
+    holder = QtWidgets.QWidget()
+    plot = OwnPlot(parent=holder)
+    plot.setFocusPolicy(QtCore.Qt.FocusPolicy.ClickFocus)
+    seen = []
+    holder.keyPressEvent = lambda event: seen.append(event.key())  # a stand-in
+    holder.show()
+    app.processEvents()
+    for key in (QtCore.Qt.Key.Key_Right, QtCore.Qt.Key.Key_Up, QtCore.Qt.Key.Key_Space):
+        QtTest.QTest.keyClick(plot, key)
+    assert seen == [QtCore.Qt.Key.Key_Right, QtCore.Qt.Key.Key_Up, QtCore.Qt.Key.Key_Space]
+    holder.close()

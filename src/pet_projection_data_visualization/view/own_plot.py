@@ -57,7 +57,6 @@ class OwnPlot(QtWidgets.QWidget):
         self._reference_fits = False
         self._drag: QtCore.QPointF | None = None  # where the left button was pressed, or the drag last was
         self._dragging = False  # the mouse moved far enough from there to mean a drag and not a click
-        self._least_numbers = self.fontMetrics().horizontalAdvance("000")
         self._lines = pg.Qt.internals.PrimitiveArray(QtCore.QLineF, 4)
         self._colours = {name: QtGui.QColor() for name in ("surface", "axis", "curve", "overlay", "marker")}
         self._fit_button = QtWidgets.QToolButton(self)
@@ -155,7 +154,10 @@ class OwnPlot(QtWidgets.QWidget):
 
     def set_floor(self, floor: float | None) -> None:
         """Keep the vertical axis from being moved below ``floor`` (None: no limit)."""
-        self._floor = floor
+        if floor != self._floor:
+            self._floor = floor
+            self._view = (self._view[0], frame.held(self._view[1], floor))
+            self.update()
 
     @property
     def floor(self) -> float | None:
@@ -180,7 +182,8 @@ class OwnPlot(QtWidgets.QWidget):
             heights = [self._curve[1], *(y for _, y in self._overlay)]
             fitted = frame.following(heights, height, self._reference if self._reference_fits else None)
             up = frame.held(fitted, self._floor) if fitted is not None else up
-        numbers = max(metrics.horizontalAdvance(frame.widest_number(up, height, _Y_PER_LABEL)), self._least_numbers)
+        texts = ("000", *frame.numbers(up, height, _Y_PER_LABEL))  # room for three digits at least
+        numbers = max(metrics.horizontalAdvance(text) for text in texts)
         left = min(line + _GAP + numbers + _GAP + _TICK, self.width() * 9 // 20)
         box = frame.Box(left, 6, max(self.width() - left - 8, 1), height)
         if self._auto[0]:

@@ -287,10 +287,10 @@ def left_marks(view: Range, box: Box, per_label: float, long: float, short: floa
     return Marks(tuple(lines), tuple(labels), shown.scale)
 
 
-def widest_number(view: Range, pixels: float, per_label: float) -> str:
-    """The longest of the numbers at the ticks of ``axis(view, pixels, per_label)``: the margin beside an upright
-    axis must have room for it."""
-    return max((tick.text for tick in axis(view, pixels, per_label).ticks), key=len, default="")
+def numbers(view: Range, pixels: float, per_label: float) -> tuple[str, ...]:
+    """The numbers at the ticks of ``axis(view, pixels, per_label)``: the margin beside an upright axis must have
+    room for the widest of them, which the font decides and not the count of its digits."""
+    return tuple(tick.text for tick in axis(view, pixels, per_label).ticks if tick.text)
 
 
 def zoomed_at(

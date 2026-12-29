@@ -215,13 +215,12 @@ def test_the_wheel_beside_an_axis_zooms_that_axis_only():
     )
 
 
-def test_the_widest_number_of_an_axis_is_known_before_it_is_drawn():
-    assert frame.widest_number((1000001.0, 1000014.0), 100, 22) == max(
-        (tick.text for tick in frame.axis((1000001.0, 1000014.0), 100, 22).ticks), key=len
-    )
-    assert len(frame.widest_number((1000001.0, 1000014.0), 100, 22)) >= 8
-    assert frame.widest_number((0.0, 1.0), 100, 22) in ("0.5", "1.0")
-    assert frame.widest_number((1.0, 1.0), 100, 22) == ""
+def test_the_numbers_of_an_axis_are_known_before_it_is_drawn():
+    view = (1000001.0, 1000014.0)
+    assert frame.numbers(view, 100, 22) == tuple(tick.text for tick in frame.axis(view, 100, 22).ticks if tick.text)
+    assert all(len(text) >= 8 for text in frame.numbers(view, 100, 22))
+    assert frame.numbers((0.0, 1.0), 100, 22) == ("0", "0.5", "1.0")
+    assert frame.numbers((1.0, 1.0), 100, 22) == ()
 
 
 def test_a_curve_with_unequal_rows_is_refused():
