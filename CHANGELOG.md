@@ -56,6 +56,10 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
   the same thing works again.
 - *Save image* starts in the folder of the data file, and after that in the folder where the last image was saved, not
   always in the folder that the viewer was started from.
+- In a narrow window, the picture no longer jumps up and down from slice to slice: the numbers under it stay in one row
+  or in two, whatever their size.
+- The Data panel shows the whole STIR path when it is opened, instead of cutting off its last lines.
+- The hint text in the path boxes is easier to read, in the dark and in the light look.
 
 ## [2026.12.0] - 2026-12-29
 

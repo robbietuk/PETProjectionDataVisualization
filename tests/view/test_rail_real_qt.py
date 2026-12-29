@@ -576,6 +576,21 @@ def test_a_long_stir_text_leaves_no_empty_space_in_its_flyout(win: ViewerWindow,
     assert win.stir_label.height() >= win.stir_label.heightForWidth(win.stir_label.width())  # nothing cut off
 
 
+@pytest.mark.parametrize("path", STIR_PATHS.values(), ids=STIR_PATHS)
+def test_a_long_stir_text_is_whole_when_its_flyout_is_first_opened(win: ViewerWindow, path: str):
+    """#458: the page kept the places worked out before its controls had their stylesheet."""
+    win.stir_label.set_message(f"STIR 6.5.0 found in {path}")
+    QtWidgets.QApplication.processEvents()
+    page = win.rail.pages["data"]
+    for _ in range(2):  # the first time, and again
+        win.rail.open("data")
+        height = win.rail.flyouts.height()
+        QtWidgets.QApplication.processEvents()
+        assert win.rail.flyouts.height() == height == page.heightForWidth(page.width()) + 2
+        assert win.stir_label.height() >= win.stir_label.heightForWidth(win.stir_label.width())
+        win.rail.open(None)
+
+
 def test_a_flyout_whose_height_does_not_depend_on_its_width_gets_its_size_hint(win: ViewerWindow, monkeypatch):
     page = win.rail.pages["display"]
     monkeypatch.setattr(page, "heightForWidth", lambda _width: -1)

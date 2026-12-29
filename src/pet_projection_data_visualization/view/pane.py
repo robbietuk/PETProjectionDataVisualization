@@ -34,6 +34,7 @@ from ..viewmodel import (
     facing_view,
     level_caption,
 )
+from ..viewmodel.formatting import LONGEST_METRICS
 from ..viewmodel.scanner_card import SCANNER_TITLE
 from ..viewmodel.scanner_picture import colour_image
 from . import components as ui
@@ -43,6 +44,7 @@ from .elevation import ShadowedSplitter
 from .folding import FoldingPanel
 from .keys import BACK_KEY, LOCK_KEY, key_name
 from .label_text import hint
+from .metric_grid import MetricGrid
 from .plot_mouse import ImageArea, ProfilePlot, drag_axis_with_ctrl_only
 from .readout import DEFAULT_CORNER, near_for, readout_corner
 from .scanner_view import ScannerView
@@ -64,9 +66,7 @@ from .theme import DARK, GAP, GUTTER, Palette
 from .tof_plot import TofViewBox
 
 COLOUR_STEPS = 512  # in the colour table; what pyqtgraph takes for an image of floats
-PLOT_COLUMN_WIDTH = (
-    300 + 2 * GUTTER
-)  # fixed width of the profile plot column, with room for the shadows of its cards: what the plots show never resizes the image
+PLOT_COLUMN_WIDTH = 300 + 2 * GUTTER  # fixed, with room for the shadows of its cards: the plots never resize the image
 FOLD_BELOW = 1000  # a pane narrower than this folds the plot column away, so that the image keeps its room
 LAST_MOVE_MS = 10  # a mouse move that pyqtgraph dropped is read this long after it, unless another one comes
 NO_PROFILE = "hover over the image"
@@ -280,7 +280,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         image_row.addWidget(self.glw, 1)
         image_row.addWidget(self._build_level_panel())
         col.addLayout(image_row, 1)  # on the sheet itself, not in a box: the largest thing on the screen
-        self.metrics = ui.MetricGrid(columns=6)
+        self.metrics = MetricGrid(columns=6, longest=LONGEST_METRICS)
         col.addWidget(self.metrics)
         return area
 
