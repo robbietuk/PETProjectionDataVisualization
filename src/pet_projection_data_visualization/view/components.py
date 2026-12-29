@@ -967,3 +967,10 @@ class NumberEdit(QtWidgets.QLineEdit):
             return
         self.setModified(False)  # typing is done: the answer to textCommitted is shown
         self.textCommitted.emit(text)
+
+
+def section_label(title: str) -> QtWidgets.QLabel:
+    """A small heading inside a flyout."""
+    label = QtWidgets.QLabel(title)
+    label.setObjectName("Section")
+    return label
