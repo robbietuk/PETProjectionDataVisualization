@@ -9,6 +9,7 @@ diagnosed from the run's annotations alone. Usage (in a step with ``if: failure(
 
 from __future__ import annotations
 
+import io
 import sys
 from pathlib import Path
 
@@ -18,6 +19,8 @@ def _escape(text: str) -> str:
 
 
 def main(path: str) -> int:
+    if isinstance(sys.stdout, io.TextIOWrapper):  # on Windows its encoding lacks many of the characters in a log
+        sys.stdout.reconfigure(encoding="utf-8")
     try:
         with Path(path).open(encoding="utf-8", errors="replace") as f:
             lines = f.read().splitlines()

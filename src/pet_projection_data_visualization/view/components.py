@@ -20,6 +20,7 @@ from typing import Generic, TypeVar
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..viewmodel.options import ChoiceOptions
+from ..viewmodel.toolbar_axes import DIM_LABELS, AxisRow
 from ._compat import override
 from .label_text import ZERO_WIDTH_SPACE, as_plain_text, breakable, hint
 from .slider import JumpSlider, LimitLabel
@@ -624,7 +625,6 @@ class EmptyState(QtWidgets.QWidget):
 
 
 PLAY_TEXT, PAUSE_TEXT = "▶", "❚❚"
-WIDEST_AXIS_LABEL = "Tangential position"
 
 
 class _AxisLabel(QtWidgets.QLabel):
@@ -633,9 +633,8 @@ class _AxisLabel(QtWidgets.QLabel):
     @override
     def minimumSizeHint(self) -> QtCore.QSize:
         hint = super().minimumSizeHint()
-        return QtCore.QSize(
-            max(hint.width(), self.fontMetrics().horizontalAdvance(WIDEST_AXIS_LABEL) + 8), hint.height()
-        )
+        widest = max(map(self.fontMetrics().horizontalAdvance, DIM_LABELS.values()))
+        return QtCore.QSize(max(hint.width(), widest + 8), hint.height())
 
     @override
     def sizeHint(self) -> QtCore.QSize:
@@ -718,17 +717,17 @@ class AxisRowControl(QtWidgets.QWidget):
     def play_button(self) -> QtWidgets.QPushButton:
         return self._play
 
-    def show_row(
-        self, label: str, lo: int, hi: int, value: int, enabled: bool, can_play: bool, play_tip: str, playing: bool
-    ) -> None:
+    def show_row(self, row: AxisRow) -> None:
+        label, lo, hi = row.label, row.lo, row.hi
+
         def apply() -> None:
             self._slider.setRange(lo, hi)
-            self._slider.setValue(value)
-            self._spin.show_value(lo, hi, value)
+            self._slider.setValue(row.value)
+            self._spin.show_value(lo, hi, row.value)
 
         silently(self._slider, lambda: silently(self._spin, apply))
         for w in (self._label, self._spin, self._lowest, self._slider, self._highest):
-            w.setEnabled(enabled)
+            w.setEnabled(row.enabled)
         if (label, lo, hi) != self._named:  # two of the three rows stay as they are when a slice is stepped
             self._named = (label, lo, hi)
             self._label.setText(label)
@@ -744,13 +743,13 @@ class AxisRowControl(QtWidgets.QWidget):
             self._next.setAccessibleName(f"{label}: next")
         # at the end of the axis a focused button stays enabled: disabling it would move the focus on, and the
         # next Space would do something else
-        self._prev.setEnabled(enabled and (value > lo or self._prev.hasFocus()))
-        self._next.setEnabled(enabled and (value < hi or self._next.hasFocus()))
-        silently(self._play, lambda: self._play.setChecked(playing))
-        self._play.setText(PAUSE_TEXT if playing else PLAY_TEXT)
-        self._play.setEnabled(can_play or playing)
-        self._play.setToolTip(hint(play_tip))
-        self._play.setAccessibleName(f"{label}: {'pause' if playing else 'play'}")
+        self._prev.setEnabled(row.can_step_back or (row.enabled and self._prev.hasFocus()))
+        self._next.setEnabled(row.can_step_forward or (row.enabled and self._next.hasFocus()))
+        silently(self._play, lambda: self._play.setChecked(row.playing))
+        self._play.setText(PAUSE_TEXT if row.playing else PLAY_TEXT)
+        self._play.setEnabled(row.can_play or row.playing)
+        self._play.setToolTip(hint(row.play_tip))
+        self._play.setAccessibleName(f"{label}: {'pause' if row.playing else 'play'}")
 
 
 class StackingRow(QtWidgets.QWidget):

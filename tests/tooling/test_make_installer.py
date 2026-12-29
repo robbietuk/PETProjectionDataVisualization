@@ -2,10 +2,12 @@
 """packaging/make_installer.py: installer names and versions, and the Linux installer with a stand-in app."""
 
 import os
+import pathlib
 import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 import xml.etree.ElementTree as ET
 
@@ -165,6 +167,133 @@ def test_linux_install_as_root_belongs_to_root(tmp_path, make, monkeypatch):
     installed = [prefix, *prefix.rglob("*")]
     assert prefix / "opt" / mi.NAME / "_internal" / "2026.12.0" in installed
     assert {(p.lstat().st_uid, p.lstat().st_gid) for p in installed} == {(0, 0)}
+
+
+def _install_with_umask(run, prefix, umask, **who):
+    return subprocess.run(
+        ["sh", run, "--prefix", prefix], check=False, capture_output=True, text=True, umask=umask, **who
+    )
+
+
+def _assert_open_to_everyone(prefix):
+    paths = [prefix, *prefix.rglob("*")]
+    assert {prefix / "bin", prefix / "opt" / mi.NAME, prefix / "share" / "applications"} < set(paths)
+    for path in paths:
+        mode = path.lstat().st_mode
+        assert mode & 0o004, path
+        assert mode & 0o001 or not path.is_dir(), path
+
+
+@linux_only
+@pytest.mark.skipif(not AS_ROOT, reason="only root installs for everyone")
+def test_everyone_can_start_what_root_installs_with_a_strict_umask(tmp_path, make):
+    """Issue #463: also an update over an app and a menu entry that only root can use."""
+    prefix = tmp_path / "usr"
+    r = _install_with_umask(make("2026.12.0"), prefix, 0o077)
+    assert r.returncode == 0, r.stderr
+    _assert_open_to_everyone(prefix)
+    # as the first installer left it
+    (prefix / "opt" / mi.NAME).chmod(0o700)
+    (prefix / "share" / "applications" / f"{mi.APP_ID}.desktop").chmod(0o600)
+    r = _install_with_umask(make("2026.12.1"), prefix, 0o077)
+    assert r.returncode == 0, r.stderr
+    _assert_open_to_everyone(prefix)
+
+
+@pytest.fixture
+def open_folder():
+    """A folder that every user can open, unlike tmp_path."""
+    with tempfile.TemporaryDirectory() as name:
+        folder = pathlib.Path(name).resolve()
+        folder.chmod(0o755)
+        yield folder
+
+
+@linux_only
+@pytest.mark.skipif(not AS_ROOT, reason="only root installs for everyone")
+def test_everyone_can_start_an_app_that_was_built_with_a_strict_umask(tmp_path, make, monkeypatch):
+    pack = mi.shutil.make_archive
+
+    def pack_closed(kind, name, root_dir, base_dir, **options):
+        subprocess.run(["chmod", "-R", "go=", root_dir / base_dir], check=True)
+        return pack(kind, name, root_dir=root_dir, base_dir=base_dir, **options)
+
+    monkeypatch.setattr(mi.shutil, "make_archive", pack_closed)
+    prefix = tmp_path / "usr"
+    r = _install_with_umask(make("2026.12.0"), prefix, 0o022)
+    assert r.returncode == 0, r.stderr
+    _assert_open_to_everyone(prefix)
+    assert (prefix / "opt" / mi.NAME / mi.NAME).stat().st_mode & 0o777 == 0o755
+    assert (prefix / "opt" / mi.NAME / "_internal" / "2026.12.0").stat().st_mode & 0o777 == 0o644
+
+
+@linux_only
+@pytest.mark.skipif(not AS_ROOT, reason="only root installs for everyone")
+def test_everyone_can_start_what_a_small_update_of_root_brings(tmp_path, make):
+    """The viewer that root runs has put it together with root's umask."""
+    prefix = tmp_path / "usr"
+    r = _install_with_umask(make("2026.12.0"), prefix, 0o077)
+    assert r.returncode == 0, r.stderr
+    staged = prefix / "opt" / f".{mi.NAME}.update"
+    shutil.copytree(tmp_path / "2026.12.0" / mi.NAME, staged)
+    (staged / "_internal" / "2026.12.0").rename(staged / "_internal" / "2026.12.1")
+    subprocess.run(["chmod", "-R", "go=", staged], check=True)
+    r = _install_with_umask(mi.build_small("2026.12.1", tmp_path), prefix, 0o077)
+    assert r.returncode == 0, r.stderr
+    assert (prefix / "opt" / mi.NAME / "_internal" / "2026.12.1").exists()
+    _assert_open_to_everyone(prefix)
+
+
+def _warnings(run, prefix, **env):
+    r = _sh(run, "--prefix", prefix, home=env.pop("home", "/root"), **env)
+    assert r.returncode == 0, r.stderr
+    return [ln.removeprefix("Other users cannot start it, because ") for ln in r.stdout.splitlines() if "Other" in ln]
+
+
+@linux_only
+@pytest.mark.skipif(not AS_ROOT, reason="only root installs for everyone")
+def test_root_is_told_which_folders_other_users_cannot_open(open_folder, make):
+    """Issue #463: those that were there already keep their mode, also the ones above the prefix."""
+    run = make("2026.12.0")
+    assert _warnings(run, open_folder / "open") == []
+    above = open_folder / "above"
+    prefix = above / "usr"
+    closed = [prefix, above, prefix / "opt", prefix / "share"]
+    for folder in (above, prefix, *closed[2:]):
+        folder.mkdir(mode=0o700)
+    assert _warnings(run, prefix) == [
+        f'{folder} is closed to them. To open it: chmod {mode} "{folder}"'
+        for folder, mode in zip(closed, ["go+x", "go+x", "go+rx", "go+rx"], strict=True)
+    ]
+    assert {folder.stat().st_mode & 0o777 for folder in closed} == {0o700}
+
+
+@linux_only
+@pytest.mark.skipif(not AS_ROOT, reason="only root installs for everyone")
+def test_root_is_not_told_to_open_the_home_folder(open_folder, make):
+    home = open_folder / "root"
+    home.mkdir(mode=0o700)
+    run = make("2026.12.0")
+    advice = f"{home} is closed to them. To install it for everyone, add: --prefix /usr/local"
+    assert _warnings(run, home / ".local", home=home) == [advice]
+    home.chmod(0o755)
+    assert _warnings(run, home / ".local", home=home) == []
+    (home / ".local" / "share").chmod(0o700)
+    assert _warnings(run, home / ".local", home=home) == [advice.replace(str(home), f"{home}/.local/share", 1)]
+
+
+@linux_only
+def test_a_user_who_is_not_root_keeps_their_umask(open_folder, make):
+    run = make("2026.12.0")
+    who = {"user": 1001, "group": 1001, "extra_groups": []} if AS_ROOT else {}
+    shutil.copy(run, open_folder)
+    if AS_ROOT:
+        os.chown(open_folder, 1001, 1001)
+    r = _install_with_umask(open_folder / run.name, open_folder / "local", 0o077, **who)
+    assert r.returncode == 0, r.stderr
+    assert "Other" not in r.stdout
+    private = [open_folder / "local" / name for name in ("bin", "opt", f"opt/{mi.NAME}")]
+    assert [p.stat().st_mode & 0o777 for p in private] == [0o700] * 3
 
 
 @linux_only

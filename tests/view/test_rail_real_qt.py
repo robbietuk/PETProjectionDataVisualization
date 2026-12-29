@@ -2,6 +2,7 @@
 """The icon rail of #36 (phase 2): hover peeks, click pins, Esc and clicks elsewhere close, keyboard
 access, and the four flyouts' content. Real PySide6 + pyqtgraph, offscreen."""
 
+import dataclasses
 import os
 from collections.abc import Callable
 from pathlib import Path
@@ -225,6 +226,31 @@ def test_data_flyout_lists_recent_files_and_opens_them(win: ViewerWindow):
     win.recent_buttons[1].click()
     assert win.vm.source_path == str(Path("/scans/first.hs").absolute())
     assert [b.text() for b in win.recent_buttons] == ["first.hs", "second.npz"]
+
+
+def test_recent_files_with_the_same_name_have_different_buttons(win: ViewerWindow):
+    paths = [str(Path(f"/scans/{folder}/scan.hs").absolute()) for folder in ("first", "second")]
+    for path in paths:
+        win.vm.load(path)
+    assert [b.full_text for b in win.recent_buttons] == [str(Path("second/scan.hs")), str(Path("first/scan.hs"))]
+    win.vm.load("/scans/other.hs")
+    win.recent_buttons[2].click()
+    assert win.vm.source_path == paths[0] and win.recent_buttons[0].toolTip() == paths[0]
+    assert win.recent_buttons[0].accessibleName() == f"Open recent file {paths[0]}"
+
+
+def test_long_warnings_from_stir_fit_in_the_metadata_flyout(win: ViewerWindow):
+    source = small_demo()
+    long = "'inner ring diameter (cm)' (99) is expected to be 81.02000122070314 or_a_word_that_is_33_characters_x."
+    path = "/scans/a_long_folder_name_that_is_not_wrapped/scan.hs"
+    source.info = dataclasses.replace(source.info, path=path, warnings=(long, "short"))
+    win.vm.load(source)
+    text = win.info_view.toPlainText()
+    assert f"Source:      {path}\n" in text  # the other lines stay as they are
+    shown = text.partition("STIR's warnings:\n")[2].partition("\n\n")[0].split("\n")
+    assert max(map(len, shown)) <= 33 and shown[-1] == "- short"
+    assert [line[:2] for line in shown] == ["- "] + ["  "] * (len(shown) - 2) + ["- "]
+    assert "".join("".join(shown[:-1]).split()) == "-" + "".join(long.split())
 
 
 def test_space_plays_after_a_recent_file_is_opened_with_the_keyboard(win: ViewerWindow):
