@@ -18,6 +18,8 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 - 3D scanner view: a narrow bright or dark line of a viewgram no longer comes and goes while the scanner turns. When
   the viewgram is drawn small, neighbouring bins are averaged instead of left out.
 - 3D scanner view: the "y" of the small axes in the corner is no longer cut off at the bottom.
+- The line that marks the profile on the image no longer stays behind when the mouse moves to another row or column.
+  The free line and the mark of a frozen LOR could leave traces in the same way.
 
 ## [2026.12.0] - 2026-12-29
 
