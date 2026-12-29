@@ -183,8 +183,9 @@ resolved by STIR, not by the viewer.
 * use File > **Demo data** for the synthetic phantom.
 
 If loading fails, the reason is shown in a banner at the top of the window and the previously loaded data
-stays on screen. The most common message, *Could not import the 'stir' module*, means the viewer cannot see
-STIR's Python bindings: use the conda environment, or `--stir-path` / `STIR_PYTHON_PATH` as above.
+stays on screen. The most common message, *Couldn't open scan.hs because STIR isn't set up yet*, means the viewer
+cannot see STIR's Python bindings: choose where STIR is installed in the window that opens with it
+([below](#the-stir-setup-window)), or use the conda environment, or `--stir-path` / `STIR_PYTHON_PATH` as above.
 
 A file that opens but may be shown wrongly, for example because its header does not match its data file, brings
 up a pop-up; its *Open log* button shows the details. STIR's own warnings about a file are listed
