@@ -205,12 +205,12 @@ def test_slice_modes_change_shape_and_labels():
     assert need(vm.pane.image).data.shape == (12, 8) and need(vm.pane.image).col_label == "axial"
 
 
-def test_tof_collapse_disables_play_and_marker():
+def test_tof_collapse_disables_tof_play_and_marker():
     vm, _ = make_vm()
     vm.pane.set_playing(True)
     assert vm.pane.playing
     vm.pane.set_tof_mode(TofDisplay.SUM)
-    assert not vm.pane.playing and not vm.pane.can_play and vm.pane.tof_marker is None
+    assert not vm.pane.playing and vm.pane.tof_marker is None
     tof = vm.pane.dimension("tof")
     assert not tof.enabled and not tof.can_play and "sum over" in need(vm.pane.image).title.lower()
     assert "Sum" in tof.play_tip and "Bin" in tof.play_tip  # the tooltip says why, and what to do

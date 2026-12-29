@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """VIEW layer: the ViewBox of the TOF profile plot.
 
-The x-axis (TOF bin) is fixed to every bin of the data set; the mouse wheel, drag, double-click and
+The x-axis (TOF bin) is fixed to every bin of the data set; Ctrl and the mouse wheel, drag, double-click and
 pyqtgraph's "A" (auto-range) button act on the y-axis (counts) only.
 """
 

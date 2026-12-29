@@ -53,7 +53,7 @@ def test_rail_has_the_four_flyouts_all_closed_at_start(win: ViewerWindow):
     assert list(win.rail.buttons) == ["data", "info", "display", "settings"]
     assert win.rail.open_flyout is None and win.rail.flyouts.isHidden()
     for button in win.rail.buttons.values():
-        assert button.toolTip() and button.accessibleName() and button.focusPolicy() != 0
+        assert button.accessibleDescription() and button.accessibleName() and button.focusPolicy() != 0
 
 
 def test_clicking_a_rail_button_pins_its_flyout_and_clicking_again_closes_it(

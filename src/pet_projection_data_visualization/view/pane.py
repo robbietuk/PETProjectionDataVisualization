@@ -43,6 +43,9 @@ from .chips import ChipRow
 from .elevation import ShadowedSplitter
 from .folding import FoldingPanel
 from .keys import BACK_KEY, LOCK_KEY, key_name
+from .label_text import hint
+from .metric_grid import MetricGrid
+from .plot_mouse import ImageArea, ProfilePlot, drag_axis_with_ctrl_only
 from .readout import DEFAULT_CORNER, near_for, readout_corner
 from .scanner_view import ScannerView
 from .styling import (
@@ -75,7 +78,7 @@ OVERLAY_ALPHA = 70  # 0-255: the per-TOF-bin curves are faint, behind the profil
 # enough that repainting costs little next to it
 GLOBAL_RANGE_TURN = 50  # ms
 READOUT_MARGIN = 8  # between the readout and the edges of the image
-LEVEL_LOCK_TIP = (
+LEVEL_LOCK_TIP = hint(
     f"Colour levels ({key_name(LOCK_KEY)}): Adaptive recomputes Min/Max for every slice; Locked keeps Min/Max and the "
     "colour bar constant while you change view, axial position, segment, TOF bin, slice mode or "
     "log display. Typing a level or dragging the histogram locks at the new values."
@@ -98,32 +101,6 @@ def colormap(name: str) -> pg.ColorMap:
             pass
     # guardlint: ignore[python/no-fixed-colour] a colour map for data, the same in both themes
     return pg.ColorMap([0.0, 1.0], [(0, 0, 0), (255, 255, 255)])
-
-
-class _ImageArea(pg.GraphicsLayoutWidget):
-    """The image and its colour bar; ``pressed`` announces a mouse press before the plot handles it.
-
-    Not an event filter on the viewport: asking Qt for ``viewport()`` while the window is torn down
-    crashed at exit with PySide6 6.12 on Python 3.11."""
-
-    pressed = QtCore.Signal()
-    moved = QtCore.Signal(QtCore.QPointF)  # every mouse move, at its place on the screen, before the plot handles it
-    left = QtCore.Signal()  # the mouse left the widget, which no mouse move announces
-
-    @override
-    def mousePressEvent(self, ev: QtGui.QMouseEvent) -> None:
-        self.pressed.emit()
-        super().mousePressEvent(ev)
-
-    @override
-    def mouseMoveEvent(self, ev: QtGui.QMouseEvent) -> None:
-        self.moved.emit(ev.globalPosition())
-        super().mouseMoveEvent(ev)
-
-    @override
-    def leaveEvent(self, ev: QtCore.QEvent) -> None:
-        super().leaveEvent(ev)
-        self.left.emit()
 
 
 class _PlotSplitter(ShadowedSplitter):
@@ -238,7 +215,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         col = QtWidgets.QVBoxLayout(area)
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(8)
-        self.glw = _ImageArea()
+        self.glw = ImageArea()
         self.glw.setFocusPolicy(QtCore.Qt.FocusPolicy.ClickFocus)  # no keys of its own, so Tab skips it
         # Repaint all of it for every change. Qt otherwise repaints only where an item was last painted, and takes the
         # new place of a moved line for that when the readout over the image repaints first: the old line then stays
@@ -259,6 +236,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
             curve.setData(antialias=True)
         self.hist.setImageItem(self.img)
         disable_gradient_menu(self.hist)
+        drag_axis_with_ctrl_only(self.hist)
         self.hist.vb.setMenuEnabled(False)  # its Invert would turn the numbers upside down, but not the colours
         self.glw.addItem(self.hist, row=0, col=1)
         self.hist.sigLevelChangeFinished.connect(self._on_user_levels)
@@ -302,7 +280,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         image_row.addWidget(self.glw, 1)
         image_row.addWidget(self._build_level_panel())
         col.addLayout(image_row, 1)  # on the sheet itself, not in a box: the largest thing on the screen
-        self.metrics = ui.MetricGrid(columns=6, longest=LONGEST_METRICS)
+        self.metrics = MetricGrid(columns=6, longest=LONGEST_METRICS)
         col.addWidget(self.metrics)
         return area
 
@@ -321,7 +299,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
             edit = ui.NumberEdit()  # any magnitude, e.g. 1e-8; commits on Enter/focus-out
             edit.setMinimumWidth(96)
             edit.setAccessibleName(label)
-            edit.setToolTip(f"{label}: type a value and press Enter to lock the colour levels there")
+            edit.setToolTip(hint(f"{label}: type a value and press Enter to lock the colour levels there"))
             edit.valueEdited.connect(self._level_bound_slot(key))
             self.level_edits[key] = edit
         self.level_control = ui.SegmentedControl(LEVEL_MODE_OPTIONS)  # Adaptive | Locked
@@ -414,7 +392,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         ):
             button = ui.CompactButton(label)
             button.setProperty("compact", "true")  # the stylesheet's usual padding would cut off the labels
-            button.setToolTip(tip)
+            button.setToolTip(hint(tip))
             button.clicked.connect(self._preset_slot(choose))
             self.preset_buttons[label] = button
             presets.addWidget(button)
@@ -433,9 +411,9 @@ class ProjectionDataPane(QtWidgets.QWidget):
 
     def _build_tof_dock(self) -> QtWidgets.QWidget:
         self.tof_dock = _PlotCard("TOF profile of the LOR under the cursor")
-        # x (TOF bin) is fixed to the data set's bins; wheel, drag, double-click and "A" act on y (counts)
+        # x (TOF bin) is fixed to the data set's bins; Ctrl + wheel, drag, double-click and "A" act on y (counts)
         self.tof_view = TofViewBox()
-        self.tof_plot = pg.PlotWidget(viewBox=self.tof_view)
+        self.tof_plot = ProfilePlot(viewBox=self.tof_view)
         self.tof_plot.setFocusPolicy(QtCore.Qt.FocusPolicy.ClickFocus)  # like the image
         self.tof_plot.getPlotItem().setMenuEnabled(False)  # its x-axis entries would move the TOF bins out of view
         self.tof_plot.setLabel("bottom", "TOF bin")
@@ -468,8 +446,10 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.line_mode_control.choiceChanged.connect(self._on_line_mode)
         self.overlay_switch = ui.Switch("per TOF bin")
         self.overlay_switch.setToolTip(
-            "Also draw one faint curve per TOF bin along the same line.\n"
-            "On very large data they are left out while the slices play."
+            hint(
+                "Also draw one faint curve per TOF bin along the same line.\n"
+                "On very large data they are left out while the slices play."
+            )
         )
         self.overlay_switch.toggled.connect(self._on_overlay_toggled)
         header.addWidget(self.line_mode_control)
@@ -478,7 +458,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.line_dock.body.addWidget(self.overlay_switch)  # its own line: the column stays narrow
         self.line_title = self._caption(NO_LINE_PROFILE)
         self.line_dock.body.addWidget(self.line_title)
-        self.line_plot = pg.PlotWidget()
+        self.line_plot = ProfilePlot()
         self.line_plot.setFocusPolicy(QtCore.Qt.FocusPolicy.ClickFocus)  # like the image
         self.line_plot.getPlotItem().setMenuEnabled(False)
         self.line_plot.setLabel("left", "value")
@@ -513,8 +493,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         for curve in self.overlay_curves:
             curve.setPen(self._overlay_pen())
         self.scanner_view.set_palette(p)
-        self.freeze_marker.setBrush(pg.mkBrush(p.marker))
-        self.freeze_marker.setPen(pg.mkPen(p.halo, width=2))
+        self._style_freeze_marker()
         self.line_path.setPen(pg.mkPen(p.marker, width=1.5, style=QtCore.Qt.PenStyle.DashLine))
         self.line_path.setShadowPen(pg.mkPen(p.halo, width=3.5))
         style_line_roi(self.free_roi, p)
@@ -686,6 +665,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         b(("line_profile", "frozen_at"), self._paint_line_profile)
         b(("line_profile", "show_line_profile", "line_mode"), self._paint_line_path)
         b("frozen_at", self._paint_frozen)
+        b("frozen_elsewhere", self._style_freeze_marker)
         b("tof_marker", self._paint_tof_marker)
         b("metrics", lambda: self.metrics.set_metrics(self.vm.metrics))
         b("context", lambda: self.chips.set_chips(self.vm.context))
@@ -707,13 +687,15 @@ class ProjectionDataPane(QtWidgets.QWidget):
             self.global_button.setText("Global range")
             self.global_button.setAccessibleName("Lock colour levels to the global range of the data set")
             self.global_button.setToolTip(
-                "Lock Min/Max at the range of the whole data set in the current TOF mode (reads every segment once)."
+                hint(
+                    "Lock Min/Max at the range of the whole data set in the current TOF mode (reads every segment once)."
+                )
             )
             return
         self.global_button.setText(f"Cancel ({percent}%)")
         if not self._global_range_timer.isActive():
             self.global_button.setAccessibleName("Cancel reading the global range")
-            self.global_button.setToolTip("Reading the whole data set. Click to stop and keep the colour levels.")
+            self.global_button.setToolTip(hint("Reading the whole data set. Click to stop and keep the colour levels."))
             self._global_range_timer.start(0)
 
     def _paint_level_captions(self) -> None:
@@ -902,6 +884,14 @@ class ProjectionDataPane(QtWidgets.QWidget):
             self.overlay_curves.append(curve)
         for curve, (x, y) in zip(self.overlay_curves, curves, strict=True):
             curve.setData(list(x), list(y))
+
+    def _style_freeze_marker(self) -> None:
+        """The cross is filled on the slice of the frozen LOR, and only an outline on another one (around the halo's
+        colour, or it would be hard to see on a dark image in the light theme)."""
+        p = self.palette_tokens
+        fill, edge = (p.halo, p.marker) if self.vm.frozen_elsewhere else (p.marker, p.halo)
+        self.freeze_marker.setBrush(pg.mkBrush(fill))
+        self.freeze_marker.setPen(pg.mkPen(edge, width=2))
 
     def _paint_frozen(self) -> None:
         at = self.vm.frozen_at
