@@ -13,8 +13,8 @@ projection data opens without any STIR install.
 
 ## Layout
 
-- `environment-app.yml`: the conda-forge build environment (python 3.12, `stir>=6.4`, PySide6,
-  pyqtgraph, PyInstaller). Pin `stir>=6.4`; otherwise the solver may pick 6.3.
+- `environment-app.yml`: the conda-forge build environment (python 3.12, STIR 6.5, PySide6,
+  pyqtgraph, PyInstaller). Only STIR is pinned: raise it there on purpose. The rest is the newest at each build.
 - `PETProjectionDataVisualization.spec`: the shared PyInstaller spec. It bundles the STIR SWIG
   module, the libraries it links, STIR's config tables (the folder that holds
   `radionuclide_info.json`) and `scripts/ci_smoke.py` for the self-test.
@@ -23,6 +23,7 @@ projection data opens without any STIR install.
 - `build_app.py`: freezes the viewer, ad-hoc signs it on macOS, self-tests it, and with
   `--installer` or `--archive` packs it.
 - `make_installer.py`, `windows/installer.nsi`, `linux/install.sh`: the installers.
+- `update_test.py`: tests updating the installed app.
 - `macos/`: `info_plist.py` (bundle id `io.github.robbietuk.petprojectiondatavisualization` and the
   `.hs`/`.npy`/`.npz` document types) and `build_app.sh` (local build without conda).
 - `make_env.py`: creates the environment with py-rattler (used by `macos/build_app.sh`).
@@ -81,6 +82,22 @@ is killed at that moment, rename it back. This is not possible on Windows, where
 cleaned.
 It stops if the app is already installed there. On Windows it also checks that updating and uninstalling change
 nothing while the installed app is open.
+
+### How the app updates itself
+
+`updater/self_update.py` asks GitHub for the newest release and downloads its installer into the user's cache folder. It runs the
+file only if its size and SHA-256 are those that GitHub's API gives. `updater/update_install.py` then starts it:
+
+- **Windows:** `...-setup.exe /UPDATE` waits for the viewer to close, shows only its progress and opens the new version.
+  The installer always unpacks beside the old version (`.new`) and swaps the two at the end (`.old`). A swap that was
+  interrupted is repaired by the next installation.
+- **Linux:** a shell waits for the viewer to close, runs the `.run` file, and opens the viewer again, whether it worked
+  or not. The installer's output is in `update.log` in the cache folder.
+- **macOS:** the `.pkg` opens in Apple's Installer.
+
+`--installer` tests this with `update_test.py`: a server on the same computer pretends that the new installer is a newer
+release, and the installed app clicks through its own update (`PETPDV_UPDATE_TEST`, see `entry.py`). On Windows it also
+kills an installer, holds a file of the app open, and leaves a half-finished swap.
 
 ## First launch
 

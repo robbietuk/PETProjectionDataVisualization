@@ -8,6 +8,7 @@ import dataclasses
 import math
 import sys
 import types
+from collections.abc import Callable
 
 import numpy as np
 import pytest
@@ -556,3 +557,29 @@ class FakeGeProjData(FakeProjData):
     def get_sinogram(self, axial, segment, make_num_tangential_poss_odd=False, timing_pos=0):
         self.sinograms_asked += 1
         raise RuntimeError("ProjDataGEHDF5::get_sinogram not implemented yet")
+
+
+class FakeUpdateService:
+    """An ``UpdateService`` without network: ``progress`` and ``done`` are the callbacks of the download."""
+
+    def __init__(self, tag: str | None = "v2027.1.0", can_install: bool = True) -> None:
+        self.tag, self.can_install = tag, can_install
+        self.asked = self.cancelled = self.started = 0
+        self.problem: OSError | None = None
+        self.progress: Callable[[int, int], None] = lambda *_: None
+        self.done: Callable[[str | None], None] = lambda *_: None
+
+    def ask_latest(self, answer: Callable[[str | None], None]) -> None:
+        self.asked += 1
+        answer(self.tag)
+
+    def download(self, version: str, progress: Callable[[int, int], None], done: Callable[[str | None], None]) -> None:
+        self.version, self.progress, self.done = version, progress, done
+
+    def cancel_download(self) -> None:
+        self.cancelled += 1
+
+    def start_installer(self) -> None:
+        if self.problem is not None:
+            raise self.problem
+        self.started += 1
