@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """scripts/measure_memory.py, on data small enough for the test suite."""
 
+import mmap
 import sys
 
 import numpy as np
@@ -74,8 +75,10 @@ def test_each_step_has_a_peak_of_its_own():
         pytest.skip("this system does not allow a reset of the peak")
     rows, ds, mib = [], mm.ProjDataset(small_source()), 64
     with mm.step("large", ds, rows):
-        big = np.ones((mib, mm.MIB), dtype=np.uint8)
-    del big
+        # new pages from the system: an array may get memory that earlier tests have freed and the process still holds
+        big = mmap.mmap(-1, mib * mm.MIB)
+        big.write(b"1" * mm.MIB * mib)
+    big.close()
     with mm.step("small", ds, rows):
         pass
     assert rows[0]["peak_rss_mib"] - rows[1]["peak_rss_mib"] > mib / 2
