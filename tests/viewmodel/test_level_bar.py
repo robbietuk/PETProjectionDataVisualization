@@ -89,6 +89,14 @@ def test_the_levels_lie_where_the_axis_has_their_numbers():
     assert bar.level_places((25.0, 100.0), VIEW, BOX) == (160.0, 10.0)
 
 
+def test_the_parts_of_the_bar_lie_beside_each_other():
+    box = bar.histogram_box(numbers=30.0, tick=10.0, top=9.0, width=45.0, height=200.0)
+    assert box == frame.Box(40.0, 9.0, 45.0, 182.0)
+    assert bar.histogram_box(30.0, 10.0, 9.0, 45.0, 5.0).height == 1.0  # never nothing, never less
+    assert bar.strip_left(box, 10.0) == 95.0
+    assert bar.level_place(75.0, VIEW, BOX) == (65.0, 60.0)
+
+
 # ---- the mouse ------------------------------------------------------------------------------------------
 @pytest.mark.parametrize(
     ("py", "held"),

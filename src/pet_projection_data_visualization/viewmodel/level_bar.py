@@ -127,3 +127,19 @@ def room_for(widths: list[float], now: float, slack: float) -> float:
 def strip(table: Table) -> bytes:
     """The colours of ``table`` as the bytes of a picture one pixel wide, the last colour at the top."""
     return np.ascontiguousarray(table[::-1, :3]).tobytes()
+
+
+def histogram_box(numbers: float, tick: float, top: float, width: float, height: float) -> Box:
+    """Where the histogram is drawn in a bar of ``height`` pixels: right of the ``numbers`` and their ``tick``,
+    with ``top`` pixels free above and below."""
+    return Box(numbers + tick, top, width, max(height - 2 * top, 1.0))
+
+
+def strip_left(box: Box, link: float) -> float:
+    """The left edge of the strip of colours, ``link`` pixels right of the histogram in ``box``."""
+    return box.right + link
+
+
+def level_place(level: float, view: Range, box: Box) -> tuple[float, float]:
+    """The middle of the histogram at ``level``, in pixels."""
+    return box.left + box.width / 2, pixel_of(level, view, box.top, box.height, upwards=True)

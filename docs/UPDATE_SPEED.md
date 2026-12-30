@@ -541,6 +541,23 @@ double click on the histogram or the numbers fits it again, and the strip of col
 in pyqtgraph, the bar gets wider at once for longer numbers and narrower only when 10 pixels are spare. What is
 gone is the zoom of the axis by Ctrl and a drag with the right button.
 
+**What the review found.** One adversarial review of this attempt confirmed the speed (1.15x and 1.19x in its
+own runs) and found four things, all fixed and tested since:
+
+- A first slice whose levels are exactly 0 and 1 (all zeros, a mask, data scaled to 0..1) ended the program.
+  The bar starts with the levels 0 and 1, took those for "nothing new", and never told the image, and Qt cannot
+  paint an image without levels. The image now gets the bar's levels as soon as the two meet.
+- A level dragged past the end of the axis ran away in *Adaptive*: the axis followed the level, so the same
+  pixel under the mouse was worth more at every move. The axis now stands still while the mouse holds a level
+  and follows again at the release, unless the pane pins it there, as it does for a lock made by a drag.
+- The room for the numbers was measured in the item's own font, and they were painted in the font of the image
+  area, which the theme sets and which is larger. Long numbers stuck out at the left. Both use the area's font now.
+- Ctrl and a drag that starts on a level or between the two slid the axis. In pyqtgraph the levels took such a
+  drag, with or without Ctrl, and they do again.
+
+It also found that the lint check had not seen the two new files before they were added to git: it reads only
+files that git knows. Lesson: `git add` new files before the last run of the checks.
+
 **Found on the way.** numpy's `histogram` fails with an `IndexError` for 32-bit values at both ends of their
 type (about -3.4e38 and 3.4e38): the range between them is too wide for 32-bit arithmetic. The values are now
 counted as 64-bit numbers, and a range too wide even for those gives no histogram.

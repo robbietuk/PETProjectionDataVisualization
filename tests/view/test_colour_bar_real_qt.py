@@ -88,7 +88,9 @@ class Stage:
         move = QtGui.QMouseEvent(QtCore.QEvent.Type.MouseMove, where, port.mapToGlobal(where), none, none, NONE)
         QtWidgets.QApplication.sendEvent(port, move)
 
-    def wheel(self, at: QtCore.QPoint, modifiers=CTRL, turn: QtCore.QPoint = QtCore.QPoint(0, 120)) -> None:  # noqa: B008
+    def wheel(self, at: QtCore.QPoint, modifiers=CTRL, turn: QtCore.QPoint | None = None) -> None:
+        """One notch away from the user, unless ``turn`` says otherwise."""
+        turn = QtCore.QPoint(0, 120) if turn is None else turn
         port = self.area.viewport()
         window = self.area.windowHandle()
         QtTest.QTest.wheelEvent(window, QtCore.QPointF(port.mapTo(self.area, at)), turn, stateKey=modifiers)
@@ -335,12 +337,14 @@ def test_a_drag_anywhere_else_changes_nothing(stage: Stage, where):
 @pytest.mark.parametrize("on_the_numbers", [False, True])
 def test_a_drag_with_ctrl_slides_the_axis_with_the_mouse_and_leaves_the_levels(stage: Stage, on_the_numbers):
     stage.bar.setHistogramRange(0.0, 100.0, padding=0)
-    start = stage.at(4, stage.bar.place_of(50.0).y()) if on_the_numbers else stage.at_level(100.0)
+    stage.bar.setLevels(20.0, 60.0)
+    stage.moved.clear()
+    start = stage.at(4, stage.bar.place_of(40.0).y()) if on_the_numbers else stage.at_level(80.0)
     stage.drag(start, start + QtCore.QPoint(0, 40), CTRL)
     lo, hi = stage.bar.getHistogramRange()
     per_pixel = 100.0 / stage.bar.histogram_box().height
     assert lo == pytest.approx(40 * per_pixel, rel=0.05) and hi - lo == pytest.approx(100.0)
-    assert stage.bar.getLevels() == (0.0, 100.0) and stage.moved == [] and stage.let_go == []
+    assert stage.bar.getLevels() == (20.0, 60.0) and stage.moved == [] and stage.let_go == []
     stage.image.setImage(IMAGE * 2, autoLevels=False)
     assert stage.bar.getHistogramRange() == (lo, hi)  # it stays where the user put it
 
@@ -366,3 +370,74 @@ def test_the_level_under_the_mouse_is_drawn_wider(stage: Stage):
         counts.append(int(stage.pixels()[..., 0].sum()))  # the red of the levels' colour, however it is smoothed
     thin, one, both, left = counts
     assert thin < one < both and left == thin
+
+
+def test_ctrl_does_not_keep_a_drag_from_a_level(stage: Stage):
+    """As in pyqtgraph: on a level line, or between the two, a drag moves levels with or without Ctrl."""
+    stage.bar.setHistogramRange(0.0, 100.0, padding=0)
+    stage.bar.setLevels(20.0, 60.0)
+    stage.drag(stage.at_level(60.0), stage.at_level(80.0), CTRL)
+    assert stage.bar.getLevels() == (20.0, pytest.approx(80.0, abs=1.0))
+    assert stage.bar.getHistogramRange() == (0.0, 100.0)
+
+
+@pytest.mark.parametrize("moves", [8, 200])
+def test_a_level_dragged_past_the_end_of_a_following_axis_stays_under_the_mouse(stage: Stage, moves):
+    """The axis follows the levels, but not while the mouse holds one: every move would stretch the axis, and the
+    next move would then be worth more, without end."""
+    before = stage.bar.getHistogramRange()
+    per_pixel = (before[1] - before[0]) / stage.bar.histogram_box().height
+    start, port = stage.at_level(100.0), stage.area.viewport()
+    QtTest.QTest.mousePress(port, LEFT, NONE, start)
+    for step in range(1, moves + 1):
+        at = QtCore.QPointF(start) - QtCore.QPointF(0, 30 * step / moves)
+        none = QtCore.Qt.MouseButton.NoButton
+        move = QtGui.QMouseEvent(QtCore.QEvent.Type.MouseMove, at, port.mapToGlobal(at), none, LEFT, NONE)
+        QtWidgets.QApplication.sendEvent(port, move)
+    assert stage.bar.getHistogramRange() == before  # still, under the mouse
+    assert stage.bar.getLevels()[1] == pytest.approx(100.0 + 30 * per_pixel, rel=0.05)
+    QtTest.QTest.mouseRelease(port, LEFT, NONE, start - QtCore.QPoint(0, 30))
+    high = stage.bar.getLevels()[1]
+    assert high == pytest.approx(100.0 + 30 * per_pixel, rel=0.05) and stage.let_go == [(0.0, high)]
+    assert stage.bar.getHistogramRange()[1] > high  # let go, and nobody pinned the axis: it shows the level again
+
+
+def test_a_listener_that_pins_the_axis_when_a_level_is_let_go_keeps_it(stage: Stage):
+    """What the pane does: a lock made by a drag keeps the axis where the user sees it."""
+    before = stage.bar.getHistogramRange()
+    stage.bar.sigLevelChangeFinished.connect(lambda bar: bar.setHistogramRange(*before, padding=0))
+    stage.drag(stage.at_level(100.0), stage.at_level(100.0) - QtCore.QPoint(0, 30))
+    assert stage.bar.getLevels()[1] > before[1] and stage.bar.getHistogramRange() == before
+
+
+@pytest.mark.parametrize("levels", [(0.0, 1.0), (3.0, 4.0)])
+def test_an_image_has_levels_before_the_first_are_set_and_also_when_they_are_the_bars_first(app, levels):
+    """An image without levels cannot be painted: Qt ended the program for a first slice of 0 to 1."""
+    bar, image = ColourBar(), pg.ImageItem()
+    bar.setImageItem(image)
+    assert tuple(need(image.levels)) == (0.0, 1.0)
+    bar.setLevels(*levels)
+    assert tuple(need(image.levels)) == levels
+
+
+def test_the_numbers_are_measured_in_the_font_that_paints_them(stage: Stage):
+    stage.bar.setHistogramRange(0.0, 9.0)
+    QtWidgets.QApplication.processEvents()
+    small = stage.bar.size().width()
+    stage.area.setStyleSheet("font-size: 30px")  # as a theme's style sheet sets the font of the image area
+    stage.bar.set_colours(axis=AXIS, ring=RING)  # what the pane does with a new theme
+    stage.bar.setHistogramRange(0.0, 123456789.0)
+    QtWidgets.QApplication.processEvents()
+    metrics = QtGui.QFontMetricsF(stage.area.viewport().font())
+    assert metrics.height() > 30 and stage.bar.histogram_box().left >= metrics.horizontalAdvance("1.2e+08")
+    assert stage.bar.size().width() > small + 60
+    green = _is(stage.pixels(), AXIS, within=200)
+    assert not green[:, 0].any()  # no number is cut off at the left edge
+
+
+def test_a_bar_of_another_height_fits_its_axis_again(stage: Stage):
+    tall = stage.bar.getHistogramRange()
+    stage.area.resize(420, 90)
+    QtWidgets.QApplication.processEvents()
+    low = stage.bar.getHistogramRange()
+    assert low[0] < tall[0] and low[1] > tall[1]  # the same room in pixels is more of a short axis

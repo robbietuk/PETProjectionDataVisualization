@@ -32,7 +32,8 @@ _TICK, _SMALL_TICK, _GAP = 6, 3, 4
 _PER_LABEL = 40  # pixels of axis for each number, as pyqtgraph spaced them
 _REACH = 5  # a press this near a level takes hold of it
 _SLACK = 10  # the room for the numbers gets narrower only when this much is spare
-_STRIP_COLOURS = 256
+_STRIP_COLOURS = 256  # guardlint: ignore[python/no-fixed-colour] how many colours, not a colour
+# guardlint: ignore[python/no-fixed-colour] how many colours, not a colour
 _IMAGE_COLOURS = 512  # as pyqtgraph gave an image that is not of 8-bit numbers
 _HISTOGRAM_ALPHA = 110  # 0-255: the fill of the histogram, in the colour of the axis
 _SHADE_ALPHA = 100  # 0-255: the dark line under each line to the strip, which keeps it visible on any colour
@@ -72,6 +73,7 @@ class ColourBar(pg.GraphicsWidget):
         """Show the histogram of ``img`` from now on, and give it this bar's levels and colours."""
         self._image = img
         img.sigImageChanged.connect(self._read_image)
+        img.setLevels(self._levels)  # an image without levels cannot be painted
         if self._map is not None:
             img.setLookupTable(self.getLookupTable(_IMAGE_COLOURS))
         self._read_image()
@@ -95,6 +97,7 @@ class ColourBar(pg.GraphicsWidget):
     def set_colours(self, *, axis: QtGui.QColor | str, ring: QtGui.QColor | str) -> None:
         """``axis``: the numbers, the ticks and the histogram; ``ring``: the levels and the range between them."""
         self._colours = {"axis": QtGui.QColor(axis), "ring": QtGui.QColor(ring)}
+        self._settle()  # a new theme can come with another font
         self.update()
 
     def getLevels(self) -> frame.Range:
@@ -107,7 +110,8 @@ class ColourBar(pg.GraphicsWidget):
         self._levels = levels
         if self._image is not None:
             self._image.setLevels(levels)
-        self._follow()
+        if self._held is None:  # not under a level that the mouse holds: it would run from the mouse
+            self._follow()
         self.update()
         self.sigLevelsChanged.emit(self)
 
@@ -132,20 +136,16 @@ class ColourBar(pg.GraphicsWidget):
 
     def histogram_box(self) -> frame.Box:
         """Where the histogram is drawn, in this item's coordinates."""
-        left = self._numbers + _GAP + _TICK
-        # guardlint: ignore[python/no-data-maths-in-view] the room on this widget's own surface
-        return frame.Box(left, _PAD, _HISTOGRAM, max(self.size().height() - 2 * _PAD, 1.0))
+        return bar.histogram_box(self._numbers, _GAP + _TICK, _PAD, _HISTOGRAM, self.size().height())
 
     def strip_rect(self) -> QtCore.QRectF:
         """Where the strip of colours is drawn, in this item's coordinates."""
         box = self.histogram_box()
-        return QtCore.QRectF(box.right + _LINK, box.top, _STRIP, box.height)
+        return QtCore.QRectF(bar.strip_left(box, _LINK), box.top, _STRIP, box.height)
 
     def place_of(self, level: float) -> QtCore.QPointF:
         """The middle of the histogram at ``level``, in this item's coordinates."""
-        box = self.histogram_box()
-        y = frame.pixel_of(level, self._view, box.top, box.height, upwards=True)
-        return QtCore.QPointF(box.left + box.width / 2, y)
+        return QtCore.QPointF(*bar.level_place(level, self._view, self.histogram_box()))
 
     # ---- keeping up ----------------------------------------------------------------------------------
     def _read_image(self) -> None:
@@ -166,12 +166,18 @@ class ColourBar(pg.GraphicsWidget):
 
     def _settle(self) -> None:
         """Make the bar as wide as the numbers of its axis need."""
-        metrics = QtGui.QFontMetricsF(self.font())
+        metrics = QtGui.QFontMetricsF(self._font())
         texts = ("000", *frame.numbers(self._view, self.histogram_box().height, _PER_LABEL, plain=True))
         self._numbers = bar.room_for([metrics.horizontalAdvance(text) for text in texts], self._numbers, _SLACK)
         width = self._numbers + _GAP + _TICK + _HISTOGRAM + _LINK + _STRIP + _EDGE
         if width != self.minimumWidth():
             self.setFixedWidth(width)
+
+    def _font(self) -> QtGui.QFont:
+        """The font of the numbers: that of the view that shows the bar, which a style sheet may have set."""
+        scene = self.scene()
+        views = scene.views() if scene is not None else []
+        return views[0].viewport().font() if views else self.font()
 
     @override
     def resizeEvent(self, event: QtWidgets.QGraphicsSceneResizeEvent) -> None:
@@ -190,6 +196,7 @@ class ColourBar(pg.GraphicsWidget):
         box, view = self.histogram_box(), self._view
         axis, ring = self._colours["axis"], self._colours["ring"]
         flags = QtCore.Qt.AlignmentFlag
+        painter.setFont(self._font())  # the one that ``_settle`` made room for
         painter.setPen(QtGui.QPen(axis, 1))
         painter.drawLine(QtCore.QLineF(box.left, box.top, box.left, box.bottom))
         marks = frame.left_marks(view, box, _PER_LABEL, _TICK, _SMALL_TICK, _GAP, plain=True)
@@ -252,8 +259,8 @@ class ColourBar(pg.GraphicsWidget):
         box = self.histogram_box()
         if ev.isStart():
             pressed = ev.buttonDownPos()
-            self._slides = ctrl_held(ev) and pressed.x() < box.right
-            self._held = None if self._slides else self._grip_at(pressed)
+            self._held = self._grip_at(pressed)
+            self._slides = self._held is None and ctrl_held(ev) and pressed.x() < box.right
             self._at_press = self._view if self._slides else self._levels
         if not self._slides and self._held is None:
             ev.ignore()
@@ -271,6 +278,7 @@ class ColourBar(pg.GraphicsWidget):
             self.update()
             if moved_a_level:
                 self.sigLevelChangeFinished.emit(self)
+                self._follow()  # only now, and only if the listeners did not pin the axis
 
     @override
     def wheelEvent(self, event: QtWidgets.QGraphicsSceneWheelEvent) -> None:
