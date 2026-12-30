@@ -10,11 +10,15 @@
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
-from typing import Generic, Self, TypeVar, cast, overload
+from typing import Concatenate, Generic, ParamSpec, Self, TypeVar, cast, overload
 
 T = TypeVar("T")
+_P = ParamSpec("_P")
+_R = TypeVar("_R")
+_VM = TypeVar("_VM", bound="ObservableObject")
 
 Subscriber = Callable[[frozenset[str]], None]
 
@@ -96,3 +100,14 @@ class ObservableObject:
         names, self._pending = frozenset(self._pending), set()
         for callback in list(self._subscribers):
             callback(names)
+
+
+def command(fn: Callable[Concatenate[_VM, _P], _R]) -> Callable[Concatenate[_VM, _P], _R]:
+    """Run a view-model method as one transaction: subscribers are notified once at the end."""
+
+    @functools.wraps(fn)
+    def wrapper(self: _VM, *args: _P.args, **kwargs: _P.kwargs) -> _R:
+        with self.transaction():
+            return fn(self, *args, **kwargs)
+
+    return wrapper

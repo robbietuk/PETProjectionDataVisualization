@@ -11,6 +11,9 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 
 ### Added
 
+- **Collapse TOF.** A switch under the image type tabs (key `T`) shows TOF data as if it were non-TOF: the sum over all
+  TOF bins, without the TOF row, the TOF profile and the curves per TOF bin. Switching it off goes back to the TOF bin
+  or reduction shown before. The choice is remembered for the next file and session (#493).
 - **Reopen where you left off.** The viewer starts with the file that was open when you closed it, at the same slice, with
   the same locked colour levels, frozen profiles, free line and view of the scanner (#522). A file on the command line
   wins, and *Settings > Reopen the last data* turns it off. If the viewer closed while it was opening the file, or the

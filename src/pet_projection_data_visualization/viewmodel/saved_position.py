@@ -13,17 +13,9 @@ import numpy as np
 
 from ..model import ProjDataInfo, Selection, SliceMode, TofMode
 from .levels import LARGEST_VALUE, LevelLock
-from .profiles import LOR_AXES, FreeLine, Lor
+from .profiles import LOR_AXES, DrawnLine, Lor
 
 _INDICES = ("segment", "axial", "view", "tangential", "tof")  # the axial range depends on the segment
-
-
-@dataclass(frozen=True)
-class DrawnLine:
-    """The free profile line as the user drew it, and the row and column axis of the image it was drawn on."""
-
-    line: FreeLine
-    axes: tuple[str, str]
 
 
 @dataclass(frozen=True)
