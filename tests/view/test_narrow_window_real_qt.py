@@ -17,7 +17,7 @@ from pet_projection_data_visualization.sources import make_demo_source
 from pet_projection_data_visualization.stir_interface import open_stir_source
 from pet_projection_data_visualization.view.pane import PLOT_COLUMN_WIDTH
 from pet_projection_data_visualization.view.window import ViewerWindow
-from pet_projection_data_visualization.viewmodel import ViewerViewModel
+from pet_projection_data_visualization.viewmodel import LineMode, ViewerViewModel
 
 HALF_SCREEN = 960  # half of a 1920 px screen
 WIDE = 1320
@@ -137,6 +137,29 @@ def test_esc_releases_the_profiles_first_and_then_closes_the_pop_out(win: Viewer
     assert win.vm.pane.frozen_at is None and win.pane.plot_panel.popped_out
     win._on_escape()
     assert not win.pane.plot_panel.popped_out and not win.pane.plot_panel.tab.isChecked()
+
+
+@pytest.mark.parametrize("mode", [LineMode.ROW, LineMode.FREE])
+def test_the_line_on_the_image_goes_with_the_folded_profiles(
+    win: ViewerWindow, app: QtWidgets.QApplication, mode: LineMode
+):
+    """It shows where the line profile reads, so without the plot it means nothing. The cross of a frozen LOR stays."""
+    pane, vm = win.pane, win.vm.pane
+    vm.set_line_mode(mode)
+    vm.click_at(2.0, 4.0)
+    line = pane.free_roi if mode is LineMode.FREE else pane.line_path
+    assert line.isVisible()
+    _resize(app, win, HALF_SCREEN)
+    assert not line.isVisible() and pane.freeze_marker.isVisible()
+    vm.step_active(1)  # another slice does not bring it back
+    app.processEvents()
+    assert not line.isVisible()
+    _click(pane.plot_panel.tab)
+    assert line.isVisible()
+    _click(pane.plot_panel.tab)
+    assert not line.isVisible()
+    _resize(app, win, WIDE)
+    assert line.isVisible()
 
 
 def test_no_tab_without_profile_plots(win: ViewerWindow, app: QtWidgets.QApplication):

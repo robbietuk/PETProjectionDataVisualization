@@ -32,6 +32,10 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 
 ### Changed
 
+- The picture is larger, and the scanner view and both profiles fit beside it in the first window size. The colour
+  levels are in one row under the picture, the statistics on one line where there is room, and the name of the slice is
+  only in the chips at the top right and on saved pictures.
+- The line across the image that shows where the line profile reads is hidden while the profiles are folded away.
 - The mouse wheel over a profile plot or the colour bar no longer zooms it. It scrolls the plots; hold Ctrl to zoom.
   Moving the axis of the colour bar with a drag beside its handles needs Ctrl too.
 - The installed app stays with STIR 6.5 until a later version of the viewer says otherwise. Until now each release took

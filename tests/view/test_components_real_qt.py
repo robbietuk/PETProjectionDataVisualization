@@ -402,11 +402,11 @@ def test_metric_grid_has_room_for_every_number_in_the_fonts_it_may_get(app: QtWi
         holder.setStyleSheet(f"QLabel {{ font-family: '{family}'; font-size: 15px; font-weight: 600; }}")
         grid.set_metrics([("Min", "0")] * 6)
         app.processEvents()
-        reserved = grid._tile_width()
+        reserved = grid._row_width(1)
         for value in ("-0.0009444", "-0.0004443", "100.0 %", "-6.485e+06", "-4.444e+44", "-1.235e-38"):
             grid.set_metrics([("Min", value)] * 6)
             app.processEvents()
-            assert grid._tile_width() == reserved, (family, value)
+            assert grid._row_width(1) == reserved, (family, value)
     holder.close()
 
 
@@ -429,13 +429,13 @@ def test_metric_grid_measures_its_longest_numbers_once_per_font_and_screen_scale
         grid.set_metrics([("Min", value)] * 6)
         app.processEvents()
     assert Counted.times == 0  # measured when the grid was shown
-    before = grid._tile_width()
+    before = grid._row_width(1)
     holder.setStyleSheet("QLabel { font-size: 30px; }")
     app.processEvents()
-    assert grid._tile_width() > before + 50 and Counted.times == 1
+    assert grid._row_width(1) > before + 50 and Counted.times == 1
     monkeypatch.setattr(grid._tiles[0].value, "devicePixelRatioF", lambda: 1.5)
-    grid._tile_width()
-    grid._tile_width()
+    grid._row_width(1)
+    grid._row_width(1)
     assert Counted.times == 2
     holder.close()
 

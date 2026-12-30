@@ -19,7 +19,8 @@ from PySide6 import QtCore, QtWidgets
 from fakes import small_demo
 from helpers import as_is
 from pet_projection_data_visualization.stir_interface.stir_config import StirSetupActions
-from pet_projection_data_visualization.view.theme import DARK, LIGHT
+from pet_projection_data_visualization.view.scanner_view import MIN_HEIGHT
+from pet_projection_data_visualization.view.theme import DARK, GAP, LIGHT
 from pet_projection_data_visualization.view.window import KEY_PLOT_COLUMN, KEY_STATE, ViewerWindow, saved_theme
 from pet_projection_data_visualization.viewmodel import LineMode, ViewerViewModel
 
@@ -157,6 +158,16 @@ def test_the_scanner_view_choice_is_remembered(app, ini):
     _dispose(again)
 
 
+def test_plot_heights_of_an_older_version_do_not_bring_back_its_wider_gaps(app, ini):
+    win = _window(ini)
+    win.pane.plot_splitter.setHandleWidth(16)  # Qt saves it with the heights
+    _dispose(win)
+    again = _window(ini)
+    QtWidgets.QApplication.processEvents()
+    assert again.pane.plot_splitter.handleWidth() == GAP
+    _dispose(again)
+
+
 def test_plot_heights_saved_before_the_scanner_view_are_ignored(app, ini):
     """The splitter then had two plots; its state would squash or hide the third card."""
     settings = QtCore.QSettings(ini, QtCore.QSettings.Format.IniFormat)
@@ -168,7 +179,7 @@ def test_plot_heights_saved_before_the_scanner_view_are_ignored(app, ini):
     win = _window(ini)
     win.resize(1320, 840)  # wide enough for the plot column, whatever the screen
     QtWidgets.QApplication.processEvents()
-    assert win.pane.scanner_view.isVisible() and win.pane.scanner_view.height() >= 200
+    assert win.pane.scanner_view.isVisible() and win.pane.scanner_view.height() >= MIN_HEIGHT
     _dispose(win)
 
 

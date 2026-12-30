@@ -17,10 +17,16 @@ from PySide6 import QtCore, QtWidgets
 from fakes import non_tof_source, small_demo
 from helpers import as_is, need
 from pet_projection_data_visualization.sources.array_source import ArraySource
-from pet_projection_data_visualization.view.pane import ProjectionDataPane
+from pet_projection_data_visualization.view.pane import PROFILE_HEIGHT, ProjectionDataPane
 from pet_projection_data_visualization.view.rail import IconRail
 from pet_projection_data_visualization.view.window import ViewerWindow
-from pet_projection_data_visualization.viewmodel import ImageType, ProjectionPaneViewModel, ViewerViewModel
+from pet_projection_data_visualization.viewmodel import (
+    ImageType,
+    LineMode,
+    ProjectionPaneViewModel,
+    TofDisplay,
+    ViewerViewModel,
+)
 
 
 @pytest.fixture(scope="module")
@@ -93,7 +99,7 @@ def test_every_old_card_control_has_a_home(win: ViewerWindow):
     assert flyout["info"].isAncestorOf(win.info_view)
     for w in (win.cmap_control, win.log_switch):
         assert flyout["display"].isAncestorOf(w)
-    for w in (win.level_control, win.global_button, *win.level_edits.values()):  # beside the colour bar (phase 4)
+    for w in (win.level_control, win.global_button, *win.level_edits.values()):  # in the row under the image
         assert win.pane.level_panel.isAncestorOf(w) and w.isVisible()
     assert flyout["settings"].isAncestorOf(win.fps_spin)
     assert flyout["settings"].isAncestorOf(win.play_mode_control)
@@ -426,6 +432,72 @@ def test_the_first_window_fits_the_screen(app: QtWidgets.QApplication, monkeypat
     window = ViewerWindow(ViewerViewModel(as_is))
     assert (window.width(), window.height()) == size
     window.close()
+
+
+@pytest.mark.parametrize("frozen", [False, True])
+def test_the_first_window_size_shows_a_large_image_and_every_plot(
+    win: ViewerWindow, app: QtWidgets.QApplication, frozen
+):
+    """The image had a fifth of the window, and the line profile was out of sight (#516)."""
+    pane = win.pane
+    win.resize(1320, 840)
+    if frozen:
+        win.vm.pane.click_at(0.0, 3.0)
+        win.vm.pane.step("axial", 1)
+    for _ in range(5):
+        app.processEvents()
+    image = pane.plot.vb.sceneBoundingRect()
+    assert image.width() * image.height() > 0.26 * win.width() * win.height()
+    scroll = pane.plot_column.findChild(QtWidgets.QScrollArea)
+    assert isinstance(scroll, QtWidgets.QScrollArea) and scroll.verticalScrollBar().maximum() == 0
+    assert all(plot.height() >= PROFILE_HEIGHT for plot in (pane.tof_plot, pane.line_plot))
+
+
+@pytest.mark.parametrize("case", ["mean, frozen on another slice", "free line"])
+def test_every_plot_fits_with_the_longest_captions(win: ViewerWindow, app: QtWidgets.QApplication, case):
+    vm = win.vm.pane
+    if case == "free line":
+        vm.set_line_mode(LineMode.FREE)
+    else:
+        vm.set_slice_mode(ImageType.TANGENTIAL)
+        vm.set_tof_mode(TofDisplay.MEAN)
+        vm.click_at(4.0, 6.0)
+        vm.step("tangential", 1)
+    for _ in range(5):
+        app.processEvents()
+    scroll = win.pane.plot_column.findChild(QtWidgets.QScrollArea)
+    assert isinstance(scroll, QtWidgets.QScrollArea) and scroll.verticalScrollBar().maximum() == 0
+
+
+@pytest.mark.parametrize("width", [1320, 100])  # and as narrow as it gets
+def test_a_level_box_shows_the_whole_number(win: ViewerWindow, app: QtWidgets.QApplication, width):
+    """Without its first characters it would read as another number."""
+    win.resize(width, 840)
+    win.vm.pane.set_manual_levels(-1.23457e8, 1.14598e-07)
+    for _ in range(5):
+        app.processEvents()
+    for edit in win.level_edits.values():
+        option = QtWidgets.QStyleOptionFrame()
+        edit.initStyleOption(option)
+        room = edit.style().subElementRect(QtWidgets.QStyle.SubElement.SE_LineEditContents, option, edit).width()
+        assert edit.fontMetrics().horizontalAdvance(edit.text()) + 4 <= room, edit.text()  # Qt keeps 2 px at each side
+
+
+def test_the_image_keeps_a_useful_height_in_the_lowest_window(win: ViewerWindow, app: QtWidgets.QApplication):
+    win.resize(1, 1)
+    for _ in range(5):
+        app.processEvents()
+    assert win.pane.plot.vb.sceneBoundingRect().height() >= 90
+
+
+def test_the_line_profile_controls_are_not_cut_off_beside_a_scroll_bar(win: ViewerWindow, app: QtWidgets.QApplication):
+    win.resize(1320, 640)
+    for _ in range(5):
+        app.processEvents()
+    scroll = win.pane.plot_column.findChild(QtWidgets.QScrollArea)
+    assert isinstance(scroll, QtWidgets.QScrollArea) and scroll.verticalScrollBar().maximum() > 0
+    for control in (win.pane.overlay_switch, *win.pane.line_mode_control._buttons):
+        assert control.width() >= control.sizeHint().width() - 1
 
 
 def test_the_picture_keeps_its_height_from_slice_to_slice_in_a_narrow_window(app: QtWidgets.QApplication):

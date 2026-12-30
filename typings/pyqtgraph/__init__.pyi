@@ -42,8 +42,8 @@ class AxisItem(GraphicsObject):
 class LabelItem(QtWidgets.QGraphicsWidget):
     text: str
     item: QtWidgets.QGraphicsTextItem
-    updateMin: Callable[[], None]  # a method, which styling.let_title_shrink wraps
     def setAttr(self, attr: str, value: object) -> None: ...
+    def setText(self, text: str) -> None: ...
 
 class MouseClickEvent:
     # really pyqtgraph.GraphicsScene.mouseEvents.MouseClickEvent, not exported at the top level: annotations only
