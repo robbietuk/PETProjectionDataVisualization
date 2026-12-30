@@ -289,3 +289,44 @@ def test_an_error_said_before_stays_also_if_the_data_cannot_be_opened():
         assert need(vm.error).startswith("STIR did not start.") and more in need(vm.error)
         assert vm.reopen_last_session() is not bool(more)  # asked for: as any other file
         assert "STIR did not start." not in (vm.error or "")
+
+
+@pytest.mark.parametrize("mode", list(TofDisplay))
+@pytest.mark.parametrize("collapsed_then", [True, False])
+@pytest.mark.parametrize("collapsed_now", [True, False])
+def test_the_tof_mode_comes_back_behind_the_collapse_switch(mode, collapsed_then, collapsed_now):
+    before = _viewer()
+    assert before.load(FILE)
+    before.pane.set_value("tof", 1)
+    before.pane.set_tof_mode(mode)
+    before.pane.set_collapse_tof(collapsed_then)
+    before.pane.set_value("axial", 2)
+    after = _viewer()
+    after.pane.set_collapse_tof(collapsed_now)  # as the settings say, which are restored first
+    _next(after, before.session_text_to_save(""))
+    pane = after.pane
+    assert pane.collapse_tof is collapsed_now and pane.dimension("axial").value == 2
+    assert pane.tof_mode is (TofDisplay.SUM if collapsed_now else mode)
+    assert ("tof" in [row.name for row in pane.axis_rows]) is not collapsed_now
+    pane.set_collapse_tof(False)
+    assert pane.tof_mode is mode and pane.dimension("tof").value == 1
+
+
+def test_a_position_that_cannot_be_shown_leaves_the_mode_behind_the_switch():
+    class OneSegment(CountingSource):
+        def get_segment(self, segment, tof_bin):
+            if segment != 0:
+                raise OSError("disk went away")
+            return super().get_segment(segment, tof_bin)
+
+    vm = _viewer(lambda _obj: OneSegment(small_demo()))
+    vm.pane.set_collapse_tof(True)
+    assert vm.load(FILE)
+    other = _viewer()
+    assert other.load(FILE)
+    other.pane.set_tof_mode(TofDisplay.MAX)
+    other.pane.set_value("segment", 1)
+    assert not vm.pane.restore_position(other.pane.position())
+    assert vm.pane.collapse_tof and vm.pane.tof_mode is TofDisplay.SUM
+    vm.pane.set_collapse_tof(False)
+    assert vm.pane.tof_mode is TofDisplay.BIN

@@ -40,12 +40,12 @@ from ..viewmodel.scanner_picture import colour_image
 from . import components as ui
 from ._compat import override
 from .chips import ChipRow
-from .elevation import ShadowedSplitter
 from .folding import TAB_WIDTH, FoldingPanel
 from .keys import BACK_KEY, LOCK_KEY, key_name
 from .label_text import hint
 from .metric_grid import MetricGrid
 from .number_edit import NumberEdit
+from .plot_cards import PlotCard, PlotSplitter
 from .plot_mouse import ImageArea, ProfilePlot, drag_axis_with_ctrl_only
 from .readout import DEFAULT_CORNER, near_for, readout_corner
 from .scanner_view import ScannerView
@@ -104,45 +104,6 @@ def colormap(name: str) -> pg.ColorMap:
             pass
     # guardlint: ignore[python/no-fixed-colour] a colour map for data, the same in both themes
     return pg.ColorMap([0.0, 1.0], [(0, 0, 0), (255, 255, 255)])
-
-
-class _PlotSplitter(ShadowedSplitter):
-    """The cards of the plot column. While they scroll they would all sit at their minimum height, and the
-    handles between them would do nothing: they then ask for some height to share."""
-
-    TO_SHARE = 40
-
-    @override
-    def minimumSizeHint(self) -> QtCore.QSize:
-        around, scrolls_in = self.contentsMargins(), self.parentWidget()
-        least = super().minimumSizeHint() + QtCore.QSize(0, around.top() + around.bottom())
-        if scrolls_in is None or least.height() <= scrolls_in.height():
-            return least  # they fit: more would only make them scroll
-        return least + QtCore.QSize(0, self.TO_SHARE)
-
-
-class _PlotCard(ui.Card):
-    """A card whose minimum height has room for its wrapped captions: a splitter knows no height-for-width
-    and would cut off the bottom of the plot."""
-
-    def __init__(self, title: str) -> None:
-        super().__init__(title)
-        self.set_tight()
-
-    @override
-    def minimumSizeHint(self) -> QtCore.QSize:
-        hint = super().minimumSizeHint()
-        layout = self.layout()
-        frame = self.contentsMargins()  # the card's border, which the layout does not count
-        inner = self.width() - frame.left() - frame.right()
-        needed = layout.minimumHeightForWidth(inner) if layout is not None else 0
-        return QtCore.QSize(hint.width(), max(hint.height(), needed + frame.top() + frame.bottom()))
-
-    @override
-    def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
-        super().resizeEvent(event)
-        if event.size().width() != event.oldSize().width():
-            self.updateGeometry()  # the captions wrap differently
 
 
 class ProjectionDataPane(QtWidgets.QWidget):
@@ -339,7 +300,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
     def _build_plot_column(self) -> QtWidgets.QWidget:
         """The scanner view and the profile plots, stacked in a vertical splitter so each can be resized, in a column of fixed width:
         new titles, tick labels or plots never widen it and shrink the image."""
-        self.plot_splitter = _PlotSplitter(QtCore.Qt.Orientation.Vertical)
+        self.plot_splitter = PlotSplitter(QtCore.Qt.Orientation.Vertical)
         self.plot_splitter.setHandleWidth(GAP)
         self.plot_splitter.setContentsMargins(GUTTER, 4, GUTTER, GUTTER)  # the scroll area clips the shadows
         self.plot_splitter.setChildrenCollapsible(False)
@@ -379,7 +340,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         return label
 
     def _build_scanner_dock(self) -> QtWidgets.QWidget:
-        self.scanner_dock = _PlotCard(SCANNER_TITLE)
+        self.scanner_dock = PlotCard(SCANNER_TITLE)
         self.scanner_view = ScannerView(self.palette_tokens)
         self.scanner_note = self._caption("")  # instead of the view: why there is none
         self.scanner_note.setVisible(False)
@@ -421,7 +382,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         return lambda: self.scanner_view.set_camera(replace(choose(), zoom=self.scanner_view.camera.zoom))
 
     def _build_tof_dock(self) -> QtWidgets.QWidget:
-        self.tof_dock = _PlotCard("TOF profile of the LOR under the cursor")
+        self.tof_dock = PlotCard("TOF profile of the LOR under the cursor")
         # x (TOF bin) is fixed to the data set's bins; Ctrl + wheel, drag, double-click and "A" act on y (counts)
         self.tof_view = TofViewBox()
         self.tof_plot = ProfilePlot(viewBox=self.tof_view)
@@ -447,7 +408,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         return self.tof_dock
 
     def _build_line_dock(self) -> QtWidgets.QWidget:
-        self.line_dock = _PlotCard("Line profile")
+        self.line_dock = PlotCard("Line profile")
         header = QtWidgets.QHBoxLayout()
         self.line_mode_control = ui.SegmentedControl(LINE_MODE_OPTIONS)
         self.line_mode_control.setAccessibleName(
@@ -654,7 +615,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         b("scanner_boxes", lambda: self.scanner_view.set_scanner(self.vm.scanner_boxes))
         b("scanner_scene", lambda: self.scanner_view.set_scene(self.vm.scanner_scene))
         b(("scanner_scene", "scanner_note", "slice_mode", "frozen_at"), self._paint_face_view)
-        b(("tof_available", "show_tof_profile"), self._paint_tof_available)
+        b(("tof_available", "collapse_tof", "show_tof_profile"), self._paint_tof_available)
         b("colormap", self._paint_colormap)
         b("image", self._draw_image)
         b(("levels", "level_mode"), self._paint_levels)  # after the image, as before
@@ -668,13 +629,13 @@ class ProjectionDataPane(QtWidgets.QWidget):
         )  # one line for screen readers
         b("tof_range", self._paint_tof_range)
         b("tof_profile", self._paint_tof_profile)
-        b(("show_line_profile", "tof_available", "show_tof_profile", "show_scanner_view"), self._paint_line_available)
+        b(
+            ("show_line_profile", "tof_available", "collapse_tof", "show_tof_profile", "show_scanner_view"),
+            self._paint_line_available,
+        )
         b("line_mode", lambda: self.line_mode_control.set_choice(self.vm.line_mode))
         b("line_axis_names", self._paint_line_axis_names)
-        b(
-            "show_tof_overlay",
-            lambda: ui.silently(self.overlay_switch, lambda: self.overlay_switch.setChecked(self.vm.show_tof_overlay)),
-        )
+        b("show_tof_overlay", lambda: self.overlay_switch.show_checked(self.vm.show_tof_overlay))
         b(("free_line", "show_line_profile"), self._paint_free_line)
         b(("line_profile", "frozen_at"), self._paint_line_profile)
         b(("line_profile", "show_line_profile", "line_mode"), self._paint_line_path)
@@ -826,11 +787,15 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.hist.gradient.showTicks(False)  # a handle per colour (256 for viridis) is only a hatched stripe
 
     def _paint_tof_available(self) -> None:
+        if not self.vm.tof_plot_shown:
+            self._free_focus(self.tof_dock)
         self.tof_dock.setVisible(self.vm.tof_plot_shown)
 
     def _paint_line_available(self) -> None:
         self.line_dock.setVisible(self.vm.show_line_profile)
-        self.overlay_switch.setVisible(self.vm.tof_available)
+        if not self.vm.tof_shown:
+            self._free_focus(self.overlay_switch)
+        self.overlay_switch.setVisible(self.vm.tof_shown)
         shown = self.vm.tof_plot_shown or self.vm.show_line_profile or self.vm.show_scanner_view
         self.plot_panel.set_in_use(shown)  # no plots: the image takes the room
         self._fit_body()

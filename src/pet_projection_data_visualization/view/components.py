@@ -278,6 +278,10 @@ class Switch(QtWidgets.QCheckBox):
     """A check box drawn as a switch: the stylesheet draws the track, and this the knob, whose side shows the
     state without relying on the colour."""
 
+    def show_checked(self, on: bool) -> None:
+        """Show the state ``on`` without ``toggled``, which stands for the user's own choice."""
+        silently(self, lambda: self.setChecked(on))
+
     @override
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:
         super().paintEvent(event)
@@ -717,6 +721,12 @@ class AxisRowControl(QtWidgets.QWidget):
         if watched is self._slider and event.type() == QtCore.QEvent.Type.Wheel:
             self._spin.interpretText()  # the wheel does not move the focus: it goes on from a number just typed
         return super().eventFilter(watched, event)
+
+    def keep_place(self, keep: bool) -> None:
+        """Keep the row's place empty while it is hidden, so that nothing around it moves."""
+        policy = self.sizePolicy()
+        policy.setRetainSizeWhenHidden(keep)
+        self.setSizePolicy(policy)
 
     @property
     def value_box(self) -> SpinBox:
