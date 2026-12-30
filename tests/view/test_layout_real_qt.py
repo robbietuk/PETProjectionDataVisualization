@@ -19,6 +19,7 @@ from helpers import as_is, need
 from pet_projection_data_visualization.sources.array_source import ArraySource
 from pet_projection_data_visualization.view.pane import PROFILE_HEIGHT, ProjectionDataPane
 from pet_projection_data_visualization.view.rail import IconRail
+from pet_projection_data_visualization.view.start_page import ReopenSwitch
 from pet_projection_data_visualization.view.window import ViewerWindow
 from pet_projection_data_visualization.viewmodel import (
     ImageType,
@@ -87,7 +88,8 @@ def test_a_flyout_floats_beside_the_rail_without_resizing_anything(win: ViewerWi
         fly_x, fly_y, _, fly_h = _global_rect(win.rail.flyouts)
         rail_x, rail_y, rail_w, _ = _global_rect(win.rail)
         assert fly_x > rail_x + rail_w and fly_y == rail_y and fly_h > 0
-        assert fly_y + fly_h <= need(win.centralWidget()).height()
+        _, root_y, _, root_h = _global_rect(need(win.centralWidget()))  # it starts below the menu bar
+        assert fly_y + fly_h <= root_y + root_h
     win.rail.open(None)
 
 
@@ -281,7 +283,7 @@ def test_space_works_the_controls_of_a_flyout(win: ViewerWindow, app: QtWidgets.
 
     win.rail.open("settings", focus=True)
     box = win.focusWidget()
-    assert box is win.scanner_view_switch and box.isChecked()
+    assert isinstance(box, ReopenSwitch) and box.isChecked()  # the first one
     box = win.tof_profile_switch
     box.setFocus()
     QtTest.QTest.keyClick(box, QtCore.Qt.Key.Key_Space)

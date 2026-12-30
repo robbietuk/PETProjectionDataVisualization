@@ -25,7 +25,6 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..viewmodel import (
     COLORMAP_OPTIONS,
-    EMPTY_PAGE_HINT,
     MAX_FPS,
     MIN_FPS,
     OPENED_FILE_TYPES,
@@ -49,6 +48,7 @@ from .number_edit import NumberEdit
 from .pane import ProjectionDataPane
 from .rail import IconRail
 from .scanner_view import KEY_HELP as SCANNER_KEY_HELP
+from .start_page import ReopenSwitch, StartPage
 from .stir_setup_dialog import StirSetupDialog
 from .styling import apply_theme
 from .theme import DARK, DEFAULT_PALETTE, GAP, GUTTER, LIGHT, PALETTES, SHEET, TOOLBAR, Palette
@@ -121,6 +121,7 @@ class _Waiting(NamedTuple):
 class ViewerWindow(QtWidgets.QMainWindow):
     PAGE_EMPTY, PAGE_VIEWER = 0, 1
     closed = QtCore.Signal()
+    settings_saved = QtCore.Signal()  # also as the window closes, when what was being typed has been taken in
 
     def __init__(self, vm: ViewerViewModel, palette: Palette = DARK, settings: QtCore.QSettings | None = None) -> None:
         super().__init__()
@@ -207,9 +208,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         row.setSpacing(GAP)
         row.addWidget(self._build_rail())
         self.pages = QtWidgets.QStackedWidget()
-        self.empty = ui.EmptyState("No projection data loaded", EMPTY_PAGE_HINT)
-        self.empty.add_action("Open file...", self._open_file, primary=True)
-        self.empty.add_action("Load demo data", lambda: self._run(self.vm.load_demo))
+        self.empty = StartPage(self.vm, self._open_file, lambda: self._run(self.vm.load_demo))
         self.pages.addWidget(self.empty)
         self.pages.addWidget(self._build_viewer_page())
         main = QtWidgets.QVBoxLayout()
@@ -359,6 +358,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         display.body.addWidget(self.log_switch)
 
     def _build_settings_flyout(self, card: ui.Card) -> None:
+        card.body.addWidget(ReopenSwitch(self.vm))
         card.body.addWidget(ui.section_label("Beside the image"))
         self.scanner_view_switch = ui.Switch("Scanner view")
         self.scanner_view_switch.setToolTip(
@@ -691,6 +691,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         ):  # else the plots were never laid out: keep the stored heights
             settings.setValue(KEY_PLOT_COLUMN, self.pane.plot_splitter.saveState())
         settings.sync()
+        self.settings_saved.emit()
 
     @override
     def showEvent(self, event: QtGui.QShowEvent) -> None:
