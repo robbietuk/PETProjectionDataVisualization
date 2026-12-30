@@ -17,8 +17,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6 import QtCore, QtWidgets
 
 from fakes import small_demo
-from helpers import as_is
+from helpers import as_is, need
 from pet_projection_data_visualization.stir_interface.stir_config import StirSetupActions
+from pet_projection_data_visualization.view.pane import ProjectionDataPane
 from pet_projection_data_visualization.view.scanner_view import MIN_HEIGHT
 from pet_projection_data_visualization.view.theme import DARK, GAP, LIGHT
 from pet_projection_data_visualization.view.window import KEY_PLOT_COLUMN, KEY_STATE, ViewerWindow, saved_theme
@@ -63,7 +64,7 @@ def test_a_new_window_starts_where_the_last_one_closed(app: QtWidgets.QApplicati
     win.pane.plot_splitter.setSizes([300, 120])
     QtWidgets.QApplication.processEvents()
     geometry = win.saveGeometry().data()
-    panels = [win.pane.plot_splitter.saveState().data()]
+    panels = [need(win.pane.plot_heights()).data()]
     _dispose(win)  # saves
     settings = QtCore.QSettings(ini, QtCore.QSettings.Format.IniFormat)
     assert saved_theme(settings) == "light"
@@ -71,7 +72,7 @@ def test_a_new_window_starts_where_the_last_one_closed(app: QtWidgets.QApplicati
     # Qt fits a restored window to the screen (the offscreen one is small), so check what Qt is given
     restored = []
     monkeypatch.setattr(ViewerWindow, "restoreGeometry", lambda self, g: restored.append(bytes(g)) or True)
-    monkeypatch.setattr(QtWidgets.QSplitter, "restoreState", lambda self, s: restored.append(bytes(s)) or True)
+    monkeypatch.setattr(ProjectionDataPane, "restore_plot_heights", lambda self, s: restored.append(bytes(s)))
     again = ViewerWindow(ViewerViewModel(as_is), LIGHT, QtCore.QSettings(ini, QtCore.QSettings.Format.IniFormat))
     try:
         assert restored == [geometry]
