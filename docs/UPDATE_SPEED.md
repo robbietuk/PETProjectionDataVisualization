@@ -567,12 +567,27 @@ other than 100 %.
 
 ### What is left after the fourth round
 
-A step now takes about 10 ms of CPU time and about 11 ms on the clock. What is left in the image area is
-pyqtgraph's plot of the image itself: a `PlotItem` with a `ViewBox`, two `AxisItem`s, the title, the `ImageItem`
-and the marks on it (the line of the profile, the frozen LOR, the free line). The same step again would be one
-widget that paints the image, its axes and the colour bar without a `QGraphicsScene`. That is the largest
-rebuild so far, since the free line with its handles and the mouse readout live in that scene, and it has not
-been measured by a trial yet.
+A step now takes about 10 ms of CPU time and about 11 ms on the clock. The next idea was the same step once
+more: one widget that paints the image, its axes and the colour bar without a `QGraphicsScene`. Before building
+it, the parts were switched off in the running window (TOF size, CPU ms per step, two runs each taken in turn):
+
+| Switched off | Step | Saved |
+| --- | ---: | ---: |
+| nothing | 10.06 and 10.25 | |
+| the whole image area: image, axes, title, colour bar, marks | 7.69 and 8.07 | 2.2 to 2.4 ms |
+| the axes and the title of the image | 10.17 and 10.53 | nothing |
+| the new colour bar | 10.03 and 9.85 | 0 to 0.4 ms |
+| the 3D scanner view | 9.40 and 9.44 | 0.7 ms |
+
+So the whole image area is 2.3 ms of a step, and a widget of our own would still have to draw the image, which
+is most of that. A rebuild of the image area, the largest so far (the free line with its handles and the mouse
+readout live in that scene), could give 1.1x at best. It is not worth it and was not started.
+
+The other 7.7 ms are spread over everything else that a step changes: the view model working out the slice,
+its statistics and the profiles, the two profile plots, the 3D view, the chips, the sliders and their numbers,
+and Qt's own work of painting a window of widgets. The first round's table of "what is left" still describes
+them; none is more than about a millisecond. From here a second 2x needs a different kind of change, not a
+faster way to draw one part: fewer things changing per step, or a window that is not made of Qt widgets.
 
 ## Things learned about Qt and pyqtgraph
 
