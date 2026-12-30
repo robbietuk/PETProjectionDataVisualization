@@ -42,6 +42,7 @@ from .system.memory import return_freed_memory
 from .updater.self_update import SelfUpdate
 from .updater.update_install import bundled_stir_version
 from .view.file_open import install_file_open_handler
+from .view.reopening import SessionKeeper
 from .view.theme import DEFAULT_PALETTE, PALETTES
 from .view.window import ViewerWindow, saved_theme
 from .viewmodel import UpdatesViewModel, ViewerViewModel
@@ -245,10 +246,12 @@ def _show_viewer(
     projdata: object,
     demo: bool,
     start_problem: str | None = None,
+    session: QtCore.QSettings | None = None,
 ) -> int:
     """Load, show the window until it is closed, then destroy it. Closing only hides a window, and its signal
     connections hold references that Python's garbage collector cannot see, so without this the window, the
-    data cache and the open file would stay until Python ends."""
+    data cache and the open file would stay until Python ends. ``session``: where to save what is open, and to
+    find what to open when nothing is given."""
     # only macOS sends QFileOpenEvent
     handler = install_file_open_handler(app, vm, window) if sys.platform == "darwin" else None
     try:
@@ -265,9 +268,14 @@ def _show_viewer(
                 vm.load(projdata)
             if start_problem is not None:
                 vm.report_start_problem(start_problem)
+            QtCore.QTimer.singleShot(0, finish_restart)  # once events are handled, and before a file is reopened
+            if session is not None:
+                keeper = SessionKeeper(vm, window, session)
+                if projdata is None and not demo:
+                    keeper.reopen()
+                del keeper
             if not until_closed.closed:
                 window.show()
-            QtCore.QTimer.singleShot(0, finish_restart)  # once events are handled
             return until_closed.run()
     finally:
         if handler is not None:
@@ -305,6 +313,7 @@ def launch(
     restart_on_save: bool = False,
     cache_bytes: int | None = DEFAULT_CACHE_BYTES,
     start_problem: str | None = None,
+    reopen_last: bool = False,
 ) -> int:
     """Open the viewer. ``projdata`` may be a path (an empty one opens no data), a ``stir.ProjData`` or a
     ``ProjDataSource``. ``theme``
@@ -317,7 +326,8 @@ def launch(
     loop was already running, it waits for those instead: of several viewers, the last one opened returns, and is
     freed, first.
     ``restart_on_save`` is for the command line, see ``build``, and so is ``start_problem``: what went wrong before
-    this start, to show in the window.
+    this start, to show in the window. ``reopen_last`` is for it too: save which data is open when the window closes,
+    and open that again when a start is given none.
 
     Ctrl-C closes the window and raises ``KeyboardInterrupt``, in each ``launch`` that has not returned, unless the
     caller has replaced Python's handler for it (as ``asyncio.run`` does). While the viewer or the caller's own code is
@@ -361,6 +371,7 @@ def launch(
             projdata,
             demo,
             start_problem,
+            settings if reopen_last else None,
         )
     finally:
         gc.collect()  # the view model and the window refer to each other; do not keep the cache until some later run

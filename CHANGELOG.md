@@ -14,6 +14,10 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 - **Collapse TOF.** A switch under the image type tabs (key `T`) shows TOF data as if it were non-TOF: the sum over all
   TOF bins, without the TOF row, the TOF profile and the curves per TOF bin. Switching it off goes back to the TOF bin
   or reduction shown before. The choice is remembered for the next file and session (#493).
+- **Reopen where you left off.** The viewer starts with the file that was open when you closed it, at the same slice, with
+  the same locked colour levels, frozen profiles, free line and view of the scanner (#522). A file on the command line
+  wins, and *Settings > Reopen the last data* turns it off. If the viewer closed while it was opening the file, or the
+  file is not there, the start page says so and offers *Reopen*. `launch()` does none of this.
 - The sliders show the lowest and highest value of their axis at their ends.
 - **Updates from inside the app.** When a newer version is out, the installed app shows a download icon in the top bar.
   It downloads the new version in the background and asks before it installs it. It asks GitHub at every start; *Settings*
@@ -38,8 +42,9 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
   slightly different: the lit detectors in the 3D scanner view, and sharp peaks of the profile curves.
 - **Breaking:** for Python code that reads or replaces `info.extra` of a source, or calls `metadata()` of the
   viewer's own STIR data: `extra` now holds only what the caller passed as `extra`.
-  What the viewer finds out itself is in fields of `info`: `scanner`, `timing_resolution`, `tof_mash_factor`,
-  `data_format`, `masked_bins` and `found.rounded_counts`. The viewer shows the same text as before.
+  What the viewer finds out itself is in fields of `info`: `scanner`, `timing_resolution`, `tof_mash_factor`
+  (with `tof_mash_factor_known`), `data_format`, `masked_bins` and `found.rounded_counts`. The viewer shows the same
+  text as before.
 
 ### Fixed
 

@@ -7,7 +7,7 @@ As for ``mvvm_rules.py``, ``guardlint.toml`` says which layer they are for.
 import ast
 import operator
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from itertools import pairwise
 
 from guardlint import File, Use, file_rule, rule
@@ -329,22 +329,25 @@ class _Sorted(LocalValues):
         return False
 
 
-def _picks_by_rank(file: File) -> Callable[[ast.expr], bool]:
+class _Ranks(LocalValues):
     """Whether an index is worked out or written here, as in ``ordered[n // 2]``, and not the row that was clicked."""
 
-    def is_worked_out(index: ast.expr) -> bool:
-        if isinstance(index, ast.Call) and isinstance(index.func, ast.Name):  # int(0.9 * n)
-            return any(map(is_worked_out, index.args))
-        return isinstance(index, (ast.BinOp, ast.UnaryOp, ast.Constant, ast.Slice))
+    def has(self, node: ast.AST) -> bool:
+        match node:
+            case ast.Name(id=name):
+                return name.isupper() or self.is_known(node)
+            case ast.IfExp(body=body, orelse=other):
+                return self.has(body) and self.has(other)
+            case ast.Call(func=ast.Name(), args=args):  # int(0.9 * n)
+                return any(map(self.has, args))
+            case _:
+                return isinstance(node, (ast.BinOp, ast.UnaryOp, ast.Constant, ast.Slice))
 
-    names = {
-        target.id
-        for node in ast.walk(file.tree)
-        if isinstance(node, ast.Assign) and is_worked_out(node.value)
-        for target in node.targets
-        if isinstance(target, ast.Name)
-    }
-    return lambda index: is_worked_out(index) or (isinstance(index, ast.Name) and index.id in names)
+    def has_part(self, value: ast.expr, index: int, count: int) -> bool:
+        return False
+
+    def has_each(self, items: ast.expr) -> bool:
+        return False
 
 
 class _Numbers(LocalValues):
@@ -396,6 +399,8 @@ _PICKS = [  # a median, a percentile, the lowest
     "return sorted(v for v in profile.y)[int(len(profile.y) * 0.9)]",
     "return list(sorted(profile.y))[3]",
     "middle = len(profile.y) // 2\n    return sorted(profile.y)[middle]",
+    "return sorted(profile.y)[MIDDLE]",
+    "middle = len(profile.y) // 2 if profile.y else 0\n    return sorted(profile.y)[middle]",
     "ordered = sorted(profile.y)\n    return ordered[len(ordered) // 2]",
     "return (ordered := sorted(profile.y))[len(ordered) // 2]",
     "ordered = list(profile.y)\n    ordered.sort()\n    return ordered[len(ordered) // 2]",
@@ -417,6 +422,9 @@ _ONLY_SHOWN = [
     "for row in sorted(vm.rows, key=str):\n        print(row[0], row)",
     "rows = sorted(vm.rows)\n    return rows[box.currentIndex()], rows[box.item(0).row()]",
     "row = box.item(0).row()\n    return sorted(vm.rows)[row]",
+    "row = box.currentRow() if box.isVisible() else -1\n    return sorted(vm.rows)[row]",
+    "row = 0\n    row = box.currentRow()\n    return sorted(vm.rows)[row]",
+    "def last():\n        row = -1\n        return row\n    row = box.currentRow()\n    return sorted(vm.rows)[row]",
     "return sorted(vm.bound_names)[0], sorted(vm.context)[:3]",
     "return sorted([box.width(), 3])[0]",
     "return list(map(lambda n, v: (n > 1, v), (1, 2), profile.y))",
@@ -490,7 +498,7 @@ def no_data_maths_in_view(file: File) -> Iterator[tuple[ast.AST, str]]:
     values, numbers = _ViewModelValues(file), _Numbers(file).has
     joined = _Joined(file, values)
     from_view_model, is_joined = values.has, joined.has
-    is_sorted, picks_by_rank = _Sorted(file, values, joined).has, _picks_by_rank(file)
+    is_sorted, picks_by_rank = _Sorted(file, values, joined).has, _Ranks(file).has
     of_math = {file.node(use) for use in file.uses if use.name in _MATHS and use.is_call}
     found = dict[ast.AST, str]()
     for node in ast.walk(file.tree):
@@ -515,16 +523,16 @@ def no_data_maths_in_view(file: File) -> Iterator[tuple[ast.AST, str]]:
             is_maths = is_maths and (from_view_model(node.value) or from_view_model(node.target))
         elif isinstance(node, ast.Call):
             on, _, name = ast.unparse(node.func).rpartition(".")
-            values = [*node.args, *(k.value for k in node.keywords)]
+            arguments = [*node.args, *(k.value for k in node.keywords)]
             if isinstance(node.func, ast.Attribute) and name in _ARRAY_MATHS and from_view_model(node.func.value):
                 is_maths = True
             elif isinstance(node.func, ast.Attribute) and name == "pop" and is_sorted(node.func.value):
-                is_maths = all(map(picks_by_rank, values))
+                is_maths = all(map(picks_by_rank, arguments))
             elif not on and name == "next" and any(map(is_sorted, node.args[:1])):
                 is_maths = True
             else:
                 is_maths = (not on and name in _NUMBER_MATHS) or node in of_math
-                is_maths = is_maths and any(map(from_view_model, values))
+                is_maths = is_maths and any(map(from_view_model, arguments))
         else:
             continue
         if is_maths:
@@ -537,7 +545,21 @@ def no_data_maths_in_view(file: File) -> Iterator[tuple[ast.AST, str]]:
 
 # what a view may use of `operator`: what gets something, or asks which one it is
 _NO_OPERATION = frozenset(
-    ["attrgetter", "concat", "contains", "eq", "is_", "is_not", "itemgetter", "methodcaller", "ne", "not_", "truth"]
+    [
+        "attrgetter",
+        "concat",
+        "contains",
+        "eq",
+        "is_",
+        "is_none",
+        "is_not",
+        "is_not_none",
+        "itemgetter",
+        "methodcaller",
+        "ne",
+        "not_",
+        "truth",
+    ]
 )
 _OPERATIONS = [f"operator.{name}" for name in sorted({*operator.__all__} - _NO_OPERATION)]
 

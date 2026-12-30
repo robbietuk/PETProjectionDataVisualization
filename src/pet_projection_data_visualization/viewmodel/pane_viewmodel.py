@@ -26,7 +26,7 @@ import numpy as np
 import numpy.typing as npt
 
 from ..model import ProjDataInfo, ProjDataset, Selection, SliceImage, SliceMode, SliceStats, TofMode, finite_range
-from . import formatting
+from . import formatting, pane_settings
 from .display_image import DisplayImage, display_values, same_place
 from .error_log import log_error
 from .levels import LARGEST_VALUE, GlobalRangeReader, LevelLock, has_range, min_span
@@ -36,8 +36,8 @@ from .options import COLORMAPS, ImageType, LevelMode, TofDisplay
 from .playback import PlayMode, next_play_value
 from .profiles import (
     TOF_PROFILE_ERROR,
-    DrawnLine,
     FreeLine,
+    FreeLineMemory,
     LineMode,
     LineProfile,
     Lor,
@@ -49,6 +49,7 @@ from .profiles import (
     other_slice,
     tof_profile,
 )
+from .saved_position import Position, position_to_save, saved_position
 from .scanner_boxes import DetectorBoxes
 from .scanner_card import NO_CARD, SCANNER_TITLE, scanner_card, view_angle
 from .scanner_scene import ScannerScene, build_slice, with_lor
@@ -149,7 +150,7 @@ class ProjectionPaneViewModel(ObservableObject):
         self._tof_profile_failed = False  # the TOF profile of that LOR could not be read: the next hover tries again
         self._logged_profile_errors: set[str] = set()  # of the data on screen
         self._bin_images: tuple[SliceImage, ...] | None = None  # the image in every TOF bin, once the overlay needed it
-        self._drawn_line = DrawnLine()  # the free line as drawn, before a smaller image cut it
+        self._free_line_memory = FreeLineMemory()  # the free line as drawn, before a smaller image cut it
         self._scanner_slice: tuple[Selection, ScannerScene] | None = None  # the slice's shapes, without an LOR
         self._last_play_axis: str | None = None  # the axis whose play button was pressed last
         self._wanted_axial: int | None = None  # the axial position to go back to after a shorter segment
@@ -223,18 +224,19 @@ class ProjectionPaneViewModel(ObservableObject):
     def settings(self) -> dict[str, object]:
         """The user's display, profile and animation choices, as plain JSON-able values, to restore in a
         later session with ``restore_settings`` (nothing about the data set itself)."""
-        return {
-            "colormap": self.colormap,
-            "log_display": self.log_display,
-            "fps": self.fps,
-            "play_mode": self.play_mode.name,
-            "collapse_tof": self.collapse_tof,
-            "show_tof_profile": self.show_tof_profile,
-            "show_line_profile": self.show_line_profile,
-            "line_mode": self.line_mode.name,
-            "show_tof_overlay": self.show_tof_overlay,
-            "show_scanner_view": self.show_scanner_view,
-        }
+        return pane_settings.to_save(self)
+
+    def position(self) -> dict[str, object]:
+        """Where the user is in the data set, as plain JSON-able values for ``restore_position``: the slice, locked
+        colour levels, frozen profiles and the free line. Empty before data is loaded."""
+        current = self._current()
+        if current is None:
+            return {}
+        dataset, sel = current
+        if not self.tof_shown:
+            sel = sel.with_tof_mode(self._tof_mode_before)  # the switch is a setting, which is saved on its own
+        position = Position(sel, self._lock, self._frozen, self._free_line_memory.drawn)
+        return position_to_save(position, dataset.info)
 
     def looks_misread(self) -> bool:
         """Do the values on screen look as if the header gives a wrong number format or byte order?"""
@@ -246,30 +248,7 @@ class ProjectionPaneViewModel(ObservableObject):
     def restore_settings(self, saved: Mapping[str, object]) -> None:
         """Restore what ``settings`` returned. Unknown keys and values of the wrong kind (an old or
         hand-edited settings file) are skipped, each on its own."""
-        colormap = saved.get("colormap")
-        if isinstance(colormap, str) and colormap in COLORMAPS:
-            self.set_colormap(colormap)
-        fps = saved.get("fps")
-        if isinstance(fps, int) and not isinstance(fps, bool):
-            self.set_fps(fps)
-        play_mode = saved.get("play_mode")
-        if isinstance(play_mode, str) and play_mode in PlayMode.__members__:
-            self.set_play_mode(PlayMode[play_mode])
-        line_mode = saved.get("line_mode")
-        if isinstance(line_mode, str) and line_mode in LineMode.__members__:
-            self.set_line_mode(LineMode[line_mode])
-        switches: dict[str, Callable[[bool], None]] = {
-            "log_display": self.set_log_display,
-            "collapse_tof": self.set_collapse_tof,
-            "show_tof_profile": self.set_show_tof_profile,
-            "show_line_profile": self.set_show_line_profile,
-            "show_tof_overlay": self.set_show_tof_overlay,
-            "show_scanner_view": self.set_show_scanner_view,
-        }
-        for key, switch in switches.items():
-            value = saved.get(key)
-            if isinstance(value, bool):
-                switch(value)
+        pane_settings.restore(self, saved)
 
     @_command
     def show_dataset(self, dataset: ProjDataset) -> bool:
@@ -313,7 +292,7 @@ class ProjectionPaneViewModel(ObservableObject):
         self.readout = ()
         self._cursor = None
         self._frozen = None
-        self._drawn_line = DrawnLine()
+        self._free_line_memory = FreeLineMemory()
         self.free_line = None
         self._load_scanner(dataset.info)
         self._logged_profile_errors.clear()
@@ -323,6 +302,32 @@ class ProjectionPaneViewModel(ObservableObject):
         if no_sum is not None:
             self._report_error(f"{COLLAPSE_ERROR}: {no_sum}", no_sum)
         return was_locked
+
+    @_command
+    def restore_position(self, saved: Mapping[str, object]) -> bool:
+        """Go to what ``position`` returned, in the data set just shown. Returns False, and stays, if that was for
+        data of other dimensions, or if the slice cannot be read."""
+        current = self._current()
+        position = None if current is None else saved_position(saved, current[0].info)
+        if position is None:
+            return False
+        selection, mode = position.selection, self._tof_mode_before
+        if self.tof_available and self.collapse_tof:
+            selection, mode = selection.with_tof_mode(TofMode.SUM), selection.tof_mode
+        before = self._lock, self._frozen, self._free_line_memory
+        self._lock, self._frozen = position.lock, position.frozen
+        if position.drawn_line is not None:
+            self.free_line = None  # drawn again from this one
+            self._free_line_memory = FreeLineMemory(position.drawn_line)
+        shown = self._show(selection)
+        if shown:
+            self._tof_mode_before = mode
+        else:
+            self._lock, self._frozen, self._free_line_memory = before
+            self._update_free_line()
+        self.level_mode = LevelMode.ADAPTIVE if self._lock is None else LevelMode.LOCKED
+        self._update_profiles()  # ``_commit`` leaves them for a slice that is on screen already
+        return shown
 
     @_command
     def set_value(self, dim: str, value: int) -> None:
@@ -466,7 +471,7 @@ class ProjectionPaneViewModel(ObservableObject):
         if self.line_mode is not LineMode.FREE or not all(np.isfinite(line)) or not self._ready():
             return
         assert self._slice is not None and self.free_line is not None, "Free mode always has a line"
-        self.free_line = inside = self._drawn_line.drag(line, self.free_line, self._slice)
+        self.free_line = inside = self._free_line_memory.drag(line, self.free_line, self._slice)
         if inside != line:
             self._mark_changed("free_line")  # draw it back inside, also if it has not changed here
         self._update_line_profile()
@@ -806,16 +811,9 @@ class ProjectionPaneViewModel(ObservableObject):
             self._cursor = same_place(self._cursor, old, new)  # the mouse rests while the axes change
         self.levels = rendered.levels
         self.metrics = formatting.format_metrics(rendered.stats)
-        levels_chips = (
-            (formatting.format_level_lock(*rendered.levels, self.log_display),)
-            if self._lock is not None
-            else (formatting.LOG_CHIP,)
-            if self.log_display
-            else ()
-        )
         self.context = (
             *formatting.context_chips(info, sel),
-            *levels_chips,
+            *formatting.level_chips(rendered.levels if self._lock is not None else None, self.log_display),
             *formatting.nonfinite_chips(rendered.stats),
         )
         self.info_text = (
@@ -983,7 +981,7 @@ class ProjectionPaneViewModel(ObservableObject):
         """A free line is shown in FREE mode only; the line drawn is kept for the next time Free is chosen."""
         image = self._slice
         shown = self.line_mode is LineMode.FREE and image is not None
-        self.free_line = self._drawn_line.on(image, self.free_line) if shown else None
+        self.free_line = self._free_line_memory.on(image, self.free_line) if shown else None
 
     def _freeze(self, lor: Lor) -> None:
         image = self._slice
