@@ -117,8 +117,19 @@ def _kill_while_it_unpacks(command: str, folder: Path) -> None:
     running.wait()
 
 
-def check_interrupted(viewer: Viewer, installer: Path) -> None:
-    """An installation that stops on the way leaves the old version or can be repeated, and leaves nothing behind."""
+def _cut_off_the_swap(viewer: Viewer) -> None:
+    """As if the computer went off when the new ``_internal`` was in place, and the new program file was not yet."""
+    app = viewer.folder
+    (app / ".old").mkdir()
+    for name in (viewer.program.name, "_internal"):
+        (app / name).rename(app / ".old" / name)
+    (app / "_internal").mkdir()
+    (app / "_internal" / "part of the new version.txt").touch()
+
+
+def check_interrupted(viewer: Viewer, installer: Path, small: Path) -> None:
+    """An installation that stops on the way leaves the old version or can be repeated, and leaves nothing behind.
+    ``small`` is the installer without the app in it."""
     app, silent = viewer.folder, f'"{installer}" /S'
     before = _files(app)
     print("== installer killed while it unpacks", flush=True)
@@ -147,13 +158,20 @@ def check_interrupted(viewer: Viewer, installer: Path) -> None:
         raise SystemExit(f"it left {sorted(p.name for p in app.iterdir())}")
 
     print("== the computer went off while the versions changed places", flush=True)
-    old = app / ".old"
-    old.mkdir()
-    for name in (viewer.program.name, "_internal"):
-        (app / name).rename(old / name)
-    (app / "_internal").mkdir()
-    (app / "_internal" / "part of the new version.txt").touch()
+    _cut_off_the_swap(viewer)
     _install_again(viewer, installer, before)
+
+    print("== the same in a small update, whose installer is then started again", flush=True)
+    before = _files(app)
+    _cut_off_the_swap(viewer)
+    (app / ".update").mkdir()
+    (app / ".update" / viewer.program.name).touch()  # its _internal has been moved already
+    status = subprocess.run(f'"{small}" /S', check=False, timeout=300).returncode
+    _check_unchanged(viewer, before, "the small update that was cut off and started again")
+    if status != 2:
+        raise SystemExit(f"the small installer without a whole update ended with exit status {status}, not 2")
+    if any((app / name).exists() for name in (*SWAP_FOLDERS, ".update")):
+        raise SystemExit(f"it left {sorted(p.name for p in app.iterdir())}")
     print("== interrupted installations did no harm", flush=True)
 
 

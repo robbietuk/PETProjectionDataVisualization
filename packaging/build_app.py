@@ -31,7 +31,6 @@ import platform
 import shutil
 import subprocess
 import sys
-import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
@@ -324,15 +323,14 @@ def main() -> None:
         out = make_installer.build(bundle, app_version(), args.dist)
         parts = None
         if sys.platform != "darwin":
-            with tempfile.TemporaryDirectory() as tmp:
-                small = make_installer.build_small(app_version(), Path(tmp))
-                parts = make_parts.build(bundle, small, app_version(), args.dist)
+            small = make_installer.build_small(app_version(), out_dir)
+            parts = make_parts.build(bundle, small, app_version(), args.dist)
         with make_installer.installed(out) as app:
             check_installed(app, args.sample, out_dir, x11=args.x11, hide_environment=args.hide_environment)
             viewer = update_test.Viewer(app, executable(app), without_build_environment(dict(os.environ)))
             if sys.platform == "win32":
                 update_test.check_refused_while_open(viewer, out)
-                update_test.check_interrupted(viewer, out)
+                update_test.check_interrupted(viewer, out, small)
                 update_test.check_folder_choice(viewer, out, out_dir)
             update_test.check_update(viewer, out)
             if parts:

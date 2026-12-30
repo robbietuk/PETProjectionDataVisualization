@@ -1,0 +1,50 @@
+# Keeps the checks on main green. When a CI workflow fails on main, scripts/ci_main_failure.py runs its failed jobs once
+# more. If they fail again, it opens an issue and starts the implement agent on it, which proposes a fix as a pull
+# request. The next pass closes the issue. See docs/AGENT_WORKFLOW.md, "When a check fails on main".
+#
+# The weekly STIR master workflow keeps an issue of its own (stir-master.yml).
+name: main CI
+
+on:
+  # Every workflow that runs on pushes to main, by name (tests/tooling/test_workflows.py checks the list).
+  workflow_run: # zizmor: ignore[dangerous-triggers] only pushes to this repository's main, nothing is downloaded from them
+    workflows: [app, build, pre-commit, real STIR, release, tests]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  # one at a time for each workflow, so that no failure opens two issues. Of the runs that wait only the last is kept:
+  # the script looks for the newest result itself.
+  group: main-ci-${{ github.event.workflow_run.name }}
+  cancel-in-progress: false
+
+jobs:
+  look:
+    name: "main CI: look at the result"
+    # `branches` above also matches a pull request from the main branch of a fork
+    if: >-
+      github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.conclusion != 'cancelled'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120         # it waits for the second attempt; without a failure it takes seconds
+    permissions:
+      contents: read
+      actions: write             # run the failed jobs again, start agent-implement.yml
+      checks: read               # the tests that failed
+      issues: write
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+        ref: main
+        sparse-checkout: scripts
+    - name: Report or close a failure
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+        RUN_ID: ${{ github.event.workflow_run.id }}
+      run: python3 scripts/ci_main_failure.py "$RUN_ID"

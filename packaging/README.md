@@ -100,7 +100,7 @@ file only if its size and SHA-256 are those that GitHub's API gives. `updater/up
 - **Windows:** `...-setup.exe /UPDATE` waits for the viewer to close, shows only its progress and opens the new version, or the
   old one if it fails.
   The installer always unpacks beside the old version (`.new`) and swaps the two at the end (`.old`). A swap that was
-  interrupted is repaired by the next installation.
+  interrupted is repaired by the next installation. The small installer (below) may then only put the old version back.
 - **Linux:** a shell waits for the viewer to close, runs the `.run` file, and opens the viewer again, whether it worked
   or not. The installer's output is in `update.log` in the cache folder.
 - **macOS:** the `.pkg` opens in Apple's Installer.

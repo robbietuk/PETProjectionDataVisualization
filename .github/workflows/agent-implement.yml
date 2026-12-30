@@ -6,6 +6,8 @@
 #   instructions);
 # - the label `agent:approved`, set by the owner;
 # - or a manual run by the owner (Actions > agent implement > Run workflow).
+# One more thing starts it: main-ci.yml, on the issue that it opens when a check on main fails twice. No other
+# workflow and no agent can, and the check in "Prepare the task" refuses any other issue then.
 #
 # What the agent sees is prepared by this workflow, not fetched by the agent: the plan from the triage comment that
 # this repository's workflow posted, the owner's comments, and the issue text only if the owner wrote it. This agent
@@ -38,13 +40,15 @@ permissions:
 jobs:
   implement:
     name: "agent: implement"
-    if: >-
-      github.actor == github.repository_owner && github.triggering_actor == github.repository_owner &&
+    if: >- # zizmor: ignore[bot-conditions] the bot counts only for workflow_dispatch, which takes write access to start
+      (github.actor == github.repository_owner && github.triggering_actor == github.repository_owner &&
       (github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'issues' && github.event.label.name == 'agent:approved' &&
         github.event.issue.state == 'open') ||
       (github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
-        github.event.issue.state == 'open' && startsWith(github.event.comment.body, '/approve')))
+        github.event.issue.state == 'open' && startsWith(github.event.comment.body, '/approve')))) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+        github.actor == 'github-actions[bot]' && github.triggering_actor == 'github-actions[bot]')
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     concurrency:
@@ -94,6 +98,12 @@ jobs:
             const { owner, repo } = context.repo;
             const issue_number = Number(process.env.ISSUE);
             const { data: issue } = await github.rest.issues.get({ owner, repo, issue_number });
+            const bot = 'github-actions[bot]';
+            if (context.actor === bot && !(issue.user?.login === bot && issue.state === 'open' &&
+                issue.labels.some(l => l.name === 'main-ci'))) {
+              core.setFailed('A workflow can start this agent only on the open issue about a check that fails on main');
+              return;
+            }
             const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number, per_page: 100 });
             // the plan: only the triage comment this repository's workflow posted
             const plan = comments.filter(c => c.user?.login === 'github-actions[bot]' && c.body?.startsWith('<!-- agent-triage -->')).pop();
@@ -153,6 +163,8 @@ jobs:
           additional_permissions: |
             actions: read
             checks: read
+          # the action refuses bots otherwise; empty when the owner starts it
+          allowed_bots: ${{ github.actor == 'github-actions[bot]' && 'github-actions' || '' }}
           prompt: |
             You are the implement agent for the GitHub repository ${{ github.repository }}.
             Read CLAUDE.md first and follow it: the layering, the checks to run, and the pull request rules.
