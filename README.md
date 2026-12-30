@@ -103,8 +103,8 @@ and common problems (such as macOS's built-in `/usr/bin/python3`, which is 3.9 a
   `pip install https://github.com/robbietuk/PETProjectionDataVisualization/archive/refs/heads/main.zip`. Numpy
   files and the demo work; `.hs` files need STIR from elsewhere.
 
-Then run `pet-projection-data-visualization --demo`. Until the first release and the conda-forge package are
-published, the guide shows where to get an installer and how to install from GitHub. Developer set-up (editable install, pre-commit, tests) is in
+Then run `pet-projection-data-visualization --demo`. Until the conda-forge package is published, the guide shows how
+to install from GitHub. Developer set-up (editable install, pre-commit, tests) is in
 [CONTRIBUTING.md](https://github.com/robbietuk/PETProjectionDataVisualization/blob/main/CONTRIBUTING.md).
 
 ## Versions and changes
@@ -524,3 +524,9 @@ accepted). The old tool is still part of STIR as `stir.projdata_visualisation` a
   < 3.12 the viewer raises the reference count of those three objects by 2**40 at start-up
   (`_refcount_guard.py`, the same guard the test suite uses), which covers conda environments and any later PySide6
   with the same bug. Python 3.12 or newer avoids the question entirely; the packaged app uses 3.12.
+* Some STIR files are refused, because STIR would show them wrongly or crash:
+  * data that a Siemens scanner compressed (`%compression := on` in the header): STIR cannot uncompress it;
+  * TOF data with more than 2,147,483,647 values in each TOF bin, such as from a Quadra at full resolution, with
+    STIR 6.6 or older ([UCL/STIR issue 1838](https://github.com/UCL/STIR/issues/1838));
+  * GE raw data (RDF9) with TOF bins. STIR 6.5 opens it without its TOF bins; development versions after 6.5 keep them,
+    and the viewer refuses it.
