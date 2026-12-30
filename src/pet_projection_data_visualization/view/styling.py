@@ -109,23 +109,6 @@ def style_plot(plot_item: pg.PlotItem, palette: Palette) -> None:
         plot_item.titleLabel.setAttr("size", size)
 
 
-def style_histogram(hist: pg.HistogramLUTItem, palette: Palette) -> None:
-    hist.axis.setPen(pg.mkPen(palette.plot_axis))
-    hist.axis.setTextPen(pg.mkPen(palette.plot_axis))
-    range_fill = QtGui.QColor(palette.ring)
-    range_fill.setAlpha(LEVEL_RANGE_ALPHA)
-    hist.region.setBrush(range_fill)  # pyqtgraph's own fill is a saturated blue
-    hist.region.setHoverBrush(range_fill)
-    for line in hist.region.lines:
-        line.setPen(pg.mkPen(palette.ring, width=1.5))
-
-
-def disable_gradient_menu(hist: pg.HistogramLUTItem) -> None:
-    """No menu on a right click on the colour bar: its colour maps would go past the view model, which owns the
-    choice. With its handles hidden (``showTicks(False)``), the bar has no other mouse action that changes it."""
-    hist.gradient.showMenu = lambda _event: None
-
-
 class HaloLineROI(pg.LineSegmentROI):
     """A draggable line with a wider line of the opposite brightness (``halo``) under it."""
 

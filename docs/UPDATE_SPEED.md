@@ -3,8 +3,8 @@
 A research log for [#494](https://github.com/robbietuk/PETProjectionDataVisualization/issues/494) and
 [#547](https://github.com/robbietuk/PETProjectionDataVisualization/issues/547): what was tried to make a step
 through the slices faster, what each change did, and why. Every attempt is here, also those that did nothing.
-The first round is first; "Second round: how a game would do it" and "Third round: the profile plots, drawn by
-the viewer" follow it.
+The first round is first; "Second round: how a game would do it", "Third round: the profile plots, drawn by
+the viewer" and "Fourth round: the colour bar, drawn by the viewer" follow it.
 
 ## The result
 
@@ -437,6 +437,125 @@ meant to do, and a real screen may gain from it.
 The colour bar (pyqtgraph's `HistogramLUTItem`) is now the largest single part of a step: about 3 ms of 9 to 12,
 in every step. It can be drawn the same way, for an estimated 9.3 instead of 12.1 ms. It has more to rebuild
 than the plots had: the two handles that set the levels, the histogram, the gradient, and the drag of its axis.
+
+## Fourth round: the colour bar, drawn by the viewer
+
+After the third round the colour bar was the largest single part of every step. This round first tried to make
+pyqtgraph's colour bar cheaper where it stands, which gained nothing, and then replaced it, which did.
+
+### The result of this round
+
+CPU time of one step, milliseconds, best of three runs taken in turn with the code of the third round:
+
+| Way of stepping | clinical before | after | faster | tof before | after | faster |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| sinogram, axial position | 8.9 | 7.5 | 1.19x | 8.6 | 7.5 | 1.15x |
+| the same, mouse on the image | 12.2 | 10.9 | 1.12x | 12.4 | 11.2 | 1.11x |
+| viewgram, view | 11.2 | 9.3 | 1.21x | 10.6 | 8.8 | 1.20x |
+| the same, mouse on the image | 14.5 | 12.6 | 1.14x | 13.8 | 11.9 | 1.16x |
+| sinogram, TOF bin, mouse on the image | | | | 10.7 | 9.1 | 1.17x |
+| sinogram, axial, mouse, a curve per TOF bin | | | | 13.2 | 11.6 | 1.14x |
+| all of them (geometric mean) | 11.5 | 9.9 | 1.17x | 11.4 | 9.9 | 1.15x |
+
+Wall clock (`scripts/measure_update_time.py`, median, one run each taken in turn): `clinical` 13.2 to 11.2 ms
+(1.18x), `tof` 13.5 to 10.9 ms (1.23x). Every way of stepping gains, since every step repaints the colour bar.
+
+Since the start of the second round, when a step took 15.3 and 15.7 ms, that is about 1.4x on the clock; in CPU
+time, at the TOF size and taken in turn with the code of the second round, 14.5 to 10.2 ms (1.41x). The second
+2x is not reached.
+
+### Where the colour bar's time went
+
+Measured at the TOF size, where a step took about 11.5 ms of CPU time, by switching parts off in the running
+window. The differences are small against the drift of the machine, so each is the mean of two runs taken in
+turn:
+
+| Switched off | Saved per step |
+| --- | ---: |
+| the whole colour bar, hidden | 2.4 ms |
+| the same, and nothing calls it | 2.9 ms |
+| the strip of colours (`GradientEditorItem`) | 0.8 ms |
+| the axis with its numbers | 0.6 ms |
+| the level range and its two lines | 0.6 ms |
+| the curve of the histogram | 0.1 ms |
+| the new histogram for each slice (`imageChanged`) | 1.25 ms |
+
+Working out the histogram costs only 0.16 ms, and the rest of `imageChanged` 0.18 ms. The other 0.9 ms of that
+last row is what a changed curve sets off: the view box fits its range again, the axis gets new ticks, and all
+five items paint. No single part is the expensive one. The cost is that there are five of them, each a general
+item in a layout, in a scene.
+
+### 24. Make pyqtgraph's colour bar cheaper where it stands: no gain, reverted
+
+Three small changes in a subclass of `HistogramLUTItem`, tried together and one by one:
+
+- **Work out the histogram ourselves and keep its counts between 0 and 1**, with the count axis fixed, so that
+  the view box has no range to fit along that axis.
+- **Keep the strip of colours as a picture** (`DeviceCoordinateCache` on the gradient and its children), since it
+  only changes with the colour map.
+- **Do not set the level range a second time** from `imageChanged`; the pane sets it right after.
+
+A first trial, which patched the running window, seemed to save 0.4 to 0.6 ms. The real subclass did not:
+11.45 and 11.08 ms against 11.27 and 11.07 ms for the third round's code, and three more pairs with and without
+the second setting of the range gave 11.09 / 10.93, 10.62 / 10.79 and 10.45 / 10.39 ms. The trial had left out a
+call that the real thing needs, which is why it looked better. Lesson: measure the change as it will be
+committed, not a patch that stands for it.
+
+Why nothing came of it: the level axis still has a new range at every slice in *Adaptive*, so the axis and the
+view box still do all their work, and a cached strip is still an item that the scene visits and blits.
+
+### 25. One item that paints the colour bar from its numbers: kept, 1.15x to 1.2x for every step
+
+**What.** `view/colour_bar.py` `ColourBar` stands where pyqtgraph's `HistogramLUTItem` stood, in the same cell of
+the image area's layout. It is one `GraphicsWidget` with one `paint`: the line of the axis, its ticks and
+numbers, the histogram as one filled path, the fill between the levels, the two level lines, the two lines from
+them to the ends of the strip, and the strip, which is a picture 1 pixel wide and 256 high, made once per colour
+map and stretched.
+
+**How.** As for the profile plots, the arithmetic is outside the view, in `viewmodel/level_bar.py`, and tested
+without a window: the histogram (499 bins over at most 200 x 200 values of the slice, as pyqtgraph took them),
+the range that shows the histogram and both levels, the outline of the histogram in pixels, which level a press
+takes hold of, and where a drag puts it. Ticks and numbers come from `viewmodel/plot_frame.py`, which the
+plots use. The item listens to the image's `sigImageChanged`, and gives the image its levels and its colour
+table (512 colours from pyqtgraph's `ColorMap`).
+
+Before building it, a stand-in was put into the running window: an item that painted about the same things, with
+no mouse. It saved 1.3 and 2.0 ms of about 11 ms in two pairs of runs. Only then was the real one written. It
+gives the same: 1.5 to 1.9 ms of a step.
+
+**Why it is faster.** One item for the scene to visit, one paint, no layout inside it, no range that is settled
+during the paint, no ticks kept and compared. A step sets the image, the levels and the range, and all three
+only mark the one item for one repaint; a test counts that it is one.
+
+**What changed for the user.** It looks almost the same (pictures in the pull request). The differences:
+
+- The level line under the mouse gets wider. pyqtgraph turned it red.
+- The histogram reaches exactly from the smallest to the largest value of the slice. pyqtgraph drew each bin
+  at its lower edge, so the histogram ended one bin (0.2 % of the range) below the largest value.
+- The colours of the image and of the 3D view can differ by one step of 255 in a channel, since the table now
+  comes from pyqtgraph's `ColorMap` and no longer from its gradient editor, and the two round differently.
+
+With the mouse, as before: a drag of a level line moves that level and stops at the other one, a drag between
+the two moves both, a drag anywhere else does nothing, Ctrl and the wheel zoom the axis around the mouse, Ctrl and a drag slide it, a
+double click on the histogram or the numbers fits it again, and the strip of colours takes no mouse at all. As
+in pyqtgraph, the bar gets wider at once for longer numbers and narrower only when 10 pixels are spare. What is
+gone is the zoom of the axis by Ctrl and a drag with the right button.
+
+**Found on the way.** numpy's `histogram` fails with an `IndexError` for 32-bit values at both ends of their
+type (about -3.4e38 and 3.4e38): the range between them is too wide for 32-bit arithmetic. The values are now
+counted as 64-bit numbers, and a range too wide even for those gives no histogram.
+
+**Not tested.** A real screen and a real mouse: all of this is measured and tested offscreen. A display scale
+other than 100 %.
+
+### What is left after the fourth round
+
+A step now takes about 10 ms of CPU time and about 11 ms on the clock. What is left in the image area is
+pyqtgraph's plot of the image itself: a `PlotItem` with a `ViewBox`, two `AxisItem`s, the title, the `ImageItem`
+and the marks on it (the line of the profile, the frozen LOR, the free line). The same step again would be one
+widget that paints the image, its axes and the colour bar without a `QGraphicsScene`. That is the largest
+rebuild so far, since the free line with its handles and the mouse readout live in that scene, and it has not
+been measured by a trial yet.
 
 ## Things learned about Qt and pyqtgraph
 

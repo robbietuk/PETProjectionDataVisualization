@@ -39,6 +39,11 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
   its ticks at the bins and none between them, and small counts are written as they are (0.5, not 500 with "x0.001" beside the axis). Ctrl
   and the wheel, a drag, a double click and the "A" button work as before, and a double click now fits the line
   profile too. Zooming by a drag with the right mouse button is gone.
+- **The colour bar is drawn by the viewer itself**, not by pyqtgraph, which makes every step another 1.15 to 1.2
+  times faster (about 11 ms instead of 13 ms). It looks almost the same and takes the mouse as before: drag a level
+  or the range between the two, Ctrl with the wheel or a drag for its axis, a double click to fit it. The level
+  under the mouse gets wider instead of red, and the colours of the image can differ by one step of 255. Zooming
+  its axis by Ctrl and a drag with the right mouse button is gone.
 - **Breaking:** for Python code that reads or replaces `info.extra` of a source, or calls `metadata()` of the
   viewer's own STIR data: `extra` now holds only what the caller passed as `extra`.
   What the viewer finds out itself is in fields of `info`: `scanner`, `timing_resolution`, `tof_mash_factor`,

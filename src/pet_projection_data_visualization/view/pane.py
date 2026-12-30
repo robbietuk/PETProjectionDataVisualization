@@ -40,6 +40,7 @@ from ..viewmodel.scanner_picture import colour_image
 from . import components as ui
 from ._compat import override
 from .chips import ChipRow
+from .colour_bar import ColourBar
 from .elevation import ShadowedSplitter
 from .folding import FoldingPanel
 from .keys import BACK_KEY, LOCK_KEY, key_name
@@ -47,18 +48,16 @@ from .label_text import hint
 from .metric_grid import MetricGrid
 from .number_edit import NumberEdit
 from .own_plot import OwnPlot
-from .plot_mouse import ImageArea, drag_axis_with_ctrl_only
+from .plot_mouse import ImageArea
 from .readout import DEFAULT_CORNER, near_for, readout_corner
 from .scanner_view import ScannerView
 from .styling import (
     HaloLineROI,
-    disable_gradient_menu,
     fit_graphics_width,
     let_title_shrink,
     paints_all_of_itself,
     set_elided_title,
     style_graphics_widget,
-    style_histogram,
     style_line_roi,
     style_plot,
 )
@@ -230,13 +229,8 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.plot.hideButtons()
         self.img = pg.ImageItem(axisOrder="row-major")  # numpy rows -> screen rows, whatever pyqtgraph's default is
         self.plot.addItem(self.img)
-        self.hist = pg.HistogramLUTItem()  # the colour bar
-        for curve in self.hist.plots:
-            curve.setData(antialias=True)
+        self.hist = ColourBar()
         self.hist.setImageItem(self.img)
-        disable_gradient_menu(self.hist)
-        drag_axis_with_ctrl_only(self.hist)
-        self.hist.vb.setMenuEnabled(False)  # its Invert would turn the numbers upside down, but not the colours
         self.glw.addItem(self.hist, row=0, col=1)
         self.hist.sigLevelChangeFinished.connect(self._on_user_levels)
         self.hist.sigLevelsChanged.connect(self._on_levels_dragged)
@@ -462,7 +456,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         p = self.palette_tokens
         style_graphics_widget(self.glw, p)
         style_plot(self.plot, p)
-        style_histogram(self.hist, p)
+        self.hist.set_colours(axis=p.plot_axis, ring=p.ring)
         overlay = QtGui.QColor(p.curve)
         overlay.setAlpha(OVERLAY_ALPHA)
         for plot in (self.tof_plot, self.line_plot):
@@ -563,7 +557,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
             return
         scene_pos = event.scenePos()
         if event.double():
-            if any(item.sceneBoundingRect().contains(scene_pos) for item in (self.hist.vb, self.hist.axis)):
+            if self.hist.axis_contains(scene_pos):
                 self._fit_level_axis()
             return
         if self._ignore_click:
@@ -771,7 +765,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
             self.scanner_view.set_image(None)
         else:
             # the colour bar's own table, which the image uses too
-            self.scanner_view.set_image(colour_image(im.data, levels, self.hist.getLookupTable(n=COLOUR_STEPS)))
+            self.scanner_view.set_image(colour_image(im.data, levels, self.hist.getLookupTable(COLOUR_STEPS)))
 
     def _on_image_resized(self) -> None:
         self._read_under_mouse()  # another bin may have come under a mouse at rest
@@ -779,8 +773,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self._paint_title()
 
     def _paint_colormap(self) -> None:
-        self.hist.gradient.setColorMap(colormap(self.vm.colormap))
-        self.hist.gradient.showTicks(False)  # a handle per colour (256 for viridis) is only a hatched stripe
+        self.hist.set_colour_map(colormap(self.vm.colormap))
 
     def _paint_title(self) -> None:
         if (im := self.vm.image) is not None:
@@ -872,7 +865,6 @@ class ProjectionDataPane(QtWidgets.QWidget):
             self.hist.setLevels(*levels)
             if self.vm.level_mode is LevelMode.LOCKED:
                 if self._levels_from_histogram or levels == self._painted_levels:
-                    self.hist.vb.updateAutoRange()  # settle a pending adaptive range before reading it
                     lo, hi = self.hist.getHistogramRange()
                     # guardlint: ignore[python/no-data-maths-in-view] the room on this widget's own axis
                     self.hist.setHistogramRange(min(lo, levels[0]), max(hi, levels[1]), padding=0)
@@ -880,9 +872,6 @@ class ProjectionDataPane(QtWidgets.QWidget):
                     self.hist.setHistogramRange(*levels)
             else:
                 self.hist.autoHistogramRange()
-                # now, not when pyqtgraph gets to it in the middle of the next paint: the new range would ask for
-                # a second paint of the colour bar right after the first
-                self.hist.vb.prepareForPaint()
         finally:
             self._applying_levels = False
         self._painted_levels = levels

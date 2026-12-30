@@ -150,11 +150,12 @@ def _step(span: float, most: int) -> float:
     return 10.0 * power
 
 
-def axis(view: Range, pixels: float, per_label: float, whole: bool = False) -> Axis:
+def axis(view: Range, pixels: float, per_label: float, whole: bool = False, plain: bool = False) -> Axis:
     """The ticks of an axis that shows ``view`` over ``pixels``, with a number about every ``per_label`` pixels
     and four small ticks between two numbers. Large and small numbers are shown as a few digits, with their
     common power of ten in ``scale``. ``whole``: the axis counts things, such as bins, so it has no ticks between
-    whole numbers."""
+    whole numbers. ``plain``: an axis with no room for a scale writes each number in full, the long ones as
+    ``1.5e+06``."""
     lo, hi = view
     span = hi - lo
     if not (span > _SMALLEST_SPAN and math.isfinite(span)) or pixels <= 0:
@@ -164,7 +165,7 @@ def axis(view: Range, pixels: float, per_label: float, whole: bool = False) -> A
         numbers = range(math.ceil(lo), min(math.floor(hi), math.ceil(lo) + 400) + 1)
         return Axis(tuple(Tick(float(n), str(n)) for n in numbers), "")
     largest = max(abs(lo), abs(hi))
-    power = 3 * math.floor(math.log10(largest) / 3) if largest >= 1e4 or largest < 1e-2 else 0
+    power = 3 * math.floor(math.log10(largest) / 3) if (largest >= 1e4 or largest < 1e-2) and not plain else 0
     unit = 10.0**power
     decimals = max(0, -math.floor(math.log10(step / unit) + 1e-9))
     small = 1.0 if whole and step <= 5 else step / 5
@@ -174,9 +175,13 @@ def axis(view: Range, pixels: float, per_label: float, whole: bool = False) -> A
     ticks: list[Tick] = []
     for n in range(first, first + min(count, 400)):
         value = n * small
-        text = f"{value / unit:.{decimals}f}" if n % between == 0 else ""
+        text = (_in_full(value, decimals) if plain else f"{value / unit:.{decimals}f}") if n % between == 0 else ""
         ticks.append(Tick(value, "0" if text and float(text) == 0 else text))
     return Axis(tuple(ticks), f"x1e{power:+03d}" if power else "")
+
+
+def _in_full(value: float, decimals: int) -> str:
+    return f"{value:g}" if abs(value) >= 1e4 or 0 < abs(value) < 1e-3 else f"{value:.{min(decimals, 10)}f}"
 
 
 def segments(
@@ -273,9 +278,11 @@ def bottom_marks(
     return Marks(tuple(lines), tuple(labels), shown.scale)
 
 
-def left_marks(view: Range, box: Box, per_label: float, long: float, short: float, gap: float) -> Marks:
+def left_marks(
+    view: Range, box: Box, per_label: float, long: float, short: float, gap: float, plain: bool = False
+) -> Marks:
     """As ``bottom_marks``, to the left of ``box``."""
-    shown = axis(view, box.height, per_label)
+    shown = axis(view, box.height, per_label, plain=plain)
     edge = round(box.left)
     lines: list[Line] = []
     labels: list[Label] = []
@@ -287,10 +294,10 @@ def left_marks(view: Range, box: Box, per_label: float, long: float, short: floa
     return Marks(tuple(lines), tuple(labels), shown.scale)
 
 
-def numbers(view: Range, pixels: float, per_label: float) -> tuple[str, ...]:
+def numbers(view: Range, pixels: float, per_label: float, plain: bool = False) -> tuple[str, ...]:
     """The numbers at the ticks of ``axis(view, pixels, per_label)``: the margin beside an upright axis must have
     room for the widest of them, which the font decides and not the count of its digits."""
-    return tuple(tick.text for tick in axis(view, pixels, per_label).ticks if tick.text)
+    return tuple(tick.text for tick in axis(view, pixels, per_label, plain=plain).ticks if tick.text)
 
 
 def zoomed_at(

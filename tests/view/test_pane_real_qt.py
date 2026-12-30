@@ -609,7 +609,7 @@ def test_the_scanner_view_shows_the_viewgram_in_the_images_colours(win):
     vm.set_colormap("viridis")
     assert not (need(view._image) == 255).all()  # only the colours changed
     before = need(view._image)
-    win.pane.hist.gradient.loadPreset("thermal")  # chosen on the colour bar itself
+    win.pane.hist.set_colour_map(pg.colormap.get("magma"))  # whoever gives the colour bar other colours
     assert not np.array_equal(need(view._image), before)
     before = need(view._image)
     vm.set_show_scanner_view(False)
@@ -618,23 +618,6 @@ def test_the_scanner_view_shows_the_viewgram_in_the_images_colours(win):
     assert view._image is not None and view._image is not before
     vm.set_slice_mode(ImageType.TANGENTIAL)
     assert view._image is None
-
-
-@pytest.mark.parametrize("change", ["hsv", "cyclic"])
-def test_colours_that_are_no_colour_map_reach_the_scanner_view_and_do_not_stop_the_slices(win, app, change):
-    """The viewer hides the colour bar's own menu, which offers these. pyqtgraph makes no ``ColorMap`` of HSV."""
-    vm, view, gradient = win.vm.pane, win.pane.scanner_view, win.pane.hist.gradient
-    vm.set_slice_mode(ImageType.VIEWGRAM)
-    before = need(view._image)
-    if change == "hsv":
-        gradient.hsvAction.trigger()
-    else:
-        gradient.loadPreset(change)
-        assert not np.array_equal(need(view._image), before)
-    vm.step("view", 1)
-    app.processEvents()
-    np.testing.assert_array_equal(win.pane.img.image, need(vm.image).data)
-    assert win.pane.plot.titleLabel.text == need(vm.image).title
 
 
 def test_the_scanner_view_has_exactly_the_images_colours(win, app):
@@ -920,11 +903,11 @@ def test_the_scanner_view_follows_a_level_while_it_is_dragged(win, app):
     vm.set_slice_mode(ImageType.VIEWGRAM)
     app.processEvents()
     before, levels = need(win.pane.scanner_view._image), need(vm.levels)
-    win.pane.hist.region.lines[1].setValue(levels[1] / 4)  # moved, not yet let go
+    win.pane.hist.setLevels(levels[0], levels[1] / 4)  # moved, not yet let go
     assert vm.levels == levels
     dragged = need(win.pane.scanner_view._image)
     assert not np.array_equal(dragged, before)
-    win.pane.hist.region.lines[1].setValue(levels[0])  # both levels the same: there is nothing to colour by
+    win.pane.hist.setLevels(levels[0], levels[0])  # both levels the same: there is nothing to colour by
     np.testing.assert_array_equal(need(win.pane.scanner_view._image), dragged)
 
 

@@ -9,6 +9,7 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+import numpy as np
 import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
@@ -388,14 +389,24 @@ def _drag_on_the_plot(win: ViewerWindow, start: QtCore.QPoint, stop: QtCore.QPoi
     QtWidgets.QApplication.processEvents()
 
 
+def _histogram_and_numbers(win: ViewerWindow) -> tuple[QtCore.QRect, QtCore.QRect]:
+    """Where the histogram of the colour bar and the numbers of its axis are, in the image area."""
+    hist = win.pane.hist
+    box = hist.histogram_box()
+    histogram = QtCore.QRectF(box.left, box.top, box.width, box.height)
+    numbers = QtCore.QRectF(0.0, box.top, box.left, box.height)
+    histogram, numbers = (
+        win.pane.glw.mapFromScene(hist.mapToScene(area)).boundingRect() for area in (histogram, numbers)
+    )
+    return histogram, numbers
+
+
 def test_the_mouse_on_the_colour_bar_leaves_the_colour_map_alone(win: ViewerWindow, monkeypatch: pytest.MonkeyPatch):
     """The list is the only place to choose a colour map: pyqtgraph's own menu went past the view model (#124)."""
     monkeypatch.setitem(pg.CONFIG_OPTIONS, "mouseRateLimit", -1)  # else it drops moves that come quickly
-    gradient, port = win.pane.hist.gradient, win.pane.glw.viewport()
-    opened = []
-    monkeypatch.setattr(gradient.menu, "popup", lambda *args: opened.append(args))
-    before = gradient.saveState()
-    bar = win.pane.glw.mapFromScene(gradient.mapToScene(gradient.boundingRect())).boundingRect()
+    hist, port = win.pane.hist, win.pane.glw.viewport()
+    before = hist.getLookupTable(64), hist.getLevels(), hist.getHistogramRange()
+    bar = win.pane.glw.mapFromScene(hist.mapToScene(hist.strip_rect())).boundingRect()
     assert bar.height() > 100
     for x in (bar.left() + 3, bar.center().x(), bar.right() - 3):
         for y in (bar.top() + 6, bar.center().y(), bar.bottom() - 6):
@@ -406,17 +417,17 @@ def test_the_mouse_on_the_colour_bar_leaves_the_colour_map_alone(win: ViewerWind
                 QtTest.QTest.mouseClick(port, button, pos=at)
             QtTest.QTest.mouseDClick(port, QtCore.Qt.MouseButton.LeftButton, pos=at)
             _drag_on_the_plot(win, at, QtCore.QPoint(x, bar.center().y() + 40))
-            assert QtWidgets.QApplication.activePopupWidget() is None and not gradient.colorDialog.isVisible()
-    assert not opened
-    assert gradient.saveState() == before
+            assert QtWidgets.QApplication.activePopupWidget() is None
+    table, *ranges = before
+    np.testing.assert_array_equal(hist.getLookupTable(64), table)
+    assert [hist.getLevels(), hist.getHistogramRange()] == ranges
     assert win.vm.pane.level_mode is LevelMode.ADAPTIVE
 
 
 def test_a_right_click_beside_the_colour_bar_opens_no_menu(win: ViewerWindow):
     """*Y axis > Invert* of pyqtgraph's menu turned the numbers upside down, but not the colours (#311)."""
-    hist, port = win.pane.hist, win.pane.glw.viewport()
-    for part in (hist.vb, hist.axis):
-        area = win.pane.glw.mapFromScene(part.sceneBoundingRect()).boundingRect()
+    port = win.pane.glw.viewport()
+    for area in _histogram_and_numbers(win):
         for y in (area.top() + 6, area.center().y(), area.bottom() - 6):
             at = QtCore.QPoint(area.center().x(), y)
             assert port.rect().contains(at)
@@ -438,15 +449,12 @@ def test_a_double_click_on_the_histogram_takes_back_a_zoom(win: ViewerWindow, lo
     else:
         hist.autoHistogramRange()  # the window is shared: an earlier test may have left a zoom
     QtWidgets.QApplication.processEvents()
-    hist.vb.updateAutoRange()
     levels, fitted = pane.levels, hist.getHistogramRange()
-    hist.vb.setYRange(-500.0, 500.0)
-    part = hist.axis if on_the_numbers else hist.vb
-    at = win.pane.glw.mapFromScene(part.sceneBoundingRect().center())
+    hist.setHistogramRange(-500.0, 500.0)
+    at = _histogram_and_numbers(win)[on_the_numbers].center()
     for act in (QtTest.QTest.mouseClick, QtTest.QTest.mouseDClick, QtTest.QTest.mouseRelease):
         act(port, QtCore.Qt.MouseButton.LeftButton, pos=at)  # QTest's double click leaves the button down
     QtWidgets.QApplication.processEvents()
-    hist.vb.updateAutoRange()
     assert hist.getHistogramRange() == pytest.approx(fitted)
     assert pane.levels == levels and pane.level_mode is (LevelMode.LOCKED if locked else LevelMode.ADAPTIVE)
     assert pane.frozen_at is None
@@ -457,11 +465,8 @@ def test_dragging_a_level_handle_with_the_mouse_still_locks_the_levels(
 ):
     monkeypatch.setitem(pg.CONFIG_OPTIONS, "mouseRateLimit", -1)
     lo, hi = need(win.vm.pane.levels)
-    vb = win.pane.hist.vb
-    middle = vb.viewRect().center().x()
-    start, stop = (
-        win.pane.glw.mapFromScene(vb.mapViewToScene(QtCore.QPointF(middle, level))) for level in (hi, (lo + hi) / 2)
-    )
+    hist = win.pane.hist
+    start, stop = (win.pane.glw.mapFromScene(hist.mapToScene(hist.place_of(level))) for level in (hi, (lo + hi) / 2))
     _drag_on_the_plot(win, start, stop)
     new_lo, new_hi = need(win.vm.pane.levels)
     assert win.vm.pane.level_mode is LevelMode.LOCKED

@@ -105,6 +105,8 @@ def window_module(monkeypatch):
     monkeypatch.setattr(pane_module, "style_line_roi", lambda roi, palette: None)
     # indexes a real colour table; the real-Qt tests cover it
     monkeypatch.setattr(pane_module, "colour_image", lambda *args: None)
+    # arithmetic with its own size and font; test_colour_bar_real_qt covers it
+    monkeypatch.setattr(pane_module, "ColourBar", Dummy)
     # folds the plot column by width; test_narrow_window_real_qt covers it
     monkeypatch.setattr(pane_module.ProjectionDataPane, "_fit_body", lambda pane: None)
     # arithmetic with the size of a real screen; test_layout_real_qt covers it
@@ -448,12 +450,14 @@ def test_theme_switch_applies_stylesheet_and_restyles_every_plot(window_module, 
     monkeypatch.setattr(window_module, "apply_theme", lambda window, pal: calls.append(("theme", pal.name)))
     pane_module = sys.modules["pet_projection_data_visualization.view.pane"]  # the pane draws the plots
     monkeypatch.setattr(pane_module, "style_plot", lambda plot, pal: calls.append(("plot", pal.name)))
-    monkeypatch.setattr(pane_module, "style_histogram", lambda hist, pal: calls.append(("hist", pal.name)))
     monkeypatch.setattr(pane_module, "style_graphics_widget", lambda w, pal: calls.append(("glw", pal.name)))
     for plot in (h.win.pane.tof_plot, h.win.pane.line_plot):
         plot.set_colours = lambda **colours: calls.append(
             ("own plot", "light" * (colours["surface"] == window_module.LIGHT.surface))
         )
+    h.win.pane.hist.set_colours = lambda **colours: calls.append(
+        ("hist", "light" * (colours["ring"] == window_module.LIGHT.ring))
+    )
     h.win.set_palette(window_module.LIGHT)
     kinds = [k for k, name in calls if name == "light"]
     assert kinds.count("plot") == 1 and kinds.count("own plot") == 2  # the image; the TOF and line profiles
