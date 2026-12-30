@@ -94,7 +94,10 @@ def readout_text(lines: tuple[tuple[str, str], ...]) -> str:
     return "\n".join(f"{label:<{width}}  {value}" for label, value in lines)
 
 
-def colormap(name: str) -> pg.ColorMap:
+def colormap(name: str, reverse: bool = False) -> pg.ColorMap:
+    if reverse:
+        stops, colours = colormap(name).getStops()
+        return pg.ColorMap(1 - stops[::-1], colours[::-1])  # a new one: pyqtgraph shares those of ``get``
     if name != "grey":
         try:
             return pg.colormap.get(name)
@@ -642,7 +645,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         b("scanner_scene", lambda: self.scanner_view.set_scene(self.vm.scanner_scene))
         b(("scanner_scene", "scanner_note", "slice_mode", "frozen_at"), self._paint_face_view)
         b(("tof_available", "collapse_tof", "show_tof_profile"), self._paint_tof_available)
-        b("colormap", self._paint_colormap)
+        b(("colormap", "reverse_colours"), self._paint_colormap)
         b("image", self._draw_image)
         b(("levels", "level_mode"), self._paint_levels)  # after the image, as before
         b("level_mode", lambda: self.level_control.set_choice(self.vm.level_mode))
@@ -810,7 +813,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self._paint_title()
 
     def _paint_colormap(self) -> None:
-        self.hist.gradient.setColorMap(colormap(self.vm.colormap))
+        self.hist.gradient.setColorMap(colormap(self.vm.colormap, self.vm.reverse_colours))
         self.hist.gradient.showTicks(False)  # a handle per colour (256 for viridis) is only a hatched stripe
 
     def _paint_title(self) -> None:

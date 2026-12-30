@@ -126,7 +126,7 @@ def test_launch_passes_its_options_on_and_starts_the_log(opened, gave_up, monkey
     def close():
         window = _shown_window()
         vm = window.vm
-        seen.update(theme=window.palette_tokens.name, status=vm.stir_status, cache=vm._cache_bytes, log=vm._log_path)
+        seen.update(theme=window.palette_tokens.name, status=vm.stir_status, cache=vm.cache_bytes, log=vm._log_path)
         assert isinstance(vm._stir_service, StirSetupActions)
         seen["restart"] = vm._stir_service._restartable
         window.close()

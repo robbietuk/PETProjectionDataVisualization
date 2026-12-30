@@ -6,7 +6,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING
 
-from .options import COLORMAPS
+from .options import COLORMAPS, ImageType
 from .playback import PlayMode
 from .profiles import LineMode
 
@@ -17,7 +17,9 @@ if TYPE_CHECKING:
 def to_save(pane: ProjectionPaneViewModel) -> dict[str, object]:
     return {
         "colormap": pane.colormap,
+        "reverse_colours": pane.reverse_colours,
         "log_display": pane.log_display,
+        "first_image": pane.first_image.name,
         "fps": pane.fps,
         "play_mode": pane.play_mode.name,
         "collapse_tof": pane.collapse_tof,
@@ -34,6 +36,9 @@ def restore(pane: ProjectionPaneViewModel, saved: Mapping[str, object]) -> None:
     colormap = saved.get("colormap")
     if isinstance(colormap, str) and colormap in COLORMAPS:
         pane.set_colormap(colormap)
+    first_image = saved.get("first_image")
+    if isinstance(first_image, str) and first_image in ImageType.__members__:
+        pane.set_first_image(ImageType[first_image])
     fps = saved.get("fps")
     if isinstance(fps, int) and not isinstance(fps, bool):
         pane.set_fps(fps)
@@ -44,6 +49,7 @@ def restore(pane: ProjectionPaneViewModel, saved: Mapping[str, object]) -> None:
     if isinstance(line_mode, str) and line_mode in LineMode.__members__:
         pane.set_line_mode(LineMode[line_mode])
     switches: dict[str, Callable[[bool], None]] = {
+        "reverse_colours": pane.set_reverse_colours,
         "log_display": pane.set_log_display,
         "collapse_tof": pane.set_collapse_tof,
         "show_tof_profile": pane.set_show_tof_profile,

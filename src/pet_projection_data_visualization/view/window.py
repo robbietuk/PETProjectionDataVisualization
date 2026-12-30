@@ -46,9 +46,12 @@ from .label_text import as_plain_text, breakable, hint, with_wrapped_items
 from .load_message_dialog import LoadMessageDialog
 from .number_edit import NumberEdit
 from .pane import ProjectionDataPane
+from .picture import encoded
+from .press_watcher import PressWatcher
 from .rail import IconRail
 from .scanner_view import KEY_HELP as SCANNER_KEY_HELP
-from .start_page import ReopenSwitch, StartPage
+from .settings_dialog import SettingsDialog
+from .start_page import StartPage
 from .stir_setup_dialog import StirSetupDialog
 from .styling import apply_theme
 from .theme import DARK, DEFAULT_PALETTE, GAP, GUTTER, LIGHT, PALETTES, SHEET, TOOLBAR, Palette
@@ -73,41 +76,10 @@ _P = ParamSpec("_P")
 _T = TypeVar("_T")
 
 
-def _encoded(picture: QtGui.QImage, file_format: str) -> bytes:
-    """What a file of ``picture`` in this format holds."""
-    buffer = QtCore.QBuffer()
-    buffer.open(QtCore.QIODevice.OpenModeFlag.ReadWrite)
-    writer = QtGui.QImageWriter(buffer, QtCore.QByteArray(file_format.encode()))
-    if not writer.write(picture):
-        raise ValueError(writer.errorString())
-    return bytes(buffer.data().data())
-
-
 def saved_theme(settings: QtCore.QSettings) -> str | None:
     """The theme saved by the last session, or None (never saved, or not a theme of this version)."""
     name = settings.value(KEY_THEME)
     return name if isinstance(name, str) and name in PALETTES else None
-
-
-class _PressWatcher(QtCore.QObject):
-    """An application-wide event filter, on while steps wait (``ViewerWindow._wait_with``). ``pressed`` comes before
-    the click or the turn of the wheel does anything, so that it acts on the slice the keys before it lead to. It
-    also comes when the focus moves: the next key may change another row, which must first show its value."""
-
-    pressed = QtCore.Signal()
-
-    @override
-    def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
-        Type = QtCore.QEvent.Type
-        if event.type() in (
-            Type.MouseButtonPress,
-            Type.MouseButtonRelease,
-            Type.MouseButtonDblClick,
-            Type.Wheel,
-            Type.FocusIn,
-        ):
-            self.pressed.emit()
-        return False
 
 
 class _Waiting(NamedTuple):
@@ -135,6 +107,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self._stir_setup_pending = False  # the STIR setup window is scheduled or open
         self._stir_setup_dialog: StirSetupDialog | None = None  # while open
         self.load_message_dialog: LoadMessageDialog | None = None  # while open
+        self.settings_dialog: SettingsDialog | None = None  # while open
         self._was_closed = False  # closed and not shown again: open no pop-up
         self._window_keys = self._list_window_keys()
         self._build_menu()
@@ -145,7 +118,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self._step_timer = QtCore.QTimer(self)
         self._step_timer.setSingleShot(True)
         self._step_timer.timeout.connect(self._run_waiting_steps)
-        self._press_watcher = _PressWatcher(self)
+        self._press_watcher = PressWatcher(self)
         self._press_watcher.pressed.connect(self._run_waiting_steps)
         self._install_shortcuts()
         self.bindings = BindingRegistry(vm)  # window state
@@ -191,6 +164,10 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.act_save = menu.addAction("&Save image...")
         self.act_save.triggered.connect(self._save_image)
         menu.addSeparator()
+        self.act_settings = menu.addAction("S&ettings...")
+        self.act_settings.setShortcut("Ctrl+,")  # Qt's standard key for it is empty on Windows
+        self.act_settings.setMenuRole(QtGui.QAction.MenuRole.PreferencesRole)
+        self.act_settings.triggered.connect(self._show_settings)
         act_quit = menu.addAction("&Quit")
         act_quit.setShortcut(QtGui.QKeySequence.StandardKey.Quit)
         act_quit.triggered.connect(self.close)
@@ -355,10 +332,16 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.log_switch.toggled.connect(self._slot(lambda: self.vm.pane.set_log_display))
         self.cmap_row = ui.LabeledRow("Colour map", self.cmap_control)
         display.body.addWidget(self.cmap_row)
+        self.reverse_switch = ui.Switch("Reverse colours")
+        self.reverse_switch.toggled.connect(self._slot(lambda: self.vm.pane.set_reverse_colours))
+        display.body.addWidget(self.reverse_switch)
         display.body.addWidget(self.log_switch)
 
     def _build_settings_flyout(self, card: ui.Card) -> None:
-        card.body.addWidget(ReopenSwitch(self.vm))
+        self.settings_button = QtWidgets.QPushButton("All settings...")
+        self.settings_button.setToolTip(hint("Cache size, colours, what a file opens with, recent files"))
+        self.settings_button.clicked.connect(self._show_settings)
+        card.body.addWidget(self.settings_button)
         card.body.addWidget(ui.section_label("Beside the image"))
         self.scanner_view_switch = ui.Switch("Scanner view")
         self.scanner_view_switch.setToolTip(
@@ -717,6 +700,8 @@ class ViewerWindow(QtWidgets.QMainWindow):
             self.load_message_dialog.close()
         if self._stir_setup_dialog is not None:
             self._stir_setup_dialog.reject()
+        if self.settings_dialog is not None:
+            self.settings_dialog.close()
         self.vm.updates.stop()
         self.save_settings()
         super().closeEvent(event)
@@ -732,6 +717,8 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.act_light.blockSignals(was)
         self.theme_switch.set_palette(palette)
         self.updates.set_palette(palette)
+        if self.settings_dialog is not None:
+            self.settings_dialog.show_theme(palette.name)
 
     # ------------------------------------------------------------------ user input -> commands
     def _run(self, command: Callable[_P, object], *args: _P.args, **kwargs: _P.kwargs) -> None:
@@ -749,6 +736,19 @@ class ViewerWindow(QtWidgets.QMainWindow):
 
     def _on_theme_chosen(self, name: str) -> None:
         self.set_palette(PALETTES[name])
+
+    def _show_settings(self) -> None:
+        self.rail.open(None)  # it would lie beside the window that opens, with some of the same choices
+        if self.settings_dialog is None:
+            dialog = self.settings_dialog = SettingsDialog(self.vm, self.palette_tokens.name, self)
+            dialog.theme_chosen.connect(self._on_theme_chosen)
+            dialog.finished.connect(self._on_settings_closed)
+        self.settings_dialog.show()  # the viewer stays usable beside it, to see what a choice does
+        self.settings_dialog.raise_()
+        self.settings_dialog.activateWindow()
+
+    def _on_settings_closed(self) -> None:
+        self.settings_dialog = None
 
     def _on_flyout_changed(self, key: str | None) -> None:
         if key == "data":
@@ -787,7 +787,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
             file = self.vm.picture_file(chosen, endings)
             if file.question and not self._confirmed(file.question):
                 return
-            self.vm.save_picture(file, _encoded(picture, file.format))
+            self.vm.save_picture(file, encoded(picture, file.format))
         except Exception as exc:  # noqa: BLE001 - show it in the banner, don't crash the viewer
             self.vm.report_error(f"Could not save the image: {exc}", exc)
 
@@ -890,6 +890,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         p(("playing", "play_axis"), self._paint_playing)
         p("play_mode", lambda: self.play_mode_control.set_choice(pane.play_mode))
         p("colormap", lambda: self.cmap_control.set_choice(pane.colormap))
+        p("reverse_colours", lambda: self.reverse_switch.show_checked(pane.reverse_colours))
         p("log_display", lambda: self.log_switch.show_checked(pane.log_display))
         p(
             ("info_text", "info_warnings"),
@@ -899,6 +900,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
             (
                 "summary",
                 "colormap",
+                "reverse_colours",
                 "log_display",
                 "show_scanner_view",
                 "tof_available",
@@ -921,7 +923,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
             ui.soon(self, self._restore_panel_sizes)  # once the pane shows its plots
 
     def _enable_controls(self) -> None:
-        for widget in (self.toolbar, self.cmap_row, self.log_switch):  # the theme needs no data
+        for widget in (self.toolbar, self.cmap_row, self.reverse_switch, self.log_switch):  # the theme needs no data
             widget.setEnabled(self.vm.loaded)
 
     def _paint_tof_profile_switch(self) -> None:

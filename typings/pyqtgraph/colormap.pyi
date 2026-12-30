@@ -7,7 +7,12 @@ import numpy as np
 import numpy.typing as npt
 
 class ColorMap:
-    def __init__(self, pos: Sequence[float], color: Sequence[tuple[int, int, int]]) -> None: ...
+    def __init__(
+        self,
+        pos: Sequence[float] | npt.NDArray[np.float64],
+        color: Sequence[tuple[int, int, int]] | npt.NDArray[np.generic],
+    ) -> None: ...
+    def getStops(self) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.generic]]: ...  # (positions, colours)
     def getLookupTable(
         self, start: float = ..., stop: float = ..., nPts: int = ..., alpha: bool | None = ...
     ) -> npt.NDArray[np.uint8]: ...

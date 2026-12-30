@@ -19,7 +19,6 @@ from helpers import as_is, need
 from pet_projection_data_visualization.sources.array_source import ArraySource
 from pet_projection_data_visualization.view.pane import ProjectionDataPane
 from pet_projection_data_visualization.view.rail import IconRail
-from pet_projection_data_visualization.view.start_page import ReopenSwitch
 from pet_projection_data_visualization.view.window import ViewerWindow
 from pet_projection_data_visualization.viewmodel import ImageType, ProjectionPaneViewModel, ViewerViewModel
 
@@ -277,7 +276,7 @@ def test_space_works_the_controls_of_a_flyout(win: ViewerWindow, app: QtWidgets.
 
     win.rail.open("settings", focus=True)
     box = win.focusWidget()
-    assert isinstance(box, ReopenSwitch) and box.isChecked()  # the first one
+    assert box is win.settings_button  # the first one
     box = win.tof_profile_switch
     box.setFocus()
     QtTest.QTest.keyClick(box, QtCore.Qt.Key.Key_Space)

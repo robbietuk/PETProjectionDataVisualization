@@ -11,12 +11,16 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 
 ### Added
 
+- **A Settings window**, from *Settings > All settings...*, *File > Settings...* or Ctrl+, (#561). New in it: the size of the
+  cache, which also takes effect for the open file, the image type a file opens with, reversed colours, *Clear recent
+  files* and *Restore defaults*. The theme, the colour map and *Reopen the last data* are there too. `--cache-size` and
+  `launch(cache_bytes=...)` still win for the start they are given to; without them the size chosen here is used.
 - **Collapse TOF.** A switch under the image type tabs (key `T`) shows TOF data as if it were non-TOF: the sum over all
   TOF bins, without the TOF row, the TOF profile and the curves per TOF bin. Switching it off goes back to the TOF bin
   or reduction shown before. The choice is remembered for the next file and session (#493).
 - **Reopen where you left off.** The viewer starts with the file that was open when you closed it, at the same slice, with
   the same locked colour levels, frozen profiles, free line and view of the scanner (#522). A file on the command line
-  wins, and *Settings > Reopen the last data* turns it off. If the viewer closed while it was opening the file, or the
+  wins, and *Reopen the last data* in the Settings window turns it off. If the viewer closed while it was opening the file, or the
   file is not there, the start page says so and offers *Reopen*. `launch()` does none of this.
 - The sliders show the lowest and highest value of their axis at their ends.
 - **Updates from inside the app.** When a newer version is out, the installed app shows a download icon in the top bar.

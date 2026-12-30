@@ -14,7 +14,7 @@ import weakref
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 
 import PySide6
 import shiboken6
@@ -78,11 +78,12 @@ def build(
     theme: str = DEFAULT_PALETTE.name,
     settings: QtCore.QSettings | None = None,
     restart_on_save: bool = False,
-    cache_bytes: int | None = DEFAULT_CACHE_BYTES,
+    cache_bytes: int | Literal["saved"] | None = "saved",
     log_path: str = "",
 ) -> tuple[ViewerViewModel, ViewerWindow]:
     """Create the view model (with the real loader, demo data and STIR setup window) and its window. With
-    ``settings`` the window restores the last session's settings and saves its own when it closes.
+    ``settings`` the window restores the last session's settings and saves its own when it closes. ``cache_bytes``: see
+    ``launch``.
 
     ``restart_on_save``: after the STIR setup window saves a path that needs the library path (Linux, macOS),
     restart the viewer so it takes effect. Only for a viewer started from the command line: a restart would end the
@@ -93,7 +94,7 @@ def build(
         cli_path=None if stir_path is None else os.fspath(stir_path),
         theme=theme if settings is None else None,
         restartable=restart_on_save,
-        cache_mib=None if cache_bytes is None else cache_bytes >> 20,
+        cache_mib=cache_bytes >> 20 if isinstance(cache_bytes, int) else None,
     )
     caches = QtCore.QStandardPaths.writableLocation(QtCore.QStandardPaths.StandardLocation.GenericCacheLocation)
     self_update = SelfUpdate(
@@ -104,7 +105,8 @@ def build(
         demo_factory=make_demo_source,
         stir_probe=lambda: probe_stir(stir_setup.stir_path),
         stir_setup=None if is_frozen() else stir_setup,  # the packaged app has its own STIR
-        cache_bytes=cache_bytes,
+        cache_bytes=DEFAULT_CACHE_BYTES if cache_bytes == "saved" else cache_bytes,
+        cache_bytes_given=cache_bytes != "saved",
         log_path=log_path,
         expand_home=expand_home,
         file_exists=os.path.exists,
@@ -128,7 +130,7 @@ def build(
 def _after_load(changed: frozenset[str]) -> None:
     """Give the memory of the previous data set back, once nothing on screen refers to it any more."""
     # source_path: a load that worked. error: one that did not may have freed the cache first
-    if not changed.isdisjoint({"source_path", "error"}):
+    if not changed.isdisjoint({"source_path", "error", "cache_bytes"}):
         QtCore.QTimer.singleShot(0, return_freed_memory)
 
 
@@ -311,14 +313,14 @@ def launch(
     demo: bool = False,
     theme: str | None = None,
     restart_on_save: bool = False,
-    cache_bytes: int | None = DEFAULT_CACHE_BYTES,
+    cache_bytes: int | Literal["saved"] | None = "saved",
     start_problem: str | None = None,
     reopen_last: bool = False,
 ) -> int:
     """Open the viewer. ``projdata`` may be a path (an empty one opens no data), a ``stir.ProjData`` or a
     ``ProjDataSource``. ``theme``
     None uses the theme of the last session (dark the first time). ``cache_bytes`` bounds the memory used
-    to cache segments (None: unlimited).
+    to cache segments (None: unlimited); "saved" uses the size chosen in the viewer's settings, at first 1 GiB.
 
     Blocks until the window is closed, also when the caller's Qt event loop is already running; returns the Qt
     exit code. The window, its cache and the open file are then freed. A load failure is shown in the window.

@@ -59,6 +59,13 @@ class ByteBudget:
         """Bytes held by all caches sharing this budget."""
         return sum(c.nbytes for c in self._caches)
 
+    def set_limit(self, max_bytes: int | None) -> None:
+        """Another ``max_bytes``. A smaller one drops entries at once."""
+        if max_bytes is not None and max_bytes < 0:
+            raise ValueError("max_bytes must be >= 0")
+        self.max_bytes = max_bytes
+        self.enforce()
+
     def tick(self) -> int:
         """The next time on the clock that orders the entries by last use."""
         return next(self._clock)
