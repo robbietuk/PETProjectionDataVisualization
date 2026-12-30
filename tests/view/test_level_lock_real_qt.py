@@ -87,14 +87,25 @@ def test_a_level_too_large_for_the_log_display_is_dropped(win: ViewerWindow):
 
 
 def test_the_level_boxes_say_when_they_are_in_log_units(win: ViewerWindow):
-    captions, width = win.pane.level_captions, win.pane.level_panel.width()
-    assert [captions[key].text() for key in ("high", "low")] == ["Max", "Min"]
+    QtWidgets.QApplication.processEvents()  # the window gets its size
+    unit, image = win.pane.level_unit, win.pane.glw.size()
+    assert unit.text() == "" and win.level_edits["high"].accessibleDescription() == "Max"
     win.vm.pane.set_log_display(True)
     QtWidgets.QApplication.processEvents()
-    assert [captions[key].text() for key in ("high", "low")] == ["Max, log(1 + x)", "Min, log(1 + x)"]
-    assert win.pane.level_panel.width() == width  # the image does not move
+    assert unit.text() == "in log(1 + x)" and not unit.is_elided()
+    assert win.level_edits["high"].accessibleDescription() == "Max, log(1 + x)"
+    assert win.pane.glw.size() == image  # the image does not move
     win.vm.pane.set_log_display(False)
-    assert [captions[key].text() for key in ("high", "low")] == ["Max", "Min"]
+    assert unit.text() == ""
+
+
+def test_the_log_display_does_not_widen_the_smallest_window(win: ViewerWindow):
+    level_row = win.pane.level_panel
+    QtWidgets.QApplication.processEvents()
+    before = level_row.minimumSizeHint().width()
+    win.vm.pane.set_log_display(True)
+    QtWidgets.QApplication.processEvents()
+    assert level_row.minimumSizeHint().width() <= before + 1
 
 
 def test_toggle_drives_the_view_model_and_follows_it(win: ViewerWindow):

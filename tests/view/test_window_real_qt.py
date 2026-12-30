@@ -88,7 +88,6 @@ def test_image_is_drawn_with_real_bin_coordinates(win: ViewerWindow):
     rect = win.pane.img.boundingRect()
     assert (rect.width(), rect.height()) == (15.0, 12.0)
     assert need(win.pane.img.image).shape == (12, 15)
-    assert win.pane.plot.titleLabel.text.startswith("Sinogram")
 
 
 def test_playback_timer_follows_the_view_model(win: ViewerWindow):

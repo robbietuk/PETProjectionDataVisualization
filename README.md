@@ -354,9 +354,10 @@ non-TOF: every image is the sum over all TOF bins, and the TOF row, the TOF prof
 Switching it off goes back to the TOF bin, or the Sum / Mean / Max, shown before. The viewer remembers the choice for
 the next file and the next session.
 
-Beside the colour bar are the colour levels: Max at the top, Min at the bottom, *Adaptive | Locked* and
-*Global range* (see below). Hovering shows a readout in a corner of the image (segment, view, axial and
-tangential position, TOF bin and value); when the cursor comes close to it, it moves to another corner.
+Under the image are the colour levels in one row: *Adaptive | Locked*, Min, Max and *Global range* (see below), and
+the statistics of the slice. The chips at the top right name the slice; a saved picture has its name above the image.
+Hovering shows a readout in a corner of the image (segment, view, axial and tangential position, TOF bin and value);
+when the cursor comes close to it, it moves to another corner.
 The plot column on the right has a fixed width, so what it shows never resizes the image (drag the edge
 between the plots to share its height). In a low window the wheel over a profile plot scrolls the column. Ctrl and
 the wheel zoom a profile plot and a drag moves it; a double-click on the TOF profile or the *A* in the corner of a
@@ -381,7 +382,7 @@ following the cursor until you click the tab again or press Esc. The plots are:
 * the **line profile**, *Row | Column | Free*. Row and Column read the exact bins of the image row or
   column through the cursor (their tooltips say which axis, e.g. "Along tangential"; Row, along
   tangential, is the default); a dashed line on the image shows that row or column and follows the
-  cursor. Free reads along a line drawn on the image: drag the line or its end
+  cursor, as long as the profiles are in view. Free reads along a line drawn on the image: drag the line or its end
   handles; the samples are interpolated and plotted against the distance in bins. The profile shows
   the image as displayed (one TOF bin, or Sum/Mean/Max); *per TOF bin* adds one faint curve per TOF bin
   along the same line.
@@ -408,7 +409,7 @@ the segment, L typed in the path box is just a letter). Space also presses a but
 Tab, and Left/Right choose another option of a switch such as *Sinogram | Viewgram* reached with Tab.
 Min/Max level accept any number, including scientific notation such as `2.5e-8`.
 
-Colour levels (beside the colour bar, *Adaptive | Locked*):
+Colour levels (under the image, *Adaptive | Locked*):
 
 | | **Adaptive** (default) | **Locked** |
 |---|---|---|

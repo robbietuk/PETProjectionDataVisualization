@@ -248,7 +248,9 @@ class Card(QtWidgets.QFrame):
         self.title_label.setObjectName("CardTitle")
         self.title_label.setWordWrap(True)  # a long title (e.g. a frozen LOR's) wraps instead of widening the window
         self.title_label.setVisible(bool(title))
-        lay.addWidget(self.title_label)
+        self._title_row = QtWidgets.QHBoxLayout()
+        self._title_row.addWidget(self.title_label, 1)
+        lay.addLayout(self._title_row)
         self.body = QtWidgets.QVBoxLayout()
         self.body.setSpacing(8)
         lay.addLayout(self.body)
@@ -257,6 +259,15 @@ class Card(QtWidgets.QFrame):
     def set_vertical_padding(self, pad: int) -> None:
         """Less padding above and below the content, for a slim card such as the slice toolbar."""
         self._outer.setContentsMargins(PAD, pad, PAD, pad)
+
+    def add_beside_title(self, widget: QtWidgets.QWidget) -> None:
+        self._title_row.addWidget(widget)
+
+    def set_tight(self) -> None:
+        """Less room around and between the content, for the plots beside the image."""
+        self._outer.setContentsMargins(12, 8, 12, 6)
+        self._outer.setSpacing(3)
+        self.body.setSpacing(4)
 
     def set_title(self, title: str) -> None:
         self.title_label.setText(title.upper())

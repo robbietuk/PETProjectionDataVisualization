@@ -6,7 +6,10 @@ from __future__ import annotations
 from PySide6 import QtCore, QtWidgets
 
 from ..viewmodel.formatting import format_number
+from ._compat import override
 from .components import silently
+
+LONGEST_NUMBER = "-1.23457e+08"  # that format_number usually makes
 
 
 class NumberEdit(QtWidgets.QLineEdit):
@@ -24,8 +27,22 @@ class NumberEdit(QtWidgets.QLineEdit):
 
     def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
         super().__init__(parent)
+        self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Fixed, QtWidgets.QSizePolicy.Policy.Fixed)
         self._value_text = ""  # the last value set
         self.editingFinished.connect(self._commit)
+
+    @override
+    def sizeHint(self) -> QtCore.QSize:
+        """As wide as the longest usual number: without its first characters it would read as another one."""
+        hint, metrics = super().sizeHint(), self.fontMetrics()
+        # Qt's own hint is for 17 times the letter x
+        room = hint.width() - 17 * metrics.horizontalAdvance("x")
+        hint.setWidth(room + metrics.horizontalAdvance(LONGEST_NUMBER) + 4)
+        return hint
+
+    @override
+    def minimumSizeHint(self) -> QtCore.QSize:
+        return self.sizeHint()
 
     def set_value(self, value: float) -> None:
         self._value_text = format_number(value)
