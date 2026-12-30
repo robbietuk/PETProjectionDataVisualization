@@ -32,8 +32,9 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
   levels are in one row under the picture, the statistics on one line where there is room, and the name of the slice is
   only in the chips at the top right and on saved pictures.
 - The scanner view is always on screen, and larger. In a narrow window it stays beside the picture, and only the TOF
-  profile and the line profile fold into the *Profiles* tab. In a wide one it gets most of the height to spare; heights
-  dragged in an earlier version start afresh. Its buttons are called *Axis*, *Side* and *Face*.
+  profile and the line profile fold into the *Profiles* tab, which leaves the picture less width there. In a wide one
+  it gets most of the height to spare; heights dragged in an earlier version start afresh. Its buttons are called
+  *Axis*, *Side* and *Face*.
 - The line across the image that shows where the line profile reads is hidden while the profiles are folded away.
 - The mouse wheel over a profile plot or the colour bar no longer zooms it. It scrolls the plots; hold Ctrl to zoom.
   Moving the axis of the colour bar with a drag beside its handles needs Ctrl too.

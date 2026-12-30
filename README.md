@@ -358,13 +358,13 @@ Under the image are the colour levels in one row: *Adaptive | Locked*, Min, Max 
 the statistics of the slice. The chips at the top right name the slice; a saved picture has its name above the image.
 Hovering shows a readout in a corner of the image (segment, view, axial and tangential position, TOF bin and value);
 when the cursor comes close to it, it moves to another corner.
-The plot column on the right has a fixed width, so what it shows never resizes the image (drag the edge
-between the plots to share its height; what is to spare goes mostly to the scanner view). In a low window the wheel over a profile plot scrolls the column. Ctrl and
-the wheel zoom a profile plot and a drag moves it; a double-click on the TOF profile or the *A* in the corner of a
-plot fits it again. In a narrow window, such as
-half a screen, the profiles fold into a *Profiles* tab at the right edge, the scanner view stays beside the image, and the slice
-toolbar puts the image type tabs above the sliders. Click the tab to pop the plots out over the window; they stay open and keep
-following the cursor until you click the tab again or press Esc. The plots are:
+The plot column on the right has a fixed width, so what it shows never resizes the image (drag the edge between the
+plots to share its height; what is to spare goes mostly to the scanner view). In a low window the wheel over a profile
+plot scrolls the column. Ctrl and the wheel zoom a profile plot and a drag moves it; a double-click on the TOF profile
+or the *A* in the corner of a plot fits it again. In a narrow window, such as half a screen, the profiles fold into a
+*Profiles* tab at the right edge, the scanner view stays beside the image, and the slice toolbar puts the image type
+tabs above the sliders. Click the tab to pop the plots out over the window; they stay open and keep following the
+cursor until you click the tab again or press Esc. The plots are:
 
 * the **scanner view**: the scanner in 3D with the lines of response (LORs) of the current slice, the
   detectors they end on, and the LOR under the cursor. A sinogram is a disc, or two arcs joined by LORs for an
