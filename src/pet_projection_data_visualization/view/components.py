@@ -258,6 +258,14 @@ class Card(QtWidgets.QFrame):
         """Less padding above and below the content, for a slim card such as the slice toolbar."""
         self._outer.setContentsMargins(PAD, pad, PAD, pad)
 
+    def add_beside_title(self, button: QtWidgets.QPushButton) -> None:
+        """A button at the right end of the title's line, which takes less height than a row of its own."""
+        line = QtWidgets.QHBoxLayout()
+        self._outer.removeWidget(self.title_label)
+        line.addWidget(self.title_label, 1)
+        line.addWidget(button)
+        self._outer.insertLayout(0, line)
+
     def set_title(self, title: str) -> None:
         self.title_label.setText(title.upper())
         self.title_label.setVisible(bool(title))

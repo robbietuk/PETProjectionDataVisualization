@@ -341,7 +341,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.settings_button = QtWidgets.QPushButton("All settings...")
         self.settings_button.setToolTip(hint("Cache size, colours, what a file opens with, recent files"))
         self.settings_button.clicked.connect(self._show_settings)
-        card.body.addWidget(self.settings_button)
+        card.add_beside_title(self.settings_button)
         card.body.addWidget(ui.section_label("Beside the image"))
         self.scanner_view_switch = ui.Switch("Scanner view")
         self.scanner_view_switch.setToolTip(
