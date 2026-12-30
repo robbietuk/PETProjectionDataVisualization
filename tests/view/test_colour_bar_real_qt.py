@@ -16,6 +16,7 @@ from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
 from helpers import need
 from pet_projection_data_visualization.view.colour_bar import ColourBar
+from pet_projection_data_visualization.viewmodel import plot_frame as frame
 
 LEFT, RIGHT = QtCore.Qt.MouseButton.LeftButton, QtCore.Qt.MouseButton.RightButton
 NONE, CTRL = QtCore.Qt.KeyboardModifier.NoModifier, QtCore.Qt.KeyboardModifier.ControlModifier
@@ -271,9 +272,23 @@ def test_the_bar_gets_wider_for_long_numbers_at_once_and_narrower_only_with_room
     assert wide > narrow + 15
     metrics = QtGui.QFontMetricsF(stage.bar.font())
     assert stage.bar.histogram_box().left >= metrics.horizontalAdvance("1.2e+08")
-    stage.bar.setHistogramRange(0.0, 87654321.0)  # as long: no change
-    QtWidgets.QApplication.processEvents()
-    assert stage.bar.size().width() == wide
+
+    def longest(texts: tuple[str, ...]) -> float:
+        return max(metrics.horizontalAdvance(text) for text in texts)
+
+    # numbers that are a little shorter, by less than the bar gives back; which they are depends on the font
+    for top in (2e8, 1e8, 9e7, 5e7, 2e7):
+        shorter = frame.numbers((0.0, top), stage.bar.histogram_box().height, 40, plain=True)
+        if (
+            0
+            < longest(frame.numbers(stage.bar.getHistogramRange(), stage.bar.histogram_box().height, 40, plain=True))
+            - longest(shorter)
+            <= 9
+        ):
+            stage.bar.setHistogramRange(0.0, top, padding=0)
+            QtWidgets.QApplication.processEvents()
+            assert stage.bar.size().width() == wide
+            break
     stage.bar.setHistogramRange(0.0, 9.0)
     QtWidgets.QApplication.processEvents()
     assert stage.bar.size().width() == narrow
