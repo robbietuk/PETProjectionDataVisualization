@@ -147,12 +147,16 @@ Var Done
 !macroend
 
 ; Puts back what is in .old, in place of any new part. The program goes last: with it, the old version is complete.
+; $Done is 0 if that failed: the rest is then still in .old.
 Function RestoreOld
+  StrCpy $Done 1
   ${If} ${FileExists} "${OLD}\_internal"
     RMDir /r "$INSTDIR\_internal"
     !insertmacro Move "_internal" "${OLD}" "$INSTDIR"
   ${EndIf}
-  !insertmacro Move "${NAME}.exe" "${OLD}" "$INSTDIR"
+  ${If} $Done == 1
+    !insertmacro Move "${NAME}.exe" "${OLD}" "$INSTDIR"
+  ${EndIf}
 FunctionEnd
 
 ; The viewer that has started this update is still closing: give it a minute before asking the user to close it.
@@ -234,13 +238,7 @@ Section "Install"
   Call StopInFolderOfAnotherProgram
   Call WaitForViewer
   !insertmacro WaitUntilClosed
-!ifdef CHANGES_ONLY
-  ${IfNot} ${FileExists} "${NEW}\${NAME}.exe"
-    MessageBox MB_OK|MB_ICONSTOP "There is nothing to install here. Update ${TITLE} from inside the viewer, or \
-download the whole installer." /SD IDOK
-    Abort "There is nothing to install here."
-  ${EndIf}
-!else
+!ifndef CHANGES_ONLY
   RMDir /r "${NEW}"  ; left by one that was interrupted
   SetOutPath "${NEW}"
   ; the program first: with it, the next installation knows the folder if this one is interrupted
@@ -253,7 +251,23 @@ download the whole installer." /SD IDOK
   DetailPrint "Replacing the old version"
   ${IfNot} ${FileExists} "$INSTDIR\${NAME}.exe"
     Call RestoreOld ; the computer went off in the middle of an earlier swap
+    ${If} $Done == 0
+      MessageBox MB_OK|MB_ICONSTOP "An earlier update was interrupted, and the version you had could not be put back, \
+perhaps because another program uses it. Restart the computer, and then try again." /SD IDOK
+      Abort "The version you had could not be put back. It is still in ${OLD}."
+    ${EndIf}
   ${EndIf}
+!ifdef CHANGES_ONLY
+  ; After the old version is back, and before anything of it is moved. Without _internal, an earlier swap was interrupted
+  ; after moving it, and RestoreOld has deleted it.
+  ${IfNot} ${FileExists} "${NEW}\${NAME}.exe"
+  ${OrIfNot} ${FileExists} "${NEW}\_internal"
+    RMDir "${OLD}" ; only if it is empty
+    MessageBox MB_OK|MB_ICONSTOP "There is nothing to install here. Update ${TITLE} from inside the viewer, or \
+download the whole installer." /SD IDOK
+    Abort "There is nothing to install here."
+  ${EndIf}
+!endif
   RMDir /r "${OLD}"
   CreateDirectory "${OLD}"
   StrCpy $2 ""
