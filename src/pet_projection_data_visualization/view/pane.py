@@ -366,6 +366,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.plot_panel = FoldingPanel(self.plot_column, "Profiles")
         self.plot_panel.focusFreed.connect(self.focusFreed)
         self.plot_panel.openChanged.connect(self._on_plots_popped)
+        self.plot_panel.contentShown.connect(lambda: (self._paint_free_line(), self._paint_line_path()))
         return self.plot_panel
 
     @staticmethod
@@ -843,9 +844,12 @@ class ProjectionDataPane(QtWidgets.QWidget):
         ):
             self.line_mode_control.set_choice_tooltip(mode, tip.capitalize())
 
+    def _line_plot_shown(self) -> bool:  # without the plot its line on the image means nothing
+        return self.vm.show_line_profile and self.plot_panel.content_shown
+
     def _paint_free_line(self) -> None:
         line = self.vm.free_line
-        self.free_roi.setVisible(line is not None and self.vm.show_line_profile)
+        self.free_roi.setVisible(line is not None and self._line_plot_shown())
         if line is None:
             return
         x0, y0, x1, y1 = line
@@ -876,7 +880,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         """The line the profile reads, on the image. The free line has its own handles (``free_roi``)."""
         prof = self.vm.line_profile
         path = prof.path if prof is not None else None
-        shown = path is not None and self.vm.show_line_profile and self.vm.line_mode is not LineMode.FREE
+        shown = path is not None and self._line_plot_shown() and self.vm.line_mode is not LineMode.FREE
         self.line_path.setVisible(shown)
         if path is not None and shown:
             x0, y0, x1, y1 = path

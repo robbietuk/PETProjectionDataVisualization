@@ -376,7 +376,7 @@ following the cursor until you click the tab again or press Esc. The plots are:
 * the **line profile**, *Row | Column | Free*. Row and Column read the exact bins of the image row or
   column through the cursor (their tooltips say which axis, e.g. "Along tangential"; Row, along
   tangential, is the default); a dashed line on the image shows that row or column and follows the
-  cursor. Free reads along a line drawn on the image: drag the line or its end
+  cursor, as long as the profiles are in view. Free reads along a line drawn on the image: drag the line or its end
   handles; the samples are interpolated and plotted against the distance in bins. The profile shows
   the image as displayed (one TOF bin, or Sum/Mean/Max); *per TOF bin* adds one faint curve per TOF bin
   along the same line.
