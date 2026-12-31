@@ -20,16 +20,15 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import replace
 
 import numpy as np
-import numpy.typing as npt
 
-from ..model import ProjDataInfo, ProjDataset, Selection, SliceImage, SliceMode, SliceStats, TofMode, finite_range
+from ..model import ProjDataInfo, ProjDataset, Selection, SliceImage, SliceMode, TofMode
 from . import formatting, pane_settings
-from .display_image import DisplayImage, display_values, same_place
+from .display_image import DisplayImage, same_place
 from .error_log import log_error
-from .levels import LARGEST_VALUE, GlobalRangeReader, LevelLock, has_range, min_span
+from .levels import LARGEST_VALUE, GlobalRangeReader, LevelLock, has_range
 from .observable import ObservableObject, Observed
 from .observable import command as _command
 from .options import COLORMAPS, ImageType, LevelMode, TofDisplay
@@ -49,6 +48,7 @@ from .profiles import (
     other_slice,
     tof_profile,
 )
+from .rendering import Rendered, render
 from .saved_position import Position, position_to_save, saved_position
 from .scanner_boxes import DetectorBoxes
 from .scanner_card import NO_CARD, SCANNER_TITLE, scanner_card, view_angle
@@ -67,20 +67,13 @@ COLLAPSE_ERROR = "TOF is not collapsed: the sum over the TOF bins could not be r
 MessageSink = Callable[[str], None]
 
 
-@dataclass(frozen=True)
-class _Rendered:
-    image: SliceImage
-    display: npt.NDArray[np.float32]
-    levels: tuple[float, float]
-    stats: SliceStats
-
-
 class ProjectionPaneViewModel(ObservableObject):
     # ---- observable state (read-only for the view) --------------------------------
     title: Observed[str] = Observed("")  # name of the data set shown in this pane
     title_path: Observed[str] = Observed("")  # the path of its file, if ``title`` is only the file's name
     axis_rows: Observed[tuple[AxisRow, ...]] = Observed(())  # the slice toolbar's rows, in order
     slice_mode: Observed[ImageType] = Observed(ImageType.SINOGRAM)
+    first_image: Observed[ImageType] = Observed(ImageType.SINOGRAM)  # the user's choice: what new data opens with
     tof_mode: Observed[TofDisplay] = Observed(TofDisplay.BIN)
     tof_available: Observed[bool] = Observed(False)
     collapse_tof: Observed[bool] = Observed(False)  # the user's choice: show TOF data as if it were non-TOF
@@ -93,6 +86,7 @@ class ProjectionPaneViewModel(ObservableObject):
     fps: Observed[int] = Observed(4)
     tof_marker: Observed[int | None] = Observed(None)  # TOF bin to mark in the profile plot, or None
     colormap: Observed[str] = Observed(COLORMAPS[0])
+    reverse_colours: Observed[bool] = Observed(False)  # the colour map runs the other way: grey from white to black
     level_mode: Observed[LevelMode] = Observed(LevelMode.ADAPTIVE)  # LOCKED: ``levels`` stay constant while navigating
     # Part of the global range that is done (0 to 1), or None: while it is not None the view calls
     # ``advance_global_range`` again and again, from its event loop
@@ -252,7 +246,7 @@ class ProjectionPaneViewModel(ObservableObject):
 
     @_command
     def show_dataset(self, dataset: ProjDataset) -> bool:
-        """Show ``dataset`` from its initial selection. Raises if its first slice cannot be read, and then
+        """Show ``dataset`` from its initial selection, as ``first_image``. Raises if its first slice cannot be read, and then
         nothing changes on screen. If only the sum for ``collapse_tof`` cannot be read, one TOF bin is shown
         instead. Returns True if colour levels locked on the previous data set were unlocked.
 
@@ -260,7 +254,7 @@ class ProjectionPaneViewModel(ObservableObject):
         together with the segments read from ``dataset``."""
         if self._dataset is not None:
             self._dataset.drop_unused()
-        selection = Selection.initial(dataset.info)
+        selection = Selection.initial(dataset.info).with_slice_mode(SliceMode[self.first_image.name])
         no_sum: Exception | None = None
         if self.collapse_tof and dataset.info.is_tof:
             try:
@@ -551,6 +545,15 @@ class ProjectionPaneViewModel(ObservableObject):
         self.colormap = name
 
     @_command
+    def set_reverse_colours(self, reverse: bool) -> None:
+        self.reverse_colours = bool(reverse)
+
+    @_command
+    def set_first_image(self, kind: ImageType) -> None:
+        """What the next data set opens with. The one on screen stays as it is."""
+        self.first_image = ImageType(kind)
+
+    @_command
     def set_level_mode(self, mode: LevelMode) -> None:
         """ADAPTIVE: levels follow every slice. LOCKED: freeze the levels shown now, so they stay constant
         across every navigation (index, slice mode, TOF bin or reduction, playback, log toggle) until
@@ -770,7 +773,7 @@ class ProjectionPaneViewModel(ObservableObject):
         self._on_recovered(SLICE_ERROR)
         return True
 
-    def _commit(self, dataset: ProjDataset, sel: Selection, rendered: _Rendered) -> None:
+    def _commit(self, dataset: ProjDataset, sel: Selection, rendered: Rendered) -> None:
         """Make ``dataset``/``sel`` current and publish everything derived from them (cannot fail)."""
         if self._bin_images is not None and (
             dataset is not self._dataset
@@ -861,15 +864,8 @@ class ProjectionPaneViewModel(ObservableObject):
         if (dim := self.play_axis or target) is not None:
             self.play_noun = DIM_NOUNS[dim]
 
-    def _render(self, dataset: ProjDataset, sel: Selection, lock: LevelLock | None) -> _Rendered:
-        """Everything needed to show ``sel``, computed without touching any observable state (may raise).
-        Locked levels depend only on ``lock`` and the display scale, never on the slice."""
-        image = dataset.slice(sel)
-        disp = display_values(image.data, self.log_display)
-        lo, hi = lock.shown(self.log_display) if lock is not None else (finite_range(disp) or (0.0, 1.0))
-        if hi <= lo:
-            hi = lo + min_span(lo)
-        return _Rendered(image, disp, (float(lo), float(hi)), dataset.stats(image))
+    def _render(self, dataset: ProjDataset, sel: Selection, lock: LevelLock | None) -> Rendered:
+        return render(dataset, sel, lock, self.log_display)
 
     def _probe(self) -> Lor | None:
         """The LOR the profiles read: the frozen one, else the one under the cursor (None if off the image)."""

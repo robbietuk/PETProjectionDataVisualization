@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""VIEW layer: the page shown before any data is open, and the switch for what a start opens by itself."""
+"""VIEW layer: the page shown before any data is open."""
 
 from __future__ import annotations
 
@@ -8,8 +8,8 @@ from collections.abc import Callable
 from PySide6 import QtCore
 
 from ..viewmodel import BindingRegistry, ViewerViewModel
-from .components import EmptyState, Switch, silently
-from .label_text import breakable, hint
+from .components import EmptyState
+from .label_text import breakable
 
 
 class StartPage(EmptyState):
@@ -32,22 +32,3 @@ class StartPage(EmptyState):
 
     def _paint_reopen(self) -> None:
         self.reopen_button.setVisible(self._vm.can_reopen)
-
-
-class ReopenSwitch(Switch):
-    """Whether a start without a file opens the last data."""
-
-    def __init__(self, vm: ViewerViewModel) -> None:
-        super().__init__("Reopen the last data")
-        self._vm = vm
-        self.setToolTip(hint("Start with the data that was open when the viewer was closed, at the same place"))
-        self.toggled.connect(self._choose)
-        self._bindings = BindingRegistry(vm)
-        self._bindings.bind("reopen_at_start", self._paint)
-        self._bindings.start()
-
-    def _choose(self, on: bool) -> None:
-        self._vm.set_reopen_at_start(on)
-
-    def _paint(self) -> None:
-        silently(self, lambda: self.setChecked(self._vm.reopen_at_start))

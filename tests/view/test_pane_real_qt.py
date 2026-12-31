@@ -18,7 +18,7 @@ from fakes import non_tof_source, small_demo
 from helpers import as_is, lock_global_range, need
 from pet_projection_data_visualization.app import write_file
 from pet_projection_data_visualization.model import GeometryNote
-from pet_projection_data_visualization.view.pane import colormap
+from pet_projection_data_visualization.view.colour_maps import colormap
 from pet_projection_data_visualization.view.scanner_view import MIN_HEIGHT
 from pet_projection_data_visualization.view.styling import hide_title, show_title
 from pet_projection_data_visualization.view.theme import DARK, LIGHT, Palette, contrast_ratio
@@ -808,7 +808,10 @@ def test_the_last_movement_of_the_mouse_is_read(win: ViewerWindow, monkeypatch: 
     first = _rest_mouse(win, 0.3, 0.3)
     assert win.vm.pane.readout == _readout_at(win, first)  # at once
     last = _rest_mouse(win, 0.6, 0.6)
-    QtTest.QTest.qWait(50)
+    for _ in range(100):  # a busy computer runs the timer late
+        if win.vm.pane.readout == _readout_at(win, last):
+            break
+        QtTest.QTest.qWait(20)
     assert win.vm.pane.readout == _readout_at(win, last) != _readout_at(win, first)
 
 

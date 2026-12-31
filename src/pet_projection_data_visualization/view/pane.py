@@ -40,6 +40,7 @@ from ..viewmodel.scanner_picture import colour_image
 from . import components as ui
 from ._compat import override
 from .chips import ChipRow
+from .colour_maps import colormap
 from .folding import TAB_WIDTH, FoldingPanel
 from .keys import BACK_KEY, LOCK_KEY, key_name
 from .label_text import hint
@@ -94,16 +95,6 @@ def readout_text(lines: tuple[tuple[str, str], ...]) -> str:
     """The readout's (label, value) lines as aligned text (the readout uses a monospace font)."""
     width = max((len(label) for label, _ in lines), default=0)
     return "\n".join(f"{label:<{width}}  {value}" for label, value in lines)
-
-
-def colormap(name: str) -> pg.ColorMap:
-    if name != "grey":
-        try:
-            return pg.colormap.get(name)
-        except Exception:  # noqa: BLE001 - fall through to grey
-            pass
-    # guardlint: ignore[python/no-fixed-colour] a colour map for data, the same in both themes
-    return pg.ColorMap([0.0, 1.0], [(0, 0, 0), (255, 255, 255)])
 
 
 class ProjectionDataPane(QtWidgets.QWidget):
@@ -648,7 +639,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         b("scanner_scene", lambda: self.scanner_view.set_scene(self.vm.scanner_scene))
         b(("scanner_scene", "scanner_note", "slice_mode", "frozen_at"), self._paint_face_view)
         b(("tof_available", "collapse_tof", "show_tof_profile"), self._paint_tof_available)
-        b("colormap", self._paint_colormap)
+        b(("colormap", "reverse_colours"), self._paint_colormap)
         b("image", self._draw_image)
         b(("levels", "level_mode"), self._paint_levels)  # after the image, as before
         b("level_mode", lambda: self.level_control.set_choice(self.vm.level_mode))
@@ -819,7 +810,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self._place_readout()
 
     def _paint_colormap(self) -> None:
-        self.hist.gradient.setColorMap(colormap(self.vm.colormap))
+        self.hist.gradient.setColorMap(colormap(self.vm.colormap, self.vm.reverse_colours))
         self.hist.gradient.showTicks(False)  # a handle per colour (256 for viridis) is only a hatched stripe
 
     def _paint_tof_available(self) -> None:

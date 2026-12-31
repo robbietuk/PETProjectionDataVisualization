@@ -160,10 +160,11 @@ pet-projection-data-visualization my_sinogram.hs --theme light      # light colo
 pet-projection-data-visualization my_sinogram.hs --cache-size 4096  # cache up to 4 GiB of segments
 ```
 
-`--cache-size MIB` (default 1024) bounds the memory used to keep segments, Sum/Mean/Max results, single slices and the
+`--cache-size MIB` (default: the size chosen in *Settings*, at first 1024) bounds the memory used to keep segments, Sum/Mean/Max results, single slices and the
 sinograms or viewgrams read for hovered TOF profiles, all together. Beyond it the least recently
 used ones are dropped and read again when needed; `0` keeps only what is on screen. From Python:
-`launch(path, cache_bytes=...)` (`None` for no limit: the whole file may end up in memory).
+`launch(path, cache_bytes=...)` (`None` for no limit: the whole file may end up in memory). A size given this way counts
+for that start only.
 
 If `stir` is a source build that is not on the Python path, tell the viewer where it is installed:
 
@@ -337,7 +338,7 @@ How each slice is laid out on screen (which axis is up and which way it runs) is
 The image takes most of the window. Hovering a button of the rail on the left (or tabbing to it) shows a
 short summary; clicking it (or Enter/Space) opens its flyout, which stays open until you click it again,
 click elsewhere or press Esc: *Data* (path box, Browse, Load, demo data, the files opened recently,
-and whether STIR was found), *Info* (the data set's metadata and STIR's warnings about it), *Display* (colour map and log display)
+and whether STIR was found), *Info* (the data set's metadata and STIR's warnings about it), *Display* (colour map, reversed colours and log display)
 and *Settings* (updates, show or hide the scanner view, the TOF profile and the line profile, animation speed, loop or
 bounce at the end of an axis, the keyboard shortcuts). The slice toolbar under the image has the image
 type tabs (Sinogram | Viewgram | Tangential) on the left and, on the right, one row for each axis the
@@ -348,6 +349,10 @@ Click anywhere on the slider to go there, and keep the button down to drag on. O
 time, so pressing another row's play switches to it. The TOF row also chooses a single bin or Sum / Mean / Max over all
 bins; while the image shows one of these its play button is disabled, and its tooltip says why. A number typed in a value box
 counts at Enter, which also gives the keys below back to the slice; one out of range goes to the nearest end of it.
+
+*All settings...* in that flyout, *File > Settings...* or Ctrl+, opens the Settings window: whether to reopen the last data,
+the image type a file opens with, *Clear recent files*, the theme, the colour map and its direction, the size of the cache
+and *Restore defaults*. Every choice applies at once and is remembered; the viewer stays usable beside the window.
 
 For TOF data there is also the switch *Collapse TOF* (key T) under the image type tabs. It shows the data as if it were
 non-TOF: every image is the sum over all TOF bins, and the TOF row, the TOF profile and *per TOF bin* are hidden.
@@ -394,7 +399,7 @@ theme, the recent files and the display, profile and animation settings for the 
 
 Started without a file, the viewer opens the data that was open when it was closed, and goes back to the same slice, locked
 colour levels, frozen profiles, free line and view of the scanner. If the data now has other dimensions, it opens at
-its start position. *Settings > Reopen the last data* turns this off; the start page then has a *Reopen* button. It has one
+its start position. *Reopen the last data* in the Settings window turns this off; the start page then has a *Reopen* button. It has one
 too if the file is not there, or if the viewer closed while it was opening the file. The state is saved when the window
 closes, as JSON in `viewer.ini`. A viewer opened with `launch()` neither saves nor reopens data, unless you pass
 `reopen_last=True`.
@@ -515,7 +520,7 @@ accepted). The old tool is still part of STIR as `stir.projdata_visualisation` a
   except for *Global range*: it reads one segment and TOF bin at a time, so the window stays usable, and its button
   shows the progress and cancels.
 * Memory: segments, Sum/Mean/Max results, single slices and the sinograms or viewgrams of hovered TOF profiles share one cache
-  of about 1 GiB (`--cache-size`); beyond that the least recently used ones are dropped and read again when needed. The segment or slice on screen and the
+  of about 1 GiB (*Settings* or `--cache-size`); beyond that the least recently used ones are dropped and read again when needed. The segment or slice on screen and the
   sinograms or viewgrams under the cursor (one per TOF bin) are always kept, even if they are larger. Sum/Mean/Max and *Global
   range* keep what they read only while there is room. Mean is worked out from Sum, so the two share one result. Peak memory is roughly the cache plus four to six segments'
   worth of working arrays while whole segments are read (measured with STIR 6.5.0 on Linux, on a file with 27 TOF

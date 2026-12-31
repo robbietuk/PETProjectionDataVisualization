@@ -32,13 +32,13 @@ from ..model import (
     UnreadableDataFileError,
 )
 from ..model.dataset import DEFAULT_CACHE_BYTES
-from . import formatting, last_session
+from . import cache_sizes, formatting, last_session
 from .camera import Camera
 from .error_log import log_error
 from .formatting import EMPTY_PAGE_HINT, clean_path
 from .last_session import LastSession
 from .observable import ObservableObject, Observed
-from .options import PLAY_MODE_OPTIONS
+from .options import PLAY_MODE_OPTIONS, ChoiceOptions
 from .pane_viewmodel import ProjectionPaneViewModel
 from .stir_setup import StirSetupService, StirSetupViewModel
 from .updates import UpdatesViewModel
@@ -165,6 +165,7 @@ class ViewerViewModel(ObservableObject):
     # the last file does not match its header: it was refused, or may be shown wrongly. For a pop-up
     load_message: Observed[LoadMessage | None] = Observed(None)
     reopen_at_start: Observed[bool] = Observed(True)  # the user's choice, remembered between sessions
+    cache_bytes: Observed[int | None] = Observed(DEFAULT_CACHE_BYTES)  # memory for the caches (None: unlimited)
     start_hint: Observed[str] = Observed(EMPTY_PAGE_HINT)  # on the page shown before any data
     can_reopen: Observed[bool] = Observed(False)  # that page offers to open the last session's data
     reopened_camera: Observed[Camera | None] = Observed(None)  # where the last session saw the scanner from
@@ -182,6 +183,7 @@ class ViewerViewModel(ObservableObject):
         write_file: Callable[[str, bytes], None] = _cannot_write,
         working_folder: Callable[[], str] = lambda: "",
         updates: UpdatesViewModel | None = None,
+        cache_bytes_given: bool = False,
     ) -> None:
         """``stir_probe`` reports whether STIR can be used and where it is (see ``refresh_stir_status``);
         ``stir_setup`` is what the STIR setup window works with (None: no such window). ``cache_bytes`` is
@@ -192,12 +194,19 @@ class ViewerViewModel(ObservableObject):
         image would replace a file (see ``picture_file``), and whether a folder is still there (see ``picture_start``),
         and ``write_file`` writes the image, or raises ``OSError`` with the reason (the default always does).
         ``working_folder`` returns the folder the viewer was started from ("": not known).
-        ``updates`` tells when a new version is out (the default never does)."""
+        ``updates`` tells when a new version is out (the default never does).
+        ``cache_bytes_given``: ``cache_bytes`` was asked for at this start, so it is used instead of the stored size,
+        and not stored."""
         super().__init__()
         if cache_bytes is not None and cache_bytes < 0:
             raise ValueError("cache_bytes must be >= 0")
         self._factory = source_factory
-        self._cache_bytes = cache_bytes
+        self.cache_bytes = cache_bytes
+        self._cache_given = cache_bytes_given
+        self._cache_choice: dict[str, int | None] = {}  # to store: what the user chose, now or earlier
+        self._cache_chosen = False  # since the settings were last saved
+        self._files_cleared = False  # the same
+        self._dataset: ProjDataset | None = None  # on screen
         self._log_path = log_path
         self._expand_home = expand_home
         self._file_exists = file_exists
@@ -241,7 +250,8 @@ class ViewerViewModel(ObservableObject):
     @property
     def display_summary(self) -> str:
         """The Display rail button's hover peek: the colour map and the log display."""
-        return f"Colour map: {self.pane.colormap}\nLog display: {'on' if self.pane.log_display else 'off'}"
+        reversed_ = ", reversed" if self.pane.reverse_colours else ""
+        return f"Colour map: {self.pane.colormap}{reversed_}\nLog display: {'on' if self.pane.log_display else 'off'}"
 
     @property
     def settings_summary(self) -> str:
@@ -258,10 +268,12 @@ class ViewerViewModel(ObservableObject):
 
     def settings(self) -> dict[str, object]:
         """What to remember for the next session, as plain JSON-able values: the recent files, whether to reopen the
-        last data and the pane's display, profile and animation choices (see ``restore_settings``)."""
+        last data, the size of the cache if the user has chosen one, and the pane's display, profile and animation
+        choices (see ``restore_settings``)."""
         return {
             "recent_files": list(self.recent_files),
             "reopen_at_start": self.reopen_at_start,
+            **self._cache_choice,
             "pane": self.pane.settings(),
         }
 
@@ -279,6 +291,10 @@ class ViewerViewModel(ObservableObject):
         if isinstance(reopen := saved.get("reopen_at_start"), bool):
             self.reopen_at_start = reopen
         self._reopen_as_saved = self.reopen_at_start
+        if choice := cache_sizes.stored_choice(saved):
+            self._cache_choice = choice
+            if not self._cache_given:
+                self._limit_cache(choice[cache_sizes.KEY])
         self.pane.restore_settings(_stored_pane(saved))
         self._pane_as_saved = self.pane.settings()
 
@@ -300,14 +316,19 @@ class ViewerViewModel(ObservableObject):
         merged.restore_settings(own)
         merged.restore_settings(_stored_pane(saved))
         merged.restore_settings({k: v for k, v in own.items() if all_choices or v != self._pane_as_saved[k]})
-        files = _recent((*self._opened, *_stored_files(saved), *self.recent_files))
-        self._opened = ()
+        stored_files = () if self._files_cleared else _stored_files(saved)
+        files = _recent((*self._opened, *stored_files, *self.recent_files))
+        self._opened, self._files_cleared = (), False
+        cache = self._cache_choice
+        if not (all_choices or self._cache_chosen):
+            cache = cache_sizes.stored_choice(saved) or cache
+        self._cache_chosen = False
         self._pane_as_saved = own
         reopen, stored_reopen = self.reopen_at_start, saved.get("reopen_at_start")
         if isinstance(stored_reopen, bool) and not all_choices and reopen is self._reopen_as_saved:
             reopen = stored_reopen
         self._reopen_as_saved = self.reopen_at_start
-        return json.dumps({"recent_files": list(files), "reopen_at_start": reopen, "pane": merged.settings()})
+        return json.dumps({"recent_files": list(files), "reopen_at_start": reopen, **cache, "pane": merged.settings()})
 
     def session_text_to_save(self, stored: str, camera: Camera | None = None) -> str:
         """The data on screen and where the user is in it, as text for ``find_last_session`` in the next session.
@@ -322,6 +343,43 @@ class ViewerViewModel(ObservableObject):
     def set_reopen_at_start(self, reopen: bool) -> None:
         """Whether a start without a file opens the data that was open when the viewer was closed."""
         self.reopen_at_start = bool(reopen)
+
+    @property
+    def cache_options(self) -> ChoiceOptions[int | None]:
+        """The sizes that ``set_cache_bytes`` is offered with."""
+        return cache_sizes.cache_options(self.cache_bytes)
+
+    @_command
+    def set_cache_bytes(self, size: int | None) -> None:
+        """The user's choice of the memory for the caches (None: unlimited), from now on and in later sessions. What
+        does not fit any more is dropped at once, except for what is on screen."""
+        self._limit_cache(size)
+        self._cache_choice = {cache_sizes.KEY: size}
+        self._cache_chosen = True
+
+    def _limit_cache(self, size: int | None) -> None:
+        if size is not None and size < 0:
+            raise ValueError("cache_bytes must be >= 0")
+        if self._dataset is not None:
+            self._dataset.budget.set_limit(size)
+        self.cache_bytes = size
+
+    @_command
+    def clear_recent_files(self) -> None:
+        """Empty the list, also the stored one when the settings are saved."""
+        self.recent_files = self._opened = ()
+        self._files_cleared = True
+
+    @_command
+    def restore_defaults(self) -> None:
+        """Every choice of ``settings`` as in a new installation, except for the recent files, and the check for
+        updates at the start. Where the user is in the data stays."""
+        self.pane.restore_settings(ProjectionPaneViewModel().settings())
+        self.reopen_at_start = True
+        self._limit_cache(DEFAULT_CACHE_BYTES)
+        self._cache_choice.clear()
+        self._cache_chosen = True  # drops the stored size, so a later default applies
+        self.updates.set_check_at_start(True)
 
     def reopen_after_restart(self) -> None:
         """The viewer is about to close and start again, such as for an update: the next start opens this data again,
@@ -384,9 +442,10 @@ class ViewerViewModel(ObservableObject):
         self.load_message = None  # it was about the previous file
         path = str(Path(obj).absolute()) if isinstance(obj, (str, os.PathLike)) else ""
         try:
-            dataset = ProjDataset(self._factory(obj), cache_bytes=self._cache_bytes)
+            dataset = ProjDataset(self._factory(obj), cache_bytes=self.cache_bytes)
             self.error = None  # before showing it: a profile that cannot be read reports an error
             was_locked = self.pane.show_dataset(dataset)
+            self._dataset = dataset
         except Exception as exc:  # noqa: BLE001 - any loader failure is reported, not raised
             shown = path or type(obj).__name__
             log_error(_log, f"Could not load {shown}: {exc}", exc)

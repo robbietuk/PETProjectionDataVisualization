@@ -19,7 +19,6 @@ from PySide6.QtTest import QTest
 from helpers import need
 from pet_projection_data_visualization import app as app_module
 from pet_projection_data_visualization.view.reopening import KEY_OPENING, KEY_SESSION
-from pet_projection_data_visualization.view.start_page import ReopenSwitch
 from pet_projection_data_visualization.view.window import ViewerWindow
 from pet_projection_data_visualization.viewmodel import Camera, ImageType, UpdateStep
 from round_trip import check_round_trip, wait_until
@@ -171,14 +170,16 @@ def test_the_switch_and_a_restart(scan):
     _session(_go_somewhere, scan)
 
     def switch_off(window: ViewerWindow) -> None:
-        (switch,) = window.findChildren(ReopenSwitch)
+        window.act_settings.trigger()
+        switch = need(window.settings_dialog).reopen
         assert switch.isChecked()
         switch.click()
 
     _session(switch_off)
 
     def offered(window: ViewerWindow) -> None:
-        (switch,) = window.findChildren(ReopenSwitch)
+        window.act_settings.trigger()
+        switch = need(window.settings_dialog).reopen
         assert not switch.isChecked() and not window.vm.loaded and window.empty.reopen_button.isVisible()
         window.empty.reopen_button.click()
         window.vm.updates.step = UpdateStep.CLOSE  # the in-app update closes the window
