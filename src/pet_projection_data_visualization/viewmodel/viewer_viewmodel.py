@@ -358,6 +358,8 @@ class ViewerViewModel(ObservableObject):
         self._cache_chosen = True
 
     def _limit_cache(self, size: int | None) -> None:
+        if size is not None and size < 0:
+            raise ValueError("cache_bytes must be >= 0")
         if self._dataset is not None:
             self._dataset.budget.set_limit(size)
         self.cache_bytes = size
@@ -374,7 +376,9 @@ class ViewerViewModel(ObservableObject):
         updates at the start. Where the user is in the data stays."""
         self.pane.restore_settings(ProjectionPaneViewModel().settings())
         self.reopen_at_start = True
-        self.set_cache_bytes(DEFAULT_CACHE_BYTES)
+        self._limit_cache(DEFAULT_CACHE_BYTES)
+        self._cache_choice.clear()
+        self._cache_chosen = True  # drops the stored size, so a later default applies
         self.updates.set_check_at_start(True)
 
     def reopen_after_restart(self) -> None:

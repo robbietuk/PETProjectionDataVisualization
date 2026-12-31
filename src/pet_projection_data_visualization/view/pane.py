@@ -40,6 +40,7 @@ from ..viewmodel.scanner_picture import colour_image
 from . import components as ui
 from ._compat import override
 from .chips import ChipRow
+from .colour_maps import colormap
 from .folding import TAB_WIDTH, FoldingPanel
 from .keys import BACK_KEY, LOCK_KEY, key_name
 from .label_text import hint
@@ -94,19 +95,6 @@ def readout_text(lines: tuple[tuple[str, str], ...]) -> str:
     """The readout's (label, value) lines as aligned text (the readout uses a monospace font)."""
     width = max((len(label) for label, _ in lines), default=0)
     return "\n".join(f"{label:<{width}}  {value}" for label, value in lines)
-
-
-def colormap(name: str, reverse: bool = False) -> pg.ColorMap:
-    if reverse:
-        stops, colours = colormap(name).getStops()
-        return pg.ColorMap(1 - stops[::-1], colours[::-1])  # a new one: pyqtgraph shares those of ``get``
-    if name != "grey":
-        try:
-            return pg.colormap.get(name)
-        except Exception:  # noqa: BLE001 - fall through to grey
-            pass
-    # guardlint: ignore[python/no-fixed-colour] a colour map for data, the same in both themes
-    return pg.ColorMap([0.0, 1.0], [(0, 0, 0), (255, 255, 255)])
 
 
 class ProjectionDataPane(QtWidgets.QWidget):

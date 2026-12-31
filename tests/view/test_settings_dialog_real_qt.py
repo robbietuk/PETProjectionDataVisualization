@@ -16,7 +16,7 @@ from PySide6 import QtCore, QtWidgets
 from fakes import small_demo
 from helpers import as_is, need
 from pet_projection_data_visualization.model.dataset import DEFAULT_CACHE_BYTES
-from pet_projection_data_visualization.view.pane import colormap
+from pet_projection_data_visualization.view.colour_maps import colormap
 from pet_projection_data_visualization.view.settings_dialog import SettingsDialog
 from pet_projection_data_visualization.view.theme import DARK
 from pet_projection_data_visualization.view.window import ViewerWindow

@@ -18,7 +18,7 @@ from fakes import non_tof_source, small_demo
 from helpers import as_is, lock_global_range, need
 from pet_projection_data_visualization.app import write_file
 from pet_projection_data_visualization.model import GeometryNote
-from pet_projection_data_visualization.view.pane import colormap
+from pet_projection_data_visualization.view.colour_maps import colormap
 from pet_projection_data_visualization.view.scanner_view import MIN_HEIGHT
 from pet_projection_data_visualization.view.styling import hide_title, show_title
 from pet_projection_data_visualization.view.theme import DARK, LIGHT, Palette, contrast_ratio

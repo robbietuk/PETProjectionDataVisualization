@@ -42,7 +42,7 @@ def test_a_new_cache_size_applies_to_the_open_file_and_the_next_one():
     assert _dataset(vm).cache_bytes == 0
     vm.set_cache_bytes(None)
     assert _dataset(vm).cache_bytes is None
-    with pytest.raises(ValueError, match="max_bytes"):
+    with pytest.raises(ValueError, match="cache_bytes"):
         vm.set_cache_bytes(-1)
     assert vm.cache_bytes is None
 
@@ -56,6 +56,24 @@ def test_the_cache_size_is_remembered(size: int | None):
 
 def test_a_size_never_chosen_is_not_stored_so_a_later_default_reaches_the_user():
     assert "cache_bytes" not in json.loads(_viewer().settings_text_to_save(""))
+
+
+def test_the_defaults_drop_the_stored_size_so_a_later_default_reaches_the_user():
+    chosen = _viewer()
+    chosen.set_cache_bytes(512 * MIB)
+    stored = chosen.settings_text_to_save("")
+    vm = _viewer(stored)
+    vm.restore_defaults()
+    assert vm.cache_bytes == DEFAULT_CACHE_BYTES
+    assert "cache_bytes" not in json.loads(vm.settings_text_to_save(stored))
+
+
+def test_a_negative_size_is_refused_before_a_file_is_open():
+    vm = _viewer()
+    with pytest.raises(ValueError, match="cache_bytes"):
+        vm.set_cache_bytes(-1)
+    assert vm.cache_bytes == DEFAULT_CACHE_BYTES
+    assert "cache_bytes" not in json.loads(vm.settings_text_to_save(""))
 
 
 def test_a_size_given_at_the_start_wins_and_is_not_stored():
