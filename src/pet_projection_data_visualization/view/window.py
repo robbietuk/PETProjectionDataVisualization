@@ -68,9 +68,8 @@ OPEN_FILTER = f"Projection data ({' '.join(f'*{ending}' for ending in OPENED_FIL
 KEY_STATE = "viewer/state"  # ViewerViewModel.settings_text_to_save()
 KEY_THEME = "window/theme"
 KEY_GEOMETRY = "window/geometry"
-KEY_PLOT_COLUMN = (
-    "window/plot_column_3"  # (_3: with the scanner view) the heights of the profile plots (the column's width is fixed)
-)
+# the heights in the plot column (_4: since the scanner view gets the height to spare); the column's width is fixed
+KEY_PLOT_COLUMN = "window/plot_column_4"
 
 _P = ParamSpec("_P")
 _T = TypeVar("_T")
@@ -648,8 +647,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
     def _restore_panel_sizes(self) -> None:
         sizes, self._pending_plot_sizes = self._pending_plot_sizes, None
         if sizes is not None:
-            self.pane.plot_splitter.restoreState(sizes)
-            self.pane.plot_splitter.setHandleWidth(GAP)  # not the one that an older version saved
+            self.pane.restore_plot_heights(sizes)
 
     def save_settings(self, for_restart: bool = False) -> None:
         """Write what the next session restores (done when the window closes). Another viewer may have saved its
@@ -668,10 +666,8 @@ class ViewerWindow(QtWidgets.QMainWindow):
             settings.setValue(KEY_THEME, theme)
         self._theme_as_saved = theme
         settings.setValue(KEY_GEOMETRY, self.saveGeometry())
-        if (
-            self.vm.loaded and self._pending_plot_sizes is None
-        ):  # else the plots were never laid out: keep the stored heights
-            settings.setValue(KEY_PLOT_COLUMN, self.pane.plot_splitter.saveState())
+        if self.vm.loaded and self._pending_plot_sizes is None and (heights := self.pane.plot_heights()) is not None:
+            settings.setValue(KEY_PLOT_COLUMN, heights)  # else the plots were never laid out: keep the stored ones
         settings.sync()
         self.settings_saved.emit()
 

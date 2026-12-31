@@ -87,7 +87,10 @@ def test_tab_skips_the_level_controls_under_the_popped_out_profiles(window: View
     column = window.pane.plot_column
     covered = [s for s in before if s in levels and s not in out]
     assert covered and {s.accessibleName() for s in covered} == set(_under(column, before))
-    assert [s for s in out if not column.isAncestorOf(s)] == [s for s in before if s not in covered]
+    # the scanner view, which was beside the image, is on the pop-out now
+    assert [s for s in out if not column.isAncestorOf(s)] == [
+        s for s in before if s not in covered and not column.isAncestorOf(s)
+    ]
     assert panel.popped_out  # it stays while the rest of the window is used
     assert any(window.pane.plot_column.isAncestorOf(s) for s in out)
     panel.set_open(False)

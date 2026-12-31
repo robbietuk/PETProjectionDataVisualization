@@ -562,7 +562,7 @@ def test_a_vanishing_scanner_view_gives_the_keys_back_to_the_slice(win, app, foc
 
 
 def test_face_view_is_offered_only_with_a_view_to_face(win, app):
-    vm, button = win.vm.pane, win.pane.preset_buttons["Face view"]
+    vm, button = win.vm.pane, win.pane.preset_buttons["Seen from the face"]
     assert not button.isEnabled()  # a sinogram shows every view
     vm.click_at(2, 4)
     assert button.isEnabled()
@@ -657,7 +657,7 @@ def test_theme_reaches_the_scanner_view(win):
 def test_presets_turn_the_camera_and_keep_the_zoom(win):
     view, buttons = win.pane.scanner_view, win.pane.preset_buttons
     view.set_camera(view.camera.zoomed(2))
-    buttons["Along axis"].click()
+    buttons["Along the axis"].click()
     assert view.camera == Camera(0, 0, 2)
     buttons["Side"].click()
     assert view.camera == Camera(-90, 0, 2)
@@ -667,7 +667,7 @@ def test_face_view_looks_along_the_lors_once(win):
     vm, view = win.vm.pane, win.pane.scanner_view
     vm.set_slice_mode(ImageType.VIEWGRAM)
     vm.set_value("view", 2)
-    win.pane.preset_buttons["Face view"].click()
+    win.pane.preset_buttons["Seen from the face"].click()
     camera = view.camera
     assert abs(camera.eye_direction() @ vm.scanner_scene.panel.normal) > 0.999
     vm.set_value("view", 7)

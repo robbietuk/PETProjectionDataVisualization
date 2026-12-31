@@ -26,6 +26,7 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 - **Updates from inside the app.** When a newer version is out, the installed app shows a download icon in the top bar.
   It downloads the new version in the background and asks before it installs it. It asks GitHub at every start; *Settings*
   can switch that off. If the update fails on Windows or Linux, the old version opens again.
+  Version 2026.12.0 cannot do this yet: download this installer and run it over the old version.
 - **Small updates** on Windows and Linux. An update downloads only the files that have changed: about 6 MB when that is
   the viewer alone, and any library, such as Qt or numpy, only when it is a new one. A new STIR brings the whole
   installer. The panel says how much it will be before the download starts.
@@ -35,6 +36,10 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 - The picture is larger, and the scanner view and both profiles fit beside it in the first window size. The colour
   levels are in one row under the picture, the statistics on one line where there is room, and the name of the slice is
   only in the chips at the top right and on saved pictures.
+- The scanner view is always on screen, and larger. In a narrow window it stays beside the picture, and only the TOF
+  profile and the line profile fold into the *Profiles* tab, which leaves the picture less width there. In a wide one
+  it gets most of the height to spare; heights dragged in an earlier version start afresh. Its buttons are called
+  *Axis*, *Side* and *Face*.
 - The line across the image that shows where the line profile reads is hidden while the profiles are folded away.
 - The mouse wheel over a profile plot or the colour bar no longer zooms it. It scrolls the plots; hold Ctrl to zoom.
   Moving the axis of the colour bar with a drag beside its handles needs Ctrl too.
@@ -46,8 +51,9 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 - **Faster steps through the slices.** The window shows another slice sooner when you drag a slider, hold a key,
   scroll or play: measured without file reading, in 17 ms instead of 36 ms for a clinical non-TOF size (2.2x) and in
   18 ms instead of 30 ms for TOF data (1.7x). What was tried, and what each change gained, is in
-  [docs/UPDATE_SPEED.md](docs/UPDATE_SPEED.md); `scripts/measure_update_time.py` measures it. Two things look very
-  slightly different: the lit detectors in the 3D scanner view, and sharp peaks of the profile curves.
+  [docs/UPDATE_SPEED.md](https://github.com/robbietuk/PETProjectionDataVisualization/blob/main/docs/UPDATE_SPEED.md);
+  `scripts/measure_update_time.py` measures it. Two things look very slightly different: the lit detectors in the 3D
+  scanner view, and sharp peaks of the profile curves.
 - **Breaking:** for Python code that reads or replaces `info.extra` of a source, or calls `metadata()` of the
   viewer's own STIR data: `extra` now holds only what the caller passed as `extra`.
   What the viewer finds out itself is in fields of `info`: `scanner`, `timing_resolution`, `tof_mash_factor`
