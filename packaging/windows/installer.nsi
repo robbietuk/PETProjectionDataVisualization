@@ -125,6 +125,17 @@ Var Done
   ${EndIf}
 !macroend
 
+; Deletes a folder, and tries for ten seconds, like Move. What is in use then stays, without an error.
+!macro RemoveFolder FOLDER
+  ${For} $0 1 20
+    RMDir /r "${FOLDER}"
+    ${IfNot} ${FileExists} "${FOLDER}\*.*"
+      ${ExitFor}
+    ${EndIf}
+    Sleep 500
+  ${Next}
+!macroend
+
 ; What the viewer has put together and nobody installed: .update, or .update-... if it was not completed.
 !macro RemoveUpdates
   RMDir /r "$INSTDIR\.update"
@@ -151,7 +162,7 @@ Var Done
 Function RestoreOld
   StrCpy $Done 1
   ${If} ${FileExists} "${OLD}\_internal"
-    RMDir /r "$INSTDIR\_internal"
+    !insertmacro RemoveFolder "$INSTDIR\_internal"
     !insertmacro Move "_internal" "${OLD}" "$INSTDIR"
   ${EndIf}
   ${If} $Done == 1
@@ -268,7 +279,14 @@ download the whole installer." /SD IDOK
     Abort "There is nothing to install here."
   ${EndIf}
 !endif
-  RMDir /r "${OLD}"
+  ; What is left of the version before this one has to go first: RestoreOld would put it in place of the complete one.
+  !insertmacro RemoveFolder "${OLD}"
+  ${If} ${FileExists} "${OLD}\_internal"
+  ${OrIf} ${FileExists} "${OLD}\${NAME}.exe"
+    MessageBox MB_OK|MB_ICONSTOP "Another program uses a file in ${OLD}, which is left from an earlier update. \
+The version you have was not changed. Restart the computer, and then try again." /SD IDOK
+    Abort "Another program uses a file in ${OLD}. The version you have was not changed."
+  ${EndIf}
   CreateDirectory "${OLD}"
   StrCpy $2 ""
   !insertmacro Swap "${NAME}.exe" "$INSTDIR" "${OLD}" "The old program file"
@@ -277,6 +295,11 @@ download the whole installer." /SD IDOK
   !insertmacro Swap "${NAME}.exe" "${NEW}" "$INSTDIR" "The new program file" ; last: now the new version is complete
   ${If} $2 != ""
     Call RestoreOld
+    ${If} $Done == 0
+      MessageBox MB_OK|MB_ICONSTOP "$2 could not be moved, and the version you had could not be put back, perhaps \
+because another program uses them. Restart the computer, and then try again." /SD IDOK
+      Abort "$2 could not be moved. The version you had could not be put back. It is still in ${OLD}."
+    ${EndIf}
     RMDir "${OLD}" ; only if it is empty
     RMDir /r "${NEW}"
     MessageBox MB_OK|MB_ICONSTOP "$2 could not be moved, perhaps because another program uses it. The version \
@@ -306,11 +329,10 @@ Function .onInstFailed  ; such as a full disk while unpacking
   ${EndIf}
   SetOutPath "$INSTDIR"  ; not .new, which could then not be deleted, and which the viewer would start in
   RMDir /r "${NEW}"
-  ; After an update from inside the viewer, open the old version again: if it is complete, and not still open. A virus
-  ; scanner may hold the program file for a moment.
+  ; After an update from inside the viewer, open the old version again: if it is complete, which it is when its program is
+  ; in place, and not still open. A virus scanner may hold the program file for a moment.
   ${If} $Update == 1
   ${AndIf} ${FileExists} "$INSTDIR\${NAME}.exe"
-  ${AndIfNot} ${FileExists} "${OLD}\_internal"
     ${For} $1 1 10
       !insertmacro TryProgram
       ${If} $Done == 1

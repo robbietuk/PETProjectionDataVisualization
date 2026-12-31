@@ -127,21 +127,11 @@ def _cut_off_the_swap(viewer: Viewer) -> None:
     (app / "_internal" / "part of the new version.txt").touch()
 
 
-def check_interrupted(viewer: Viewer, installer: Path, small: Path) -> None:
-    """An installation that stops on the way leaves the old version or can be repeated, and leaves nothing behind.
-    ``small`` is the installer without the app in it."""
-    app, silent = viewer.folder, f'"{installer}" /S'
-    before = _files(app)
-    print("== installer killed while it unpacks", flush=True)
-    _kill_while_it_unpacks(silent, app)
-    _check_unchanged(viewer, before, "the killed installer")
-    _install_again(viewer, installer, before)
-
-    print("== another program holds a file of the app", flush=True)
-    before = _files(app)
+def _check_stopped_by(held: Path, viewer: Viewer, installer: Path, before: dict[str, tuple[int, int]]) -> None:
+    """While another program has ``held`` open, an update must fail, change nothing, and open the old version again."""
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as settings:
-        with (app / "_internal" / "base_library.zip").open("rb"):
-            update = f'"{installer}" /S /UPDATE /D={app}'  # as from inside the viewer, but without a message box
+        with held.open("rb"):
+            update = f'"{installer}" /S /UPDATE /D={viewer.folder}'  # as from inside the viewer, without a message box
             env = {**viewer.env, "QT_QPA_PLATFORM": "offscreen", "PET_PDV_CONFIG_DIR": settings}
             status = subprocess.run(update, check=False, timeout=300, env=env).returncode
         if status != 2:
@@ -154,8 +144,30 @@ def check_interrupted(viewer: Viewer, installer: Path, small: Path) -> None:
             _end(pid)
         time.sleep(2)  # until Windows lets go of the files
     _check_unchanged(viewer, before, "the installation that could not replace a file")
+
+
+def check_interrupted(viewer: Viewer, installer: Path, small: Path) -> None:
+    """An installation that stops on the way leaves the old version or can be repeated, and leaves nothing behind.
+    ``small`` is the installer without the app in it."""
+    app, silent = viewer.folder, f'"{installer}" /S'
+    before = _files(app)
+    print("== installer killed while it unpacks", flush=True)
+    _kill_while_it_unpacks(silent, app)
+    _check_unchanged(viewer, before, "the killed installer")
+    _install_again(viewer, installer, before)
+
+    print("== another program holds a file of the app", flush=True)
+    before = _files(app)
+    _check_stopped_by(app / "_internal" / "base_library.zip", viewer, installer, before)
     if any((app / name).exists() for name in SWAP_FOLDERS):
         raise SystemExit(f"it left {sorted(p.name for p in app.iterdir())}")
+
+    print("== another program holds a file that an earlier update has left", flush=True)
+    left = app / ".old" / "_internal" / "of an older version.txt"
+    left.parent.mkdir(parents=True)
+    left.touch()
+    _check_stopped_by(left, viewer, installer, before)
+    _install_again(viewer, installer, before)
 
     print("== the computer went off while the versions changed places", flush=True)
     _cut_off_the_swap(viewer)
