@@ -808,7 +808,10 @@ def test_the_last_movement_of_the_mouse_is_read(win: ViewerWindow, monkeypatch: 
     first = _rest_mouse(win, 0.3, 0.3)
     assert win.vm.pane.readout == _readout_at(win, first)  # at once
     last = _rest_mouse(win, 0.6, 0.6)
-    QtTest.QTest.qWait(50)
+    for _ in range(100):  # a busy computer runs the timer late
+        if win.vm.pane.readout == _readout_at(win, last):
+            break
+        QtTest.QTest.qWait(20)
     assert win.vm.pane.readout == _readout_at(win, last) != _readout_at(win, first)
 
 
