@@ -562,3 +562,74 @@ def test_the_keys_of_a_plot_that_was_clicked_go_on_to_the_window(app):
         QtTest.QTest.keyClick(plot, key)
     assert seen == [QtCore.Qt.Key.Key_Right, QtCore.Qt.Key.Key_Up, QtCore.Qt.Key.Key_Space]
     holder.close()
+
+
+RIGHT = QtCore.Qt.MouseButton.RightButton
+
+
+def test_a_drag_with_the_right_button_zooms_around_where_it_began(plot: OwnPlot):
+    """As pyqtgraph's plots did: to the right and up is closer, 2 % for each pixel."""
+    start = plot.curve_area().center().toPoint()
+    (x_lo, x_hi), (y_lo, y_hi) = plot.view_range()
+    box = plot.curve_area()
+    pressed = frame.value_under(
+        start.x(), start.y(), (x_lo, x_hi), (y_lo, y_hi), frame.Box(box.x(), box.y(), box.width(), box.height())
+    )
+    QtTest.QTest.mousePress(plot, RIGHT, pos=start)
+    QtTest.QTest.mouseMove(plot, start + QtCore.QPoint(30, -20))
+    (a_lo, a_hi), (b_lo, b_hi) = plot.view_range()
+    assert a_hi - a_lo == pytest.approx((x_hi - x_lo) * 1.02**-30) and b_hi - b_lo == pytest.approx(
+        (y_hi - y_lo) * 1.02**-20
+    )
+    after = plot.curve_area()
+    still = frame.value_under(
+        start.x(), start.y(), (a_lo, a_hi), (b_lo, b_hi), frame.Box(after.x(), after.y(), after.width(), after.height())
+    )
+    assert still == pytest.approx(pressed, abs=1e-6)  # what was pressed is still under that place
+    QtTest.QTest.mouseMove(plot, start + QtCore.QPoint(-10, 15))  # back past the start: farther than it was
+    (c_lo, c_hi), (d_lo, d_hi) = plot.view_range()
+    assert c_hi - c_lo == pytest.approx((x_hi - x_lo) * 1.02**10) and d_hi - d_lo == pytest.approx(
+        (y_hi - y_lo) * 1.02**15
+    )
+    QtTest.QTest.mouseRelease(plot, RIGHT, pos=start + QtCore.QPoint(-10, 15))
+    assert plot.fits() == (False, False) and plot.fit_button.isVisible()
+    QtTest.QTest.mouseMove(plot, start + QtCore.QPoint(40, 40))  # let go: nothing zooms
+    assert plot.view_range() == ((c_lo, c_hi), (d_lo, d_hi))
+    plot.fit()
+    assert plot.view_range() == ((x_lo, x_hi), (y_lo, y_hi))
+
+
+def test_a_right_click_that_slips_a_pixel_zooms_nothing(plot: OwnPlot):
+    fitted, at = plot.view_range(), plot.curve_area().center().toPoint()
+    QtTest.QTest.mousePress(plot, RIGHT, pos=at)
+    QtTest.QTest.mouseMove(plot, at + QtCore.QPoint(1, 1))
+    QtTest.QTest.mouseRelease(plot, RIGHT, pos=at + QtCore.QPoint(1, 1))
+    assert plot.view_range() == fitted and plot.fits() == (True, True)
+
+
+def test_a_drag_with_the_right_button_leaves_fixed_bins_alone_and_keeps_the_floor(tof: OwnPlot):
+    tof.set_floor(0.0)
+    start = tof.curve_area().center().toPoint()
+    bins, counts = tof.view_range()
+    QtTest.QTest.mousePress(tof, RIGHT, pos=start)
+    QtTest.QTest.mouseMove(tof, start + QtCore.QPoint(40, 60))  # down: farther
+    QtTest.QTest.mouseRelease(tof, RIGHT, pos=start + QtCore.QPoint(40, 60))
+    after_bins, after_counts = tof.view_range()
+    assert after_bins == bins
+    assert (
+        after_counts[1] - after_counts[0] == pytest.approx((counts[1] - counts[0]) * 1.02**60)
+        and after_counts[0] >= 0.0
+    )
+
+
+def test_a_drag_with_one_button_is_not_taken_over_by_the_other(plot: OwnPlot):
+    start = plot.curve_area().center().toPoint()
+    QtTest.QTest.mousePress(plot, RIGHT, pos=start)
+    QtTest.QTest.mouseMove(plot, start + QtCore.QPoint(20, 0))
+    zoomed = plot.view_range()
+    QtTest.QTest.mousePress(plot, LEFT, pos=start + QtCore.QPoint(20, 0))  # the other button, on the way
+    QtTest.QTest.mouseRelease(plot, LEFT, pos=start + QtCore.QPoint(20, 0))
+    QtTest.QTest.mouseMove(plot, start + QtCore.QPoint(30, 0))
+    (lo, hi), up = plot.view_range()
+    assert hi - lo == pytest.approx((zoomed[0][1] - zoomed[0][0]) * 1.02**-10) and up == zoomed[1]  # still a zoom
+    QtTest.QTest.mouseRelease(plot, RIGHT, pos=start + QtCore.QPoint(30, 0))

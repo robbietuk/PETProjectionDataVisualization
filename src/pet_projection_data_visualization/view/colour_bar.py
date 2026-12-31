@@ -64,6 +64,7 @@ class ColourBar(pg.GraphicsWidget):
         self._held: bar.Grip | None = None
         self._hovered: bar.Grip | None = None
         self._slides = False  # this drag slides the axis
+        self._zooms = False  # this drag zooms the axis
         self._at_press: frame.Range = (0.0, 1.0)  # the levels, or the range of the axis, when the drag began
         self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Fixed, QtWidgets.QSizePolicy.Policy.Expanding)
         self._settle()
@@ -253,28 +254,30 @@ class ColourBar(pg.GraphicsWidget):
 
     def mouseDragEvent(self, ev: pg.MouseDragEvent) -> None:
         """Called by pyqtgraph's scene for every move of a drag that began on the bar."""
-        if ev.button() != QtCore.Qt.MouseButton.LeftButton:
-            ev.ignore()
-            return
-        box = self.histogram_box()
+        box, left = self.histogram_box(), ev.button() == QtCore.Qt.MouseButton.LeftButton
         if ev.isStart():
             pressed = ev.buttonDownPos()
-            self._held = self._grip_at(pressed)
-            self._slides = self._held is None and ctrl_held(ev) and pressed.x() < box.right
-            self._at_press = self._view if self._slides else self._levels
-        if not self._slides and self._held is None:
+            on_the_axis = ctrl_held(ev) and pressed.x() < box.right
+            self._held = self._grip_at(pressed) if left else None
+            self._slides = left and self._held is None and on_the_axis
+            self._zooms = ev.button() == QtCore.Qt.MouseButton.RightButton and on_the_axis
+            self._at_press = self._levels if self._held is not None else self._view
+        if not (self._slides or self._zooms) and self._held is None:
             ev.ignore()
             return
         ev.accept()
         down = ev.pos().y() - ev.buttonDownPos().y()
-        if self._slides:
+        if self._zooms:
+            self._follows = False
+            self._show(bar.zoomed_by_drag(self._at_press, ev.buttonDownPos().y(), -down, box))
+        elif self._slides:
             self._follows = False
             self._show(frame.dragged(self._at_press, -down, box.height))
         elif self._held is not None:
             self.setLevels(*bar.moved_levels(self._held, self._at_press, bar.level_change(down, self._view, box)))
         if ev.isFinish():
             moved_a_level = self._held is not None
-            self._held, self._slides = None, False
+            self._held, self._slides, self._zooms = None, False, False
             self.update()
             if moved_a_level:
                 self.sigLevelChangeFinished.emit(self)

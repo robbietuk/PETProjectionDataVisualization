@@ -20,7 +20,8 @@ Range = tuple[float, float]
 Line = tuple[float, float, float, float]  # x0, y0, x1, y1 in the pixels of the widget
 Curve = tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]  # x and y
 NO_CURVE: Curve = (np.empty(0), np.empty(0))
-ZOOM_PER_NOTCH = 1.02**-15  # one notch of the wheel, as pyqtgraph zooms
+_PIXELS_PER_NOTCH = 15  # a drag with the right button over this many pixels zooms as one notch of the wheel
+ZOOM_PER_NOTCH = 1.02**-_PIXELS_PER_NOTCH  # one notch of the wheel, as pyqtgraph zooms
 _MOST_NOTCHES = 200.0  # in one turn of the wheel; more would overflow a float
 _SMALLEST_SPAN = 1e-290  # of an axis; below it the steps between ticks are no numbers any more
 
@@ -133,6 +134,12 @@ def zoomed(view: Range, about: float, notches: float, floor: float | None = None
     if not (math.isfinite(lo) and math.isfinite(hi)) or hi - lo <= smallest:
         return view
     return held((lo, hi), floor)
+
+
+def drag_zoomed(view: Range, about: float, pixels: float, floor: float | None = None) -> Range:
+    """``view`` after a drag with the right button over ``pixels`` (positive: closer), around the value ``about``:
+    2 % for each pixel, as pyqtgraph zooms."""
+    return zoomed(view, about, pixels / _PIXELS_PER_NOTCH, floor)
 
 
 def panned(view: Range, by: float, floor: float | None = None) -> Range:
@@ -310,4 +317,16 @@ def zoomed_at(
     return (
         None if px < box.left else zoomed(across, x, notches),
         None if py > box.bottom else zoomed(up, y, notches, floor),
+    )
+
+
+def drag_zoomed_at(
+    across: Range, up: Range, px: float, py: float, right: float, upwards: float, box: Box, floor: float | None = None
+) -> tuple[Range | None, Range | None]:
+    """The ranges after a drag with the right button that began at the pixel ``(px, py)`` and went ``right`` and
+    ``upwards`` pixels; None for one that the drag leaves alone, as in ``zoomed_at``."""
+    x, y = value_under(px, py, across, up, box)
+    return (
+        None if px < box.left else drag_zoomed(across, x, right),
+        None if py > box.bottom else drag_zoomed(up, y, upwards, floor),
     )

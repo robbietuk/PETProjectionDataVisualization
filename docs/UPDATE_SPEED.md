@@ -415,7 +415,7 @@ the wheel zoom around the cursor, a drag moves the curve, a double click or the 
 the TOF bins stay fixed, all as before; the double click is new for the line profile. As in pyqtgraph, the margin beside
 the upright axis grows with the longest number in it, a click that slips a pixel is not a drag (or the plot would
 stop following the curve), and the wheel over an axis zooms that axis alone. After a click on a plot the arrow keys go on
-stepping through the slices, as before. What is gone is pyqtgraph's zoom by a drag with the right button. Numbers
+stepping through the slices, as before. What was gone at first is pyqtgraph's zoom by a drag with the right button; attempt 26 brought it back. Numbers
 so long that they would take more than 45 % of the plot's width are cut at the left edge. That starts at about 13
 characters: values that differ by less than about 1e-10 of their size, such as 1e9 and 1e9 + 0.1, which only
 64-bit data can hold. The
@@ -538,8 +538,8 @@ only mark the one item for one repaint; a test counts that it is one.
 With the mouse, as before: a drag of a level line moves that level and stops at the other one, a drag between
 the two moves both, a drag anywhere else does nothing, Ctrl and the wheel zoom the axis around the mouse, Ctrl and a drag slide it, a
 double click on the histogram or the numbers fits it again, and the strip of colours takes no mouse at all. As
-in pyqtgraph, the bar gets wider at once for longer numbers and narrower only when 10 pixels are spare. What is
-gone is the zoom of the axis by Ctrl and a drag with the right button.
+in pyqtgraph, the bar gets wider at once for longer numbers and narrower only when 10 pixels are spare. What was
+gone at first is the zoom of the axis by Ctrl and a drag with the right button; attempt 26 brought it back.
 
 **What the review found.** One adversarial review of this attempt confirmed the speed (1.15x and 1.19x in its
 own runs) and found four things, all fixed and tested since:
@@ -588,6 +588,50 @@ its statistics and the profiles, the two profile plots, the 3D view, the chips, 
 and Qt's own work of painting a window of widgets. The first round's table of "what is left" still describes
 them; none is more than about a millisecond. From here a second 2x needs a different kind of change, not a
 faster way to draw one part: fewer things changing per step, or a window that is not made of Qt widgets.
+
+### 26. Zoom by a drag with the right button, in our own plots and colour bar: kept, costs nothing
+
+The third and fourth rounds lost one thing that pyqtgraph gave: a drag with the right button zooms. Both are
+back, written in the viewer (`plot_frame.drag_zoomed`): 2 % for each pixel, as pyqtgraph zooms, around the place
+where the drag began, so what was pressed stays under the mouse. On a profile plot to the right and up is
+closer, beside an axis only that axis zooms, and the fixed TOF bins stay. On the colour bar it needs Ctrl, as
+every change of its axis does, and up is closer.
+
+It runs only while the mouse drags, so a step cannot be slower for it. Measured anyway, in turn with the code
+before it, CPU ms per step, best of three: `tof` 11.05 and 10.74, `clinical` 11.23 and 11.37. On the clock
+(median, one run each): 12.78 and 12.59 ms, 13.13 and 12.87 ms. That is the same within the noise. (The machine
+was slower on this day than on the day of the fourth round's table: compare only numbers taken in turn.)
+
+### 27. Paint on several threads: slower, not done
+
+The idea: Qt lets only the main thread paint widgets, but any thread may paint into a picture (`QImage`). The
+two profile plots, the colour bar and the 3D view are now painted by the viewer's own code from plain numbers,
+so each could be painted into a picture on its own thread, side by side, and the main thread would only copy
+four pictures to the window.
+
+A trial did exactly that in the running window (TOF size, viewgram with the mouse on the image), with the real
+paint code of the four parts and a picture each, 300 times, mean of the faster half:
+
+| How | Time for the four paints |
+| --- | ---: |
+| one after the other, on one thread | 4.3 ms |
+| on 2 threads | 8.3 to 8.7 ms |
+| on 4 threads | 12.2 ms |
+| on 2 and on 4 threads, with Python switching threads 50 and 500 times as often | 6.5 to 7.3 ms and 11.3 ms |
+
+Each alone: TOF profile 0.3 ms, line profile 1.6 to 1.9 ms, colour bar 0.3 ms, 3D view 1.3 to 1.5 ms. Handing
+four empty jobs to threads and back costs 0.2 ms, so the hand-over is not what makes it slow.
+
+**Why threads make it slower.** Only one thread at a time runs Python code (the interpreter lock). A paint here
+is not one long call into Qt: it is hundreds of short ones (a line, a text, a path, a polygon), with Python
+between them. PySide lets go of the lock around each call into Qt and takes it again after, so with several
+threads every one of those calls becomes a fight for the lock, and the threads spend their time waiting for
+each other. Threads pay off where one call does long work without Python, as numpy does: that was the 0.7 ms
+of the second round.
+
+What would make painting on threads work is one of two things, neither small. A Python without the interpreter
+lock, which PySide6 does not support yet. Or paint code that is one call into compiled code for each part,
+which means writing the painting in C++ or handing it to the graphics card (OpenGL), no longer in Python.
 
 ## Things learned about Qt and pyqtgraph
 

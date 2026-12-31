@@ -226,3 +226,27 @@ def test_the_numbers_of_an_axis_are_known_before_it_is_drawn():
 def test_a_curve_with_unequal_rows_is_refused():
     with pytest.raises(ValueError, match="as many"):
         frame.curve([0, 1, 2], [1, 2])
+
+
+# ---- zoom by a drag with the right button ------------------------------------------------------------------
+def test_a_drag_with_the_right_button_zooms_two_percent_for_each_pixel_around_a_value():
+    lo, hi = frame.drag_zoomed((0.0, 100.0), 25.0, 10)
+    assert hi - lo == pytest.approx(100.0 * 1.02**-10) and (25.0 - lo) / (hi - lo) == pytest.approx(0.25)
+    assert frame.drag_zoomed((0.0, 100.0), 25.0, 15) == pytest.approx(frame.zoomed((0.0, 100.0), 25.0, 1))
+    out = frame.drag_zoomed((0.0, 100.0), 25.0, -10)
+    assert out[1] - out[0] == pytest.approx(100.0 * 1.02**10)
+    assert frame.drag_zoomed((0.0, 100.0), 25.0, 0) == (0.0, 100.0)
+    assert frame.drag_zoomed((0.0, 100.0), 25.0, -10, floor=0.0)[0] == 0.0
+
+
+def test_a_drag_with_the_right_button_beside_an_axis_zooms_that_axis_only():
+    across, up = (0.0, 10.0), (0.0, 100.0)
+    inside = frame.drag_zoomed_at(across, up, 150, 60, 10, 20, BOX)
+    assert inside[0] == pytest.approx(frame.drag_zoomed(across, 5.0, 10))
+    assert inside[1] == pytest.approx(frame.drag_zoomed(up, 50.0, 20))
+    beside = frame.drag_zoomed_at(across, up, 20, 60, 10, 20, BOX)
+    assert beside[0] is None and beside[1] == pytest.approx(frame.drag_zoomed(up, 50.0, 20))
+    below = frame.drag_zoomed_at(across, up, 150, 130, 10, 20, BOX)
+    assert below[1] is None and below[0] == pytest.approx(frame.drag_zoomed(across, 5.0, 10))
+    held = frame.drag_zoomed_at(across, up, 150, 60, 0, -50, BOX, floor=0.0)[1]
+    assert held is not None and held[0] == 0.0

@@ -456,3 +456,30 @@ def test_a_bar_of_another_height_fits_its_axis_again(stage: Stage):
     QtWidgets.QApplication.processEvents()
     low = stage.bar.getHistogramRange()
     assert low[0] < tall[0] and low[1] > tall[1]  # the same room in pixels is more of a short axis
+
+
+def test_ctrl_and_a_drag_with_the_right_button_zoom_the_axis_around_where_it_began(stage: Stage):
+    """As in pyqtgraph: up is closer, 2 % for each pixel, and the level that was pressed stays where it is."""
+    stage.bar.setHistogramRange(0.0, 100.0, padding=0)
+    stage.bar.setLevels(20.0, 60.0)
+    stage.moved.clear()
+    start = stage.at_level(80.0)
+    stage.drag(start, start - QtCore.QPoint(0, 40), CTRL, button=RIGHT)
+    lo, hi = stage.bar.getHistogramRange()
+    assert hi - lo == pytest.approx(100.0 * 1.02**-40, rel=0.03)
+    assert (80.0 - lo) / (hi - lo) == pytest.approx(0.8, abs=0.01)
+    stage.drag(start, start + QtCore.QPoint(0, 40), CTRL, button=RIGHT)  # down: farther, back to where it was
+    assert stage.bar.getHistogramRange() == pytest.approx((0.0, 100.0), abs=3.0)
+    assert stage.bar.getLevels() == (20.0, 60.0) and stage.moved == [] and stage.let_go == []
+    stage.image.setImage(IMAGE * 5, autoLevels=False)
+    assert stage.bar.getHistogramRange() == pytest.approx((0.0, 100.0), abs=3.0)  # it stays where the user put it
+
+
+@pytest.mark.parametrize("where", ["no ctrl", "the strip"])
+def test_a_drag_with_the_right_button_zooms_nothing_without_ctrl_or_on_the_strip(stage: Stage, where):
+    stage.bar.setHistogramRange(0.0, 100.0, padding=0)
+    strip = stage.bar.strip_rect()
+    start = stage.at_level(80.0) if where == "no ctrl" else stage.at(strip.center().x(), stage.bar.place_of(80.0).y())
+    stage.drag(start, start - QtCore.QPoint(0, 40), NONE if where == "no ctrl" else CTRL, button=RIGHT)
+    assert stage.bar.getHistogramRange() == (0.0, 100.0)
+    assert QtWidgets.QApplication.activePopupWidget() is None

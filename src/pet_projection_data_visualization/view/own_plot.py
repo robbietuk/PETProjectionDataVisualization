@@ -55,7 +55,9 @@ class OwnPlot(QtWidgets.QWidget):
         self._marker: float | None = None
         self._reference: float | None = None
         self._reference_fits = False
-        self._drag: QtCore.QPointF | None = None  # where the left button was pressed, or the drag last was
+        self._drag: QtCore.QPointF | None = None  # where a button was pressed, or the drag last was
+        self._pressed = QtCore.QPointF()  # where the drag began: a drag with the right button zooms around it
+        self._button = QtCore.Qt.MouseButton.NoButton  # the button of the drag: left moves, right zooms
         self._dragging = False  # the mouse moved far enough from there to mean a drag and not a click
         self._lines = pg.Qt.internals.PrimitiveArray(QtCore.QLineF, 4)
         self._colours = {name: QtGui.QColor() for name in ("surface", "axis", "curve", "overlay", "marker")}
@@ -346,6 +348,13 @@ class OwnPlot(QtWidgets.QWidget):
         across, up = self._view
         self.zoom_to(frame.dragged(across, dx, box.width), frame.dragged(up, -dy, box.height, self._floor))
 
+    def stretch(self, dx: float, dy: float, about: QtCore.QPointF) -> None:
+        """Zoom around the place ``about`` in the widget, as a drag with the right button over ``dx``, ``dy``
+        pixels does: to the right and up is closer. Beside an axis, only that axis zooms."""
+        box = self._settle()
+        across, up = self._view
+        self.zoom_to(*frame.drag_zoomed_at(across, up, about.x(), about.y(), dx, -dy, box, self._floor))
+
     @override
     def wheelEvent(self, event: QtGui.QWheelEvent) -> None:
         if not ctrl_held(event) or not event.angleDelta().y():  # a sideways scroll zooms nothing
@@ -356,24 +365,29 @@ class OwnPlot(QtWidgets.QWidget):
 
     @override
     def mousePressEvent(self, event: QtGui.QMouseEvent) -> None:
-        if event.button() == QtCore.Qt.MouseButton.LeftButton:
+        buttons = (QtCore.Qt.MouseButton.LeftButton, QtCore.Qt.MouseButton.RightButton)
+        if event.button() in buttons and self._drag is None:
             self._drag, self._dragging = event.position(), False
+            self._pressed, self._button = event.position(), event.button()
         super().mousePressEvent(event)
 
     @override
     def mouseMoveEvent(self, event: QtGui.QMouseEvent) -> None:
-        if self._drag is not None and event.buttons() & QtCore.Qt.MouseButton.LeftButton:
+        if self._drag is not None and event.buttons() & self._button:
             step = event.position() - self._drag
             # a click that slips a pixel is still a click: it must not stop the axes from following the curve
             far = step.manhattanLength() >= QtWidgets.QApplication.startDragDistance()
             if self._dragging or far:
                 self._drag, self._dragging = event.position(), True
-                self.pan(step.x(), step.y())
+                if self._button == QtCore.Qt.MouseButton.LeftButton:
+                    self.pan(step.x(), step.y())
+                else:
+                    self.stretch(step.x(), step.y(), self._pressed)
         super().mouseMoveEvent(event)
 
     @override
     def mouseReleaseEvent(self, event: QtGui.QMouseEvent) -> None:
-        if event.button() == QtCore.Qt.MouseButton.LeftButton:
+        if event.button() == self._button:
             self._drag, self._dragging = None, False
         super().mouseReleaseEvent(event)
 

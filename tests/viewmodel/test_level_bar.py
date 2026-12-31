@@ -134,6 +134,13 @@ def test_the_wheel_zooms_around_the_level_under_the_mouse():
     assert out[0] < 0.0 and out[1] > 100.0
 
 
+def test_a_drag_with_the_right_button_zooms_around_the_level_that_was_pressed():
+    lo, hi = bar.zoomed_by_drag(VIEW, 60, 30, BOX)  # pressed at the pixel row of level 75, dragged up
+    assert hi - lo == pytest.approx(100.0 * 1.02**-30) and (75.0 - lo) / (hi - lo) == pytest.approx(0.75)
+    out = bar.zoomed_by_drag(VIEW, 60, -30, BOX)
+    assert out[1] - out[0] == pytest.approx(100.0 * 1.02**30)
+
+
 def test_a_range_is_padded_by_a_share_of_its_length():
     assert bar.padded(10.0, 20.0, 0.1) == (9.0, 21.0) and bar.padded(10.0, 20.0, 0) == (10.0, 20.0)
 

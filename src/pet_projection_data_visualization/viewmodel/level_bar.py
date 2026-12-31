@@ -15,7 +15,7 @@ from typing import Literal
 import numpy as np
 import numpy.typing as npt
 
-from .plot_frame import Box, Range, fitted, pixel_of, value_at, zoomed
+from .plot_frame import Box, Range, drag_zoomed, fitted, pixel_of, value_at, zoomed
 
 BINS = 499  # as pyqtgraph drew it: 500 edges from the smallest to the largest value
 _MOST_PER_AXIS = 200  # values looked at along each axis of the slice; a larger slice is read in steps
@@ -115,6 +115,12 @@ def level_change(pixels: float, view: Range, box: Box) -> float:
 def zoomed_about(view: Range, py: float, notches: float, box: Box) -> Range:
     """``view`` after the wheel was turned by ``notches`` at the pixel row ``py``."""
     return zoomed(view, value_at(py, view, box.top, box.height, upwards=True), notches)
+
+
+def zoomed_by_drag(view: Range, py: float, pixels_up: float, box: Box) -> Range:
+    """``view`` after a drag with the right button that began at the pixel row ``py`` and went ``pixels_up``:
+    up is closer, and the level that was pressed stays under the place of the press."""
+    return drag_zoomed(view, value_at(py, view, box.top, box.height, upwards=True), pixels_up)
 
 
 def room_for(widths: list[float], now: float, slack: float) -> float:
