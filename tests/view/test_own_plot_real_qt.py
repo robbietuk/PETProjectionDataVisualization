@@ -213,6 +213,17 @@ def test_the_names_of_the_axes_are_written_at_the_left_and_the_bottom_edge(plot:
     assert plot.curve_area().bottom() <= without.bottom() - line  # the name under the numbers has its own line
 
 
+def test_the_name_of_the_left_axis_is_whole_in_a_plot_too_low_for_it(app, plot: OwnPlot):
+    """Beside the image a profile plot is 76 pixels high: less room for the curve than "counts" is long."""
+    line = plot.fontMetrics().height()
+    plot.set_labels("TOF bin", "counts")
+    tall = _axis_pixels(plot)[:, :line].sum()
+    plot.resize(320, 76)
+    app.processEvents()
+    assert plot.curve_area().height() < plot.fontMetrics().horizontalAdvance("counts")
+    assert _axis_pixels(plot)[:, :line].sum() == tall
+
+
 def test_every_number_stands_beside_its_tick(plot: OwnPlot):
     plot.set_labels("", "")
     plot.set_curves([0, 1, 2, 3], [0.0, 0.5, 1.0, 0.25])

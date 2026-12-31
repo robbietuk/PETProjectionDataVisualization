@@ -250,3 +250,12 @@ def test_a_drag_with_the_right_button_beside_an_axis_zooms_that_axis_only():
     assert below[1] is None and below[0] == pytest.approx(frame.drag_zoomed(across, 5.0, 10))
     held = frame.drag_zoomed_at(across, up, 150, 60, 0, -50, BOX, floor=0.0)[1]
     assert held is not None and held[0] == 0.0
+
+
+def test_the_name_of_the_left_axis_is_centred_on_it_and_whole_in_a_low_plot():
+    assert frame.name_place(BOX, 40.0, 150.0) == (BOX.bottom, BOX.height)  # it fits: along the axis
+    low = frame.Box(left=50, top=6, width=200, height=30)
+    start, room = frame.name_place(low, 44.0, 76.0)
+    assert room == 46.0 and start == low.bottom + 8.0  # as far past one end of the axis as past the other
+    assert frame.name_place(low, 200.0, 76.0) == (59.0, 76.0)  # never more than the widget
+    assert frame.name_place(frame.Box(left=50, top=40, width=200, height=30), 44.0, 76.0)[0] == 76.0  # nor below it

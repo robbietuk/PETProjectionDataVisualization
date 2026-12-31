@@ -320,6 +320,14 @@ def zoomed_at(
     )
 
 
+def name_place(box: Box, text_width: float, widget_height: float) -> tuple[float, float]:
+    """Where the name of the left axis starts, counted down from the top of the widget, and how long its room is.
+    It is centred on the axis. In a plot too low for it, it reaches past both ends of the axis, as far as the
+    widget goes, so that it is whole there too."""
+    room = max(box.height, min(text_width + 2.0, widget_height))
+    return min(box.bottom + (room - box.height) / 2, widget_height), room
+
+
 def drag_zoomed_at(
     across: Range, up: Range, px: float, py: float, right: float, upwards: float, box: Box, floor: float | None = None
 ) -> tuple[Range | None, Range | None]:

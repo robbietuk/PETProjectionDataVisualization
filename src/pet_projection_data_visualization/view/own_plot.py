@@ -250,9 +250,10 @@ class OwnPlot(QtWidgets.QWidget):
             painter.drawText(place, int(flags.AlignHCenter | flags.AlignVCenter), bottom)
         if left:
             painter.save()
-            painter.translate(2, box.bottom)
+            start, room = frame.name_place(box, self.fontMetrics().horizontalAdvance(left), self.height())
+            painter.translate(2, start)
             painter.rotate(-90)
-            painter.drawText(QtCore.QRectF(0, 0, box.height, line), int(flags.AlignHCenter | flags.AlignVCenter), left)
+            painter.drawText(QtCore.QRectF(0, 0, room, line), int(flags.AlignHCenter | flags.AlignVCenter), left)
             painter.restore()
 
     def _names(self, *scales: str) -> tuple[str, ...]:
