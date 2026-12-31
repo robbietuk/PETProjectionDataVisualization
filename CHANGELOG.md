@@ -9,10 +9,15 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 
 ## [Unreleased]
 
+The picture and the scanner view are larger, TOF data can be shown as non-TOF, and the viewer opens where you left off.
+From this version on, the installed app can update itself. If you have 2026.12.0, download the installer for your system
+from [GitHub Releases](https://github.com/robbietuk/PETProjectionDataVisualization/releases) once more and run it over the
+old version.
+
 ### Added
 
-- **A Settings window**, from *Settings > All settings...*, *File > Settings...* or Ctrl+, (#561). New in it: the size of the
-  cache, which also takes effect for the open file, the image type a file opens with, reversed colours, *Clear recent
+- **A Settings window**, from *Settings > All settings...*, *File > Settings...* or Ctrl+, (#561). New in it: the size of
+  the cache, which also takes effect for the open file, the image type a file opens with, reversed colours, *Clear recent
   files* and *Restore defaults*. The theme, the colour map and *Reopen the last data* are there too. `--cache-size` and
   `launch(cache_bytes=...)` still win for the start they are given to; without them the size chosen here is used.
 - **Collapse TOF.** A switch under the image type tabs (key `T`) shows TOF data as if it were non-TOF: the sum over all
@@ -20,13 +25,12 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
   or reduction shown before. The choice is remembered for the next file and session (#493).
 - **Reopen where you left off.** The viewer starts with the file that was open when you closed it, at the same slice, with
   the same locked colour levels, frozen profiles, free line and view of the scanner (#522). A file on the command line
-  wins, and *Reopen the last data* in the Settings window turns it off. If the viewer closed while it was opening the file, or the
-  file is not there, the start page says so and offers *Reopen*. `launch()` does none of this.
+  wins, and *Reopen the last data* in the Settings window turns it off. If the viewer closed while it was opening the
+  file, or the file is not there, the start page says so and offers *Reopen*. `launch()` does none of this.
 - The sliders show the lowest and highest value of their axis at their ends.
 - **Updates from inside the app.** When a newer version is out, the installed app shows a download icon in the top bar.
   It downloads the new version in the background and asks before it installs it. It asks GitHub at every start; *Settings*
   can switch that off. If the update fails on Windows or Linux, the old version opens again.
-  Version 2026.12.0 cannot do this yet: download this installer and run it over the old version.
 - **Small updates** on Windows and Linux. An update downloads only the files that have changed: about 6 MB when that is
   the viewer alone, and any library, such as Qt or numpy, only when it is a new one. A new STIR brings the whole
   installer. The panel says how much it will be before the download starts.
@@ -36,10 +40,10 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 - The picture is larger, and the scanner view and both profiles fit beside it in the first window size. The colour
   levels are in one row under the picture, the statistics on one line where there is room, and the name of the slice is
   only in the chips at the top right and on saved pictures.
-- The scanner view is always on screen, and larger. In a narrow window it stays beside the picture, and only the TOF
-  profile and the line profile fold into the *Profiles* tab, which leaves the picture less width there. In a wide one
-  it gets most of the height to spare; heights dragged in an earlier version start afresh. Its buttons are called
-  *Axis*, *Side* and *Face*.
+- The scanner view is larger. In a narrow window it now stays beside the picture, and only the TOF profile and the
+  line profile fold into the *Profiles* tab, which leaves the picture less width there. In a wide one it gets most of
+  the height to spare; heights dragged in an earlier version start afresh. Its buttons are called *Axis*, *Side* and
+  *Face*.
 - The line across the image that shows where the line profile reads is hidden while the profiles are folded away.
 - The mouse wheel over a profile plot or the colour bar no longer zooms it. It scrolls the plots; hold Ctrl to zoom.
   Moving the axis of the colour bar with a drag beside its handles needs Ctrl too.
