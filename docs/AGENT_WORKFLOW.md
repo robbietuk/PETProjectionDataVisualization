@@ -23,7 +23,7 @@ flowchart LR
 | Workflow | Agent | Starts on | Can write |
 | --- | --- | --- | --- |
 | [`agent-triage.yml`](../.github/workflows/agent-triage.yml) | Triage | a new or reopened issue of the owner, or the owner's reply on it while `agent:needs-info`; `/triage` on anyone's issue | nothing. It returns JSON; the workflow posts one "Agent triage" comment and labels |
-| [`agent-implement.yml`](../.github/workflows/agent-implement.yml) | Implement | `/approve` on an issue, the label `agent:approved`, or a manual run | the branch `agent/issue-N`, the pull request, comments |
+| [`agent-implement.yml`](../.github/workflows/agent-implement.yml) | Implement | `/approve` on an issue, the label `agent:approved`, or a manual run; `main-ci.yml`, when a check on `main` fails twice | the branch `agent/issue-N`, the pull request, comments |
 | [`agent-pr.yml`](../.github/workflows/agent-pr.yml) | Review | CI finishing on a non-draft pull request of the owner or this repository's own bots; `/review` on anyone's | nothing. The workflow posts the findings as inline comments, one "Agent review" comment, a label and the `agent/review` status |
 | [`agent-pr.yml`](../.github/workflows/agent-pr.yml) | Fix | a review that asks for changes on an `agent/` branch or a pull request labelled `agent:autofix`; `/fix` | that pull request's branch, comments |
 | [`agent-readme.yml`](../.github/workflows/agent-readme.yml) | README | a release published from `main` (not a pre-release); a manual run | the branch `docs/readme-<version>`, a pull request that corrects `README.md` and `docs/`. No pull request if nothing is out of date |
@@ -51,6 +51,20 @@ gh workflow run agent-triage.yml -f issue=12
 
 A review started with `/review` or by hand waits for CI if it is still running, and takes the place of the
 automatic one for that commit.
+
+### When a check fails on main
+
+[`main-ci.yml`](../.github/workflows/main-ci.yml) looks at every CI run on `main` when it ends
+([`scripts/ci_main_failure.py`](../scripts/ci_main_failure.py)). When one fails:
+
+1. Its failed jobs run once more, because many failures come from a slow or broken runner. A release is not run again.
+2. If they pass now, `main` is green, and the failure goes on the one open issue "Checks on main that fail now and
+   then" (label `main-ci-flaky`). No agent starts: comment `/triage` or `/approve` with notes when you want one.
+3. If they fail again, it opens the issue "CI fails on main: ..." (label `main-ci`) with the jobs and tests that failed,
+   and starts the implement agent. That one posts the cause and the fix it proposes on the issue, then opens a pull
+   request, which gets CI and the review like any other. You merge it.
+
+There is one open issue per workflow. More failures only comment on it and start no second agent. The next pass closes it.
 
 ### What "ready to merge" means
 
@@ -131,14 +145,16 @@ token that can push.
 
 - **Only the repository owner starts an agent.** Nobody else's issue, comment or pull request starts one. By
   themselves, agents start only on the owner's own issues and pull requests, on those of the agents and of this
-  repository's workflows, and after a release.
+  repository's workflows, after a release, and when a check on `main` fails twice.
 - **Triage** can read text from anyone, once the owner asks. It can only read files in the checkout, has no write
   tools, and runs with only this job's `GITHUB_TOKEN` (`contents: read`, `issues: write`). A script
   posts its JSON answer, capped in length, with @-mentions defused, anything that looks like a token
   redacted. The plan is posted as plain text, so that nothing in it is hidden from you.
-- **Nothing is built without the maintainer.** The implement agent starts only on the owner's `/approve` or
-  `agent:approved` label. Read the triage plan before approving: the agent follows it. It does not get the text of an
-  issue that someone else wrote, only the plan and your comments.
+- **Nothing is built without the maintainer, except a fix for `main`.** The implement agent starts on the owner's
+  `/approve` or `agent:approved` label. `main-ci.yml` also starts it, only on the issue that it opened itself about a
+  check that failed twice on `main`. The agent then reads the log of code that you merged, and you still merge the
+  fix. Read the triage plan before approving: the agent follows it. It does not get the text of an issue that someone
+  else wrote, only the plan and your comments.
 - **Give write access only to people you would trust with the Claude credential.** Someone who can push can read the
   repository's secrets with a workflow of their own, edit other people's comments, and push to an agent's branch.
   None of the rules here holds against that. Before `/review`, `/fix` or `/approve`, check that nobody else pushed there.

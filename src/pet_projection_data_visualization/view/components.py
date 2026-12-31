@@ -248,7 +248,9 @@ class Card(QtWidgets.QFrame):
         self.title_label.setObjectName("CardTitle")
         self.title_label.setWordWrap(True)  # a long title (e.g. a frozen LOR's) wraps instead of widening the window
         self.title_label.setVisible(bool(title))
-        lay.addWidget(self.title_label)
+        self._title_row = QtWidgets.QHBoxLayout()
+        self._title_row.addWidget(self.title_label, 1)
+        lay.addLayout(self._title_row)
         self.body = QtWidgets.QVBoxLayout()
         self.body.setSpacing(8)
         lay.addLayout(self.body)
@@ -258,6 +260,15 @@ class Card(QtWidgets.QFrame):
         """Less padding above and below the content, for a slim card such as the slice toolbar."""
         self._outer.setContentsMargins(PAD, pad, PAD, pad)
 
+    def add_beside_title(self, widget: QtWidgets.QWidget) -> None:
+        self._title_row.addWidget(widget)
+
+    def set_tight(self) -> None:
+        """Less room around and between the content, for the plots beside the image."""
+        self._outer.setContentsMargins(12, 8, 12, 6)
+        self._outer.setSpacing(3)
+        self.body.setSpacing(4)
+
     def set_title(self, title: str) -> None:
         self.title_label.setText(title.upper())
         self.title_label.setVisible(bool(title))
@@ -266,6 +277,10 @@ class Card(QtWidgets.QFrame):
 class Switch(QtWidgets.QCheckBox):
     """A check box drawn as a switch: the stylesheet draws the track, and this the knob, whose side shows the
     state without relying on the colour."""
+
+    def show_checked(self, on: bool) -> None:
+        """Show the state ``on`` without ``toggled``, which stands for the user's own choice."""
+        silently(self, lambda: self.setChecked(on))
 
     @override
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:
@@ -708,6 +723,12 @@ class AxisRowControl(QtWidgets.QWidget):
         if watched is self._slider and event.type() == QtCore.QEvent.Type.Wheel:
             self._spin.interpretText()  # the wheel does not move the focus: it goes on from a number just typed
         return super().eventFilter(watched, event)
+
+    def keep_place(self, keep: bool) -> None:
+        """Keep the row's place empty while it is hidden, so that nothing around it moves."""
+        policy = self.sizePolicy()
+        policy.setRetainSizeWhenHidden(keep)
+        self.setSizePolicy(policy)
 
     @property
     def value_box(self) -> SpinBox:

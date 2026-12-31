@@ -25,7 +25,6 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..viewmodel import (
     COLORMAP_OPTIONS,
-    EMPTY_PAGE_HINT,
     MAX_FPS,
     MIN_FPS,
     OPENED_FILE_TYPES,
@@ -42,13 +41,17 @@ from ._compat import override
 from .application_filter import install_application_filter
 from .elevation import ShadowedWidget
 from .focused_widget import uses_key
-from .keys import BACK_KEY, LOCK_KEY, PLAY_KEY, KeyRow, key_name, keys_text
+from .keys import BACK_KEY, COLLAPSE_TOF_KEY, LOCK_KEY, PLAY_KEY, KeyRow, key_name, key_table, keys_text
 from .label_text import as_plain_text, breakable, hint, with_wrapped_items
 from .load_message_dialog import LoadMessageDialog
 from .number_edit import NumberEdit
 from .pane import ProjectionDataPane
+from .picture import encoded
+from .press_watcher import PressWatcher
 from .rail import IconRail
 from .scanner_view import KEY_HELP as SCANNER_KEY_HELP
+from .settings_dialog import SettingsDialog
+from .start_page import StartPage
 from .stir_setup_dialog import StirSetupDialog
 from .styling import apply_theme
 from .theme import DARK, DEFAULT_PALETTE, GAP, GUTTER, LIGHT, PALETTES, SHEET, TOOLBAR, Palette
@@ -65,49 +68,17 @@ OPEN_FILTER = f"Projection data ({' '.join(f'*{ending}' for ending in OPENED_FIL
 KEY_STATE = "viewer/state"  # ViewerViewModel.settings_text_to_save()
 KEY_THEME = "window/theme"
 KEY_GEOMETRY = "window/geometry"
-KEY_PLOT_COLUMN = (
-    "window/plot_column_3"  # (_3: with the scanner view) the heights of the profile plots (the column's width is fixed)
-)
+# the heights in the plot column (_4: since the scanner view gets the height to spare); the column's width is fixed
+KEY_PLOT_COLUMN = "window/plot_column_4"
 
 _P = ParamSpec("_P")
 _T = TypeVar("_T")
-
-
-def _encoded(picture: QtGui.QImage, file_format: str) -> bytes:
-    """What a file of ``picture`` in this format holds."""
-    buffer = QtCore.QBuffer()
-    buffer.open(QtCore.QIODevice.OpenModeFlag.ReadWrite)
-    writer = QtGui.QImageWriter(buffer, QtCore.QByteArray(file_format.encode()))
-    if not writer.write(picture):
-        raise ValueError(writer.errorString())
-    return bytes(buffer.data().data())
 
 
 def saved_theme(settings: QtCore.QSettings) -> str | None:
     """The theme saved by the last session, or None (never saved, or not a theme of this version)."""
     name = settings.value(KEY_THEME)
     return name if isinstance(name, str) and name in PALETTES else None
-
-
-class _PressWatcher(QtCore.QObject):
-    """An application-wide event filter, on while steps wait (``ViewerWindow._wait_with``). ``pressed`` comes before
-    the click or the turn of the wheel does anything, so that it acts on the slice the keys before it lead to. It
-    also comes when the focus moves: the next key may change another row, which must first show its value."""
-
-    pressed = QtCore.Signal()
-
-    @override
-    def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
-        Type = QtCore.QEvent.Type
-        if event.type() in (
-            Type.MouseButtonPress,
-            Type.MouseButtonRelease,
-            Type.MouseButtonDblClick,
-            Type.Wheel,
-            Type.FocusIn,
-        ):
-            self.pressed.emit()
-        return False
 
 
 class _Waiting(NamedTuple):
@@ -121,6 +92,7 @@ class _Waiting(NamedTuple):
 class ViewerWindow(QtWidgets.QMainWindow):
     PAGE_EMPTY, PAGE_VIEWER = 0, 1
     closed = QtCore.Signal()
+    settings_saved = QtCore.Signal()  # also as the window closes, when what was being typed has been taken in
 
     def __init__(self, vm: ViewerViewModel, palette: Palette = DARK, settings: QtCore.QSettings | None = None) -> None:
         super().__init__()
@@ -134,6 +106,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self._stir_setup_pending = False  # the STIR setup window is scheduled or open
         self._stir_setup_dialog: StirSetupDialog | None = None  # while open
         self.load_message_dialog: LoadMessageDialog | None = None  # while open
+        self.settings_dialog: SettingsDialog | None = None  # while open
         self._was_closed = False  # closed and not shown again: open no pop-up
         self._window_keys = self._list_window_keys()
         self._build_menu()
@@ -144,7 +117,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self._step_timer = QtCore.QTimer(self)
         self._step_timer.setSingleShot(True)
         self._step_timer.timeout.connect(self._run_waiting_steps)
-        self._press_watcher = _PressWatcher(self)
+        self._press_watcher = PressWatcher(self)
         self._press_watcher.pressed.connect(self._run_waiting_steps)
         self._install_shortcuts()
         self.bindings = BindingRegistry(vm)  # window state
@@ -190,6 +163,10 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.act_save = menu.addAction("&Save image...")
         self.act_save.triggered.connect(self._save_image)
         menu.addSeparator()
+        self.act_settings = menu.addAction("S&ettings...")
+        self.act_settings.setShortcut("Ctrl+,")  # Qt's standard key for it is empty on Windows
+        self.act_settings.setMenuRole(QtGui.QAction.MenuRole.PreferencesRole)
+        self.act_settings.triggered.connect(self._show_settings)
         act_quit = menu.addAction("&Quit")
         act_quit.setShortcut(QtGui.QKeySequence.StandardKey.Quit)
         act_quit.triggered.connect(self.close)
@@ -207,9 +184,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
         row.setSpacing(GAP)
         row.addWidget(self._build_rail())
         self.pages = QtWidgets.QStackedWidget()
-        self.empty = ui.EmptyState("No projection data loaded", EMPTY_PAGE_HINT)
-        self.empty.add_action("Open file...", self._open_file, primary=True)
-        self.empty.add_action("Load demo data", lambda: self._run(self.vm.load_demo))
+        self.empty = StartPage(self.vm, self._open_file, lambda: self._run(self.vm.load_demo))
         self.pages.addWidget(self.empty)
         self.pages.addWidget(self._build_viewer_page())
         main = QtWidgets.QVBoxLayout()
@@ -356,9 +331,16 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.log_switch.toggled.connect(self._slot(lambda: self.vm.pane.set_log_display))
         self.cmap_row = ui.LabeledRow("Colour map", self.cmap_control)
         display.body.addWidget(self.cmap_row)
+        self.reverse_switch = ui.Switch("Reverse colours")
+        self.reverse_switch.toggled.connect(self._slot(lambda: self.vm.pane.set_reverse_colours))
+        display.body.addWidget(self.reverse_switch)
         display.body.addWidget(self.log_switch)
 
     def _build_settings_flyout(self, card: ui.Card) -> None:
+        self.settings_button = QtWidgets.QPushButton("All settings...")
+        self.settings_button.setToolTip(hint("Cache size, colours, what a file opens with, recent files"))
+        self.settings_button.clicked.connect(self._show_settings)
+        card.add_beside_title(self.settings_button)
         card.body.addWidget(ui.section_label("Beside the image"))
         self.scanner_view_switch = ui.Switch("Scanner view")
         self.scanner_view_switch.setToolTip(
@@ -367,7 +349,9 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.scanner_view_switch.toggled.connect(self._slot(lambda: self.vm.pane.set_show_scanner_view))
         card.body.addWidget(self.scanner_view_switch)
         self.tof_profile_switch = ui.Switch("TOF profile")
-        self.tof_profile_switch.setToolTip("Show the TOF profile of the LOR under the cursor (TOF data only)")
+        self.tof_profile_switch.setToolTip(
+            hint("Show the TOF profile of the LOR under the cursor (TOF data that is not collapsed)")
+        )
         self.tof_profile_switch.toggled.connect(self._slot(lambda: self.vm.pane.set_show_tof_profile))
         card.body.addWidget(self.tof_profile_switch)
         self.line_profile_switch = ui.Switch("Line profile")
@@ -393,21 +377,9 @@ class ViewerWindow(QtWidgets.QMainWindow):
         card.body.addWidget(ui.LabeledRow("At the end", self.play_mode_control))
         self.updates.add_section(card.body)
         card.body.addWidget(ui.section_label("Keyboard shortcuts"))
-        self.shortcut_list = QtWidgets.QWidget()
-        grid = QtWidgets.QGridLayout(self.shortcut_list)
-        grid.setContentsMargins(0, 0, 0, 0)
-        grid.setHorizontalSpacing(12)
-        grid.setVerticalSpacing(4)
-        help_rows = [*((keys_text(row.commands), row.what) for row in self._window_keys), SCANNER_KEY_HELP]
-        for i, (keys, action) in enumerate(help_rows):
-            key_label = QtWidgets.QLabel(keys)
-            key_label.setObjectName("Key")
-            action_label = QtWidgets.QLabel(action)
-            action_label.setObjectName("Muted")
-            action_label.setWordWrap(True)
-            grid.addWidget(key_label, i, 0, QtCore.Qt.AlignmentFlag.AlignTop)
-            grid.addWidget(action_label, i, 1)
-        grid.setColumnStretch(1, 1)
+        self.shortcut_list = key_table(
+            (*((keys_text(r.commands), r.what) for r in self._window_keys), SCANNER_KEY_HELP)
+        )
         card.body.addWidget(self.shortcut_list)
 
     def _build_viewer_page(self) -> QtWidgets.QWidget:
@@ -447,6 +419,15 @@ class ViewerWindow(QtWidgets.QMainWindow):
             QtWidgets.QSizePolicy.Policy.Preferred,
         )
         left.addWidget(self.mode_control)
+        self.collapse_tof_switch = ui.Switch("Collapse TOF")
+        self.collapse_tof_switch.setToolTip(
+            hint(
+                "Show the sum over all TOF bins, like non-TOF data, and hide the TOF controls and plots "
+                f"({key_name(COLLAPSE_TOF_KEY)})"
+            )
+        )
+        self.collapse_tof_switch.toggled.connect(self._slot(lambda: self.vm.pane.set_collapse_tof))
+        left.addWidget(self.collapse_tof_switch)
         self.play_hint = QtWidgets.QLabel("")
         self.play_hint.setObjectName("Muted")
         left.addWidget(self.play_hint)
@@ -498,13 +479,13 @@ class ViewerWindow(QtWidgets.QMainWindow):
                 repeats=True,
             ),
             KeyRow("Lock or unlock the colour levels", {LOCK_KEY: lambda: self._run(pane.toggle_level_lock)}),
+            KeyRow("Collapse TOF, or show it again", {COLLAPSE_TOF_KEY: lambda: self._run(pane.toggle_collapse_tof)}),
             KeyRow(
                 "Freeze the profiles at the cursor, or release them (like a click on the image)",
                 {Key.Key_F: lambda: self._run(pane.toggle_freeze)},
             ),
             KeyRow(
-                "Give up a number being typed; otherwise close the open flyout; otherwise release frozen profiles; "
-                "otherwise close the profile pop-out",
+                "Give up a typed number, else close the flyout, else release the profiles, else close the pop-out",
                 {BACK_KEY: self._on_escape},
             ),
         )
@@ -666,7 +647,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
     def _restore_panel_sizes(self) -> None:
         sizes, self._pending_plot_sizes = self._pending_plot_sizes, None
         if sizes is not None:
-            self.pane.plot_splitter.restoreState(sizes)
+            self.pane.restore_plot_heights(sizes)
 
     def save_settings(self, for_restart: bool = False) -> None:
         """Write what the next session restores (done when the window closes). Another viewer may have saved its
@@ -685,11 +666,10 @@ class ViewerWindow(QtWidgets.QMainWindow):
             settings.setValue(KEY_THEME, theme)
         self._theme_as_saved = theme
         settings.setValue(KEY_GEOMETRY, self.saveGeometry())
-        if (
-            self.vm.loaded and self._pending_plot_sizes is None
-        ):  # else the plots were never laid out: keep the stored heights
-            settings.setValue(KEY_PLOT_COLUMN, self.pane.plot_splitter.saveState())
+        if self.vm.loaded and self._pending_plot_sizes is None and (heights := self.pane.plot_heights()) is not None:
+            settings.setValue(KEY_PLOT_COLUMN, heights)  # else the plots were never laid out: keep the stored ones
         settings.sync()
+        self.settings_saved.emit()
 
     @override
     def showEvent(self, event: QtGui.QShowEvent) -> None:
@@ -717,6 +697,8 @@ class ViewerWindow(QtWidgets.QMainWindow):
             self.load_message_dialog.close()
         if self._stir_setup_dialog is not None:
             self._stir_setup_dialog.reject()
+        if self.settings_dialog is not None:
+            self.settings_dialog.close()
         self.vm.updates.stop()
         self.save_settings()
         super().closeEvent(event)
@@ -732,6 +714,8 @@ class ViewerWindow(QtWidgets.QMainWindow):
         self.act_light.blockSignals(was)
         self.theme_switch.set_palette(palette)
         self.updates.set_palette(palette)
+        if self.settings_dialog is not None:
+            self.settings_dialog.show_theme(palette.name)
 
     # ------------------------------------------------------------------ user input -> commands
     def _run(self, command: Callable[_P, object], *args: _P.args, **kwargs: _P.kwargs) -> None:
@@ -749,6 +733,19 @@ class ViewerWindow(QtWidgets.QMainWindow):
 
     def _on_theme_chosen(self, name: str) -> None:
         self.set_palette(PALETTES[name])
+
+    def _show_settings(self) -> None:
+        self.rail.open(None)  # it would lie beside the window that opens, with some of the same choices
+        if self.settings_dialog is None:
+            dialog = self.settings_dialog = SettingsDialog(self.vm, self.palette_tokens.name, self)
+            dialog.theme_chosen.connect(self._on_theme_chosen)
+            dialog.finished.connect(self._on_settings_closed)
+        self.settings_dialog.show()  # the viewer stays usable beside it, to see what a choice does
+        self.settings_dialog.raise_()
+        self.settings_dialog.activateWindow()
+
+    def _on_settings_closed(self) -> None:
+        self.settings_dialog = None
 
     def _on_flyout_changed(self, key: str | None) -> None:
         if key == "data":
@@ -787,7 +784,7 @@ class ViewerWindow(QtWidgets.QMainWindow):
             file = self.vm.picture_file(chosen, endings)
             if file.question and not self._confirmed(file.question):
                 return
-            self.vm.save_picture(file, _encoded(picture, file.format))
+            self.vm.save_picture(file, encoded(picture, file.format))
         except Exception as exc:  # noqa: BLE001 - show it in the banner, don't crash the viewer
             self.vm.report_error(f"Could not save the image: {exc}", exc)
 
@@ -875,25 +872,13 @@ class ViewerWindow(QtWidgets.QMainWindow):
 
         pane = self.vm.pane
         p = self.pane_bindings.bind
-        p("tof_available", lambda: self.tof_profile_switch.setEnabled(pane.tof_available))
-        p(
-            "show_scanner_view",
-            lambda: ui.silently(
-                self.scanner_view_switch, lambda: self.scanner_view_switch.setChecked(pane.show_scanner_view)
-            ),
-        )
-        p(
-            "show_tof_profile",
-            lambda: ui.silently(
-                self.tof_profile_switch, lambda: self.tof_profile_switch.setChecked(pane.show_tof_profile)
-            ),
-        )
-        p(
-            "show_line_profile",
-            lambda: ui.silently(
-                self.line_profile_switch, lambda: self.line_profile_switch.setChecked(pane.show_line_profile)
-            ),
-        )
+        p("tof_available", lambda: self.collapse_tof_switch.setVisible(pane.tof_available))
+        p("tof_available", lambda: self.dim_controls["tof"].keep_place(pane.tof_available))
+        p("collapse_tof", lambda: self.collapse_tof_switch.show_checked(pane.collapse_tof))
+        p(("tof_available", "collapse_tof"), self._paint_tof_profile_switch)
+        p("show_scanner_view", lambda: self.scanner_view_switch.show_checked(pane.show_scanner_view))
+        p("show_tof_profile", lambda: self.tof_profile_switch.show_checked(pane.show_tof_profile))
+        p("show_line_profile", lambda: self.line_profile_switch.show_checked(pane.show_line_profile))
         p("axis_rows", self._paint_rows)
         p("slice_mode", lambda: self.mode_control.set_choice(pane.slice_mode))
         p("tof_mode", lambda: self.tof_mode_control.set_choice(pane.tof_mode))
@@ -902,7 +887,8 @@ class ViewerWindow(QtWidgets.QMainWindow):
         p(("playing", "play_axis"), self._paint_playing)
         p("play_mode", lambda: self.play_mode_control.set_choice(pane.play_mode))
         p("colormap", lambda: self.cmap_control.set_choice(pane.colormap))
-        p("log_display", lambda: ui.silently(self.log_switch, lambda: self.log_switch.setChecked(pane.log_display)))
+        p("reverse_colours", lambda: self.reverse_switch.show_checked(pane.reverse_colours))
+        p("log_display", lambda: self.log_switch.show_checked(pane.log_display))
         p(
             ("info_text", "info_warnings"),
             lambda: self.info_view.setPlainText(with_wrapped_items(pane.info_text, pane.info_warnings)),
@@ -911,8 +897,11 @@ class ViewerWindow(QtWidgets.QMainWindow):
             (
                 "summary",
                 "colormap",
+                "reverse_colours",
                 "log_display",
                 "show_scanner_view",
+                "tof_available",
+                "collapse_tof",
                 "show_tof_profile",
                 "show_line_profile",
                 "fps",
@@ -931,11 +920,21 @@ class ViewerWindow(QtWidgets.QMainWindow):
             ui.soon(self, self._restore_panel_sizes)  # once the pane shows its plots
 
     def _enable_controls(self) -> None:
-        for widget in (self.toolbar, self.cmap_row, self.log_switch):  # the theme needs no data
+        for widget in (self.toolbar, self.cmap_row, self.reverse_switch, self.log_switch):  # the theme needs no data
             widget.setEnabled(self.vm.loaded)
+
+    def _paint_tof_profile_switch(self) -> None:
+        if not self.vm.pane.tof_shown and self.focusWidget() is self.tof_profile_switch:
+            self.pages.setFocus()  # Qt would hand it to the next switch, and Space would press that
+        self.tof_profile_switch.setEnabled(self.vm.pane.tof_shown)
 
     def _paint_rows(self) -> None:
         rows = {row.name: row for row in self.vm.pane.axis_rows}
+        focus = self.focusWidget()
+        if focus is not None and any(
+            c.isAncestorOf(focus) for name, c in self.dim_controls.items() if name not in rows
+        ):
+            self.pages.setFocus()  # Qt would hand it to the next button, and Space would press that
         for name, ctrl in self.dim_controls.items():
             row = rows.get(name)
             if row is not None:

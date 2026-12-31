@@ -17,7 +17,7 @@ from pet_projection_data_visualization.sources import make_demo_source
 from pet_projection_data_visualization.stir_interface import open_stir_source
 from pet_projection_data_visualization.view.pane import PLOT_COLUMN_WIDTH
 from pet_projection_data_visualization.view.window import ViewerWindow
-from pet_projection_data_visualization.viewmodel import ViewerViewModel
+from pet_projection_data_visualization.viewmodel import LineMode, ViewerViewModel
 
 HALF_SCREEN = 960  # half of a 1920 px screen
 WIDE = 1320
@@ -139,6 +139,29 @@ def test_esc_releases_the_profiles_first_and_then_closes_the_pop_out(win: Viewer
     assert not win.pane.plot_panel.popped_out and not win.pane.plot_panel.tab.isChecked()
 
 
+@pytest.mark.parametrize("mode", [LineMode.ROW, LineMode.FREE])
+def test_the_line_on_the_image_goes_with_the_folded_profiles(
+    win: ViewerWindow, app: QtWidgets.QApplication, mode: LineMode
+):
+    """It shows where the line profile reads, so without the plot it means nothing. The cross of a frozen LOR stays."""
+    pane, vm = win.pane, win.vm.pane
+    vm.set_line_mode(mode)
+    vm.click_at(2.0, 4.0)
+    line = pane.free_roi if mode is LineMode.FREE else pane.line_path
+    assert line.isVisible()
+    _resize(app, win, HALF_SCREEN)
+    assert not line.isVisible() and pane.freeze_marker.isVisible()
+    vm.step_active(1)  # another slice does not bring it back
+    app.processEvents()
+    assert not line.isVisible()
+    _click(pane.plot_panel.tab)
+    assert line.isVisible()
+    _click(pane.plot_panel.tab)
+    assert not line.isVisible()
+    _resize(app, win, WIDE)
+    assert line.isVisible()
+
+
 def test_no_tab_without_profile_plots(win: ViewerWindow, app: QtWidgets.QApplication):
     _resize(app, win, HALF_SCREEN)
     _click(win.pane.plot_panel.tab)
@@ -152,9 +175,93 @@ def test_no_tab_without_profile_plots(win: ViewerWindow, app: QtWidgets.QApplica
     app.processEvents()
     assert panel.tab.isVisible() and panel.popped_out
     win.vm.pane.set_show_line_profile(False)
-    win.vm.pane.set_show_scanner_view(True)  # the scanner view alone keeps the panel, too
+    win.vm.pane.set_show_scanner_view(True)  # it has its own place beside the image, so there is nothing to pop out
     app.processEvents()
-    assert panel.tab.isVisible() and win.pane.scanner_view.isVisible()
+    assert not panel.isVisible() and win.pane.scanner_view.isVisible()
+    _resize(app, win, WIDE)
+    assert panel.isVisible() and not panel.tab.isVisible() and win.pane.scanner_view.isVisible()
+
+
+def _in_view(widget: QtWidgets.QWidget, window: ViewerWindow) -> bool:
+    """Is the middle of ``widget`` on screen, not covered by anything?"""
+    at = widget.mapTo(window, widget.rect().center())
+    seen = window.childAt(at)
+    return widget.isVisible() and seen is not None and (seen is widget or widget.isAncestorOf(seen))
+
+
+def test_the_scanner_view_is_always_on_screen(win: ViewerWindow, app: QtWidgets.QApplication):
+    pane = win.pane
+    pane.scanner_view.set_camera(pane.scanner_view.camera.rotated(20, 10))
+    camera, shown = pane.scanner_view.camera, pane.scanner_view
+    assert _in_view(shown, win)
+    for width in (HALF_SCREEN, win.minimumSizeHint().width()):
+        _resize(app, win, width)
+        assert pane.plot_panel.folded and _in_view(shown, win) and not pane.tof_dock.isVisible()
+        image = pane.glw.size()
+        _click(pane.plot_panel.tab)
+        assert _in_view(shown, win) and _in_view(pane.tof_dock, win)
+        assert pane.glw.size() == image  # nothing under the pop-out moves
+        _click(pane.plot_panel.tab)
+        assert _in_view(shown, win) and pane.glw.size() == image
+    _resize(app, win, WIDE)
+    assert _in_view(shown, win) and shown.camera == camera
+    assert [pane.plot_splitter.widget(i) for i in range(3)] == [pane.scanner_dock, pane.tof_dock, pane.line_dock]
+
+
+def test_without_a_scanner_view_the_image_takes_its_place(win: ViewerWindow, app: QtWidgets.QApplication):
+    _resize(app, win, HALF_SCREEN)
+    pane = win.pane
+    with_scanner = pane.glw.width()
+    win.vm.pane.set_show_scanner_view(False)
+    app.processEvents()
+    alone = pane.glw.width()
+    assert alone > with_scanner + 150 and pane.plot_panel.tab.isVisible()
+    win.vm.pane.set_show_scanner_view(True)
+    app.processEvents()
+    assert pane.glw.width() == with_scanner
+
+
+def test_a_note_about_the_scanner_takes_no_room_beside_the_image(win: ViewerWindow, app: QtWidgets.QApplication):
+    """Data without a scanner: its one line of explanation is in the pop-out."""
+    _resize(app, win, HALF_SCREEN)
+    pane, with_scanner = win.pane, win.pane.glw.width()
+    win.vm.pane.scanner_note = "no scanner"
+    app.processEvents()
+    assert pane.glw.width() > with_scanner + 150 and not pane.scanner_dock.isVisible()
+    _click(pane.plot_panel.tab)
+    assert _in_view(pane.scanner_note, win)
+
+
+def test_dragged_heights_survive_a_narrow_window(win: ViewerWindow, app: QtWidgets.QApplication):
+    _resize(app, win, WIDE, 1100)
+    pane = win.pane
+    pane.plot_splitter.setSizes([250, 330, 220])
+    app.processEvents()
+    heights, saved = pane.plot_splitter.sizes(), pane.plot_heights()
+    _resize(app, win, HALF_SCREEN, 1100)
+    assert pane.plot_heights() == saved
+    _resize(app, win, WIDE, 1100)
+    assert pane.plot_splitter.sizes() == heights
+
+
+def test_the_scanner_view_leaves_the_keys_with_the_slice_when_it_moves(win: ViewerWindow, app: QtWidgets.QApplication):
+    _resize(app, win, HALF_SCREEN)
+    win.activateWindow()
+    freed: list[bool] = []
+    win.pane.focusFreed.connect(lambda: freed.append(True))
+    win.pane.scanner_view.setFocus()
+    win.pane.plot_panel.set_open(True)
+    app.processEvents()
+    assert freed == [True]
+
+
+def test_the_scanner_view_gets_the_height_to_spare(win: ViewerWindow, app: QtWidgets.QApplication):
+    pane = win.pane
+    before = [card.height() for card in (pane.scanner_dock, pane.tof_dock, pane.line_dock)]
+    _resize(app, win, WIDE, 1080)
+    after = [card.height() for card in (pane.scanner_dock, pane.tof_dock, pane.line_dock)]
+    gained = [b - a for a, b in zip(before, after, strict=True)]
+    assert gained[0] >= max(gained[1:]) and before[0] > 200 and pane.scanner_view.height() > 250
 
 
 def test_the_toolbar_stacks_only_where_it_must(win: ViewerWindow, app: QtWidgets.QApplication):

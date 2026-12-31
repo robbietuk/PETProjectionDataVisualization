@@ -66,7 +66,7 @@ def test_version_option_prints_the_package_version(capsys):
 
 def test_cache_size_option_in_mib():
     p = build_parser()
-    assert p.parse_args([]).cache_size == 1024 and p.parse_args(["--cache-size", "256"]).cache_size == 256
+    assert p.parse_args([]).cache_size is None and p.parse_args(["--cache-size", "256"]).cache_size == 256
     assert p.parse_args(["--cache-size", "0"]).cache_size == 0
     for bad in ("-1", "lots", "1.5"):
         with pytest.raises(SystemExit):
@@ -85,7 +85,7 @@ def test_cli_default_cache_size_is_the_model_default():
     [
         (
             [],
-            {"path": None, "stir_path": None, "demo": False, "theme": None, "cache_bytes": 1024 << 20},
+            {"path": None, "stir_path": None, "demo": False, "theme": None, "cache_bytes": "saved"},
         ),
         (
             ["a.hs", "--stir-path", "/s", "--demo", "--theme", "light", "--cache-size", "3"],
@@ -103,7 +103,7 @@ def test_main_passes_every_option_to_launch(monkeypatch, argv, expected):
     monkeypatch.setitem(sys.modules, "pet_projection_data_visualization.app", fake_app)
     assert cli.main(argv) == 0
     # only a viewer started from the command line may restart itself after the STIR setup
-    assert seen == {**expected, "restart_on_save": True, "start_problem": None}
+    assert seen == {**expected, "restart_on_save": True, "start_problem": None, "reopen_last": True}
 
 
 def test_the_filename_option_wins_over_the_positional_path(monkeypatch):
@@ -132,7 +132,7 @@ def test_build_wires_the_stir_setup_and_the_home_folder_into_the_view_model(monk
         service = vm._stir_service
         assert isinstance(service, StirSetupActions)
         assert service.stir_path == "/cli/stir" and service._restartable and service.initial_path() == "/cli/stir"
-        assert service._cache_mib == 5 and vm._cache_bytes == 5 << 20
+        assert service._cache_mib == 5 and vm.cache_bytes == 5 << 20
         assert service.python_version == "{}.{}".format(*sys.version_info)
         monkeypatch.setenv("HOME", str(tmp_path))  # POSIX
         monkeypatch.setenv("USERPROFILE", str(tmp_path))  # Windows

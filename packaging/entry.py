@@ -110,6 +110,7 @@ def _prepare_update_test(port: int) -> None:
         projdata: object,
         demo: bool,
         start_problem: str | None = None,
+        session: QtCore.QSettings | None = None,
     ) -> int:
         panel = window.updates.panel
         buttons = [window.updates.icon, panel.download_button, panel.install_button]
@@ -121,7 +122,7 @@ def _prepare_update_test(port: int) -> None:
         timer = QtCore.QTimer(window)
         timer.timeout.connect(click_the_next)
         timer.start(200)
-        return show(app, vm, window, projdata, demo, start_problem)
+        return show(app, vm, window, projdata, demo, start_problem, session)
 
     viewer.__version__ = "2000.1.0"
     viewer.SelfUpdate = FromThisComputer

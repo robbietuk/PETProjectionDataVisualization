@@ -100,7 +100,8 @@ def window_module(monkeypatch):
     pane_module = importlib.import_module("pet_projection_data_visualization.view.pane")
     # real Qt geometry arithmetic; test_window_real_qt covers it
     monkeypatch.setattr(pane_module, "fit_graphics_width", lambda widget: None)
-    monkeypatch.setattr(pane_module, "set_elided_title", lambda plot, title: plot.setTitle(title))  # likewise
+    monkeypatch.setattr(pane_module, "show_title", lambda plot, title: plot.setTitle(title))  # likewise
+    monkeypatch.setattr(pane_module, "hide_title", lambda plot: plot.setTitle(None))
     # iterates real ROI handles; the real-Qt tests cover it
     monkeypatch.setattr(pane_module, "style_line_roi", lambda roi, palette: None)
     # indexes a real colour table; the real-Qt tests cover it
@@ -260,10 +261,13 @@ def test_metrics_and_context_chips_reach_their_components(window_module):
 
 def test_every_observable_property_is_bound(window_module):
     h = Harness(window_module)
-    assert h.win.bindings.unbound() == frozenset()
+    # drawn by ``start_page`` and ``reopening`` (see test_reopening_real_qt.py), whose bindings are their own
+    elsewhere = {"start_hint", "can_reopen", "reopened_camera"}
+    settings = {"reopen_at_start", "cache_bytes"}  # by ``settings_dialog``, the same way
+    assert h.win.bindings.unbound() == elsewhere | settings
     # every pane property is drawn by the pane itself or by the window's rail and toolbar
     pane_names = frozenset(observed_names(h.vm.pane))
-    assert pane_names - h.win.pane_bindings.bound_names - h.win.pane.bindings.bound_names == frozenset()
+    assert pane_names - h.win.pane_bindings.bound_names - h.win.pane.bindings.bound_names == {"first_image"}  # as well
 
 
 def test_the_pane_binds_only_to_its_own_view_model(window_module):

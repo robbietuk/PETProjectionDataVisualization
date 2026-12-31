@@ -68,6 +68,7 @@ class FoldingPanel(QtWidgets.QWidget):
     """``content``, a widget of fixed width, docked here or, while ``folded``, behind a tab called ``name``."""
 
     openChanged = QtCore.Signal(bool)
+    contentShown = QtCore.Signal()  # the content came into view, docked or popped out, or went out of it
     focusFreed = QtCore.Signal()  # the content that is about to be put away or moved has the focus: put it elsewhere
 
     def __init__(self, content: QtWidgets.QWidget, name: str, parent: QtWidgets.QWidget | None = None) -> None:
@@ -75,7 +76,7 @@ class FoldingPanel(QtWidgets.QWidget):
         self._content = content
         self._full_width = content.minimumWidth()
         self._folded = self._open = False
-        self._in_use = True
+        self._in_use = self._was_shown = True
         self._shadow = FloatingShadow(content, FLOATING)
         self.tab = FoldTab(name)
         self.tab.setToolTip(f"Show or hide the {name.lower()}")
@@ -94,6 +95,11 @@ class FoldingPanel(QtWidgets.QWidget):
     def popped_out(self) -> bool:
         """Is the content floating over the window now?"""
         return self._folded and self._open and self._in_use
+
+    @property
+    def content_shown(self) -> bool:
+        """Is the content in view, docked or popped out?"""
+        return self._in_use and (self._open or not self._folded)
 
     @property
     def width_saved(self) -> int:
@@ -143,10 +149,13 @@ class FoldingPanel(QtWidgets.QWidget):
         self._content.style().polish(self._content)
         self.tab.setVisible(self._folded and self._in_use)
         self.tab.setChecked(self._open)
-        self._content.setVisible(self._in_use and (self._open or not self._folded))
+        self._content.setVisible(self.content_shown)
         self.setFixedWidth(TAB_WIDTH if self._folded else self._full_width)
         self.setVisible(self._in_use)
         self._place()
+        if self.content_shown != self._was_shown:
+            self._was_shown = self.content_shown
+            self.contentShown.emit()
 
     def _place(self) -> None:
         host = self.parentWidget()

@@ -129,6 +129,8 @@ jobs:
           dist/*-setup.exe
           dist/*.pkg
           dist/*.run
+          dist/*-files.json
+          dist/*-files.pack
         if-no-files-found: error
 
     - name: Upload self-test output

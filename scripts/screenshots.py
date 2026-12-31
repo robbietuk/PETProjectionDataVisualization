@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 WIDTHS = (1320, 1064)
 HEIGHT = 840
 README_WIDTH = 1440
-README_HEIGHT = 900  # at least: `grab_with_plots` makes a window higher until all its plots fit
+README_HEIGHT = 1060  # at least, so that the profile plots are easy to read; `grab_with_plots` adds what they need
 HALF_SCREEN = 960  # half of a 1920 px screen
 START_SIZE = (880, 460)
 GIF_WIDTH = 880  # about the width of a README on GitHub

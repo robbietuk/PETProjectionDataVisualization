@@ -15,7 +15,7 @@ from types import TracebackType
 from . import __version__
 from ._library_path import restart_without_library_path
 
-DEFAULT_CACHE_MIB = 1024  # the model's DEFAULT_CACHE_BYTES; not imported, so --help stays light
+DEFAULT_CACHE_MIB = 1024  # the model's DEFAULT_CACHE_BYTES; not imported, so --help stays light. Only for the help
 
 
 def _cache_size(text: str) -> int:
@@ -53,9 +53,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--cache-size",
         type=_cache_size,
-        default=DEFAULT_CACHE_MIB,
+        default=None,
         metavar="MIB",
-        help="memory for cached segments, in MiB (default: %(default)s). The least recently used "
+        help="memory for cached segments, in MiB, for this start (default: the size chosen in Settings, "
+        f"at first {DEFAULT_CACHE_MIB}). The least recently used "
         "segments are dropped beyond it; 0 keeps only what is on screen",
     )
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -127,8 +128,9 @@ def main(argv: list[str] | None = None) -> int:
                 demo=args.demo,
                 theme=args.theme,
                 restart_on_save=True,
-                cache_bytes=args.cache_size * (1 << 20),
+                cache_bytes="saved" if args.cache_size is None else args.cache_size * (1 << 20),
                 start_problem=start_problem,
+                reopen_last=True,
             )
         except NoDisplayError as exc:
             print(exc, file=sys.stderr)

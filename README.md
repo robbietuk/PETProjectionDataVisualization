@@ -47,8 +47,8 @@ through the TOF bins. The profiles stay on the frozen line:
 
 ![Playing through the TOF bins of the demo data](docs/screenshots/tof.gif)
 
-**Short of space?** In a narrow window, such as half a screen, the plots fold into the *Profiles* tab. Click it to pop
-them out over the image:
+**Short of space?** In a narrow window, such as half a screen, the profile plots fold into the *Profiles* tab, and the
+scanner view stays beside the image. Click the tab to pop the plots out over the image:
 
 <img src="docs/screenshots/narrow.png" width="480" alt="The light theme in a narrow window, with the scanner view and the profile plots in front of the image">
 
@@ -57,7 +57,8 @@ them out over the image:
 ## What you can do
 
 * **Slice three ways:** sinogram, viewgram or tangential, through every segment.
-* **Explore TOF:** step or play through the bins, or show their Sum, Mean or Max.
+* **Explore TOF:** step or play through the bins, or show their Sum, Mean or Max. Or collapse TOF with one switch and
+  see plain non-TOF sinograms and viewgrams.
 * **Read values:** hover for the value and the TOF profile of a line of response; click to freeze it.
 * **Plot profiles** along a row, a column or any line you draw, also one curve per TOF bin.
 * **See where a slice lies in the scanner:** a 3D view shows its lines of response, and the one under the cursor.
@@ -103,8 +104,8 @@ and common problems (such as macOS's built-in `/usr/bin/python3`, which is 3.9 a
   `pip install https://github.com/robbietuk/PETProjectionDataVisualization/archive/refs/heads/main.zip`. Numpy
   files and the demo work; `.hs` files need STIR from elsewhere.
 
-Then run `pet-projection-data-visualization --demo`. Until the first release and the conda-forge package are
-published, the guide shows where to get an installer and how to install from GitHub. Developer set-up (editable install, pre-commit, tests) is in
+Then run `pet-projection-data-visualization --demo`. Until the conda-forge package is published, the guide shows how
+to install from GitHub. Developer set-up (editable install, pre-commit, tests) is in
 [CONTRIBUTING.md](https://github.com/robbietuk/PETProjectionDataVisualization/blob/main/CONTRIBUTING.md).
 
 ## Versions and changes
@@ -159,10 +160,11 @@ pet-projection-data-visualization my_sinogram.hs --theme light      # light colo
 pet-projection-data-visualization my_sinogram.hs --cache-size 4096  # cache up to 4 GiB of segments
 ```
 
-`--cache-size MIB` (default 1024) bounds the memory used to keep segments, Sum/Mean/Max results, single slices and the
+`--cache-size MIB` (default: the size chosen in *Settings*, at first 1024) bounds the memory used to keep segments, Sum/Mean/Max results, single slices and the
 sinograms or viewgrams read for hovered TOF profiles, all together. Beyond it the least recently
 used ones are dropped and read again when needed; `0` keeps only what is on screen. From Python:
-`launch(path, cache_bytes=...)` (`None` for no limit: the whole file may end up in memory).
+`launch(path, cache_bytes=...)` (`None` for no limit: the whole file may end up in memory). A size given this way counts
+for that start only.
 
 If `stir` is a source build that is not on the Python path, tell the viewer where it is installed:
 
@@ -224,7 +226,7 @@ every later start. If the viewer doesn't start with that path, the next start te
 work and says why; once the test passes, the path is used again. After two such starts in a row
 although the test passes, the viewer waits until you save the folder again or delete `stir-start.json`. A viewer opened with `launch()` tells you what to set instead. On Windows, STIR's `bin` and `lib`
 folders are registered with `os.add_dll_directory`. `PET_PDV_CONFIG_DIR` overrides the
-config folder, which also holds the log (`viewer.log`) and the settings remembered between sessions (`viewer.ini`). Only
+config folder, which also holds the log (`viewer.log`) and what is remembered between sessions (`viewer.ini`). Only
 on macOS, `viewer.ini` is in `~/.config/PETProjectionDataVisualization/` instead, unless `PET_PDV_CONFIG_DIR` is set.
 
 If a library of STIR closes the viewer while STIR is loading, the next STIR file you open tests that STIR in a separate
@@ -336,7 +338,7 @@ How each slice is laid out on screen (which axis is up and which way it runs) is
 The image takes most of the window. Hovering a button of the rail on the left (or tabbing to it) shows a
 short summary; clicking it (or Enter/Space) opens its flyout, which stays open until you click it again,
 click elsewhere or press Esc: *Data* (path box, Browse, Load, demo data, the files opened recently,
-and whether STIR was found), *Info* (the data set's metadata and STIR's warnings about it), *Display* (colour map and log display)
+and whether STIR was found), *Info* (the data set's metadata and STIR's warnings about it), *Display* (colour map, reversed colours and log display)
 and *Settings* (updates, show or hide the scanner view, the TOF profile and the line profile, animation speed, loop or
 bounce at the end of an axis, the keyboard shortcuts). The slice toolbar under the image has the image
 type tabs (Sinogram | Viewgram | Tangential) on the left and, on the right, one row for each axis the
@@ -345,37 +347,47 @@ tangential position for a tangential slice) and, for TOF data, the TOF bin. Each
 buttons, a value box, a slider with the lowest and highest value at its ends, and its own play button.
 Click anywhere on the slider to go there, and keep the button down to drag on. Only one axis plays at a
 time, so pressing another row's play switches to it. The TOF row also chooses a single bin or Sum / Mean / Max over all
-bins; while TOF is collapsed its play button is disabled, and its tooltip says why. A number typed in a value box
+bins; while the image shows one of these its play button is disabled, and its tooltip says why. A number typed in a value box
 counts at Enter, which also gives the keys below back to the slice; one out of range goes to the nearest end of it.
 
-Beside the colour bar are the colour levels: Max at the top, Min at the bottom, *Adaptive | Locked* and
-*Global range* (see below). Hovering shows a readout in a corner of the image (segment, view, axial and
-tangential position, TOF bin and value); when the cursor comes close to it, it moves to another corner.
-The plot column on the right has a fixed width, so what it shows never resizes the image (drag the edge
-between the plots to share its height). In a low window the wheel over a profile plot scrolls the column. Ctrl and
-the wheel zoom a profile plot, a drag moves it and a drag with the right button zooms it; a double-click on a plot or the *A* in its corner
-fits it again. In a narrow window, such as
-half a screen, the column folds into a *Profiles* tab at the right edge, and the slice toolbar puts the image
-type tabs above the sliders. Click the tab to pop the plots out over the window; they stay open and keep
-following the cursor until you click the tab again or press Esc. The plots are:
+*All settings...* in that flyout, *File > Settings...* or Ctrl+, opens the Settings window: whether to reopen the last data,
+the image type a file opens with, *Clear recent files*, the theme, the colour map and its direction, the size of the cache
+and *Restore defaults*. Every choice applies at once and is remembered; the viewer stays usable beside the window.
+
+For TOF data there is also the switch *Collapse TOF* (key T) under the image type tabs. It shows the data as if it were
+non-TOF: every image is the sum over all TOF bins, and the TOF row, the TOF profile and *per TOF bin* are hidden.
+Switching it off goes back to the TOF bin, or the Sum / Mean / Max, shown before. The viewer remembers the choice for
+the next file and the next session.
+
+Under the image are the colour levels in one row: *Adaptive | Locked*, Min, Max and *Global range* (see below), and
+the statistics of the slice. The chips at the top right name the slice; a saved picture has its name above the image.
+Hovering shows a readout in a corner of the image (segment, view, axial and tangential position, TOF bin and value);
+when the cursor comes close to it, it moves to another corner.
+The plot column on the right has a fixed width, so what it shows never resizes the image (drag the edge between the
+plots to share its height; what is to spare goes mostly to the scanner view). In a low window the wheel over a profile
+plot scrolls the column. Ctrl and the wheel zoom a profile plot, a drag moves it and a drag with the right button zooms
+it; a double-click on a plot or the *A* in its corner fits it again. In a narrow window, such as half a screen, the profiles fold into a
+*Profiles* tab at the right edge, the scanner view stays beside the image, and the slice toolbar puts the image type
+tabs above the sliders. Click the tab to pop the plots out over the window; they stay open and keep following the
+cursor until you click the tab again or press Esc. The plots are:
 
 * the **scanner view**: the scanner in 3D with the lines of response (LORs) of the current slice, the
   detectors they end on, and the LOR under the cursor. A sinogram is a disc, or two arcs joined by LORs for an
   oblique segment; a viewgram is a plane with its image on it; a tangential slice is the LORs that touch
   a cylinder. Drag to rotate, turn the wheel to zoom and double-click to reset (or, once it is clicked, the arrow
-  keys, `+` / `-` and Home); *Along axis*, *Side* and *Face view* (along the LORs of the current view) turn it to
+  keys, `+` / `-` and Home); *Axis* (along it), *Side* and *Face* (along the LORs of the current view) turn it to
   those angles. While a single TOF bin is shown, the part of the LOR it covers is thicker. It never changes the slice. Detectors are drawn as simplified blocks, and
   for axially compressed data every detector that adds to a bin is lit (with STIR 6.4 or newer; older versions do
   not say which rings were merged, so only those around the average line are). Arc-corrected bins outside the detector ring
   have no LOR, so nothing is drawn for them. It needs STIR data from a cylindrical scanner: other data shows a
   note instead, and the demo's scanner is invented;
 * the **TOF profile** of the LOR under the cursor (TOF data only), with the current bin marked. While
-  TOF is collapsed (Sum, Mean or Max) it is still shown, as context: "TOF bins at this LOR (the image
+  the image shows Sum, Mean or Max it is still shown, as context: "TOF bins at this LOR (the image
   shows their Sum: …)", with the collapsed value as a dashed reference line;
 * the **line profile**, *Row | Column | Free*. Row and Column read the exact bins of the image row or
   column through the cursor (their tooltips say which axis, e.g. "Along tangential"; Row, along
   tangential, is the default); a dashed line on the image shows that row or column and follows the
-  cursor. Free reads along a line drawn on the image: drag the line or its end
+  cursor, as long as the profiles are in view. Free reads along a line drawn on the image: drag the line or its end
   handles; the samples are interpolated and plotted against the distance in bins. The profile shows
   the image as displayed (one TOF bin, or Sum/Mean/Max); *per TOF bin* adds one faint curve per TOF bin
   along the same line.
@@ -385,9 +397,16 @@ image type; another click, or Esc, releases them. On another slice than the LOR'
 LOR and the line profile follows the slice: its caption then names both slices, and the cross is only an outline. The viewer remembers the window size, the heights of the plots, the
 theme, the recent files and the display, profile and animation settings for the next session.
 
+Started without a file, the viewer opens the data that was open when it was closed, and goes back to the same slice, locked
+colour levels, frozen profiles, free line and view of the scanner. If the data now has other dimensions, it opens at
+its start position. *Reopen the last data* in the Settings window turns this off; the start page then has a *Reopen* button. It has one
+too if the file is not there, or if the viewer closed while it was opening the file. The state is saved when the window
+closes, as JSON in `viewer.ini`. A viewer opened with `launch()` neither saves nor reopens data, unless you pass
+`reopen_last=True`.
+
 Keys: Space plays or pauses the axis played last (TOF at first for TOF data, otherwise, and while TOF is collapsed, the fixed axis;
 the toolbar says which), Left/Right step the fixed axis, PgUp/PgDn change segment, L lock/unlock the colour
-levels, F freezes or releases the profiles (at the cursor, or the centre of the image), Esc puts
+levels, T collapses TOF or shows it again, F freezes or releases the profiles (at the cursor, or the centre of the image), Esc puts
 the old number back while you type one, or else closes the open flyout, or else releases frozen profiles, or else puts
 the popped-out plots away (*Settings* lists these keys). When a slider, spin box or
 text field has the keyboard focus, these keys go to it instead (e.g. Right on the segment slider moves
@@ -395,13 +414,13 @@ the segment, L typed in the path box is just a letter). Space also presses a but
 Tab, and Left/Right choose another option of a switch such as *Sinogram | Viewgram* reached with Tab.
 Min/Max level accept any number, including scientific notation such as `2.5e-8`.
 
-Colour levels (beside the colour bar, *Adaptive | Locked*):
+Colour levels (under the image, *Adaptive | Locked*):
 
 | | **Adaptive** (default) | **Locked** |
 |---|---|---|
 | Min/Max and the colour bar | recomputed from every slice shown | stay exactly the same |
 | Step view / axial / tangential / segment / TOF bin, play | follow the new slice | unchanged |
-| Sinogram / viewgram / tangential, Bin / Sum / Mean / Max | follow the new slice | unchanged |
+| Sinogram / viewgram / tangential, Bin / Sum / Mean / Max, *Collapse TOF* | follow the new slice | unchanged |
 | Type Min or Max, drag the histogram | locks at the new values | stays locked at the new values |
 | *Global range* | locks at the range of the whole data set (current TOF mode), once it is read; the button cancels until then | same, replaces the lock |
 | log(1 + x) display | recomputed in the new scale | the same data values, mapped through log(1 + x) |
@@ -456,7 +475,8 @@ Shared component logic lives in two places: Qt-free `viewmodel/options.py` (`Cho
 the labels/order of slice modes, TOF modes, level modes and colour maps) and `viewmodel/bindings.py`
 (`BindingRegistry`: declarative property -> widget bindings, each run once per command), and Qt
 `view/components.py` (`SegmentedControl` and `ChoiceCombo` share one `ChoiceControl` contract; `Card`,
-`LabeledRow`, `MetricGrid`, `Banner`, `EmptyState`, `AxisRowControl`). The labels above the image are in `view/chips.py`. Errors appear in an inline,
+`LabeledRow`, `Banner`, `EmptyState`, `AxisRowControl`). The labels above the image are in `view/chips.py`, the
+numbers below it in `view/metric_grid.py`, and the box to type a number in `view/number_edit.py`. Errors appear in an inline,
 dismissable banner instead of a modal dialog, and an empty state is shown until data is loaded.
 
 ## Tests
@@ -500,7 +520,7 @@ accepted). The old tool is still part of STIR as `stir.projdata_visualisation` a
   except for *Global range*: it reads one segment and TOF bin at a time, so the window stays usable, and its button
   shows the progress and cancels.
 * Memory: segments, Sum/Mean/Max results, single slices and the sinograms or viewgrams of hovered TOF profiles share one cache
-  of about 1 GiB (`--cache-size`); beyond that the least recently used ones are dropped and read again when needed. The segment or slice on screen and the
+  of about 1 GiB (*Settings* or `--cache-size`); beyond that the least recently used ones are dropped and read again when needed. The segment or slice on screen and the
   sinograms or viewgrams under the cursor (one per TOF bin) are always kept, even if they are larger. Sum/Mean/Max and *Global
   range* keep what they read only while there is room. Mean is worked out from Sum, so the two share one result. Peak memory is roughly the cache plus four to six segments'
   worth of working arrays while whole segments are read (measured with STIR 6.5.0 on Linux, on a file with 27 TOF
@@ -516,3 +536,9 @@ accepted). The old tool is still part of STIR as `stir.projdata_visualisation` a
   < 3.12 the viewer raises the reference count of those three objects by 2**40 at start-up
   (`_refcount_guard.py`, the same guard the test suite uses), which covers conda environments and any later PySide6
   with the same bug. Python 3.12 or newer avoids the question entirely; the packaged app uses 3.12.
+* Some STIR files are refused, because STIR would show them wrongly or crash:
+  * data that a Siemens scanner compressed (`%compression := on` in the header): STIR cannot uncompress it;
+  * TOF data with more than 2,147,483,647 values in each TOF bin, such as from a Quadra at full resolution, with
+    STIR 6.6 or older ([UCL/STIR issue 1838](https://github.com/UCL/STIR/issues/1838));
+  * GE raw data (RDF9) with TOF bins. STIR 6.5 opens it without its TOF bins; development versions after 6.5 keep them,
+    and the viewer refuses it.

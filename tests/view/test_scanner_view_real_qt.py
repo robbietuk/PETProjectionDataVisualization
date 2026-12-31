@@ -17,7 +17,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from fakes import small_demo
 from pet_projection_data_visualization.model import ProjDataset, Selection, SliceMode
-from pet_projection_data_visualization.view.pane import colormap
+from pet_projection_data_visualization.view.colour_maps import colormap
 from pet_projection_data_visualization.view.scanner_view import ScannerView
 from pet_projection_data_visualization.view.theme import DARK, LIGHT
 from pet_projection_data_visualization.viewmodel import (

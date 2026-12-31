@@ -12,24 +12,24 @@ from .components import soon
 
 
 class MetricTile(QtWidgets.QFrame):
+    """A name and its value on one line."""
+
     def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("Tile")
-        lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(10, 4, 4, 4)  # no box, only a line on its left
-        lay.setSpacing(2)
+        lay = QtWidgets.QHBoxLayout(self)
+        lay.setContentsMargins(8, 0, 4, 0)  # no box, only a line on its left
+        lay.setSpacing(6)
         self.name = QtWidgets.QLabel("")
         self.name.setObjectName("TileLabel")
         self.value = QtWidgets.QLabel("")
         self.value.setObjectName("TileValue")
         lay.addWidget(self.name)
-        lay.addWidget(self.value)
+        lay.addWidget(self.value, 1)
 
     def width_around(self) -> int:
-        """How much wider the tile is than its texts."""
-        return self.minimumSizeHint().width() - max(
-            self.name.minimumSizeHint().width(), self.value.minimumSizeHint().width()
-        )
+        """How much wider the tile is than its value: the name, which stands before it, and the margins."""
+        return self.minimumSizeHint().width() - self.value.minimumSizeHint().width()
 
 
 class MetricGrid(QtWidgets.QWidget):
@@ -91,14 +91,14 @@ class MetricGrid(QtWidgets.QWidget):
             self._measured_for = now
         return self._longest_width
 
-    def _tile_width(self) -> int:
-        if not self._tiles:
-            return 0
-        reserved = self._tiles[0].width_around() + self._room_for_longest()
-        return max(reserved, *(t.minimumSizeHint().width() for t in self._tiles))
-
     def _row_width(self, columns: int) -> int:
-        return columns * self._tile_width() + (columns - 1) * self._grid.horizontalSpacing()
+        """The width that ``columns`` columns need. Each is as wide as its widest tile: the names differ in length."""
+        gaps = (columns - 1) * self._grid.horizontalSpacing()
+        if not self._tiles:
+            return gaps
+        room = self._room_for_longest()
+        widths = [max(t.minimumSizeHint().width(), t.width_around() + room) for t in self._tiles]
+        return gaps + sum(max(widths[c::columns], default=0) for c in range(columns))
 
     def _reflow(self, width: int) -> None:
         columns = self._columns

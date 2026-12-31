@@ -96,6 +96,7 @@ class ChoiceOptions(Generic[T]):
 SLICE_MODE_OPTIONS = ChoiceOptions.from_enum(ImageType)
 TOF_MODE_OPTIONS = ChoiceOptions.from_enum(TofDisplay)
 LEVEL_MODE_OPTIONS = ChoiceOptions.from_enum(LevelMode, {LevelMode.ADAPTIVE: "Adaptive", LevelMode.LOCKED: "Locked"})
+THEME_OPTIONS = ChoiceOptions(("dark", "light"), ("Dark", "Light"))
 COLORMAP_OPTIONS = ChoiceOptions.from_values(COLORMAPS)
 PLAY_MODE_OPTIONS = ChoiceOptions.from_enum(PlayMode)
 LINE_MODE_OPTIONS = ChoiceOptions.from_enum(LineMode)
