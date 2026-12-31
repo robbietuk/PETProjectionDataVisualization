@@ -47,8 +47,8 @@ through the TOF bins. The profiles stay on the frozen line:
 
 ![Playing through the TOF bins of the demo data](docs/screenshots/tof.gif)
 
-**Short of space?** In a narrow window, such as half a screen, the plots fold into the *Profiles* tab. Click it to pop
-them out over the image:
+**Short of space?** In a narrow window, such as half a screen, the profile plots fold into the *Profiles* tab, and the
+scanner view stays beside the image. Click the tab to pop the plots out over the image:
 
 <img src="docs/screenshots/narrow.png" width="480" alt="The light theme in a narrow window, with the scanner view and the profile plots in front of the image">
 
@@ -358,19 +358,19 @@ Under the image are the colour levels in one row: *Adaptive | Locked*, Min, Max 
 the statistics of the slice. The chips at the top right name the slice; a saved picture has its name above the image.
 Hovering shows a readout in a corner of the image (segment, view, axial and tangential position, TOF bin and value);
 when the cursor comes close to it, it moves to another corner.
-The plot column on the right has a fixed width, so what it shows never resizes the image (drag the edge
-between the plots to share its height). In a low window the wheel over a profile plot scrolls the column. Ctrl and
-the wheel zoom a profile plot and a drag moves it; a double-click on the TOF profile or the *A* in the corner of a
-plot fits it again. In a narrow window, such as
-half a screen, the column folds into a *Profiles* tab at the right edge, and the slice toolbar puts the image
-type tabs above the sliders. Click the tab to pop the plots out over the window; they stay open and keep
-following the cursor until you click the tab again or press Esc. The plots are:
+The plot column on the right has a fixed width, so what it shows never resizes the image (drag the edge between the
+plots to share its height; what is to spare goes mostly to the scanner view). In a low window the wheel over a profile
+plot scrolls the column. Ctrl and the wheel zoom a profile plot and a drag moves it; a double-click on the TOF profile
+or the *A* in the corner of a plot fits it again. In a narrow window, such as half a screen, the profiles fold into a
+*Profiles* tab at the right edge, the scanner view stays beside the image, and the slice toolbar puts the image type
+tabs above the sliders. Click the tab to pop the plots out over the window; they stay open and keep following the
+cursor until you click the tab again or press Esc. The plots are:
 
 * the **scanner view**: the scanner in 3D with the lines of response (LORs) of the current slice, the
   detectors they end on, and the LOR under the cursor. A sinogram is a disc, or two arcs joined by LORs for an
   oblique segment; a viewgram is a plane with its image on it; a tangential slice is the LORs that touch
   a cylinder. Drag to rotate, turn the wheel to zoom and double-click to reset (or, once it is clicked, the arrow
-  keys, `+` / `-` and Home); *Along axis*, *Side* and *Face view* (along the LORs of the current view) turn it to
+  keys, `+` / `-` and Home); *Axis* (along it), *Side* and *Face* (along the LORs of the current view) turn it to
   those angles. While a single TOF bin is shown, the part of the LOR it covers is thicker. It never changes the slice. Detectors are drawn as simplified blocks, and
   for axially compressed data every detector that adds to a bin is lit (with STIR 6.4 or newer; older versions do
   not say which rings were merged, so only those around the average line are). Arc-corrected bins outside the detector ring
