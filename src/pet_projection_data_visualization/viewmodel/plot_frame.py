@@ -325,7 +325,7 @@ def name_place(box: Box, text_width: float, widget_height: float) -> tuple[float
     It is centred on the axis. In a plot too low for it, it reaches past both ends of the axis, as far as the
     widget goes, so that it is whole there too."""
     room = max(box.height, min(text_width + 2.0, widget_height))
-    return min(box.bottom + (room - box.height) / 2, widget_height), room
+    return min(max(box.bottom + (room - box.height) / 2, room), widget_height), room  # cut at neither end
 
 
 def drag_zoomed_at(

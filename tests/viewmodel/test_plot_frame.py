@@ -256,6 +256,11 @@ def test_the_name_of_the_left_axis_is_centred_on_it_and_whole_in_a_low_plot():
     assert frame.name_place(BOX, 40.0, 150.0) == (BOX.bottom, BOX.height)  # it fits: along the axis
     low = frame.Box(left=50, top=6, width=200, height=30)
     start, room = frame.name_place(low, 44.0, 76.0)
-    assert room == 46.0 and start == low.bottom + 8.0  # as far past one end of the axis as past the other
-    assert frame.name_place(low, 200.0, 76.0) == (59.0, 76.0)  # never more than the widget
+    assert (start, room) == (46.0, 46.0)  # centred it would begin 2 pixels above the widget: it begins at its top
+    tall = frame.Box(left=50, top=20, width=200, height=30)
+    assert frame.name_place(tall, 44.0, 76.0) == (tall.bottom + 8.0, 46.0)  # as far past one end as the other
+    assert frame.name_place(low, 200.0, 76.0) == (76.0, 76.0)  # never more than the widget
+    for width in (40.0, 50.0, 60.0, 70.0):  # such as "counts (x1e+03)": past the top of the widget at no width
+        start, room = frame.name_place(low, width, 76.0)
+        assert start - room >= 0.0 and start <= 76.0
     assert frame.name_place(frame.Box(left=50, top=40, width=200, height=30), 44.0, 76.0)[0] == 76.0  # nor below it

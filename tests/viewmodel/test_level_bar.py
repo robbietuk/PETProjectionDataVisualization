@@ -183,3 +183,16 @@ def test_an_axis_without_room_for_a_scale_writes_its_numbers_in_full(view, texts
 def test_the_other_axes_still_take_the_power_of_ten_out_of_their_numbers():
     assert frame.axis((0.0, 50000.0), 200, 40).scale == "x1e+03"
     assert frame.numbers((0.0, 50000.0), 200, 40) == ("0", "10", "20", "30", "40", "50")
+
+
+@pytest.mark.parametrize("value", [1e20, -1e20, 2.0**53, 0.0, 1e-30])
+def test_a_slice_of_one_value_has_a_histogram_however_large_the_value(value):
+    """Adding 1 to 1e20 gives 1e20 again: numpy cannot count between two equal ends."""
+    levels, shares = need(bar.level_histogram(np.full((4, 4), value, np.float32)))
+    assert levels[0] == np.float32(value) and levels[-1] > levels[0] and shares.max() == 1.0
+
+
+def test_values_too_close_to_count_between_them_have_a_histogram():
+    image = np.array([[1e20, np.nextafter(1e20, np.inf)]])
+    levels, shares = need(bar.level_histogram(image))
+    assert levels[0] == 1e20 and shares.max() == 1.0

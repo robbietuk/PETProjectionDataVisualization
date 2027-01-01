@@ -41,8 +41,10 @@ def level_histogram(
         if looked_at.size == 0:
             return None
         lowest, highest = float(looked_at.min()), float(looked_at.max())
-    if highest == lowest:
-        highest = lowest + 1  # one value: a range of its own
+    if highest - lowest < 4 * BINS * math.ulp(max(abs(lowest), abs(highest))):
+        # one value, or values too close to count between them: a range of its own, also for a value so large
+        # that adding 1 does not change it
+        highest = lowest + max(1.0, abs(lowest) * 1e-6)
     if not math.isfinite(highest - lowest):
         return None  # the ends are too far apart to count between them
     # as 64-bit numbers: the ends of a 32-bit type are too far apart for numpy to count in that type
