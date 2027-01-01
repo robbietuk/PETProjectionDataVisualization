@@ -9,7 +9,12 @@ import pytest
 
 stir = pytest.importorskip("stir")
 
-from hdf5_writer import Hdf5Writer, change_link_counts, use_library_of_stir, write_ge_sinograms  # noqa: E402 - only where stir is there
+from hdf5_writer import (  # noqa: E402 - only where stir is there
+    Hdf5Writer,
+    change_link_counts,
+    use_library_of_stir,
+    write_ge_sinograms,
+)
 from pet_projection_data_visualization.model import UnreadableDataFileError  # noqa: E402 - only where stir is there
 from pet_projection_data_visualization.stir_interface import open_stir_source  # noqa: E402 - only where stir is there
 from pet_projection_data_visualization.stir_interface.hdf5_links import refuse_references  # noqa: E402 - as above

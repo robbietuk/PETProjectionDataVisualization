@@ -28,6 +28,7 @@ from pet_projection_data_visualization.viewmodel import (
     ProjectionPaneViewModel,
     ViewerViewModel,
 )
+from pet_projection_data_visualization.viewmodel.toolbar_axes import AxisRow
 
 MAGENTA = (255, 0, 255)  # in no theme
 
@@ -89,9 +90,23 @@ def test_a_plot_that_says_it_paints_all_of_itself_leaves_no_pixel_out(win: Viewe
     win.vm.pane.set_show_line_profile(True)
     win.vm.pane.set_show_scanner_view(True)
     app.processEvents()
-    viewport = (win.pane.glw, win.pane.tof_plot, win.pane.line_plot)[plot].viewport()
+    viewport = (win.pane.glw.viewport(), win.pane.tof_plot, win.pane.line_plot)[plot]
     assert viewport.isVisible() and viewport.testAttribute(QtCore.Qt.WidgetAttribute.WA_OpaquePaintEvent)
     assert not (_painted_over_magenta(viewport) == MAGENTA).all(axis=2).any()
+
+
+def test_the_theme_does_not_take_away_that_a_widget_paints_all_of_itself(win: ViewerWindow, app):
+    """A style sheet takes the mark from every widget that it gives a see-through background."""
+    win.vm.pane.set_show_line_profile(True)
+    win.vm.pane.set_show_scanner_view(True)
+    app.processEvents()
+    opaque = QtCore.Qt.WidgetAttribute.WA_OpaquePaintEvent
+    widgets = (win.pane.scanner_view, win.pane.tof_plot, win.pane.line_plot)
+    assert all(widget.isVisible() and widget.testAttribute(opaque) for widget in widgets)
+    for palette in (LIGHT, DARK):
+        win.set_palette(palette)
+        app.processEvents()
+        assert all(widget.testAttribute(opaque) for widget in widgets)
 
 
 @pytest.mark.parametrize("palette", [DARK, LIGHT], ids=["dark", "light"])
@@ -198,14 +213,10 @@ def test_the_profile_curves_are_drawn_line_by_line_and_still_show_every_value(wi
     vm.set_line_mode(LineMode.ROW)
     vm.hover_at(3, 2)
     app.processEvents()
-    for curve in (pane.line_curve, pane.tof_curve):
-        assert curve.curve.opts["segmentedLineMode"] == "on"
     profile = need(vm.line_profile)
-    np.testing.assert_array_equal(pane.line_curve.yData, np.asarray(profile.y, dtype=float))
+    np.testing.assert_array_equal(pane.line_plot.curve[1], np.asarray(profile.y, dtype=float))
     pixels = _rgb(pane.line_plot.grab().toImage()).astype(int)
     assert (np.abs(pixels - pixels[2, 2]).sum(axis=2) > 60).any()  # a curve is there
-    for curve in (pane.line_curve, pane.tof_curve):  # round ends, or the segments would leave gaps at the corners
-        assert curve.opts["pen"].capStyle() == QtCore.Qt.PenCapStyle.RoundCap
 
 
 def test_the_kept_walls_are_drawn_again_for_another_display_scale(vm, monkeypatch):
@@ -280,3 +291,54 @@ def test_a_segment_with_other_bin_numbers_is_drawn_at_its_own_place(win: ViewerW
         assert sorted(pane.plot.getViewBox().viewRange()[1]) == pytest.approx(sorted((image.y0, image.y1)))
         places.add((image.data.shape, image.y0))
     assert len({shape for shape, _ in places}) < len(places)  # the same shape at more than one place
+
+
+def test_the_mark_of_a_frozen_lor_is_only_an_item_to_paint_while_there_is_one(win: ViewerWindow, app):
+    pane = win.vm.pane
+    marker = win.pane.freeze_marker
+    assert pane.frozen_at is None and not marker.isVisible()
+    pane.toggle_freeze()
+    app.processEvents()
+    assert pane.frozen_at is not None and marker.isVisible()
+    with win.pane.guides_hidden():  # an export hides it and shows it again
+        assert not marker.isVisible()
+    assert marker.isVisible()
+    pane.release_freeze()
+    app.processEvents()
+    assert not marker.isVisible()
+
+
+def test_a_step_leaves_the_texts_and_ranges_of_the_slider_rows_alone(win: ViewerWindow, app, monkeypatch):
+    """Two of the three rows stay as they are when a slice is stepped, and the third only gets another value:
+    no tooltip or name is set again, and no range, for which Qt would lay the window out again."""
+    pane = win.vm.pane
+    row = need(pane.dimension("axial"))
+    told: list[str] = []
+    for ctrl in win.dim_controls.values():
+        for part in (ctrl._label, ctrl._spin, ctrl._slider, ctrl._prev, ctrl._next, ctrl._lowest, ctrl._highest):
+            monkeypatch.setattr(part, "setToolTip", lambda text, told=told: told.append(text))
+            monkeypatch.setattr(part, "setAccessibleName", lambda text, told=told: told.append(text))
+        for end in (ctrl._lowest, ctrl._highest):
+            monkeypatch.setattr(end, "setText", lambda text, told=told: told.append(text))
+        monkeypatch.setattr(ctrl._spin, "setRange", lambda lo, hi, told=told: told.append(f"range {lo} {hi}"))
+    for value in (row.lo + 1, row.lo + 2, row.lo + 1):
+        pane.set_value("axial", value)
+        app.processEvents()
+        ctrl = win.dim_controls["axial"]
+        assert (ctrl._slider.value(), ctrl._spin.value()) == (value, value)
+    assert told == []
+
+
+def test_a_slider_row_takes_another_name_or_range(win: ViewerWindow, app):
+    ctrl = win.dim_controls["axial"]
+    ctrl.show_row(AxisRow("axial", "Axial", 0, 9, 4, True, True, "", False))
+    assert (
+        ctrl._slider.toolTip() == ctrl._spin.toolTip() == "Axial: 0 – 9" and ctrl._prev.toolTip() == "Axial: previous"
+    )
+    assert (ctrl._spin.minimum(), ctrl._spin.maximum(), ctrl._slider.maximum()) == (0, 9, 9)
+    ctrl.show_row(AxisRow("axial", "Axial", 0, 12, 4, True, True, "", False))
+    assert ctrl._slider.toolTip() == "Axial: 0 – 12" and (ctrl._spin.maximum(), ctrl._slider.maximum()) == (12, 12)
+    assert (ctrl._lowest.text(), ctrl._highest.text(), ctrl._highest.toolTip()) == ("0", "12", "Axial: 0 – 12")
+    ctrl.show_row(AxisRow("axial", "View", 0, 12, 4, True, True, "", False))
+    assert ctrl._label.text() == "View" and ctrl._next.accessibleName() == "View: next"
+    assert ctrl._spin.accessibleName() == ctrl._slider.accessibleName() == "View"

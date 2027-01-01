@@ -515,8 +515,7 @@ def test_dragging_the_top_of_the_colour_bar_lowers_the_top_level(win: ViewerWind
     low, high = need(pane.levels)
 
     def at(level: float) -> QtCore.QPoint:
-        x = hist.vb.sceneBoundingRect().center().x()
-        return glw.mapFromScene(QtCore.QPointF(x, hist.vb.mapViewToScene(QtCore.QPointF(0.0, level)).y()))
+        return glw.mapFromScene(hist.mapToScene(hist.place_of(level)))
 
     _drag(glw.viewport(), at(high), at((low + high) / 2))
     assert pane.level_mode is LevelMode.LOCKED

@@ -154,18 +154,15 @@ def test_the_tof_plot_is_in_the_plot_column_right_of_the_image(win: ViewerWindow
 
 
 def test_the_tof_plot_fits_its_narrow_column_with_a_long_lor_title(win: ViewerWindow, app: QtWidgets.QApplication):
-    """A long pyqtgraph plot title set a minimum width wider than the column, so bins were cut off."""
+    """A long plot title once set a minimum width wider than the column, so bins were cut off."""
     win.vm.pane.hover_at(0.0, 3.0)
     app.processEvents()
     assert "tangential" in win.pane.tof_title.text()
-    item_width = win.pane.tof_plot.getPlotItem().geometry().width()
-    assert item_width <= win.pane.tof_plot.viewport().width()
-    vb = win.pane.tof_view
-    _first, last = need(win.vm.pane.tof_range)
-    from PySide6 import QtCore
-
-    right = vb.mapViewToScene(QtCore.QPointF(last, 0)).x()
-    assert right <= vb.sceneBoundingRect().right()  # the last TOF bin is on screen
+    plot = win.pane.tof_plot
+    first, last = need(win.vm.pane.tof_range)
+    area = plot.curve_area()
+    assert plot.rect().contains(area.toAlignedRect())
+    assert area.left() <= plot.place_of(first, 0).x() and plot.place_of(last, 0).x() <= area.right()  # all bins
 
 
 def test_segment_buttons_leave_room_for_their_bold_checked_label(win: ViewerWindow):

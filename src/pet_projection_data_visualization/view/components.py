@@ -362,7 +362,8 @@ class SpinBox(QtWidgets.QSpinBox):
             return
         text, cursor = line.text(), line.cursorPosition()
         start, length = line.selectionStart(), line.selectionLength()
-        self.setRange(lo, hi)
+        if (lo, hi) != (self.minimum(), self.maximum()):  # Qt lays the window out again for every range it is given
+            self.setRange(lo, hi)
         self.setValue(value)
         if typing:  # setValue replaced the text
             line.setText(text)
@@ -668,6 +669,7 @@ class AxisRowControl(QtWidgets.QWidget):
 
     def __init__(self, extra: QtWidgets.QWidget | None = None, parent: QtWidgets.QWidget | None = None) -> None:
         super().__init__(parent)
+        self._named: tuple[str, int, int] | None = None  # the label and range that the texts were last made from
         self._label = _AxisLabel("")
         self._label.setObjectName("Muted")
         self._prev = self._small_button("‹")
@@ -745,18 +747,21 @@ class AxisRowControl(QtWidgets.QWidget):
             self._spin.show_value(lo, hi, row.value)
 
         silently(self._slider, lambda: silently(self._spin, apply))
-        self._label.setText(label)
-        self._lowest.setText(str(lo))
-        self._highest.setText(str(hi))
         for w in (self._label, self._spin, self._lowest, self._slider, self._highest):
-            w.setToolTip(f"{label}: {lo} – {hi}")
             w.setEnabled(row.enabled)
-        self._spin.setAccessibleName(label)
-        self._slider.setAccessibleName(label)
-        self._prev.setToolTip(f"{label}: previous")
-        self._next.setToolTip(f"{label}: next")
-        self._prev.setAccessibleName(f"{label}: previous")
-        self._next.setAccessibleName(f"{label}: next")
+        if (label, lo, hi) != self._named:  # two of the three rows stay as they are when a slice is stepped
+            self._named = (label, lo, hi)
+            self._label.setText(label)
+            self._lowest.setText(str(lo))
+            self._highest.setText(str(hi))
+            for w in (self._label, self._spin, self._lowest, self._slider, self._highest):
+                w.setToolTip(f"{label}: {lo} – {hi}")
+            self._spin.setAccessibleName(label)
+            self._slider.setAccessibleName(label)
+            self._prev.setToolTip(f"{label}: previous")
+            self._next.setToolTip(f"{label}: next")
+            self._prev.setAccessibleName(f"{label}: previous")
+            self._next.setAccessibleName(f"{label}: next")
         # at the end of the axis a focused button stays enabled: disabling it would move the focus on, and the
         # next Space would do something else
         self._prev.setEnabled(row.can_step_back or (row.enabled and self._prev.hasFocus()))

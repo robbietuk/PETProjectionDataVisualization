@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, replace
+from functools import lru_cache
 
 import numpy as np
 import numpy.typing as npt
@@ -38,16 +39,13 @@ class Camera:
         return replace(self, zoom=min(max(self.zoom * factor, MIN_ZOOM), MAX_ZOOM))
 
     def eye_direction(self) -> Vector:
-        """Unit vector from the scanner's centre to the eye."""
-        a, e = math.radians(self.azimuth), math.radians(self.elevation)
-        return np.array([math.sin(a) * math.cos(e), -math.sin(e), math.cos(a) * math.cos(e)])
+        """Unit vector from the scanner's centre to the eye (not to be written to)."""
+        return _basis(self.azimuth, self.elevation)[0]
 
     def screen_axes(self) -> tuple[Vector, Vector]:
-        """Unit vectors that point right and up on the screen."""
-        eye = self.eye_direction()
-        side = np.cross(np.array([0.0, -1.0, 0.0]), eye)
-        side /= np.linalg.norm(side)
-        return -side, np.cross(eye, side)
+        """Unit vectors that point right and up on the screen (not to be written to)."""
+        _, right, up = _basis(self.azimuth, self.elevation)
+        return right, up
 
     def project(self, points: Points, width: float, height: float, extent: float) -> Points:
         """Perspective projection of ``points`` (mm) on a ``width`` x ``height`` screen: for each point its
@@ -61,6 +59,20 @@ class Camera:
             [width / 2 + scale * (points @ right) / distance, height / 2 - scale * (points @ up) / distance, distance],
             axis=-1,
         )
+
+
+@lru_cache(maxsize=64)
+def _basis(azimuth: float, elevation: float) -> tuple[Vector, Vector, Vector]:
+    """The eye's direction, and right and up on the screen, for a camera at these angles. Kept: a picture asks
+    for them several times, and a step to another slice asks for the same camera again."""
+    a, e = math.radians(azimuth), math.radians(elevation)
+    eye = np.array([math.sin(a) * math.cos(e), -math.sin(e), math.cos(a) * math.cos(e)])
+    side = np.cross(np.array([0.0, -1.0, 0.0]), eye)
+    side /= np.linalg.norm(side)
+    right, up = -side, np.cross(eye, side)
+    for vector in (eye, right, up):
+        vector.flags.writeable = False
+    return eye, right, up
 
 
 ALONG_AXIS = Camera(0.0, 0.0)  # from the bed

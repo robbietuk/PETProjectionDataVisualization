@@ -109,38 +109,6 @@ def style_plot(plot_item: pg.PlotItem, palette: Palette) -> None:
         plot_item.titleLabel.setAttr("size", size)
 
 
-def curve_pen(colour: str, width: float = 2) -> QtGui.QPen:
-    """A pen for a curve drawn by ``draw_in_segments``: round ends, so that its segments join without gaps."""
-    pen = pg.mkPen(colour, width=width)
-    pen.setCapStyle(QtCore.Qt.PenCapStyle.RoundCap)
-    return pen
-
-
-def draw_in_segments(curve: pg.PlotDataItem) -> None:
-    """Have pyqtgraph draw ``curve`` as single lines, not as one path. Qt draws a smooth (antialiased) path
-    wider than a pixel many times slower when it is jagged, as a profile of counts is: 20 ms instead of 5 ms for
-    344 points. pyqtgraph only does this by itself for curves that are not smoothed. Only for an opaque pen
-    (``curve_pen``): where two segments of a see-through one meet, the colour would show twice."""
-    curve.curve.setSegmentedLineMode("on")
-
-
-def style_histogram(hist: pg.HistogramLUTItem, palette: Palette) -> None:
-    hist.axis.setPen(pg.mkPen(palette.plot_axis))
-    hist.axis.setTextPen(pg.mkPen(palette.plot_axis))
-    range_fill = QtGui.QColor(palette.ring)
-    range_fill.setAlpha(LEVEL_RANGE_ALPHA)
-    hist.region.setBrush(range_fill)  # pyqtgraph's own fill is a saturated blue
-    hist.region.setHoverBrush(range_fill)
-    for line in hist.region.lines:
-        line.setPen(pg.mkPen(palette.ring, width=1.5))
-
-
-def disable_gradient_menu(hist: pg.HistogramLUTItem) -> None:
-    """No menu on a right click on the colour bar: its colour maps would go past the view model, which owns the
-    choice. With its handles hidden (``showTicks(False)``), the bar has no other mouse action that changes it."""
-    hist.gradient.showMenu = lambda _event: None
-
-
 class HaloLineROI(pg.LineSegmentROI):
     """A draggable line with a wider line of the opposite brightness (``halo``) under it."""
 
@@ -176,6 +144,14 @@ def paints_all_of_itself(view: pg.GraphicsView) -> None:
     Otherwise Qt first has every widget under it (the card, the sheet with its shadows, the window) paint that
     area for each new picture, only for the view to cover it."""
     view.viewport().setAttribute(QtCore.Qt.WidgetAttribute.WA_OpaquePaintEvent)
+
+
+def keep_paints_all_of_itself(widget: QtWidgets.QWidget, event: QtCore.QEvent) -> None:
+    """Call from ``event()`` of a widget that fills its whole area in ``paintEvent``, after the event was handled.
+    A style sheet takes the mark ``WA_OpaquePaintEvent`` away from the widgets it styles, so one set in the
+    constructor is gone in the themed window, and Qt paints the card and the window under the widget again."""
+    if event.type() in (QtCore.QEvent.Type.Polish, QtCore.QEvent.Type.StyleChange):
+        widget.setAttribute(QtCore.Qt.WidgetAttribute.WA_OpaquePaintEvent)
 
 
 def _lay_out(plot_item: pg.PlotItem) -> None:

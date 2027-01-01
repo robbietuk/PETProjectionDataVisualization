@@ -40,32 +40,30 @@ from ..viewmodel.scanner_picture import colour_image
 from . import components as ui
 from ._compat import override
 from .chips import ChipRow
+from .colour_bar import ColourBar
 from .colour_maps import colormap
 from .folding import TAB_WIDTH, FoldingPanel
 from .keys import BACK_KEY, LOCK_KEY, key_name
 from .label_text import hint
 from .metric_grid import MetricGrid
 from .number_edit import NumberEdit
+from .own_plot import OwnPlot
 from .plot_cards import CardSlot, PlotCard, PlotSplitter
-from .plot_mouse import ImageArea, ProfilePlot, drag_axis_with_ctrl_only
+from .plot_mouse import ImageArea
 from .readout import DEFAULT_CORNER, near_for, readout_corner
 from .scanner_view import ScannerView
 from .styling import (
     HaloLineROI,
-    curve_pen,
-    disable_gradient_menu,
-    draw_in_segments,
     fit_graphics_width,
     hide_title,
     paints_all_of_itself,
     show_title,
     style_graphics_widget,
-    style_histogram,
     style_line_roi,
     style_plot,
 )
 from .theme import DARK, GAP, GUTTER, Palette
-from .tof_plot import TofViewBox
+from .tof_plot import tof_x_limits
 
 COLOUR_STEPS = 512  # in the colour table; what pyqtgraph takes for an image of floats
 PLOT_COLUMN_WIDTH = 300 + 2 * GUTTER  # fixed, with room for the shadows of its cards: the plots never resize the image
@@ -122,8 +120,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self._ignore_click = False  # ... so the click it starts is not a freeze or a release
         self._mouse: QtCore.QPointF | None = None  # where the mouse is on the screen (None: not over the image area)
         self._build()
-        for view in (self.glw, self.tof_plot, self.line_plot):
-            paints_all_of_itself(view)
+        paints_all_of_itself(self.glw)
         self._restyle_plots()
         self.bindings = BindingRegistry(vm)
         self._declare_bindings()
@@ -224,13 +221,8 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.plot.hideButtons()
         self.img = pg.ImageItem(axisOrder="row-major")  # numpy rows -> screen rows, whatever pyqtgraph's default is
         self.plot.addItem(self.img)
-        self.hist = pg.HistogramLUTItem()  # the colour bar
-        for curve in self.hist.plots:
-            curve.setData(antialias=True)
+        self.hist = ColourBar()
         self.hist.setImageItem(self.img)
-        disable_gradient_menu(self.hist)
-        drag_axis_with_ctrl_only(self.hist)
-        self.hist.vb.setMenuEnabled(False)  # its Invert would turn the numbers upside down, but not the colours
         self.glw.addItem(self.hist, row=0, col=1)
         self.hist.sigLevelChangeFinished.connect(self._on_user_levels)
         self.hist.sigLevelsChanged.connect(self._on_levels_dragged)
@@ -407,24 +399,13 @@ class ProjectionDataPane(QtWidgets.QWidget):
     def _build_tof_dock(self) -> QtWidgets.QWidget:
         self.tof_dock = PlotCard("TOF profile of the LOR under the cursor")
         # x (TOF bin) is fixed to the data set's bins; Ctrl + wheel, drag, double-click and "A" act on y (counts)
-        self.tof_view = TofViewBox()
-        self.tof_plot = ProfilePlot(viewBox=self.tof_view)
+        self.tof_plot = OwnPlot(fixed_x=True, symbols=True, preferred_height=190)
         self.tof_plot.setFocusPolicy(QtCore.Qt.FocusPolicy.ClickFocus)  # like the image
-        self.tof_plot.getPlotItem().setMenuEnabled(False)  # its x-axis entries would move the TOF bins out of view
-        self.tof_plot.setLabel("bottom", "TOF bin")
-        self.tof_plot.setLabel("left", "counts")
+        self.tof_plot.set_labels("TOF bin", "counts")
         self.tof_plot.setMinimumHeight(PROFILE_HEIGHT)
         self.tof_title = self._caption(NO_PROFILE)
         self.tof_context = self._caption("")  # while TOF is collapsed: the plot is context
         self.tof_context.setVisible(False)
-        self.tof_curve = self.tof_plot.plot([], [], antialias=True, symbol="o", symbolSize=7)
-        draw_in_segments(self.tof_curve)
-        self.tof_marker_line = pg.InfiniteLine(angle=90, movable=False)
-        self.tof_plot.addItem(self.tof_marker_line)
-        self.tof_reference_line = pg.InfiniteLine(angle=0, movable=False)  # the Sum/Mean/Max the image shows
-        self.tof_reference_line.setVisible(False)
-        self._reference_fits = True  # whether the y-axis makes room for the reference line
-        self.tof_plot.addItem(self.tof_reference_line)
         self.tof_dock.body.addWidget(self.tof_title)
         self.tof_dock.body.addWidget(self.tof_context)
         self.tof_dock.body.addWidget(self.tof_plot, 1)
@@ -452,15 +433,10 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.line_dock.body.addLayout(header)
         self.line_title = self._caption(NO_LINE_PROFILE)
         self.line_dock.body.addWidget(self.line_title)
-        self.line_plot = ProfilePlot()
+        self.line_plot = OwnPlot()
         self.line_plot.setFocusPolicy(QtCore.Qt.FocusPolicy.ClickFocus)  # like the image
-        self.line_plot.getPlotItem().setMenuEnabled(False)
-        self.line_plot.setLabel("left", "value")
+        self.line_plot.set_labels("", "value")
         self.line_plot.setMinimumHeight(PROFILE_HEIGHT)
-        self.line_curve = self.line_plot.plot([], [], antialias=True, connect="finite")
-        self.line_curve.setZValue(5)  # above the per-TOF-bin curves
-        draw_in_segments(self.line_curve)
-        self.overlay_curves: list[pg.PlotDataItem] = []
         self.line_dock.body.addWidget(self.line_plot, 1)
         return self.line_dock
 
@@ -473,19 +449,11 @@ class ProjectionDataPane(QtWidgets.QWidget):
         p = self.palette_tokens
         style_graphics_widget(self.glw, p)
         style_plot(self.plot, p)
-        style_histogram(self.hist, p)
-        style_plot(self.tof_plot.getPlotItem(), p)
-        self.tof_plot.setBackground(p.surface)
-        self.tof_curve.setPen(curve_pen(p.curve))
-        self.tof_curve.setSymbolBrush(p.curve)
-        self.tof_curve.setSymbolPen(p.curve)
-        self.tof_marker_line.setPen(pg.mkPen(p.marker, width=2))
-        self.tof_reference_line.setPen(pg.mkPen(p.marker, width=2, style=QtCore.Qt.PenStyle.DashLine))
-        style_plot(self.line_plot.getPlotItem(), p)
-        self.line_plot.setBackground(p.surface)
-        self.line_curve.setPen(curve_pen(p.curve))
-        for curve in self.overlay_curves:
-            curve.setPen(self._overlay_pen())
+        self.hist.set_colours(axis=p.plot_axis, ring=p.ring)
+        overlay = QtGui.QColor(p.curve)
+        overlay.setAlpha(OVERLAY_ALPHA)
+        for plot in (self.tof_plot, self.line_plot):
+            plot.set_colours(surface=p.surface, axis=p.plot_axis, curve=p.curve, overlay=overlay, marker=p.marker)
         self.scanner_view.set_palette(p)
         self._style_freeze_marker()
         self.line_path.setPen(pg.mkPen(p.marker, width=1.5, style=QtCore.Qt.PenStyle.DashLine))
@@ -546,11 +514,6 @@ class ProjectionDataPane(QtWidgets.QWidget):
     def _on_overlay_toggled(self, on: bool) -> None:
         self._run(self.vm.set_show_tof_overlay, on)
 
-    def _overlay_pen(self) -> QtGui.QPen:
-        colour = QtGui.QColor(self.palette_tokens.curve)
-        colour.setAlpha(OVERLAY_ALPHA)
-        return pg.mkPen(colour, width=1)
-
     def _on_free_line_moved(self) -> None:
         if self._painting_free_line:
             return
@@ -591,7 +554,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
             return
         scene_pos = event.scenePos()
         if event.double():
-            if any(item.sceneBoundingRect().contains(scene_pos) for item in (self.hist.vb, self.hist.axis)):
+            if self.hist.axis_contains(scene_pos):
                 self._fit_level_axis()
             return
         if self._ignore_click:
@@ -803,15 +766,14 @@ class ProjectionDataPane(QtWidgets.QWidget):
             self.scanner_view.set_image(None)
         else:
             # the colour bar's own table, which the image uses too
-            self.scanner_view.set_image(colour_image(im.data, levels, self.hist.getLookupTable(n=COLOUR_STEPS)))
+            self.scanner_view.set_image(colour_image(im.data, levels, self.hist.getLookupTable(COLOUR_STEPS)))
 
     def _on_image_resized(self) -> None:
         self._read_under_mouse()  # another bin may have come under a mouse at rest
         self._place_readout()
 
     def _paint_colormap(self) -> None:
-        self.hist.gradient.setColorMap(colormap(self.vm.colormap, self.vm.reverse_colours))
-        self.hist.gradient.showTicks(False)  # a handle per colour (256 for viridis) is only a hatched stripe
+        self.hist.set_colour_map(colormap(self.vm.colormap, self.vm.reverse_colours))
 
     def _paint_tof_available(self) -> None:
         if not self.vm.tof_plot_shown:
@@ -853,17 +815,15 @@ class ProjectionDataPane(QtWidgets.QWidget):
     def _paint_line_profile(self) -> None:
         prof = self.vm.line_profile
         if prof is None:
-            self.line_curve.setData([], [])
-            self._set_overlay(())
+            self.line_plot.set_curves((), ())
             self.line_title.setText(FROZEN_ELSEWHERE if self.vm.frozen_off_image else NO_LINE_PROFILE)
             return
         extent = (self.vm.data_number, prof.x_label, prof.x[0], prof.x[-1])
         if extent != self._line_extent:  # other data, axis or length: a zoom made for the old one would hide the curve
             self._line_extent = extent
-            self.line_plot.getPlotItem().vb.enableAutoRange()
-        self.line_curve.setData(list(prof.x), list(prof.y))
-        self._set_overlay(tuple((prof.x, y) for y in prof.overlay))
-        self.line_plot.setLabel("bottom", prof.x_label)
+            self.line_plot.fit()
+        self.line_plot.set_curves(prof.x, prof.y, prof.overlay)
+        self.line_plot.set_labels(prof.x_label, "value")
         self.line_title.setText(prof.title)
 
     def _paint_line_path(self) -> None:
@@ -878,15 +838,6 @@ class ProjectionDataPane(QtWidgets.QWidget):
         else:
             self.line_path.setData([], [])
 
-    def _set_overlay(self, curves: tuple[tuple[tuple[float, ...], tuple[float, ...]], ...]) -> None:
-        while len(self.overlay_curves) > len(curves):
-            self.line_plot.removeItem(self.overlay_curves.pop())
-        while len(self.overlay_curves) < len(curves):
-            curve = self.line_plot.plot([], [], antialias=True, connect="finite", pen=self._overlay_pen())
-            self.overlay_curves.append(curve)
-        for curve, (x, y) in zip(self.overlay_curves, curves, strict=True):
-            curve.setData(list(x), list(y))
-
     def _style_freeze_marker(self) -> None:
         """The cross is filled on the slice of the frozen LOR, and only an outline on another one (around the halo's
         colour, or it would be hard to see on a dark image in the light theme)."""
@@ -896,7 +847,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
         self.freeze_marker.setPen(pg.mkPen(edge, width=2))
 
     def _paint_frozen(self) -> None:
-        at = self.vm.frozen_at
+        self.freeze_marker.setVisible((at := self.vm.frozen_at) is not None)  # shown, it is painted with every slice
         self.freeze_marker.setData([] if at is None else [at[0]], [] if at is None else [at[1]])
         self.tof_dock.set_title(FROZEN_TITLE if at is not None else "TOF profile of the LOR under the cursor")
 
@@ -915,7 +866,6 @@ class ProjectionDataPane(QtWidgets.QWidget):
             self.hist.setLevels(*levels)
             if self.vm.level_mode is LevelMode.LOCKED:
                 if self._levels_from_histogram or levels == self._painted_levels:
-                    self.hist.vb.updateAutoRange()  # settle a pending adaptive range before reading it
                     lo, hi = self.hist.getHistogramRange()
                     # guardlint: ignore[python/no-data-maths-in-view] the room on this widget's own axis
                     self.hist.setHistogramRange(min(lo, levels[0]), max(hi, levels[1]), padding=0)
@@ -923,9 +873,6 @@ class ProjectionDataPane(QtWidgets.QWidget):
                     self.hist.setHistogramRange(*levels)
             else:
                 self.hist.autoHistogramRange()
-                # now, not when pyqtgraph gets to it in the middle of the next paint: the new range would ask for
-                # a second paint of the colour bar right after the first
-                self.hist.vb.prepareForPaint()
         finally:
             self._applying_levels = False
         self._painted_levels = levels
@@ -941,39 +888,31 @@ class ProjectionDataPane(QtWidgets.QWidget):
     def _paint_tof_range(self) -> None:
         r = self.vm.tof_range
         if r is not None:  # non-TOF data hides the plot
-            self.tof_view.set_tof_range(*r)
+            self.tof_plot.set_x_range(*tof_x_limits(*r))
 
     def _paint_tof_profile(self) -> None:
         prof = self.vm.tof_profile
         if self._tof_data != self.vm.data_number:  # a zoom made for the old counts would hide the new curve
             self._tof_data = self.vm.data_number
-            self.tof_view.enableAutoRange()
+            self.tof_plot.fit()
         if prof is None:
-            self.tof_curve.setData([], [])
+            self.tof_plot.set_curves((), ())
             self.tof_title.setText(NO_PROFILE)
-            self.tof_view.set_floor(None)
+            self.tof_plot.set_floor(None)
         else:
-            self.tof_view.set_floor(prof.floor)
-            self.tof_curve.setData(list(prof.x), list(prof.y))
+            self.tof_plot.set_floor(prof.floor)
+            self.tof_plot.set_curves(prof.x, prof.y)
             self.tof_title.setText(prof.title)
         context = prof.context if prof is not None else ""
         self.tof_context.setText(context)
         self.tof_context.setVisible(bool(context))
-        reference = prof.reference if prof is not None else None
-        if prof is not None and reference is not None:
-            fits = prof.reference_fits
-            if fits != self._reference_fits:
-                self._reference_fits = fits
-                self.tof_plot.removeItem(self.tof_reference_line)
-                self.tof_plot.addItem(self.tof_reference_line, ignoreBounds=not fits)
-            self.tof_reference_line.setValue(reference)
-        self.tof_reference_line.setVisible(reference is not None)
+        if prof is not None and prof.reference is not None:
+            self.tof_plot.set_reference(prof.reference, prof.reference_fits)
+        else:
+            self.tof_plot.set_reference(None)
 
     def _paint_tof_marker(self) -> None:
-        marker = self.vm.tof_marker
-        self.tof_marker_line.setVisible(marker is not None)
-        if marker is not None:
-            self.tof_marker_line.setValue(marker)
+        self.tof_plot.set_marker(self.vm.tof_marker)
 
     def _draw_image(self) -> None:
         if (im := self.vm.image) is None:

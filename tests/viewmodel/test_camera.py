@@ -56,3 +56,18 @@ def test_a_sphere_of_the_extent_fits_the_shorter_side():
     sphere = 100 * directions / np.linalg.norm(directions, axis=1, keepdims=True)
     screen = Camera().project(sphere, 300, 200, 100)
     assert 0 <= screen[:, 1].min() < 5 and 195 < screen[:, 1].max() <= 200
+
+
+def test_the_kept_directions_are_those_of_the_camera_and_cannot_be_changed():
+    """The directions are worked out once per pair of angles and then shared (docs/UPDATE_SPEED.md)."""
+    for azimuth, elevation in ((-52.0, 20.0), (0.0, 0.0), (135.0, -40.0), (-52.0, 20.0)):
+        camera = Camera(azimuth, elevation)
+        eye, (right, up) = camera.eye_direction(), camera.screen_axes()
+        a, e = np.radians(azimuth), np.radians(elevation)
+        assert eye == pytest.approx([np.sin(a) * np.cos(e), -np.sin(e), np.cos(a) * np.cos(e)])
+        assert np.stack([eye, right, up]) @ np.stack([eye, right, up]).T == pytest.approx(np.eye(3), abs=1e-12)
+        for kept in (eye, right, up):  # another camera with these angles gets the same arrays
+            with pytest.raises(ValueError, match="read-only"):
+                kept[0] = 9.0
+    assert Camera(10.0, 5.0).eye_direction() != pytest.approx(Camera(11.0, 5.0).eye_direction())
+    assert Camera(10.0, 5.0, zoom=2.0).eye_direction() is Camera(10.0, 5.0).eye_direction()

@@ -34,6 +34,7 @@ from ..viewmodel.scanner_picture import (
 from ._compat import override
 from .keys import keys_text
 from .label_text import hint
+from .styling import keep_paints_all_of_itself
 from .theme import FONT_SIZE_SMALL, Palette
 
 ACCESSIBLE_NAME = "3D view of the scanner and the current slice"
@@ -159,6 +160,12 @@ class ScannerView(QtWidgets.QWidget):
     def set_camera(self, camera: Camera) -> None:
         self.camera = camera
         self.update()
+
+    @override
+    def event(self, event: QtCore.QEvent) -> bool:
+        done = super().event(event)
+        keep_paints_all_of_itself(self, event)
+        return done
 
     @override
     def sizeHint(self) -> QtCore.QSize:

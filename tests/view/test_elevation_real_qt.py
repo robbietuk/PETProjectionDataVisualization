@@ -246,3 +246,48 @@ def test_a_deleted_window_gets_no_delayed_calls(app: QtWidgets.QApplication, mon
     calls.clear()
     app.processEvents()
     assert calls == []
+
+
+def test_a_shadow_is_left_out_only_where_its_surface_hides_all_that_is_painted(
+    app: QtWidgets.QApplication, monkeypatch
+):
+    """A text that changes on a card asks its host to paint under the card, many times a second: the shadow
+    there cannot be seen, so it is not drawn (docs/UPDATE_SPEED.md). Anything that reaches the card's rounded
+    corners or its edge still gets the shadow."""
+    host, _card = _card_on_white(app)  # the card is at 60, 40 and 180 x 100
+    drawn: list[QtCore.QRect] = []
+    monkeypatch.setattr(host.shadows, "_paint_one", lambda painter, place, *rest: drawn.append(place))
+    r = CARD.radius
+    cases = {
+        "on the card": (QtCore.QRect(100, 60, 50, 20), 0),
+        "all of the card without its corners": (QtCore.QRect(60 + r, 40 + r, 180 - 2 * r, 100 - 2 * r), 0),
+        "into a rounded corner": (QtCore.QRect(60 + r - 1, 40 + r, 30, 30), 1),
+        "over the card's edge": (QtCore.QRect(200, 60, 60, 20), 1),
+        "beside the card": (QtCore.QRect(2, 2, 20, 20), 1),
+        "all of the host": (host.rect(), 1),
+    }
+    for name, (exposed, shadows) in cases.items():
+        drawn.clear()
+        host.repaint(exposed)
+        assert len(drawn) == shadows, name
+    host.close()
+
+
+def test_what_is_painted_on_a_card_leaves_its_shadow_on_the_screen(app: QtWidgets.QApplication):
+    host, card = _card_on_white(app)
+    card.setObjectName("Card")  # filled by the stylesheet, as every surface with a shadow is
+    card.setStyleSheet("")  # have the name looked up
+    label = QtWidgets.QLabel("12", card)  # see-through, as the texts on the cards are: its host paints under it
+    label.setGeometry(40, 30, 80, 20)
+    label.show()
+    app.processEvents()
+    QtTest.QTest.qWait(50)  # the first paint asks for a second one
+    expected = need(host.screen()).grabWindow(host.winId()).toImage()
+    assert _shade(host, 150, 145) > 0  # there is a shadow to lose
+    for text in ("345", "6", "78901"):
+        label.setText(text)
+        app.processEvents()
+    label.setText("12")
+    app.processEvents()
+    assert need(host.screen()).grabWindow(host.winId()).toImage() == expected
+    host.close()

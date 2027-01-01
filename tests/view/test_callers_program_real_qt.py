@@ -227,6 +227,6 @@ def test_the_viewer_leaves_pyqtgraphs_defaults_and_does_not_need_them(open_viewe
     assert (pane.img.width(), pane.img.height()) == (columns, rows) and rows != columns
     pane.vm.set_show_tof_overlay(True)
     pane.vm.hover_at(0.0, 3.0)
-    assert pane.overlay_curves
-    curves = [pane.tof_curve, pane.line_curve, pane.line_path, pane.freeze_marker, *pane.overlay_curves]
-    assert all(item.opts["antialias"] for item in (*curves, *pane.hist.plots))
+    assert pane.line_plot.overlay
+    curves = [pane.line_path, pane.freeze_marker]
+    assert all(item.opts["antialias"] for item in curves)

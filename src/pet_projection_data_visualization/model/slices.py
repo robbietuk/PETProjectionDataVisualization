@@ -56,16 +56,25 @@ def compute_stats(data: npt.ArrayLike) -> SliceStats:
     d = np.asarray(data, dtype=np.float64)
     if d.size == 0:
         raise ValueError("cannot compute statistics of an empty slice")
-    finite = d[np.isfinite(d)]
-    if finite.size == 0:
-        nan = float("nan")
-        return SliceStats(nan, nan, nan, nan, 0.0, 0.0, d.size)
+    finite = d.reshape(-1)
+    with np.errstate(invalid="ignore"):  # +inf and -inf together: the sum is NaN, which is all that is asked here
+        total = float(finite.sum())
+    if not math.isfinite(total):  # only then can a value be NaN or infinite: the search for them is half the work
+        finite = finite[np.isfinite(finite)]
+        if finite.size == 0:
+            nan = float("nan")
+            return SliceStats(nan, nan, nan, nan, 0.0, 0.0, d.size)
+        total = float(finite.sum())
+    # the mean and the standard deviation as numpy works them out, to the last digit, without summing again
+    mean = total / finite.size
+    squares = finite - mean
+    np.multiply(squares, squares, out=squares)
     return SliceStats(
         float(finite.min()),
         float(finite.max()),
-        float(finite.mean()),
-        float(finite.std()),
-        float(finite.sum()),
+        mean,
+        math.sqrt(float(squares.sum()) / finite.size),
+        total,
         float(np.count_nonzero(finite)) / finite.size,
         d.size - finite.size,
     )

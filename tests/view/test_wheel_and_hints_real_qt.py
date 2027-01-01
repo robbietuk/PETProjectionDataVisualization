@@ -18,6 +18,7 @@ from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 from fakes import small_demo
 from helpers import as_is
 from pet_projection_data_visualization.view.label_text import HINT_WIDTH, hint
+from pet_projection_data_visualization.view.own_plot import OwnPlot
 from pet_projection_data_visualization.view.theme import DARK, LIGHT
 from pet_projection_data_visualization.view.window import ViewerWindow
 from pet_projection_data_visualization.viewmodel import LevelMode, TofDisplay, ViewerViewModel
@@ -48,7 +49,7 @@ def win(app: QtWidgets.QApplication):
     QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
 
 
-def _wheel(plot: pg.GraphicsView, box: pg.ViewBox, modifiers: QtCore.Qt.KeyboardModifier = NONE) -> None:
+def _wheel(plot: pg.GraphicsView, box: QtWidgets.QGraphicsWidget, modifiers: QtCore.Qt.KeyboardModifier = NONE) -> None:
     """One notch away from the user in the middle of ``box``, sent to the window like a real one: Qt offers it to the
     widgets around the plot too."""
     window = plot.window()
@@ -61,6 +62,18 @@ def _wheel(plot: pg.GraphicsView, box: pg.ViewBox, modifiers: QtCore.Qt.Keyboard
 def _ranges(box: pg.ViewBox) -> list[float]:
     box.updateAutoRange()
     return [end for axis in box.viewRange() for end in axis]
+
+
+def _plot_ranges(plot: OwnPlot) -> list[float]:
+    return [end for axis in plot.view_range() for end in axis]
+
+
+def _wheel_on_plot(plot: OwnPlot, modifiers: QtCore.Qt.KeyboardModifier = NONE) -> None:
+    """One notch away from the user in the middle of the curves, sent to the window like a real one."""
+    window = plot.window()
+    at = QtCore.QPointF(plot.mapTo(window, plot.curve_area().center().toPoint()))
+    QtTest.QTest.wheelEvent(window.windowHandle(), at, QtCore.QPoint(0, 120), stateKey=modifiers)
+    QtWidgets.QApplication.processEvents()
 
 
 def _scroll_to(win: ViewerWindow, plot: QtWidgets.QWidget) -> QtWidgets.QScrollBar:
@@ -77,32 +90,33 @@ def _scroll_to(win: ViewerWindow, plot: QtWidgets.QWidget) -> QtWidgets.QScrollB
 @pytest.mark.parametrize("tof", [True, False])
 def test_the_wheel_over_a_profile_plot_scrolls_the_column(win: ViewerWindow, tof: bool):
     plot = win.pane.tof_plot if tof else win.pane.line_plot
-    box, bar = plot.getPlotItem().vb, _scroll_to(win, plot)
+    bar = _scroll_to(win, plot)
     start = bar.value()
-    before = _ranges(box)
-    _wheel(plot, box)
+    before = _plot_ranges(plot)
+    _wheel_on_plot(plot)
     assert bar.value() < start
-    assert _ranges(box) == pytest.approx(before)
-    assert any(box.autoRangeEnabled())  # the next profile is fitted too
+    assert _plot_ranges(plot) == pytest.approx(before)
+    assert any(plot.fits())  # the next profile is fitted too
 
 
 @pytest.mark.parametrize("tof", [True, False])
 def test_ctrl_and_the_wheel_zoom_a_profile_plot(win: ViewerWindow, tof: bool):
     plot = win.pane.tof_plot if tof else win.pane.line_plot
-    box, bar = plot.getPlotItem().vb, _scroll_to(win, plot)
+    bar = _scroll_to(win, plot)
     start = bar.value()
-    before = _ranges(box)
-    _wheel(plot, box, CTRL)
-    assert _ranges(box) != pytest.approx(before) and bar.value() == start
+    before = _plot_ranges(plot)
+    _wheel_on_plot(plot, CTRL)
+    assert _plot_ranges(plot) != pytest.approx(before) and bar.value() == start
 
 
 def test_the_wheel_over_the_colour_bar_zooms_its_axis_only_with_ctrl(win: ViewerWindow):
     pane = win.pane
-    before = _ranges(pane.hist.vb)
-    _wheel(pane.glw, pane.hist.vb)
-    assert _ranges(pane.hist.vb) == pytest.approx(before)
-    _wheel(pane.glw, pane.hist.vb, CTRL)
-    assert _ranges(pane.hist.vb) != pytest.approx(before)
+    before = pane.hist.getHistogramRange()
+    _wheel(pane.glw, pane.hist)
+    assert pane.hist.getHistogramRange() == pytest.approx(before)
+    _wheel(pane.glw, pane.hist, CTRL)
+    lo, hi = pane.hist.getHistogramRange()
+    assert before[0] < lo < hi < before[1]  # away from the user: closer
 
 
 @pytest.mark.parametrize("modifiers", [NONE, CTRL])
@@ -114,9 +128,8 @@ def test_a_drag_beside_the_levels_moves_the_axis_of_the_colour_bar_only_with_ctr
     win.vm.pane.set_manual_levels(2.0, 4.0)
     pane.hist.setHistogramRange(0.0, 20.0)
     QtWidgets.QApplication.processEvents()
-    before, port = _ranges(pane.hist.vb), pane.glw.viewport()
-    middle = pane.hist.vb.viewRect().center().x()
-    start = pane.glw.mapFromScene(pane.hist.vb.mapViewToScene(QtCore.QPointF(middle, 15.0)))
+    before, port = pane.hist.getHistogramRange(), pane.glw.viewport()
+    start = pane.glw.mapFromScene(pane.hist.mapToScene(pane.hist.place_of(15.0)))
     QtTest.QTest.mouseMove(port, start)
     QtTest.QTest.mousePress(port, left, modifiers, start)
     for step in range(1, 7):
@@ -126,7 +139,11 @@ def test_a_drag_beside_the_levels_moves_the_axis_of_the_colour_bar_only_with_ctr
         QtWidgets.QApplication.sendEvent(port, move)
     QtTest.QTest.mouseRelease(port, left, modifiers, start + QtCore.QPoint(0, 60))
     QtWidgets.QApplication.processEvents()
-    assert (_ranges(pane.hist.vb) == pytest.approx(before)) is (modifiers == NONE)
+    after = pane.hist.getHistogramRange()
+    if modifiers == NONE:
+        assert after == before
+    else:  # the numbers went down with the mouse: the axis now shows higher levels, over the same length
+        assert after[0] > before[0] and after[1] - after[0] == pytest.approx(before[1] - before[0])
     assert win.vm.pane.levels == (2.0, 4.0) and win.vm.pane.level_mode is LevelMode.LOCKED
 
 
