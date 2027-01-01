@@ -57,7 +57,11 @@ a = Analysis(
     # parallelproj) is found by PyInstaller's dependency walk; collect_dynamic_libs catches anything
     # shipped next to the module.
     binaries=collect_dynamic_libs("stir"),
-    datas=[(stir_config_dir(), "stir_config"), (str(ROOT / "scripts" / "ci_smoke.py"), ".")],
+    datas=[
+        (stir_config_dir(), "stir_config"),
+        (str(ROOT / "scripts" / "ci_smoke.py"), "."),
+        (str(ROOT / "src" / "pet_projection_data_visualization" / "icons"), "pet_projection_data_visualization/icons"),
+    ],
     hiddenimports=collect_submodules("pet_projection_data_visualization") + ["stir", "stir.swigstir"],
     excludes=[
         # parts of the stir package the viewer does not use (the old PyQt5 viewer, scipy-based helpers)
@@ -99,6 +103,7 @@ exe = EXE(
     argv_emulation=False,   # macOS documents arrive as QFileOpenEvent instead (view/file_open.py)
     codesign_identity=None,
     upx=False,
+    icon=str(HERE / "icon" / "app.ico") if sys.platform == "win32" else None,
 )
 coll = COLLECT(exe, a.binaries, a.datas, name=NAME, upx=False)
 
@@ -109,7 +114,7 @@ if sys.platform == "darwin":
     app = BUNDLE(
         coll,
         name=f"{NAME}.app",
-        icon=None,
+        icon=str(HERE / "icon" / "app.icns"),
         bundle_identifier=BUNDLE_ID,
         version=VERSION,
         info_plist=info_plist(VERSION),

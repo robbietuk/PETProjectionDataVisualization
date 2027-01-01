@@ -18,7 +18,7 @@ from typing import Literal, cast
 
 import PySide6
 import shiboken6
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import __version__
 from ._refcount_guard import protect_singletons
@@ -35,6 +35,7 @@ from .stir_interface.stir_config import (
     finish_restart,
     is_frozen,
 )
+from .system.app_icon import APP_ID, icon_pictures, separate_from_python
 from .system.display import NoDisplayError, require_display
 from .system.files import write_file
 from .system.log import start_log
@@ -122,9 +123,28 @@ def build(
     )
     vm.subscribe(_after_load)
     window = ViewerWindow(vm, PALETTES[theme], settings)
+    window.setWindowIcon(_app_icon())  # its dialogs take it too
     self_update.setParent(window)  # deleted with it
     self_update.remove_old_downloads(__version__)
     return vm, window
+
+
+def _app_icon() -> QtGui.QIcon:
+    icon = QtGui.QIcon()
+    for data in icon_pictures():
+        picture = QtGui.QPixmap()
+        picture.loadFromData(data)
+        icon.addPixmap(picture)
+    return icon
+
+
+def _introduce(app: QtWidgets.QApplication) -> None:
+    """Give the desktop the icon of an application that is the viewer's own, not one of a calling program."""
+    if not is_frozen():
+        separate_from_python()
+        app.setWindowIcon(_app_icon())  # the Dock of macOS shows it instead of Python's
+    elif sys.platform == "linux":
+        app.setDesktopFileName(APP_ID)  # Wayland takes the icon from the installed menu entry of this name
 
 
 def _after_load(changed: frozenset[str]) -> None:
@@ -351,6 +371,7 @@ def launch(
         try:
             with require_display():
                 app = QtWidgets.QApplication(sys.argv[:1])
+            _introduce(app)
         except NoDisplayError:
             finish_restart()  # not the fault of STIR's libraries
             raise

@@ -17,12 +17,13 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from fakes import small_demo
 from helpers import fake_install
 from pet_projection_data_visualization import app as app_module
 from pet_projection_data_visualization.stir_interface.stir_config import StirSetupActions, save_path
+from pet_projection_data_visualization.system.app_icon import APP_ID
 from pet_projection_data_visualization.view.window import ViewerWindow
 from pet_projection_data_visualization.viewmodel import LoadMessage, ViewerViewModel
 
@@ -114,6 +115,39 @@ def test_launch_with_demo_shows_the_demo_data(opened, gave_up):
     QtCore.QTimer.singleShot(20, close)
     assert app_module.launch(demo=True) == 0
     assert shown == ["demo phantom (synthetic)"] and not gave_up
+
+
+def test_the_window_has_the_icon_and_the_callers_application_keeps_its_own(app: QtWidgets.QApplication, opened):
+    shown = []
+
+    def close():
+        window = _shown_window()
+        shown.extend(size.width() for size in window.windowIcon().availableSizes())
+        window.close()
+
+    before = app.windowIcon().cacheKey()
+    QtCore.QTimer.singleShot(20, close)
+    assert app_module.launch(demo=True) == 0
+    assert {16, 32, 256} <= set(shown)
+    assert app.windowIcon().cacheKey() == before
+
+
+@pytest.mark.parametrize("frozen", [False, True])
+def test_an_application_of_the_viewers_own_tells_the_desktop_its_icon(app, monkeypatch, frozen: bool):
+    told = []
+
+    class Application:
+        def setWindowIcon(self, icon: QtGui.QIcon) -> None:
+            told.append("icon" if icon.availableSizes() else "empty icon")
+
+        def setDesktopFileName(self, name: str) -> None:
+            told.append(name)
+
+    monkeypatch.setattr(app_module, "is_frozen", lambda: frozen)
+    monkeypatch.setattr(app_module, "separate_from_python", lambda: told.append("own button"))
+    monkeypatch.setattr(app_module.sys, "platform", "linux")
+    app_module._introduce(Application())  # type: ignore[arg-type]  # a stand-in
+    assert told == ([APP_ID] if frozen else ["own button", "icon"])
 
 
 def test_launch_passes_its_options_on_and_starts_the_log(opened, gave_up, monkeypatch, tmp_path: Path):

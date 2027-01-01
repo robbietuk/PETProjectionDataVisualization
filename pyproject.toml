@@ -158,6 +158,8 @@ ignore = [
 # Strict static type checking with Pyrefly, run by pre-commit (see CONTRIBUTING.md, "Type checking").
 # The tests have their own, lighter check: tests/pyrefly.toml.
 project-includes = ["src", "scripts", "packaging", "typings"]
+# needs Blender's module bpy, which has no types and is not installed here; run by hand to change the icon
+project-excludes = ["packaging/icon/draw_icon.py"]
 # typings/ holds partial stubs for pyqtgraph, which ships no type information (it shadows the real package)
 search-path = ["src", "typings", "scripts", "packaging"]
 python-version = "3.11"

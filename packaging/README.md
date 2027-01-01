@@ -22,6 +22,8 @@ projection data opens without any STIR install.
   STIR's tables, it points it at the bundled ones, then calls `pet_projection_data_visualization.cli:main`.
 - `build_app.py`: freezes the viewer, ad-hoc signs it on macOS, self-tests it, and with
   `--installer` or `--archive` packs it.
+- `icon/`: the app's icon for Windows (`app.ico`) and macOS (`app.icns`), and `draw_icon.py`, which draws it with Blender
+  and also writes the pictures in `src/pet_projection_data_visualization/icons/`. Run it only to change the icon.
 - `make_installer.py`, `windows/installer.nsi`, `linux/install.sh`: the installers.
 - `make_parts.py`: writes the list of the app's files and the pack, for updates of changed files only.
 - `update_test.py`: tests updating the installed app.

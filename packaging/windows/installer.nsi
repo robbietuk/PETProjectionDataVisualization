@@ -1,6 +1,6 @@
 ; SPDX-License-Identifier: Apache-2.0
 ; Windows installer (NSIS), compiled by packaging/make_installer.py, which passes the /D values:
-;   VERSION, NUMERIC_VERSION (four numbers), BUNDLE (the PyInstaller folder), OUT, NAME, TITLE, APP_ID
+;   VERSION, NUMERIC_VERSION (four numbers), BUNDLE (the PyInstaller folder), OUT, NAME, TITLE, APP_ID, ICON
 ; Installs for the current user, so it needs no administrator. Silent: setup.exe /S, uninstall.exe /S.
 ; setup.exe /UPDATE is how the viewer updates itself (update_install.py): it waits for the viewer to close, shows only
 ; the progress, and opens the new version, or the old one if it fails.
@@ -28,6 +28,8 @@ VIAddVersionKey "LegalCopyright" "Apache-2.0"
 
 Var Update ; 1 with /UPDATE
 
+!define MUI_ICON "${ICON}"
+!define MUI_UNICON "${ICON}"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${NAME}.exe"
 !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipInUpdate
 !insertmacro MUI_PAGE_WELCOME
@@ -289,6 +291,8 @@ you had was put back. Restart the computer, and then try again." /SD IDOK
 
   WriteUninstaller "$INSTDIR\uninstall.exe"
   CreateShortcut "$SMPROGRAMS\${TITLE}.lnk" "$INSTDIR\${NAME}.exe"
+  ; SHCNE_ASSOCCHANGED: Windows may otherwise keep showing the icon of an older version
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${TITLE}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "Robert Twyman Skelly"
