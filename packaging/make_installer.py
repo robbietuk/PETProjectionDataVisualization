@@ -93,6 +93,7 @@ def build_windows(bundle: Path | None, version: str, out: Path) -> None:
         "NAME": NAME,
         "TITLE": TITLE,
         "APP_ID": APP_ID,
+        "ICON": str(HERE / "icon" / "app.ico"),
     }
     run(makensis, "-V2", "-WX", *(f"-D{k}={v}" for k, v in defines.items()), HERE / "windows" / "installer.nsi")
 

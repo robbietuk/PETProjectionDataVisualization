@@ -17,6 +17,8 @@ old version.
 
 ### Added
 
+- **An icon of its own.** The app shows a viewgram standing in a ring of detectors, in place of a generic Python icon:
+  on its window, the taskbar and the Dock, the program file, the menu entries and the Windows installer (#530).
 - **A Settings window**, from *Settings > All settings...*, *File > Settings...* or Ctrl+, (#561). New in it: the size of
   the cache, which also takes effect for the open file, the image type a file opens with, reversed colours, *Clear recent
   files* and *Restore defaults*. The theme, the colour map and *Reopen the last data* are there too. `--cache-size` and
