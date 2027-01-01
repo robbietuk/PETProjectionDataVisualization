@@ -37,6 +37,7 @@ app="$prefix/opt/$NAME"
 link="$prefix/bin/$COMMAND"
 update="$prefix/opt/.$NAME.update"  # update_install.py, staging_folder
 desktop="$prefix/share/applications/$APP_ID.desktop"
+icons="$prefix/share/icons/hicolor"
 # pipx and uv put their own link at the same place: replace or delete only one that leads to this app
 other=
 if [ -L "$link" ] && ! [ "$link" -ef "$app/$NAME" ]; then
@@ -65,7 +66,7 @@ if [ "$action" = uninstall ]; then
   [ -e "$app" ] || { echo "$TITLE is not installed in $prefix" >&2; exit 1; }
   check
   [ ! -L "$link" ] || [ -n "$other" ] || rm -f "$link"
-  rm -f "$desktop"
+  rm -f "$desktop" "$icons"/*/apps/"$APP_ID.png"
   # the main program last: without it, a second attempt after an interruption would refuse
   [ -L "$app" ] || rm -rf "$app/_internal"
   rm -rf "$app" "$update" "$update"-*  # with a dash: not completed
@@ -118,10 +119,19 @@ Type=Application
 Name=$TITLE
 Comment=Viewer for STIR projection data
 Exec=$exec
+Icon=$APP_ID
+StartupWMClass=$NAME
 Terminal=false
 Categories=Science;MedicalSoftware;
 EOF
 [ -z "$as_root" ] || chmod 644 "$desktop"  # one from an older installation keeps its mode
+for picture in "$app/_internal/pet_projection_data_visualization/icons/"*.png; do
+  [ -f "$picture" ] || continue
+  size=$(basename "$picture" .png)
+  # the app works without its icon, so a folder that cannot be written to does not stop the installation
+  { mkdir -p "$icons/${size}x$size/apps" && cp "$picture" "$icons/${size}x$size/apps/$APP_ID.png"; } || break
+done
+[ ! -d "$icons" ] || touch "$icons" || :  # a desktop that keeps a list of the icons reads them again
 
 if [ -n "$other" ]; then
   echo "$other"

@@ -141,6 +141,32 @@ def test_the_linux_menu_entry_starts_the_app_in_a_folder_with_special_characters
 
 
 @linux_only
+def test_the_linux_menu_entry_has_the_icon_until_it_is_uninstalled(tmp_path, make):
+    """Issue #530."""
+    run = make("2026.12.0")
+    folder = tmp_path / "2026.12.0" / mi.NAME / "_internal" / "pet_projection_data_visualization" / "icons"
+    folder.mkdir(parents=True)
+    for size in (16, 256):
+        (folder / f"{size}.png").write_text(f"{size}", encoding="utf-8")
+    mi.build_linux(tmp_path / "2026.12.0" / mi.NAME, "2026.12.0", run)
+    share = tmp_path / "my home" / "share"
+    theirs = share / "icons" / "hicolor" / "16x16" / "apps" / "other.png"
+    theirs.parent.mkdir(parents=True)
+    theirs.touch()
+    for _ in range(2):  # an update too
+        r = _sh(run, "--prefix", share.parent, home=tmp_path)
+        assert r.returncode == 0, r.stderr
+    icons = {p.relative_to(share / "icons").as_posix(): p for p in share.rglob(f"{mi.APP_ID}.png")}
+    assert {k: p.read_text("utf-8") for k, p in icons.items()} == {
+        f"hicolor/{n}x{n}/apps/{mi.APP_ID}.png": f"{n}" for n in (16, 256)
+    }
+    assert f"\nIcon={mi.APP_ID}\n" in (share / "applications" / f"{mi.APP_ID}.desktop").read_text(encoding="utf-8")
+    r = _sh(run, "--uninstall", "--prefix", share.parent, home=tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert list(share.rglob("*.png")) == [theirs]
+
+
+@linux_only
 def test_linux_archive_belongs_to_root(make):
     """Issue #145: the build machine's user is a stranger on the computer it is installed on."""
     with make("2026.12.0", foreign=True).open("rb") as f:
