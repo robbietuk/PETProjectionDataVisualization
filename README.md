@@ -97,7 +97,8 @@ covers Windows, macOS and Linux: installing Python 3.11 or newer, Miniforge and 
 and common problems (such as macOS's built-in `/usr/bin/python3`, which is 3.9 and too old). In short:
 
 * **Installer, no Python needed:** download the one for Windows, macOS or Linux from
-  [GitHub Releases](https://github.com/robbietuk/PETProjectionDataVisualization/releases). STIR is included.
+  [GitHub Releases](https://github.com/robbietuk/PETProjectionDataVisualization/releases). STIR is included, and
+  the app offers the next version when it is out.
 * **conda (recommended, includes STIR):** install [Miniforge](https://github.com/conda-forge/miniforge), then
   `conda create -n petpdv -c conda-forge petprojectiondatavisualization` and `conda activate petpdv`.
 * **pip (no STIR):** in a virtual environment with Python 3.11 or newer,
@@ -448,7 +449,7 @@ stir module ─▶ stir_interface ─▶ model ◀─ viewmodel ◀─ view (PyS
 | `model/` | numpy only | `ProjDataInfo`, `ScannerGeometry` (where each bin lies in the scanner, in mm), immutable `Selection`, `ProjDataset` (slices, TOF reduction, caches, stats), line profiles through a slice (`profiles.py`) |
 | `sources/` | model | numpy `.npy/.npz` source, synthetic TOF demo, `make_source` |
 | `stir_interface/` | model, `stir` | `StirGateway`/`StirProjDataHandle` protocols, `SwigStirGateway` (the only file importing `stir`), `StirProjDataSource` adapter |
-| `system/` | the operating system | gives freed memory back (`memory.py`), checks that a display answers (`display.py`), writes files (`files.py`, with Qt's `QSaveFile`) and the log (`log.py`) |
+| `system/` | the operating system | gives freed memory back (`memory.py`), checks that a display answers (`display.py`), writes files (`files.py`, with Qt's `QSaveFile`) and the log (`log.py`), and holds the pictures of the app's icon (`app_icon.py`) |
 | `updater/` | stir_interface, Qt's network classes | `SelfUpdate` asks GitHub for the newest release and downloads its installer, or only the changed files (`parts.py`); `update_install.py` starts it |
 | `viewmodel/` | model | `ViewerViewModel` (files, title, status, errors) owning a `ProjectionPaneViewModel` (`vm.pane`: everything about the data set on screen): observable properties + command methods, formatting, playback steps (`playback.py`), what the profile plots read (`profiles.py`), the 3D scanner view's camera and shapes (`camera.py`, `scanner_*.py`), the settings remembered between sessions; shared `ChoiceOptions` and `BindingRegistry`; no Qt |
 | `view/` | viewmodel, Qt | `ViewerWindow` arranges the icon rail (`rail.py`), the self-contained `ProjectionDataPane` (`pane.py`: image, colour bar, readout, profile plots, and the 3D view in `scanner_view.py`) and the slice toolbar, built from reusable `components`; `theme` (colour scheme) and `readout` (the readout's corner) are Qt-free; knows nothing about sources or STIR |
@@ -491,6 +492,8 @@ uv run pytest                         # or: pip install -e ".[test]" && pytest
 | `tests/sources` | array/demo sources, file loading, loader dispatch | numpy |
 | `tests/stir_interface` | SWIG gateway against a fake `stir`, adapter, one contract run on every handle implementation | numpy |
 | `tests/viewmodel` | every command, notification batching, levels, hover/profile, failure paths, seeded random-command invariants | numpy |
+| `tests/system` | freeing memory, the display check, writing files and the log, the app's icon | Qt for some |
+| `tests/updater` | the check for a new release, the download of the installer or of only the changed files, against a local server | Qt for some |
 | `tests/view` | window binding with stubbed Qt (always runs) and with real PySide6 offscreen (if installed), with clicks, drags and keys simulated inside Qt | Qt optional |
 | `tests/tooling` | the project itself: release checks and tag rules, changelog format, licence and SPDX headers, the CI helper scripts (`scripts/`) | numpy (Qt for the smoke test) |
 | `tests/stir_interface/test_real_stir_integration.py` | real bindings on a non-TOF and two TOF files: contract, axis order vs STIR's own accessors, TOF bins and Sum, full stack | `stir`; a non-TOF `.hs` (`STIR_TEST_PROJDATA`); a TOF `.hs` (`STIR_TEST_PROJDATA_TOF`, else written by `scripts/make_tof_projdata.py`) |
@@ -504,7 +507,7 @@ browse + typed path + Load, `launch(...)` with a path, a `stir.ProjData` or no a
 
 Changed on purpose: no matplotlib toolbar; the slice is always shown as a fixed image with axis ticks (no zoom/pan), File > Save image;
 vmin is no longer fixed at 0 (adaptive per slice, or locked, e.g. at the global range); the initial slice is the central one;
-the data summary is shown in the Information panel instead of the console.
+the data summary is shown in the *Info* flyout instead of the console.
 
 Dropped: the Qt style/palette selector; zoom/pan (the slice is always shown whole, as a fixed image).
 
