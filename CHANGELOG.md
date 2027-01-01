@@ -9,6 +9,8 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 
 ## [Unreleased]
 
+## [2027.1.0] - 2027-01-01
+
 The app has its own icon, the picture and the scanner view are larger, and steps through the slices are faster. TOF data
 can be shown as non-TOF, and the viewer opens where you left off.
 From this version on, the installed app can update itself. If you have 2026.12.0, download the installer for your system
@@ -183,5 +185,6 @@ Linux. It started as a rewrite of STIR's `examples/python/projdata_visualisation
   if it has TOF bins (#292).
 - The installed Windows app cannot show STIR's own warnings about a file.
 
-[Unreleased]: https://github.com/robbietuk/PETProjectionDataVisualization/compare/v2026.12.0...main
+[Unreleased]: https://github.com/robbietuk/PETProjectionDataVisualization/compare/v2027.1.0...main
+[2027.1.0]: https://github.com/robbietuk/PETProjectionDataVisualization/releases/tag/v2027.1.0
 [2026.12.0]: https://github.com/robbietuk/PETProjectionDataVisualization/releases/tag/v2026.12.0
