@@ -60,11 +60,12 @@ old version.
   in 18 ms instead of 30 ms for TOF data (1.7x), and then about 1.4x faster again. What was tried, and what each change
   gained, is in
   [docs/UPDATE_SPEED.md](https://github.com/robbietuk/PETProjectionDataVisualization/blob/main/docs/UPDATE_SPEED.md).
+  The lit detectors in the 3D scanner view look very slightly different.
 - For this, the viewer draws the profile plots and the colour bar itself instead of with pyqtgraph. They take the mouse
   as before, and look almost the same:
   - The TOF axis has its ticks at the bins and none between them. Small counts are written as they are: 0.5, not 500
     with "x0.001" beside the axis.
-  - Sharp peaks of the profile curves, and the lit detectors in the 3D scanner view, look very slightly different.
+  - Sharp peaks of the profile curves look very slightly different.
   - The colour level under the mouse gets wider instead of red, and the colours of the image can differ by one step
     of 255.
   - A double click now fits the line profile too.
