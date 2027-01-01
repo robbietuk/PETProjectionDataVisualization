@@ -9,7 +9,8 @@ version, and merging it publishes that version (see [CONTRIBUTING.md](CONTRIBUTI
 
 ## [Unreleased]
 
-The picture and the scanner view are larger, TOF data can be shown as non-TOF, and the viewer opens where you left off.
+The app has its own icon, the picture and the scanner view are larger, and steps through the slices are faster. TOF data
+can be shown as non-TOF, and the viewer opens where you left off.
 From this version on, the installed app can update itself. If you have 2026.12.0, download the installer for your system
 from [GitHub Releases](https://github.com/robbietuk/PETProjectionDataVisualization/releases) once more and run it over the
 old version.
@@ -55,22 +56,19 @@ old version.
 - A click on a slider moves it to the mouse, in one step, and you can drag on from there. It moved ten bins towards
   the mouse instead.
 - **Faster steps through the slices.** The window shows another slice sooner when you drag a slider, hold a key,
-  scroll or play: measured without file reading, in 17 ms instead of 36 ms for a clinical non-TOF size (2.2x) and in
-  18 ms instead of 30 ms for TOF data (1.7x). What was tried, and what each change gained, is in
-  [docs/UPDATE_SPEED.md](https://github.com/robbietuk/PETProjectionDataVisualization/blob/main/docs/UPDATE_SPEED.md);
-  `scripts/measure_update_time.py` measures it. Two things look very slightly different: the lit detectors in the 3D
-  scanner view, and sharp peaks of the profile curves.
-  A second round made a step another 6 to 7 % faster (10 to 12 % in CPU time), with nothing that looks different.
-- **The profile plots are drawn by the viewer itself**, not by pyqtgraph, which makes a step with the mouse on the
-  image 1.2 to 1.4 times faster again (about 14 ms instead of 19 ms). They look almost the same. The TOF axis has
-  its ticks at the bins and none between them, and small counts are written as they are (0.5, not 500 with "x0.001" beside the axis). Ctrl
-  and the wheel, a drag, a double click and the "A" button work as before, and a double click now fits the line
-  profile too. A drag with the right mouse button zooms, as before.
-- **The colour bar is drawn by the viewer itself**, not by pyqtgraph, which makes every step another 1.15 to 1.2
-  times faster (about 11 ms instead of 13 ms). It looks almost the same and takes the mouse as before: drag a level
-  or the range between the two, Ctrl with the wheel or a drag for its axis, a double click to fit it. The level
-  under the mouse gets wider instead of red, and the colours of the image can differ by one step of 255. Ctrl and
-  a drag with the right mouse button zoom its axis, as before.
+  scroll or play: measured without file reading, first in 17 ms instead of 36 ms for a clinical non-TOF size (2.2x) and
+  in 18 ms instead of 30 ms for TOF data (1.7x), and then about 1.4x faster again. What was tried, and what each change
+  gained, is in
+  [docs/UPDATE_SPEED.md](https://github.com/robbietuk/PETProjectionDataVisualization/blob/main/docs/UPDATE_SPEED.md).
+  The lit detectors in the 3D scanner view look very slightly different.
+- For this, the viewer draws the profile plots and the colour bar itself instead of with pyqtgraph. They take the mouse
+  as before, and look almost the same:
+  - The TOF axis has its ticks at the bins and none between them. Small counts are written as they are: 0.5, not 500
+    with "x0.001" beside the axis.
+  - Sharp peaks of the profile curves look very slightly different.
+  - The colour level under the mouse gets wider instead of red, and the colours of the image can differ by one step
+    of 255.
+  - A double click now fits the line profile too.
 - **Breaking:** for Python code that reads or replaces `info.extra` of a source, or calls `metadata()` of the
   viewer's own STIR data: `extra` now holds only what the caller passed as `extra`.
   What the viewer finds out itself is in fields of `info`: `scanner`, `timing_resolution`, `tof_mash_factor`
