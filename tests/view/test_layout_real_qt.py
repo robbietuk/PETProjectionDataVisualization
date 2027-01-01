@@ -450,6 +450,18 @@ def test_the_first_window_size_shows_a_large_image_and_every_plot(
     assert all(plot.height() >= PROFILE_HEIGHT for plot in (pane.tof_plot, pane.line_plot))
 
 
+def test_a_higher_window_gives_every_plot_more_height(win: ViewerWindow, app: QtWidgets.QApplication):
+    """The scanner view took all of it, and the profiles stayed as low as they can be."""
+    pane, heights = win.pane, []
+    for height in (900, 1100):
+        win.resize(1440, height)
+        for _ in range(5):
+            app.processEvents()
+        heights.append((pane.scanner_dock.height(), pane.tof_plot.height(), pane.line_plot.height()))
+    more = [high - low for low, high in zip(*heights, strict=True)]
+    assert all(pixels >= 20 for pixels in more) and more[0] == max(more)
+
+
 @pytest.mark.parametrize("case", ["mean, frozen on another slice", "free line"])
 def test_every_plot_fits_with_the_longest_captions(win: ViewerWindow, app: QtWidgets.QApplication, case):
     vm = win.vm.pane

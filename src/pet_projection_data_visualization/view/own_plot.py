@@ -25,6 +25,8 @@ from .styling import keep_paints_all_of_itself
 
 Curve = frame.Curve
 _TICK, _SMALL_TICK, _GAP = 6, 3, 4
+# much more than there is room for: a splitter gives what is to spare to the others once a plot has what it prefers
+_PREFERRED_HEIGHT = 480
 _X_PER_LABEL, _Y_PER_LABEL, _WHOLE_PER_LABEL = 34, 22, 24  # pixels for one numbered tick
 _SYMBOL = 3.5  # radius of the dot of a value
 
@@ -38,14 +40,13 @@ class OwnPlot(QtWidgets.QWidget):
         *,
         fixed_x: bool = False,
         symbols: bool = False,
-        preferred_height: int = 150,
         parent: QtWidgets.QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_OpaquePaintEvent)  # paints all of itself
         policy = QtWidgets.QSizePolicy.Policy.Expanding  # takes the room of its card, as the 3D view does
         self.setSizePolicy(policy, policy)
-        self._fixed_x, self._symbols, self._preferred_height = fixed_x, symbols, preferred_height
+        self._fixed_x, self._symbols = fixed_x, symbols
         self._curve: Curve = frame.NO_CURVE
         self._overlay: tuple[Curve, ...] = ()
         self._labels = ("", "")  # bottom, left
@@ -269,7 +270,7 @@ class OwnPlot(QtWidgets.QWidget):
         per_label = _WHOLE_PER_LABEL if self._fixed_x else _X_PER_LABEL
         return self._names(
             frame.axis(across, box.width, per_label, self._fixed_x).scale,
-            frame.axis(up, box.height, _Y_PER_LABEL).scale,
+            frame.upright_axis(up, box.height, _Y_PER_LABEL).scale,
         )
 
     def _paint_curve(
@@ -407,7 +408,7 @@ class OwnPlot(QtWidgets.QWidget):
 
     @override
     def sizeHint(self) -> QtCore.QSize:
-        return QtCore.QSize(254, self._preferred_height)
+        return QtCore.QSize(254, _PREFERRED_HEIGHT)
 
     @override
     def minimumSizeHint(self) -> QtCore.QSize:

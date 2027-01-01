@@ -399,7 +399,7 @@ class ProjectionDataPane(QtWidgets.QWidget):
     def _build_tof_dock(self) -> QtWidgets.QWidget:
         self.tof_dock = PlotCard("TOF profile of the LOR under the cursor")
         # x (TOF bin) is fixed to the data set's bins; Ctrl + wheel, drag, double-click and "A" act on y (counts)
-        self.tof_plot = OwnPlot(fixed_x=True, symbols=True, preferred_height=190)
+        self.tof_plot = OwnPlot(fixed_x=True, symbols=True)
         self.tof_plot.setFocusPolicy(QtCore.Qt.FocusPolicy.ClickFocus)  # like the image
         self.tof_plot.set_labels("TOF bin", "counts")
         self.tof_plot.setMinimumHeight(PROFILE_HEIGHT)

@@ -177,6 +177,18 @@ def test_the_marks_under_and_beside_the_box_point_away_from_it():
     assert frame.left_marks((0.0, 62000.0), BOX, 34, 6, 3, 4).scale == "x1e+03"
 
 
+def test_a_low_plot_has_two_numbers_beside_it_when_they_do_not_touch():
+    """One number gives no scale: the profiles in the first window size showed only 0."""
+    view = (-9.0, 192.0)
+    assert _numbers(frame.axis(view, 24, 22)) == ["0"]
+    assert _numbers(frame.upright_axis(view, 24, 22)) == ["0", "100"] == list(frame.numbers(view, 24, 22))
+    marks = frame.left_marks(view, frame.Box(50, 10, 200, 24), 22, 6, 3, 4)
+    assert [label.text for label in marks.labels] == ["0", "100"]
+    assert marks.labels[0].y - marks.labels[1].y >= 11
+    assert frame.upright_axis(view, 12, 22) == frame.axis(view, 12, 22)  # they would touch
+    assert frame.upright_axis(view, 100, 22) == frame.axis(view, 100, 22)  # enough of them already
+
+
 # ---- what must not raise --------------------------------------------------------------------------------
 def test_a_range_without_length_puts_everything_in_the_middle():
     assert frame.pixel_of(3.0, (3.0, 3.0), 50, 200) == 150
