@@ -23,6 +23,7 @@ NO_CURVE: Curve = (np.empty(0), np.empty(0))
 _PIXELS_PER_NOTCH = 15  # a drag with the right button over this many pixels zooms as one notch of the wheel
 ZOOM_PER_NOTCH = 1.02**-_PIXELS_PER_NOTCH  # one notch of the wheel, as pyqtgraph zooms
 _MOST_NOTCHES = 200.0  # in one turn of the wheel; more would overflow a float
+_LEAST_APART = 11  # pixels from one number beside an axis to the next: closer, they touch
 _SMALLEST_SPAN = 1e-290  # of an axis; below it the steps between ticks are no numbers any more
 
 
@@ -187,6 +188,24 @@ def axis(view: Range, pixels: float, per_label: float, whole: bool = False, plai
     return Axis(tuple(ticks), f"x1e{power:+03d}" if power else "")
 
 
+def upright_axis(view: Range, pixels: float, per_label: float, plain: bool = False) -> Axis:
+    """``axis`` beside a plot. One number gives no scale, so in a low plot two or more stand closer together than
+    ``per_label``, unless they would touch."""
+    shown = axis(view, pixels, per_label, plain=plain)
+    if len(_numbered(shown)) >= 2:
+        return shown
+    for steps in range(2, int(max(pixels, 0) // _LEAST_APART) + 3):  # more would touch
+        finer = axis(view, pixels, pixels / (steps + 0.5), plain=plain)
+        if len(values := _numbered(finer)) >= 2:
+            apart = (values[1] - values[0]) / (view[1] - view[0]) * pixels
+            return finer if apart >= _LEAST_APART else shown
+    return shown
+
+
+def _numbered(shown: Axis) -> list[float]:
+    return [tick.value for tick in shown.ticks if tick.text]
+
+
 def _in_full(value: float, decimals: int) -> str:
     return f"{value:g}" if abs(value) >= 1e4 or 0 < abs(value) < 1e-3 else f"{value:.{min(decimals, 10)}f}"
 
@@ -289,7 +308,7 @@ def left_marks(
     view: Range, box: Box, per_label: float, long: float, short: float, gap: float, plain: bool = False
 ) -> Marks:
     """As ``bottom_marks``, to the left of ``box``."""
-    shown = axis(view, box.height, per_label, plain=plain)
+    shown = upright_axis(view, box.height, per_label, plain)
     edge = round(box.left)
     lines: list[Line] = []
     labels: list[Label] = []
@@ -302,9 +321,9 @@ def left_marks(
 
 
 def numbers(view: Range, pixels: float, per_label: float, plain: bool = False) -> tuple[str, ...]:
-    """The numbers at the ticks of ``axis(view, pixels, per_label)``: the margin beside an upright axis must have
+    """The numbers at the ticks of ``upright_axis(view, pixels, per_label)``: the margin beside an upright axis must have
     room for the widest of them, which the font decides and not the count of its digits."""
-    return tuple(tick.text for tick in axis(view, pixels, per_label, plain=plain).ticks if tick.text)
+    return tuple(tick.text for tick in upright_axis(view, pixels, per_label, plain).ticks if tick.text)
 
 
 def zoomed_at(
